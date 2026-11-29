@@ -533,6 +533,7 @@
   // student cards render from (task: the card's profile comes from the
   // server, not from `tutor_dashboard_v2`).
   interface RealStudent {
+    id: number;
     code: string; name: string; emoji: string | null;
     account_id: number;
     progress: number; progress_note: string | null;
@@ -906,6 +907,17 @@
   }
 
   let studentSearch = $state('');
+  const materialsByStudent = $derived.by(() => {
+    const materials = new Map<number, typeof pageData.nativePreparations>();
+    for (const lesson of pageData.nativePreparations) {
+      if (!lesson.links?.slides && !lesson.links?.homework) continue;
+      const lessons = materials.get(lesson.studentId);
+      if (lessons) lessons.push(lesson);
+      else materials.set(lesson.studentId, [lesson]);
+    }
+    return materials;
+  });
+
   const visibleStudents = $derived(realStudents.filter(student =>
     `${student.name} ${student.subjects ?? ''} ${tutorsOf(student)}`.toLocaleLowerCase().includes(studentSearch.trim().toLocaleLowerCase()),
   ));
@@ -961,9 +973,7 @@
       <button class="workspace-button" bind:this={newStudentTrigger} onclick={openModal}><Icon name="add" size={18} /> תלמיד/ה חדש/ה</button>
     {/snippet}
   </TutorPageHeader>
-  {#if pageData.nativeWorkspace}
-    <aside class="workspace-notice" role="status"><strong>מרחב ההוראה עבר ל־Google Drive</strong><p>החומרים הקודמים נשמרו בארכיון. עד לאישור היצירה החדשה, מכינים את השיעורים במרחב ההוראה.</p><a class="workspace-button" href="/app/library">פתיחת מרחב ההוראה</a>{#if pageData.learningFeedbackEnabled}<a class="workspace-button" href={`https://docs.google.com/spreadsheets/d/${pageData.nativeWorkspace.indexId}/edit`} target="_blank" rel="noopener">משוב ובדיקת חומרים</a>{/if}</aside>
-  {:else}<EngineNotice alert={pageData.engineAlert} />{/if}
+  {#if !pageData.nativeWorkspace}<EngineNotice alert={pageData.engineAlert} />{/if}
 
   {#if calendarFailures.length}
     <div class="cf-banner">
@@ -1127,6 +1137,17 @@
             <td>
               <a class="student-row-link" href="/app/students/{s.code}">{s.name}</a>
               <span class="roster-meta">{s.subjects || '—'}</span>
+              {#if materialsByStudent.has(s.id)}
+                <details class="roster-materials">
+                  <summary>חומרי שיעור</summary>
+                  {#each materialsByStudent.get(s.id) ?? [] as lesson (lesson.bookingId)}
+                    <div><bdi>{formatDateTime(lesson.start)}</bdi>
+                      {#if lesson.links?.slides}<a href={lesson.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת</a>{/if}
+                      {#if lesson.links?.homework}<a href={lesson.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית</a>{/if}
+                    </div>
+                  {/each}
+                </details>
+              {/if}
               {#if reports}<span class="roster-meta">{reports} מחכים לדיווח</span>{/if}
             </td>
             <td>{tutorsOf(s) || 'טרם שויך'}</td>
@@ -1138,7 +1159,10 @@
       </tbody>
     </table>
   </div>
-  <CentralDriveCard initial={pageData.centralDrive}/>
+  {#if pageData.learningFeedbackEnabled && pageData.nativeWorkspace}
+    <a class="workspace-button workspace-button-quiet" href={`https://docs.google.com/spreadsheets/d/${pageData.nativeWorkspace.indexId}/edit`} target="_blank" rel="noopener noreferrer">משוב ובדיקת חומרים</a>
+  {/if}
+  <CentralDriveCard initial={pageData.centralDrive} compact/>
   <details class="workspace-settings"><summary><span>מורים</span> ויומנים</summary>
   <TutorsCard tutors={pageData.tutors} googleReady={pageData.googleReady}
     onsaved={(t) => { tutors = tutors.map(x => (x.id === t.id ? { ...x, ...t } : x)); }} />
@@ -1649,6 +1673,9 @@
 </dialog>
 
 <style>
+  .roster-materials summary { cursor: pointer; color: var(--accent); padding-block: .5rem; }
+  .roster-materials div { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+  .roster-materials a { padding-block: .5rem; text-decoration: underline; }
   .native-results-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.native-results-list li{display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:12px}.native-results-list li.awaiting{border-color:var(--text-muted-strong)}.native-results-meta{color:var(--text-muted-strong);font-size:.9em}.native-results-actions{display:flex;flex-wrap:wrap;gap:8px}.native-results-actions .workspace-button{min-height:44px}
   .workspace-notice{margin-block:20px;padding:24px;border:1px solid var(--border);border-radius:16px;background:var(--bg-card);line-height:1.8}.workspace-notice p{margin-block:8px 16px;color:var(--text-muted-strong)}
   .roster-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-block:32px 16px}

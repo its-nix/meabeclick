@@ -31,7 +31,11 @@ try{
   await summary.evaluate(el=>el.blur());await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:join(evidence,`native-${viewport.width}.png`),fullPage:true});
   await page.goto(server.baseUrl+'/app/dashboard');
-  await page.getByRole('status').filter({hasText:'מרחב ההוראה עבר ל־Google Drive'}).waitFor();
+  const toolbar=page.getByRole('region',{name:'סנכרון Drive'});
+  await toolbar.waitFor();
+  assert.equal(await page.getByText('מרחב ההוראה עבר ל־Google Drive').count(),0);
+  assert.equal(await toolbar.locator('a[target="_blank"]').count(),0);
+  assert.ok((await toolbar.boundingBox()).height < 140);
   report.viewports.push(viewport);await context.close();
  }
  assert.deepEqual(report.errors,[]);console.log(JSON.stringify(report));

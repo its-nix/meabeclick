@@ -374,8 +374,9 @@ test.describe('personal learning Google forms',()=>{
   await qa.evidence(page,'personal-google-verified');
   await page.getByRole('link',{name:'חזרה ללוח המורים',exact:true}).click();
   const card=page.locator('[data-central-drive]');
-  await expect(card.getByRole('heading',{name:'האחסון המרכזי ב־Google Drive'})).toBeVisible();
-  await expect(card.getByRole('link',{name:'פתיחת רישום הלמידה',exact:true})).toBeVisible({timeout:20000});
+  await expect(card).toHaveAccessibleName('סנכרון Drive');
+  await expect(card.getByRole('status')).toHaveText('מעודכן',{timeout:20000});
+  await expect(card.locator('a[target="_blank"]')).toHaveCount(0);
   await card.getByRole('button',{name:'השהיית הסנכרון',exact:true}).click();
   await expect(card.getByRole('status')).toHaveText('מושהה');
   const second=await qa.page('tutor');await second.goto('/app/dashboard');

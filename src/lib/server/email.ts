@@ -130,7 +130,7 @@ function transport(): Transporter | null {
   return nodemailer.createTransport({ service: 'gmail', auth: { user, pass } });
 }
 
-const whenLabel = (iso: string): string => new Intl.DateTimeFormat('he-IL', {
+export const whenLabel = (iso: string): string => new Intl.DateTimeFormat('he-IL', {
   timeZone: TZ,
   weekday: 'long', day: 'numeric', month: 'long',
   hour: '2-digit', minute: '2-digit', hour12: false,
@@ -143,11 +143,11 @@ export function esc(s: unknown): string {
 
 /** The shared RTL shell. Inline styles only — every mail client strips a
  *  <style> block, and this is the one place that has to be remembered. */
-function shell(inner: string): string {
+export function shell(inner: string): string {
   return `<div style="font-family:Arial,Helvetica,sans-serif;direction:rtl;text-align:right;max-width:520px">${inner}</div>`;
 }
 
-function rowsTable(rows: [string, string][]): string {
+export function rowsTable(rows: [string, string][]): string {
   return `<table style="border-collapse:collapse;width:100%">
     ${rows.map(([k, v]) => `
       <tr>
@@ -182,7 +182,7 @@ function linkBlock(href: string, label: string): string {
  * Nothing at all for a booking that never said; a guess would send a family
  * to the wrong place. Used by the confirmation and by the reminder.
  */
-function placeText(p: LessonPlace | null | undefined): string[] {
+export function placeText(p: LessonPlace | null | undefined): string[] {
   if (!p?.mode) return [];
   if (p.mode === 'in_person') return [`📍 איפה: ${placeLine(p)}`, `ניווט: ${p.href}`];
   return [`📍 איפה: ${p.label}`, ...(p.href ? [`הקישור לשיעור: ${p.href}`, JOIN_HINT] : [NO_ROOM_YET])];
@@ -195,7 +195,7 @@ const NO_ROOM_YET = 'את הקישור לשיעור ב-Google Meet נשלח לפ
    early must read that as "not open yet", not as a broken link. */
 const JOIN_HINT = 'בכניסה מבקשים להצטרף, ומחכים שנכניס אתכם. אם כתוב שאי אפשר להצטרף, השיעור עוד לא נפתח: נסו שוב בעוד דקה.';
 
-function placeBlock(p: LessonPlace | null | undefined): string {
+export function placeBlock(p: LessonPlace | null | undefined): string {
   if (!p?.mode) return '';
   const box = (inner: string) => `
     <div style="margin-top:16px;padding:14px 16px;border-radius:12px;background:#F0FDF4;border:1px solid #BBF7D0">${inner}</div>`;
@@ -617,5 +617,18 @@ export async function sendLessonReportedEmail(r: {
     text,
     html,
   });
+  return true;
+}
+
+/**
+ * One finished message, sent from the site's mailbox. For the booking-change
+ * messages built in booking-messages.ts. Like every sender here it returns
+ * false when no credentials exist; unlike them it leaves failures to the
+ * caller (sendBookingMessages logs each one).
+ */
+export async function sendMessage(m: { to: string; subject: string; text: string; html: string }): Promise<boolean> {
+  const tx = transport();
+  if (!tx) return false;
+  await tx.sendMail({ from: process.env.GMAIL_USER, ...m });
   return true;
 }

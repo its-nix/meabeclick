@@ -19,7 +19,8 @@ function fakeGoogle(answers) {
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), init });
     const a = answers.shift();
-    return new Response(typeof a.body === 'string' ? a.body : JSON.stringify(a.body), { status: a.status });
+    const body = a.status === 204 ? null : typeof a.body === 'string' ? a.body : JSON.stringify(a.body);
+    return new Response(body, { status: a.status });
   };
   return { calls, fetchImpl };
 }
@@ -46,4 +47,84 @@ test("Google's refusal is the error, so the booking route can flag it", async ()
   const token = fakeGoogle([{ status: 400, body: 'invalid_grant' }]);
   await assert.rejects(insertLessonEvent(SA, 'x@group.calendar.google.com', {}, token.fetchImpl), /Token error 400: invalid_grant/);
   assert.equal(token.calls.length, 1, 'no write without a token');
+});
+
+// ── create / update / cancel by calendar event id (migration 056) ─────────
+
+const { createLessonEvent, updateLessonEvent, cancelLessonEvent } = await import('../../src/lib/server/lesson-calendar.ts');
+const CAL = 'lior-lessons@group.calendar.google.com';
+const EVENTS = 'https://www.googleapis.com/calendar/v3/calendars/lior-lessons%40group.calendar.google.com/events';
+
+test('createLessonEvent hands back the id Google gave the event', async () => {
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 200, body: { id: 'evt42' } }]);
+  assert.equal(await createLessonEvent(SA, CAL, { summary: 'שיעור' }, g.fetchImpl), 'evt42');
+  assert.equal(g.calls[1].url, EVENTS);
+});
+
+test('createLessonEvent refuses an answer with no id, so a null never reaches bookings_v2', async () => {
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 200, body: {} }]);
+  await assert.rejects(createLessonEvent(SA, CAL, {}, g.fetchImpl), /no event id/);
+});
+
+test('updateLessonEvent moves the event: new start, end from the duration, in Jerusalem time', async () => {
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 200, body: { id: 'evt42' } }]);
+  const r = await updateLessonEvent(SA, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: 90 }, g.fetchImpl);
+  assert.deepEqual(r, { ok: true });
+  assert.equal(g.calls[1].url, `${EVENTS}/evt42`);
+  assert.equal(g.calls[1].init.method, 'PATCH');
+  assert.equal(g.calls[1].init.headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(g.calls[1].init.body), {
+    start: { dateTime: '2026-10-01T10:00:00.000Z', timeZone: 'Asia/Jerusalem' },
+    end: { dateTime: '2026-10-01T11:30:00.000Z', timeZone: 'Asia/Jerusalem' },
+  });
+});
+
+test('updateLessonEvent can also carry the new title, description and place', async () => {
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 200, body: { id: 'evt42' } }]);
+  await updateLessonEvent(SA, CAL, 'evt42', {
+    start: '2026-10-01T10:00:00.000Z', durationMin: 60, summary: 'שיעור — דנה', location: 'https://meet.google.com/x',
+  }, g.fetchImpl);
+  const sent = JSON.parse(g.calls[1].init.body);
+  assert.equal(sent.summary, 'שיעור — דנה');
+  assert.equal(sent.location, 'https://meet.google.com/x');
+  assert.ok(!('description' in sent));
+});
+
+test('cancelLessonEvent deletes the event', async () => {
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 204, body: '' }]);
+  assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', g.fetchImpl), { ok: true });
+  assert.equal(g.calls[1].url, `${EVENTS}/evt42`);
+  assert.equal(g.calls[1].init.method, 'DELETE');
+});
+
+test('a legacy booking with no event id: update and cancel say so, touch nothing, throw nothing', async () => {
+  for (const id of [null, undefined, '']) {
+    const g = fakeGoogle([]);
+    assert.deepEqual(await updateLessonEvent(SA, CAL, id, { start: '2026-10-01T10:00:00.000Z', durationMin: 60 }, g.fetchImpl),
+      { ok: false, reason: 'no-event-id' });
+    assert.deepEqual(await cancelLessonEvent(SA, CAL, id, g.fetchImpl), { ok: false, reason: 'no-event-id' });
+    assert.equal(g.calls.length, 0, 'no call to Google');
+  }
+});
+
+test('no service account configured: a result, not a crash', async () => {
+  assert.deepEqual(await cancelLessonEvent(null, CAL, 'evt42'), { ok: false, reason: 'no-service-account' });
+  assert.deepEqual(await updateLessonEvent(null, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: 60 }),
+    { ok: false, reason: 'no-service-account' });
+});
+
+test('an event already gone from the calendar is not-found; other Google refusals are failed with the reason', async () => {
+  for (const status of [404, 410]) {
+    const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status, body: 'Gone' }]);
+    assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', g.fetchImpl), { ok: false, reason: 'not-found' });
+  }
+  const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 403, body: 'Forbidden' }]);
+  const r = await updateLessonEvent(SA, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: 60 }, g.fetchImpl);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'failed');
+  assert.match(r.detail, /Calendar error 403/);
+  const t = fakeGoogle([{ status: 400, body: 'invalid_grant' }]);
+  const rt = await cancelLessonEvent(SA, CAL, 'evt42', t.fetchImpl);
+  assert.equal(rt.reason, 'failed');
+  assert.match(rt.detail, /Token error 400/);
 });

@@ -467,14 +467,16 @@ test('family portal and submission return counts for accessible work and retain 
   method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({id,submitted:true})})});
  f.approve();await f.sync();
  const [row]=hwRows(f.student.id);
- assert.equal((await read(student)).progress.total,1);
+ const published=await read(student);
+ assert.deepEqual(published.homework.map(h=>h.id??h.task),['legacy',row.id]);
+ assert.equal(published.progress.total,1);
  const preview=await read(parent);
- assert.deepEqual(preview.homework,[]);
+ assert.deepEqual(preview.homework,[{task:'legacy'}]);
  assert.equal(preview.progress.kind,'none');
  L.gradeHomework(row.id,'ok');
  f.assignment.status='cancelled';await f.sync();
  assert.equal((await submit(row.id)).status,404);
- assert.deepEqual((await read(student)).homework,[]);
+ assert.deepEqual((await read(student)).homework,[{task:'legacy'}]);
  const written=L.addHomework({studentId:f.student.id,task:'Written'});
  const response=await submit(written);
  assert.equal(response.status,200);
@@ -483,6 +485,7 @@ test('family portal and submission return counts for accessible work and retain 
  assert.deepEqual([update.progress.done,update.progress.total],[1,1]);
  f.approve();await f.sync();
  const restored=await read(student);
+ assert.equal(restored.homework.some(h=>h.task==='legacy'),false);
  assert.equal(restored.homework.find(h=>h.id===row.id).grade,'ok');
  assert.deepEqual([restored.progress.done,restored.progress.total],[2,2]);
 });

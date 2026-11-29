@@ -41,7 +41,7 @@ import { lessonWhen, israelDay, israelToday } from '$lib/dates.ts';
 import { toFamilyLesson } from '$lib/family-lesson.ts';
 import { planFor } from '$lib/plans.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
-import { accessibleHomework } from '$server/native-learning/homework-share.ts';
+import { accessibleHomework, nativeHomeworkIds } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
 import type { RequestHandler } from './$types';
 
@@ -104,26 +104,15 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     }
     const authorizedStudent = getStudentByCode(code);
 
-    /* Homework comes from the `homework` TABLE, not from this file.
-     
-       Both stores existed and neither worked: generated homework was
-       written only into the file, so the tutor could not see or mark it,
-       and homework she typed went only to the table, so the student never
-       saw it. Verified before the change — a task added through the
-       dashboard came back from /api/students/<code>/activity and was
-       absent here.
-     
-       The file is still read when the table holds nothing for this student:
-       portal files written before this change carry entries the table has
-       not been given yet. Remove that fallback once
-       scripts/backfill-homework-table.mjs has run everywhere — it is a
-       migration aid, not a second source of truth, and it cannot produce
-       duplicates because it only applies when the table is empty. */
+    // Until written assignments have been backfilled, keep the portal file's
+    // assignments alongside any newer Google Doc deliveries.
     const student = authorizedStudent;
     const rows = student ? homeworkForStudent(student.id) : [];
     const visible = student ? accessibleHomework(access, student.id, rows) : [];
-    if (rows.length) {
-      data.homework = visible.map(h => ({
+    if (student && rows.length) {
+      const nativeIds = new Set(nativeHomeworkIds(student.id));
+      const legacy = rows.every(row => nativeIds.has(row.id)) && Array.isArray(data.homework) ? data.homework : [];
+      data.homework = legacy.concat(visible.map(h => ({
         id: h.id,
         task: h.task,
         assigned: h.assigned_at ? israelDay(h.assigned_at) : null,
@@ -137,7 +126,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
         grade: h.grade ?? null,
         gradedBy: h.graded_by ?? null,
         skill: h.skill ?? null,
-      }));
+      })));
     }
 
     /* Progress is computed, not read from the file. The file carried a

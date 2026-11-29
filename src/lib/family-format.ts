@@ -4,6 +4,7 @@
  * telling the same person two different things.
  */
 import type { ProgressFacts } from './progress-facts.ts';
+import { israelDay } from './dates.ts';
 
 export type Audience = 'parent' | 'learner';
 
@@ -20,12 +21,32 @@ export function formatDateHe(dateStr?: string | null): string {
 export const KIND_LABEL: Record<string, string> = { single: 'יחיד', double: 'כפול', triple: 'משולש' };
 export const STATUS_LABEL: Record<string, string> = { owed: 'לתשלום', paid: 'שולם', void: 'בוטל' };
 
+export const BUSINESS_NAME = 'מאה בקליק';
+
+/** The number a payer quotes for one paid charge: the charge id, padded. */
+export function confirmationNumber(chargeId: number): string {
+  return `MB-${String(chargeId).padStart(6, '0')}`;
+}
+
+/** 'שולם ב־15 מרץ 2027' on a charge row; plain 'שולם' when the paid date was
+ *  never recorded (rows paid before paid_at existed). */
+export function paidLabelHe(paidAt?: string | null): string {
+  if (!paidAt) return 'שולם';
+  const [y, m, d] = israelDay(paidAt).split('-').map(Number);
+  return `שולם ב־${d} ${MONTHS_HE[m - 1]} ${y}`;
+}
+
+/** The full Hebrew date a payment was recorded, for a confirmation. */
+export function paidDateHe(paidAt?: string | null): string {
+  return paidAt ? formatDateHe(israelDay(paidAt)) : 'לא נרשם';
+}
+
 export interface Balance {
   owedAgorot: number; paidAgorot: number;
   dueAgorot: number; upcomingAgorot: number;
 }
 export interface Charge {
-  id: number; date: string; kind: string; amount_agorot: number; status: string; claimed_at?: string | null;
+  id: number; date: string; kind: string; amount_agorot: number; status: string; claimed_at?: string | null; paid_at?: string | null;
 }
 
 /** What the progress figure counts, in words. Skills when anything is

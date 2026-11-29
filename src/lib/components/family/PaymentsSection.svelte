@@ -10,7 +10,7 @@
   import Icon from '$lib/icons/Icon.svelte';
   import { PAYBOX_LINK } from '$lib/contact.ts';
   import { formatAgorot } from '$lib/plans.ts';
-  import { formatDateHe, KIND_LABEL, STATUS_LABEL, type Audience, type Balance, type Charge } from '$lib/family-format.ts';
+  import { formatDateHe, KIND_LABEL, STATUS_LABEL, paidLabelHe, type Audience, type Balance, type Charge } from '$lib/family-format.ts';
 
   let { balance, charges, audience, studentName = '', hidden = false, headless = false }: {
     balance?: Balance | null; charges: Charge[]; audience: Audience; studentName?: string; hidden?: boolean; headless?: boolean;
@@ -36,6 +36,8 @@
 </script>
 
 {#snippet claimAction(c: Charge)}{#if c.status === 'owed'}{#if isClaimed(c)}<span class="claim-pending"><Icon name="calendar" size={14} /> ממתין לאישור</span>{:else}<button type="button" class="claim-btn" disabled={claimBusy !== null} onclick={() => claimPaid(c)}><Icon name="check" size={16} /> שילמתי</button>{/if}{/if}{/snippet}
+
+{#snippet statusCell(c: Charge)}<span class="pay-badge {c.status}">{c.status === 'paid' ? paidLabelHe(c.paid_at) : (STATUS_LABEL[c.status] ?? c.status)}</span>{#if c.status === 'paid'}<a class="receipt-link" href="/app/receipt/{c.id}">אישור תשלום</a>{/if}{@render claimAction(c)}{/snippet}
 
 <SectionCard icon="payments" title={audience === 'learner' ? 'התשלומים שלי' : 'תשלומים'} {hidden} {headless} class="family-payments">
   {#if balance}
@@ -69,15 +71,15 @@
         <tr>
           <td>{formatDateHe(c.date)}</td>
           <td>{KIND_LABEL[c.kind] ?? c.kind}</td>
-          <td style="font-weight:700">{formatAgorot(c.amount_agorot)}</td>
-          <td><span class="pay-badge {c.status}">{STATUS_LABEL[c.status] ?? c.status}</span> {@render claimAction(c)}</td>
+          <td class="amount" class:is-void={c.status === 'void'}>{formatAgorot(c.amount_agorot)}</td>
+          <td>{@render statusCell(c)}</td>
         </tr>
       {/each}
     {/if}
   </DataTable>
   <ul class="mobile-charges" aria-label={audience === 'learner' ? 'החיובים שלי' : 'החיובים של התלמיד/ה'}>
     {#each charges as charge (charge.id)}
-      <li><div><strong>{formatDateHe(charge.date)}</strong><span class="charge-kind">{KIND_LABEL[charge.kind] ?? charge.kind}</span></div><div><strong>{formatAgorot(charge.amount_agorot)}</strong><span class="pay-badge {charge.status}">{STATUS_LABEL[charge.status] ?? charge.status}</span>{@render claimAction(charge)}</div></li>
+      <li><div><strong>{formatDateHe(charge.date)}</strong><span class="charge-kind">{KIND_LABEL[charge.kind] ?? charge.kind}</span></div><div><strong class:is-void={charge.status === 'void'}>{formatAgorot(charge.amount_agorot)}</strong>{@render statusCell(charge)}</div></li>
     {:else}<li>אין עדיין חיובים</li>{/each}
   </ul>
 </SectionCard>
@@ -101,7 +103,9 @@
   .pay-badge { font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 20px; }
   .pay-badge.paid { background: var(--accent3-dim); border: 1px solid var(--accent3-strong); color: var(--accent3-strong); }
   .pay-badge.owed { background: var(--warning-bg); border: 1px solid var(--warning-text); color: var(--warning-text); }
-  .pay-badge.void { background: var(--bg-base); border: 1px solid var(--border-strong); color: var(--text-muted); text-decoration: line-through; }
+  .pay-badge.void { background: var(--bg-base); border: 1px solid var(--border-strong); color: var(--text-muted); }
+  .receipt-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: .8125rem; font-weight: 700; color: var(--accent3-strong); }
+  td.amount { font-weight: 700; }
   .mobile-charges { display: none; }
   @media (max-width: 600px) {
     .mobile-charges { display:grid;gap:0;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:0 16px; }
@@ -113,4 +117,5 @@
     /* The scoped class sits on DataTable's root, so reach it as a global. */
     :global(.charges-table) { display: none; }
   }
+  td.is-void, strong.is-void { font-weight: 400; color: var(--text-muted); text-decoration: line-through; }
 </style>

@@ -45,7 +45,7 @@ test('a complete personal callback persists a server-only connection and can ver
   const status=await fetch(s.baseUrl+'/api/central-drive',{headers:{Cookie:cookie}});assert.equal(status.status,200);assert.equal((await status.json()).enabled,true);
   let synced;for(let i=0;i<500;i++){synced=await(await fetch(s.baseUrl+'/api/central-drive',{headers:{Cookie:cookie}})).json();if(synced.phase!=='running')break;await new Promise(r=>setTimeout(r,20));}
   assert.equal(synced.phase,'complete',JSON.stringify(synced));assert.ok(synced.total>0);assert.equal(synced.done,synced.total);assert.match(synced.indexUrl,/docs.google.com\/spreadsheets/);
-  const dashboard=await(await fetch(s.baseUrl+'/app/dashboard',{headers:{Cookie:await login(s.baseUrl)}})).text();assert.match(dashboard,/האחסון המרכזי ב־Google Drive/);assert.match(dashboard,/owner@example.com/);
+  const dashboard=await(await fetch(s.baseUrl+'/app/dashboard',{headers:{Cookie:await login(s.baseUrl)}})).text();assert.match(dashboard,/aria-label="סנכרון Drive"/);assert.doesNotMatch(dashboard,/האחסון המרכזי ב־Google Drive/);
   const unauth=await fetch(s.baseUrl+'/api/central-drive');assert.equal(unauth.status,401);
   const cross=await fetch(s.baseUrl+'/api/central-drive',{method:'POST',headers:{Cookie:cookie,Origin:'https://evil.test','Content-Type':'application/json'},body:JSON.stringify({action:'pause'})});assert.equal(cross.status,403);
   const pause=await fetch(s.baseUrl+'/api/central-drive',{method:'POST',headers:{Cookie:cookie,Origin:s.baseUrl,'Content-Type':'application/json'},body:JSON.stringify({action:'pause'})});assert.equal(pause.status,200);assert.equal((await pause.json()).enabled,false);

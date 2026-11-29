@@ -217,13 +217,30 @@ test('workspace: verified retirement opens the native library and the legacy end
  const db=new DatabaseSync(qa.dbPath);seedRetired(db);db.close();
  const page=await qa.page('tutor');await page.goto('/app/library');
  await expect(page.getByRole('heading',{name:'מרחב ההוראה',exact:true})).toBeVisible();
- await expect(page.locator('.material-card')).toHaveCount(4);await expect(page.locator('#library-catalog')).toHaveCount(0);
+ await expect(page.locator('#library-catalog')).toHaveCount(0);
  await expect(page.getByRole('link',{name:'פתיחת המרחב ב־Drive'})).toHaveAttribute('href',`https://drive.google.com/drive/folders/${nativeReceipt.workspaceId}`);
- await page.locator('details.archive summary').focus();await page.keyboard.press('Enter');await expect(page.getByRole('link',{name:'פתיחת רישום הארכיון'})).toBeVisible();
+ const folders=[
+  ['מצגות',nativeReceipt.presentationsId],['תרגול לבית',nativeReceipt.homeworkId],
+  ['משחקים ופעילויות',nativeReceipt.gamesId],['הערות למורה',nativeReceipt.notesId],
+  ['תיקי התלמידים',nativeReceipt.studentsId],['תבניות',nativeReceipt.templatesId]
+ ];
+ const destinations=[
+  ...folders.map(([name,id])=>[name,`https://drive.google.com/drive/folders/${id}`]),
+  ['רישום והתקדמות',`https://docs.google.com/spreadsheets/d/${nativeReceipt.indexId}/edit`],
+  ['מדריך למרחב',`https://docs.google.com/document/d/${nativeReceipt.guideId}/edit`]
+ ];
+ for(const [name,href] of destinations){
+  const link=page.getByRole('link',{name,exact:true});
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href',href);
+  await expect(link).toHaveAttribute('target','_blank');
+ }
+ await expect(page.locator(`a[href*="${nativeReceipt.archiveIndexId}"], a[href*="${nativeReceipt.archiveFolderId}"]`)).toHaveCount(0);
+ await expect(page.getByText('מצגות, תרגול ותיקי תלמידים — במקום אחד ב־Google Drive.',{exact:true})).toHaveCount(0);
  for(const path of ['/api/library/prepare','/api/library/import'])expect((await qa.request(path,{method:'POST',json:{template:'math-8',skill:'synthetic'}})).status).toBe(404);
  expect((await qa.request('/api/central-drive-sync',{method:'POST'})).status).toBe(401);
  expect((await qa.request('/api/library/due')).status).toBe(404);expect(qa.row('SELECT count(*) n FROM homework').n).toBe(homework);
- await page.locator('details.archive summary').evaluate(el=>el.blur());await page.evaluate(()=>scrollTo(0,0));await qa.evidence(page,'native-workspace');
+ await qa.evidence(page,'native-workspace');
 });
 
 test('invitations: WhatsApp link previews safely and redeems only once', async ({ qa }) => {

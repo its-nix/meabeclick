@@ -373,15 +373,19 @@ export function roster(): RosterRow[] {
 const DEFAULT_TEACHER_ID = `(SELECT id FROM teachers WHERE active = 1 ORDER BY id LIMIT 1)`;
 
 const OVERLAP_SOURCE = `
-  SELECT start, "end" AS finish, status, ${DEFAULT_TEACHER_ID} AS teacher_id FROM bookings
+  SELECT start, "end" AS finish, status, ${DEFAULT_TEACHER_ID} AS teacher_id, NULL AS booking_id FROM bookings
   UNION ALL
-  SELECT start, "end" AS finish, status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}) FROM bookings_v2
+  SELECT start, "end" AS finish, status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}), id FROM bookings_v2
   UNION ALL
   -- A booking waiting for its family's confirmation holds the hour until it
   -- expires (migration 021); read as 'confirmed' so both consumers see it.
-  SELECT start, "end" AS finish, 'confirmed' AS status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}) FROM pending_bookings
+  SELECT start, "end" AS finish, 'confirmed' AS status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings
    WHERE status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 `;
+
+// Older callers stored ISO offsets as supplied. Compare instants, including
+// when one side is a canonical UTC timestamp from the scheduling module.
+const OVERLAPS = `julianday(finish) > julianday(?) AND julianday(start) < julianday(?)`;
 
 /** Whether any confirmed booking overlaps [start, end).
  *
@@ -391,7 +395,7 @@ const OVERLAP_SOURCE = `
 export function slotTaken(start: string, end: string): boolean {
   return !!handle().prepare(`
     SELECT 1 FROM (${OVERLAP_SOURCE})
-    WHERE status = 'confirmed' AND finish > ? AND start < ?
+    WHERE status = 'confirmed' AND ${OVERLAPS}
     LIMIT 1
   `).get(start, end);
 }
@@ -402,9 +406,19 @@ export function slotTaken(start: string, end: string): boolean {
 export function slotTakenFor(teacherId: number, start: string, end: string): boolean {
   return !!handle().prepare(`
     SELECT 1 FROM (${OVERLAP_SOURCE})
-    WHERE status = 'confirmed' AND teacher_id = ? AND finish > ? AND start < ?
+    WHERE status = 'confirmed' AND teacher_id = ? AND ${OVERLAPS}
     LIMIT 1
   `).get(teacherId, start, end);
+}
+
+/** Confirmed lessons belong to the learner regardless of their tutor. */
+export function learnerSlotTaken(studentId: number, start: string, end: string, exceptBookingId?: number): boolean {
+  return !!handle().prepare(`
+    SELECT 1 FROM bookings_v2
+    WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
+      AND julianday("end") > julianday(?) AND julianday(start) < julianday(?)
+    LIMIT 1
+  `).get(studentId, exceptBookingId ?? null, start, end);
 }
 
 /**
@@ -440,6 +454,7 @@ export function reserveBooking(b: {
   // check and the one guarding this insert can never drift apart.
   const teacherId = b.teacherId ?? defaultTeacher()?.id ?? null;
   if (teacherId == null ? slotTaken(b.start, b.end) : slotTakenFor(teacherId, b.start, b.end)) return null;
+  if (learnerSlotTaken(b.studentId, b.start, b.end)) return null;
 
   const info = handle().prepare(`
     INSERT INTO bookings_v2 (student_id, enrollment_id, start, "end", duration, at, status, source_utm, heard_from, heard_from_detail, mode, teacher_id)
@@ -465,18 +480,19 @@ export function cancelBooking(id: number): void {
 export function readBookings(fromIso: string, toIso: string): { start: string; end: string }[] {
   return handle().prepare(`
     SELECT start, finish AS end FROM (${OVERLAP_SOURCE})
-    WHERE status = 'confirmed' AND finish > ? AND start < ?
+    WHERE status = 'confirmed' AND ${OVERLAPS}
     ORDER BY start
   `).all(fromIso, toIso) as { start: string; end: string }[];
 }
 
 /** readBookings, for one tutor: what blocks THEIR hours. */
-export function readBookingsFor(teacherId: number, fromIso: string, toIso: string): { start: string; end: string }[] {
+export function readBookingsFor(teacherId: number, fromIso: string, toIso: string, exceptBookingId?: number): { start: string; end: string }[] {
   return handle().prepare(`
     SELECT start, finish AS end FROM (${OVERLAP_SOURCE})
-    WHERE status = 'confirmed' AND teacher_id = ? AND finish > ? AND start < ?
+    WHERE status = 'confirmed' AND teacher_id = ? AND ${OVERLAPS}
+      AND (booking_id IS NULL OR booking_id IS NOT ?)
     ORDER BY start
-  `).all(teacherId, fromIso, toIso) as { start: string; end: string }[];
+  `).all(teacherId, fromIso, toIso, exceptBookingId ?? null) as { start: string; end: string }[];
 }
 
 /** The next confirmed booking for one student, used by tutor and family

@@ -58,12 +58,13 @@ export interface Assignment {
  *  enrolment and reserveBooking. */
 export function assignTutor(
   c: Candidates, start: string, end: string, calendar: Map<number, BusyInterval[]>,
+  exceptBookingId?: number,
 ): Assignment {
   const { from, to } = around(start, end);
   const day = (t: TeacherRow): TutorDay => ({
     hours: teachingHours(t),
     calendar: calendar.get(t.id) ?? [],
-    bookings: readBookingsFor(t.id, from, to),
+    bookings: readBookingsFor(t.id, from, to, exceptBookingId),
   });
   const tutor = pickTutor(c.tutors, start, end, day);
   if (tutor || !c.returning) return { tutor, tutorBusy: false };

@@ -24,6 +24,8 @@ export interface Candidates {
   returning: boolean;
   /** The family's tutor (lowest id), taken BEFORE the narrowing — what TUTOR_BUSY names. */
   familyTutorId: number | null;
+  /** Rule 1 matched this learner's own tutor for the subject. */
+  studentTutorId?: number;
 }
 
 const activeTutors = (ids: number[]): TeacherRow[] =>
@@ -51,16 +53,19 @@ function from(family: TeacherRow[]): Candidates {
 /** For a booking of student `name` in `subject`, by the account this email belongs to. */
 export function bookingCandidates(b: { email?: unknown; name?: unknown; subject?: unknown }): Candidates {
   const account = findAccountByEmail(b.email);
-  if (!account) return from([]);
-  const student = findStudentInAccountByName(account.id, b.name);
-  if (student) {
+  const student = account && findStudentInAccountByName(account.id, b.name);
+  return bookingCandidatesFor(student?.id ?? null, account?.id ?? null, String(b.subject ?? '').trim());
+}
+
+export function bookingCandidatesFor(studentId: number | null, accountId: number | null, subject: string): Candidates {
+  if (studentId !== null) {
     const own = handle().prepare(
       `SELECT teacher_id AS id FROM enrollments WHERE student_id = ? AND subject = ? AND teacher_id IS NOT NULL`,
-    ).get(student.id, String(b.subject ?? '').trim()) as { id: number } | undefined;
+    ).get(studentId, subject) as { id: number } | undefined;
     const tutor = own ? activeTutors([own.id]) : [];
-    if (tutor.length) return from(tutor); // rule 1
+    if (tutor.length) return { ...from(tutor), studentTutorId: tutor[0].id }; // rule 1
   }
-  return from(familyTutors(account.id)); // rule 2, else rule 3
+  return from(accountId === null ? [] : familyTutors(accountId)); // rule 2, else rule 3
 }
 
 /** Whose hours the booking page is shown: the one tutor a TUTOR_BUSY reload

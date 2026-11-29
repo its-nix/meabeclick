@@ -55,7 +55,7 @@ test('the payer of record reads a confirmation for a paid charge; an unpaid one 
     assert.match(html, /כפול/, 'the lesson kind');
     assert.match(html, /90 דקות/, 'the lesson duration');
     assert.match(html, /אינו חשבונית מס/, 'says plainly it is not a tax invoice');
-    assert.match(html, /לפי בקשה/, 'a tax receipt is issued on request');
+    assert.match(html, /אסמכתא על התשלום לפי דין תינתן לבקשתכם/, 'points to the terms-page commitment, not a tax-invoice promise');
   } finally { await stop(); }
 });
 

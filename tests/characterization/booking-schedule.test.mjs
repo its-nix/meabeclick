@@ -19,6 +19,7 @@ after(() => {
 });
 beforeEach(() => db.exec(`
   DELETE FROM native_lesson_jobs;
+  DELETE FROM payment_events;
   DELETE FROM payments;
   DELETE FROM pending_bookings;
   DELETE FROM bookings_v2;
@@ -131,7 +132,7 @@ test('cancel hides another account’s booking', async () => {
   assert.equal(db.prepare('SELECT status FROM bookings_v2 WHERE id = ?').get(bookingId).status, 'confirmed');
 });
 
-test('cancel voids owed charges, reports paid charges, and cancels prep', async () => {
+test('cancel voids unclaimed owed charges with an audit row, keeps paid and claimed charges for review, and cancels prep', async () => {
   const { cancelBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { enqueueNativeLesson, getNativeLessonJob } = await import('../../src/lib/server/native-learning/jobs.ts');
   const { account, student, actor } = family('payer');
@@ -139,11 +140,15 @@ test('cancel voids owed charges, reports paid charges, and cancels prep', async 
   const paidBookingId = reserveBooking({
     studentId: student.id, start: hour.end, end: '2099-03-22T09:30:00.000Z',
   });
+  const claimedBookingId = reserveBooking({
+    studentId: student.id, start: '2099-03-22T09:30:00.000Z', end: '2099-03-22T11:00:00.000Z',
+  });
   const charge = db.prepare(`INSERT INTO payments
     (account_id, student_id, booking_id, date, kind, amount_agorot, status, claimed_at)
     VALUES (?, ?, ?, '2099-03-22', 'single', 12000, ?, ?)`);
-  const owedId = Number(charge.run(account.id, student.id, bookingId, 'owed', hour.start).lastInsertRowid);
+  const owedId = Number(charge.run(account.id, student.id, bookingId, 'owed', null).lastInsertRowid);
   const paidId = Number(charge.run(account.id, student.id, paidBookingId, 'paid', null).lastInsertRowid);
+  const claimedId = Number(charge.run(account.id, student.id, claimedBookingId, 'owed', hour.start).lastInsertRowid);
   const otherId = Number(charge.run(account.id, student.id, null, 'owed', null).lastInsertRowid);
   enqueueNativeLesson({ bookingId, studentId: student.id });
 
@@ -151,10 +156,14 @@ test('cancel voids owed charges, reports paid charges, and cancels prep', async 
   assert.deepEqual(cancelBooking(request), { ok: true, voidedChargeIds: [owedId], paidChargeIdsNeedingReview: [] });
   assert.deepEqual(cancelBooking({ ...request, bookingId: paidBookingId }),
     { ok: true, voidedChargeIds: [], paidChargeIdsNeedingReview: [paidId] });
+  assert.deepEqual(cancelBooking({ ...request, bookingId: claimedBookingId }),
+    { ok: true, voidedChargeIds: [], paidChargeIdsNeedingReview: [claimedId] });
   const charges = db.prepare('SELECT id, status, claimed_at FROM payments ORDER BY id').all();
   assert.deepEqual(charges.map(row => [row.id, row.status, row.claimed_at]), [
-    [owedId, 'void', null], [paidId, 'paid', null], [otherId, 'owed', null],
+    [owedId, 'void', null], [paidId, 'paid', null], [claimedId, 'owed', hour.start], [otherId, 'owed', null],
   ]);
+  const events = db.prepare('SELECT payment_id, from_status, to_status, source FROM payment_events ORDER BY id').all();
+  assert.deepEqual(events.map(e => [e.payment_id, e.from_status, e.to_status, e.source]), [[owedId, 'owed', 'void', 'family']]);
   assert.equal(getNativeLessonJob(bookingId).state, 'cancelled');
   assert.deepEqual(cancelBooking(request), { ok: false, reason: 'already-cancelled' });
 });

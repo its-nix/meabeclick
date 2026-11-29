@@ -185,12 +185,21 @@ export function cancelBooking(input: BookingAction): CancelOutcome {
 
     markCancelled(input.bookingId);
     const db = handle();
+    // Only unpaid, unclaimed charges are voided. A family's pending "I paid"
+    // claim may mean money was sent, so it stays for the tutor to review.
     const voided = db.prepare(`
-      UPDATE payments SET status = 'void', claimed_at = NULL, claim_note = NULL
-      WHERE booking_id = ? AND status = 'owed' RETURNING id
+      UPDATE payments SET status = 'void'
+      WHERE booking_id = ? AND status = 'owed' AND claimed_at IS NULL RETURNING id
     `).all(input.bookingId) as { id: number }[];
+    const audit = db.prepare(`
+      INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
+      VALUES (?, 'owed', 'void', 'family', ?)
+    `);
+    const at = now.toISOString();
+    for (const row of voided) audit.run(row.id, at);
     const paid = db.prepare(`
-      SELECT id FROM payments WHERE booking_id = ? AND status = 'paid' ORDER BY id
+      SELECT id FROM payments WHERE booking_id = ?
+        AND (status = 'paid' OR (status = 'owed' AND claimed_at IS NOT NULL)) ORDER BY id
     `).all(input.bookingId) as { id: number }[];
     return {
       ok: true,
@@ -256,7 +265,7 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
       SET snapshot = CASE state WHEN 'queued' THEN json_set(snapshot, '$.start', ?, '$.teacherId', ?)
                                 ELSE json_set(snapshot, '$.start', ?) END,
           updated_at = ?
-      WHERE booking_id = ? AND state IN ('queued', 'review')
+      WHERE booking_id = ? AND state != 'cancelled'
     `).run(start, tutor.id, start, new Date().toISOString(), bookingId);
     return { ok: true, bookingId, start, teacherId: tutor.id };
   });

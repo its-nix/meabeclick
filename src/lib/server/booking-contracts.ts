@@ -74,6 +74,7 @@ export interface AssignmentPreview {
  * automatically.
  */
 export type CancelOutcome =
+  /** paidChargeIdsNeedingReview: paid charges, and unpaid ones the family claimed to have paid. */
   | { ok: true; voidedChargeIds: number[]; paidChargeIdsNeedingReview: number[] }
   | { ok: false; reason: 'not-found' | 'not-allowed' | 'already-cancelled' | 'started' };
 

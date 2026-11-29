@@ -421,3 +421,39 @@ test('BookingIntake.svelte emits RTL fieldset and named inputs understood by par
   assert.match(src, /<option value="">/, 'bagrut units must keep unknown empty option');
 });
 
+
+test('snapshotIntakeForBooking refuses a booking that belongs to another student', () => {
+  const owner = makeStudent('intake-owner', 'נועה');
+  const other = makeStudent('intake-other', 'גיל');
+  I.saveLearnerIntake(other.id, { schoolTopics: 'לא שלה' });
+  const b = makeBooking(owner.id, '2027-01-05T14:00:00.000Z', '2027-01-05T15:30:00.000Z');
+  assert.throws(() => I.snapshotIntakeForBooking(b.id, other.id), /does not belong/);
+  assert.equal(I.getBookingIntakeSnapshot(b.id), null, 'nothing is frozen on a mismatch');
+});
+
+test('a family can clear a past exam and saved links explicitly; an unchanged past date is not an error', () => {
+  const s = makeStudent('intake-clear', 'טל');
+  I.saveLearnerIntake(s.id, {
+    upcomingExamDate: '2027-01-10', upcomingExamNote: 'מחצית',
+    materialLinks: ['https://drive.google.com/file/d/x/view'], goals: 'להצליח',
+  });
+  const existing = I.getLearnerIntake(s.id);
+
+  // Resubmitting the saved (now past) date unchanged is accepted and changes nothing.
+  const unchanged = I.parseIntakeForm({ intake_upcoming_exam_date: '2027-01-10' }, { today: '2027-02-01', existing });
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.value.upcomingExamDate, undefined);
+
+  // A newly entered past date is still rejected.
+  const fresh = I.parseIntakeForm({ intake_upcoming_exam_date: '2027-01-11' }, { today: '2027-02-01', existing });
+  assert.equal(fresh.ok, false);
+
+  const parsed = I.parseIntakeForm({ intake_clear: ['exam', 'materialLinks', 'bogus'] }, { today: '2027-02-01', existing });
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.clear, ['exam', 'materialLinks']);
+  const saved = I.saveLearnerIntake(s.id, parsed.value, parsed.clear);
+  assert.equal(saved.upcomingExamDate, null);
+  assert.equal(saved.upcomingExamNote, null);
+  assert.deepEqual(saved.materialLinks, []);
+  assert.equal(saved.goals, 'להצליח', 'fields not cleared are kept');
+});

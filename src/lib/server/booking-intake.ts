@@ -34,8 +34,11 @@ export type IntakeField =
 
 export type IntakeErrors = Partial<Record<IntakeField | '_form', string>>;
 
+/** Saved fields a family explicitly asked to remove (empty inputs never clear). */
+export type IntakeClear = 'exam' | 'materialLinks';
+
 export type ParseIntakeResult =
-  | { ok: true; value: Partial<LearnerIntake> }
+  | { ok: true; value: Partial<LearnerIntake>; clear: IntakeClear[] }
   | { ok: false; errors: IntakeErrors };
 
 export interface ParseIntakeOptions {
@@ -43,6 +46,8 @@ export interface ParseIntakeOptions {
   today?: string;
   /** Known or form-selected grade when not carried inside the intake payload itself. */
   grade?: string | null;
+  /** The saved intake: an unchanged, already-saved exam date is not re-validated as "in the past". */
+  existing?: LearnerIntake | null;
 }
 
 export interface BookingIntakeSnapshot {
@@ -265,7 +270,9 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
       const trimmedDate = rawExamDate.trim();
       if (trimmedDate) {
         const today = options?.today ?? todayIsrael();
-        if (!isValidIsoDate(trimmedDate)) {
+        if (trimmedDate === options?.existing?.upcomingExamDate) {
+          // Unchanged saved value: nothing to update, and not an error.
+        } else if (!isValidIsoDate(trimmedDate)) {
           errors.upcomingExamDate = 'הזינו תאריך תקין בפורמט YYYY-MM-DD';
         } else if (trimmedDate < today) {
           errors.upcomingExamDate = 'תאריך המבחן לא יכול להיות בעבר';
@@ -315,10 +322,17 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
     }
   }
 
+  const rawClear = readRawField(source, ['intake_clear', 'clear']);
+  const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
+    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks');
+  const clear = [...new Set(clearList)];
+  if (clear.includes('exam')) { delete value.upcomingExamDate; delete value.upcomingExamNote; delete errors.upcomingExamDate; }
+  if (clear.includes('materialLinks')) { delete value.materialLinks; delete errors.materialLinks; }
+
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
   }
-  return { ok: true, value };
+  return { ok: true, value, clear };
 }
 
 function emptyIntake(studentId: number): LearnerIntake {
@@ -419,7 +433,9 @@ export function getLearnerIntake(studentId: number): LearnerIntake | null {
   return row ? rowToIntake(row) : null;
 }
 
-export function saveLearnerIntake(studentId: number, update: Partial<LearnerIntake>): LearnerIntake {
+export function saveLearnerIntake(
+  studentId: number, update: Partial<LearnerIntake>, clear: IntakeClear[] = [],
+): LearnerIntake {
   return inTransaction(() => {
     const existing = getLearnerIntake(studentId);
     const merged = mergeIntake(existing, {
@@ -427,6 +443,8 @@ export function saveLearnerIntake(studentId: number, update: Partial<LearnerInta
       studentId,
       updatedAt: new Date().toISOString(),
     });
+    if (clear.includes('exam')) { merged.upcomingExamDate = null; merged.upcomingExamNote = null; }
+    if (clear.includes('materialLinks')) merged.materialLinks = [];
     handle().prepare(`
       INSERT INTO learner_intake (
         student_id, grade, bagrut_units, school_topics, difficulties,
@@ -478,6 +496,11 @@ export function getBookingIntakeSnapshot(bookingId: number): BookingIntakeSnapsh
  */
 export function snapshotIntakeForBooking(bookingId: number, studentId: number): BookingIntakeSnapshot {
   return inTransaction(() => {
+    const owner = handle().prepare(`SELECT student_id FROM bookings_v2 WHERE id = ?`)
+      .get(bookingId) as { student_id: number } | undefined;
+    if (!owner || owner.student_id !== studentId) {
+      throw new Error('snapshotIntakeForBooking: booking does not belong to this student');
+    }
     const intake = getLearnerIntake(studentId) ?? emptyIntake(studentId);
     const createdAt = new Date().toISOString();
     handle().prepare(`

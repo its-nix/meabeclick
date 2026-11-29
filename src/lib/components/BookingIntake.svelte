@@ -75,7 +75,8 @@
       (hasTopics && errors.schoolTopics) ||
       (hasDifficulties && errors.difficulties) ||
       (hasGoals && errors.goals) ||
-      (hasAnyKnown && (errors.upcomingExamDate || errors.upcomingExamNote || errors.materialLinks)),
+      (hasExam && (errors.upcomingExamDate || errors.upcomingExamNote)) ||
+      (hasLinks && errors.materialLinks),
     ),
   );
 
@@ -182,7 +183,7 @@
     {/if}
   {/if}
 
-  {#if !hasAnyKnown || expandedKnown}
+  {#if !hasExam || expandedKnown}
     <label for="{idPrefix}-exam-date">תאריך מבחן קרוב <span class="optional">(לא חובה)</span></label>
     <input
       id="{idPrefix}-exam-date"
@@ -211,6 +212,12 @@
     {#if errors.upcomingExamNote}
       <p class="field-error" id="{idPrefix}-err-exam-note">{errors.upcomingExamNote}</p>
     {/if}
+    {#if hasExam}
+      <label class="clear-option"><input type="checkbox" name="intake_clear" value="exam" /> המבחן כבר עבר — למחוק את פרטי המבחן</label>
+    {/if}
+  {/if}
+
+  {#if !hasLinks || expandedKnown}
 
     <label for="{idPrefix}-material-links">קישורים לחומרים מ-Google Drive <span class="optional">(לא חובה)</span></label>
     <textarea
@@ -228,6 +235,9 @@
       <p class="field-hint" id="{idPrefix}-hint-links">
         אפשר לצרף עד 5 קישורים מ-Google Drive או Google Docs (קישור אחד בשורה).
       </p>
+    {/if}
+    {#if hasLinks}
+      <label class="clear-option"><input type="checkbox" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים</label>
     {/if}
   {/if}
 </fieldset>
@@ -254,6 +264,12 @@
     font-weight: 600;
     margin-bottom: 0.3rem;
     margin-top: 1rem;
+  }
+
+  .intake-fieldset .clear-option {
+    font-weight: 400;
+    font-size: 0.84rem;
+    margin-top: 0.5rem;
   }
 
   .optional {

@@ -360,8 +360,9 @@ function dependsOn(from: number, to: number): boolean {
  *   - Idempotent: a repeat call reuses the node and the edge, writes nothing.
  *   - Existing nodes, edges and events are never modified. The change is
  *     recorded as an append-only 'created' event on the foundation node.
- *   - All-or-nothing: every ref is checked before the first write, and the
- *     writes share one transaction.
+ *   - All-or-nothing: every ref is checked before the first write, every
+ *     edge (target → foundation and the copied earlier-grade ordering) is
+ *     cycle-checked as it is added, and the writes share one transaction.
  *
  * `opts.templates` overrides the on-disk catalog (tests). `actor` labels who
  * did it in the event note; events have no per-user column today.
@@ -426,7 +427,14 @@ export function attachFoundationSkills(
         insertNode.run(planId, ref, branchId, 'skill', skill.title, nextPosition(planId, branchId));
         nodeId = lastRowId();
       }
-      const linked = Number(insertEdge.run(targetNodeId, nodeId).changes) > 0;
+      // Checked against the live graph, including what this call already wrote.
+      const link = (from: number, to: number): number => {
+        if (from === to || dependsOn(to, from)) {
+          throw new Error(`attaching ${ref} to node ${targetNodeId} would make a prerequisite cycle`);
+        }
+        return Number(insertEdge.run(from, to).changes);
+      };
+      const linked = link(targetNodeId, nodeId) > 0;
 
       if (created) {
         // Keep the earlier grade's own ordering: if its prerequisites are
@@ -440,7 +448,7 @@ export function attachFoundationSkills(
           if (from === undefined) continue;
           for (const req of s.requires ?? []) {
             const to = byKey.get(`${template.id}:${req}`);
-            if (to !== undefined && (from === nodeId || to === nodeId)) insertEdge.run(from, to);
+            if (to !== undefined && (from === nodeId || to === nodeId)) link(from, to);
           }
         }
       }

@@ -121,6 +121,38 @@ test('a hidden skill is not counted against the child', () => {
   assert.equal(p.done, 1);
 });
 
+const earlier = {
+  id: 'earlier', version: 1, subject: 'מתמטיקה', track: 'ט', reviewed: null,
+  topics: [{ key: 'e', title: 'יסודות', branches: [{ key: 'e.b', title: 'ענף', skills: [
+    { key: 'x', title: 'פירוק לגורמים' }, { key: 'y', title: 'פתיחת סוגריים' },
+  ] }] }],
+};
+
+test('attached foundation skills do not move the headline percentage', () => {
+  const s = freshStudent();
+  const { planId, skills } = withPlan(s);
+  P.addStatusEvent(planId, skills[0].id, 'with_help');
+  assert.deepEqual(pick(progressFor(s.code)), { kind: 'skills', done: 1, total: 4, percent: 25 });
+
+  // Remediation is added with no loss of learning: the figure must not fall.
+  const [f] = P.attachFoundationSkills(planId, skills[1].id, ['earlier:x', 'earlier:y'], 'teacher', { templates: [earlier] });
+  assert.deepEqual(pick(progressFor(s.code)), { kind: 'skills', done: 1, total: 4, percent: 25 });
+
+  // Nor does mastering one inflate it — the headline is the plan's own curriculum.
+  P.addStatusEvent(planId, f.nodeId, 'independent');
+  assert.deepEqual(pick(progressFor(s.code)), { kind: 'skills', done: 1, total: 4, percent: 25 });
+  assert.equal(progressFor(s.code).seen.understood.length, 2, 'the plan tree and skill details still know about it');
+});
+
+test('only a foundation skill being done is not curriculum progress', () => {
+  const s = freshStudent();
+  const { planId, skills } = withPlan(s);
+  L.addHomework({ studentId: s.id, task: 'תרגיל' });
+  const [f] = P.attachFoundationSkills(planId, skills[0].id, ['earlier:x'], 'teacher', { templates: [earlier] });
+  P.addStatusEvent(planId, f.nodeId, 'independent');
+  assert.equal(progressFor(s.code).kind, 'homework');
+});
+
 test('the percentage is always derivable from the two counts', () => {
   // The whole objection to the old number was that it could not be checked.
   const s = freshStudent();

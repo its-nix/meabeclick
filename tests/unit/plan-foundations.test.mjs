@@ -98,10 +98,22 @@ test('validateTemplate keeps requires strictly intra-template and checks foundat
   assert.match(errors, /foundationRequires must be an array/);
 });
 
-test('every shipped template loads, and the shipped catalog validates', () => {
-  const templates = T.loadTemplates();
-  assert.ok(templates.length >= 6);
-  assert.deepEqual(T.validateTemplateCatalog(templates), []);
+test('every shipped template loads, and the shipped catalog validates', async () => {
+  // loadTemplates() warns and drops bad references, so validating ITS output
+  // can pass after refs were silently removed. Validate the raw files.
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../../templates/plans/', import.meta.url);
+  const files = readdirSync(dir).filter(f => f.endsWith('.json')).sort();
+  const raw = files.map(f => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
+  assert.ok(raw.length >= 6);
+  for (const [i, t] of raw.entries()) assert.deepEqual(T.validateTemplate(t), [], files[i]);
+  assert.deepEqual(T.validateTemplateCatalog(raw), []);
+
+  const refsIn = (templates) => templates.flatMap(t => t.topics.flatMap(tp => tp.branches.flatMap(b => b.skills
+    .flatMap(s => (s.foundationRequires ?? []).map(r => `${t.id}/${s.key}→${r}`)))));
+  const loaded = T.loadTemplates();
+  assert.deepEqual(loaded.map(t => t.id), raw.map(t => t.id), 'no template was dropped');
+  assert.deepEqual(refsIn(loaded), refsIn(raw), 'no foundation reference was silently dropped');
 });
 
 // ── attaching foundations ─────────────────────────────────────────────────
@@ -249,6 +261,44 @@ test('refuses an attachment that would make a prerequisite cycle', () => {
     () => S.attachFoundationSkills(planId, nodeId(planId, 'g8:arith'), ['g9:alg.factor'], 'teacher', { templates: [...catalog, extra] }),
     /cycle/,
   );
+});
+
+test('a copied earlier-grade ordering edge that would close a cycle rolls everything back', () => {
+  const { planId } = freshPlan();
+  const [a] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.expand'], 'teacher', { templates: catalog });
+  const before = S.planData(planId);
+  // Attaching factor to expand adds expand → factor; factor's own grade-9
+  // ordering (factor requires expand) would add factor → expand.
+  assert.throws(
+    () => S.attachFoundationSkills(planId, a.nodeId, ['g9:alg.factor'], 'teacher', { templates: catalog }),
+    /cycle/,
+  );
+  assert.deepEqual(S.planData(planId), before, 'no partial writes: node, edges and events all rolled back');
+});
+
+test('a cycle on a later ref in the same call rolls back the earlier refs too', () => {
+  const { planId } = freshPlan();
+  const [a] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.expand'], 'teacher', { templates: catalog });
+  const before = S.planData(planId);
+  assert.throws(
+    () => S.attachFoundationSkills(planId, a.nodeId, ['g9:geo.similar', 'g9:alg.factor'], 'teacher', { templates: catalog }),
+    /cycle/,
+  );
+  assert.deepEqual(S.planData(planId), before);
+});
+
+test('an existing foundation is still offered to a second target that does not require it', () => {
+  const { planId } = freshPlan();
+  S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.factor'], 'teacher', { templates: catalog });
+  S.addStatusEvent(planId, nodeId(planId, 'calc.diff'), 'needs_review');
+  S.addStatusEvent(planId, nodeId(planId, 'calc.use'), 'needs_review');
+
+  assert.equal(find(planId, 'calc.diff').foundationSuggestions, undefined, 'calc.diff already requires it');
+  assert.deepEqual(find(planId, 'calc.use').foundationSuggestions.map(x => x.ref), ['g9:geo.similar', 'g9:alg.factor']);
+
+  const [b] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.use'), ['g9:alg.factor'], 'teacher', { templates: catalog });
+  assert.deepEqual({ created: b.created, linked: b.linked }, { created: false, linked: true });
+  assert.deepEqual(find(planId, 'calc.use').foundationSuggestions.map(x => x.ref), ['g9:geo.similar']);
 });
 
 test('covered, game evidence and suggestions never move a foundation to independent', () => {

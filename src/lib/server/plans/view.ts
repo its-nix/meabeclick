@@ -213,7 +213,7 @@ export function buildTree(
     requiredBy.set(skill_id, [...(requiredBy.get(skill_id) ?? []), requires_id]);
   }
 
-  const nodeKeys = new Set(nodes.map(n => n.key));
+  const idByKey = new Map(nodes.map(n => [n.key, n.id]));
   const templateSkills = new Map<string, { skill: PlanTemplate['topics'][number]['branches'][number]['skills'][number]; template: PlanTemplate }>();
   for (const template of foundations?.templates ?? []) {
     for (const topic of template.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
@@ -227,7 +227,11 @@ export function buildTree(
     const out: FoundationSuggestion[] = [];
     for (const wanted of templateSkills.get(ref)?.skill.foundationRequires ?? []) {
       const found = templateSkills.get(wanted);
-      if (!found || nodeKeys.has(wanted)) continue;
+      if (!found) continue;
+      // Already in the plan is not enough: offer it again unless THIS skill
+      // already requires it, so one foundation can serve a second target.
+      const existing = idByKey.get(wanted);
+      if (existing !== undefined && (requiredBy.get(node.id) ?? []).includes(existing)) continue;
       out.push({
         ref: wanted, title: found.skill.title, templateId: found.template.id,
         grade: found.template.grades?.join(' / ') ?? null,

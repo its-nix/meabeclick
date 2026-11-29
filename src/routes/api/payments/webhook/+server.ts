@@ -13,6 +13,8 @@ import { handlePaymentWebhook } from '$server/payments/webhook.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request }) => {
-  const { status } = handlePaymentWebhook(await request.text(), request.headers, getPaymentProvider());
+  const provider = getPaymentProvider();
+  if (!provider) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const { status } = handlePaymentWebhook(await request.text(), request.headers, provider);
   return new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 };

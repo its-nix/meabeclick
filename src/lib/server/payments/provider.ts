@@ -10,7 +10,8 @@
  */
 
 /** A settlement the provider has authenticated, in our terms. */
-export type VerifiedPaymentEvent = {
+export type VerifiedSettlement = {
+  kind: 'settled';
   /** Our `payments.id`, recovered from the provider's order/metadata. */
   chargeId: number;
   /** The provider's unique transaction id (becomes `payments.paid_reference`). */
@@ -19,22 +20,25 @@ export type VerifiedPaymentEvent = {
   amountAgorot: number;
 };
 
+/** An authenticated event that is not a settlement (refund, dispute, failed
+ *  attempt, ...). It is acknowledged and never reaches confirmPayment. */
+export type VerifiedPaymentEvent = VerifiedSettlement | { kind: 'ignored' };
+
 export interface PaymentProvider {
   /**
    * Verify the provider's signature over the RAW body (with its timestamp
    * tolerance) before trusting any field. Return null for an unsigned,
-   * stale, forged or irrelevant request. Must not throw on garbage input.
+   * stale or forged request; return { kind: 'ignored' } for an authentic
+   * event that is not a successful payment. Must not throw on garbage input.
    */
   verifyWebhook(rawBody: string, headers: Headers): VerifiedPaymentEvent | null;
-  /** Optional hosted-checkout URL for a charge. */
-  createCheckout?(charge: { chargeId: number; amountAgorot: number }): Promise<string>;
 }
 
 /**
- * The enabled provider, or null (disabled). Enabling needs an explicit
- * PAYMENTS_PROVIDER naming an adapter plus its secret. No adapter exists yet,
- * so this always returns null.
+ * The enabled provider, or null (disabled). No adapter exists yet, so this
+ * always returns null. The adapter that lands here must be enabled only by an
+ * explicit PAYMENTS_PROVIDER setting plus its secret.
  */
-export function getPaymentProvider(_env: Record<string, string | undefined> = process.env): PaymentProvider | null {
+export function getPaymentProvider(): PaymentProvider | null {
   return null;
 }

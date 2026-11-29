@@ -19,6 +19,7 @@ export function handlePaymentWebhook(rawBody: string, headers: Headers, provider
     event = null;
   }
   if (!event) return { status: 401 };
+  if (event.kind !== 'settled') return { status: 200 };
 
   const { chargeId, processorReference, amountAgorot } = event;
   if (!Number.isInteger(chargeId) || !Number.isInteger(amountAgorot) || typeof processorReference !== 'string' || !processorReference.trim()) {
@@ -35,7 +36,6 @@ export function handlePaymentWebhook(rawBody: string, headers: Headers, provider
     const message = err instanceof Error ? err.message : '';
     if (/unknown charge/.test(message)) return { status: 422 };
     if (/void|does not match|different reference|already used/.test(message)) return { status: 409 };
-    if (err instanceof TypeError) return { status: 400 };
     console.error('payment webhook: unexpected failure', err);
     return { status: 500 };
   }

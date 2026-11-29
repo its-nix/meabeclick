@@ -19,7 +19,8 @@ const fake = {
   verifyWebhook(rawBody, headers) {
     if (headers.get('x-sig') !== 'good') return null;
     const b = JSON.parse(rawBody);
-    return { chargeId: b.chargeId, processorReference: b.ref, amountAgorot: b.amount };
+    if (b.type === 'refund') return { kind: 'ignored' };
+    return { kind: 'settled', chargeId: b.chargeId, processorReference: b.ref, amountAgorot: b.amount };
   },
 };
 const signed = new Headers({ 'x-sig': 'good' });
@@ -31,10 +32,31 @@ test('no provider configured: 404 and the charge is untouched', () => {
   assert.equal(P.paymentById(id).status, 'owed');
 });
 
-test('getPaymentProvider is disabled with no env, and with a flag but no adapter', () => {
-  assert.equal(V.getPaymentProvider({}), null);
-  assert.equal(V.getPaymentProvider({ PAYMENTS_PROVIDER: 'acme', PAYMENTS_WEBHOOK_SECRET: 's' }), null);
-  assert.equal(V.getPaymentProvider({ PAYMENTS_PROVIDER: 'acme' }), null);
+test('getPaymentProvider is disabled: no adapter exists', () => {
+  assert.equal(V.getPaymentProvider(), null);
+});
+
+test('an authentic non-settlement event is acknowledged and never pays', () => {
+  const id = charge();
+  assert.deepEqual(W.handlePaymentWebhook(JSON.stringify({ type: 'refund', chargeId: id, ref: 'r', amount: 12000 }), signed, fake), { status: 200 });
+  assert.equal(P.paymentById(id).status, 'owed');
+});
+
+test('a charge the tutor already confirmed by hand rejects a later processor reference (409)', async () => {
+  const { confirmPayment } = await import('../../src/lib/server/payments/confirmation.ts');
+  const id = charge();
+  confirmPayment({ chargeId: id, source: 'manual', amountAgorot: 12000 });
+  assert.deepEqual(W.handlePaymentWebhook(body(id, 'tx-late'), signed, fake), { status: 409 });
+  assert.equal(P.paymentById(id).paid_source, 'manual');
+});
+
+test('a verified event for an unknown charge is 422 for reconciliation', () => {
+  const broken = { verifyWebhook: () => ({ kind: 'settled', chargeId: 1e9, processorReference: 'x', amountAgorot: 1 }) };
+  const orig = console.error; console.error = () => {};
+  try {
+    // An unknown charge maps to 422; a thrown non-confirmPayment error maps to 500.
+    assert.deepEqual(W.handlePaymentWebhook('{}', signed, broken), { status: 422 });
+  } finally { console.error = orig; }
 });
 
 test('bad signature: 401 and the charge is not paid', () => {
@@ -75,9 +97,9 @@ test('unknown charge is 404-class (422), void charge and reference conflicts are
 
 test('malformed verified events (non-integer ids/amounts, empty reference) are 400 and change nothing', () => {
   const id = charge();
-  const bad = { verifyWebhook: () => ({ chargeId: id, processorReference: '', amountAgorot: 12000 }) };
+  const bad = { verifyWebhook: () => ({ kind: 'settled', chargeId: id, processorReference: '', amountAgorot: 12000 }) };
   assert.deepEqual(W.handlePaymentWebhook('{}', signed, bad), { status: 400 });
-  const frac = { verifyWebhook: () => ({ chargeId: id, processorReference: 'tx-9', amountAgorot: 120.5 }) };
+  const frac = { verifyWebhook: () => ({ kind: 'settled', chargeId: id, processorReference: 'tx-9', amountAgorot: 120.5 }) };
   assert.deepEqual(W.handlePaymentWebhook('{}', signed, frac), { status: 400 });
   assert.equal(P.paymentById(id).status, 'owed');
 });

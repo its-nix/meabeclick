@@ -10,7 +10,7 @@ after(async()=>{await server?.stop();});
 const get=(path,auth=true)=>fetch(server.baseUrl+path,{redirect:'manual',headers:auth?{Cookie:cookie}:{}});
 test('the native workspace is the only teaching page, with authenticated access',async()=>{
  const page=await get('/app/library');assert.equal(page.status,200);const html=await page.text();
- assert.ok(html.includes('data-native-workspace'));assert.ok(html.includes(receipt.workspaceId));assert.ok(html.includes(receipt.archiveIndexId));assert.ok(!html.includes('library-catalog'));
+ assert.ok(html.includes('data-native-workspace'));assert.ok(html.includes(receipt.workspaceId));assert.ok(!html.includes(`href="https://docs.google.com/spreadsheets/d/${receipt.archiveIndexId}/edit"`));assert.ok(!html.includes('library-catalog'));
  assert.equal((await get('/app/library',false)).status,302);
 });
 test('the removed catalog, review pages and preparation endpoints answer 404, and only the operator can request global retirement',async()=>{

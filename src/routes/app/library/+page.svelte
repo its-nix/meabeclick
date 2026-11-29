@@ -12,10 +12,10 @@
   <DriveWorkspace workspace={data.nativeWorkspace} centralDrive={data.centralDrive}/>
 {:else}
   <main class="workspace-page" id="workspace-content" tabindex="-1">
-    <TutorPageHeader title="מרחב ההוראה" description="מצגות, תרגול ותיקי תלמידים — במקום אחד ב־Google Drive.">
+    <TutorPageHeader title="מרחב ההוראה">
       {#snippet actions()}<a class="workspace-button workspace-button-primary" href="/app/library/connection">מרחב Google</a>{/snippet}
     </TutorPageHeader>
-    <p class="note" role="status">מרחב ההוראה עדיין לא הוקם. אחרי החיבור והעברת התוכן הקודם לארכיון ב־Google Drive, השיעורים החדשים יוכנו שם.</p>
+    <p class="note" role="status">מרחב ההוראה עדיין לא הוקם.</p>
   </main>
 {/if}
 

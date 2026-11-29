@@ -20,15 +20,16 @@ try{
   const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));
   await page.goto(server.baseUrl+'/app/library');
   await page.getByRole('heading',{name:'מרחב ההוראה',exact:true}).waitFor();
-  assert.equal(await page.locator('[data-native-workspace] .material-card').count(),4);
   assert.equal(await page.locator('#library-catalog').count(),0);
   assert.equal(await page.getByRole('link',{name:'פתיחת המרחב ב־Drive'}).getAttribute('href'),`https://drive.google.com/drive/folders/${receipt.workspaceId}`);
-  const summary=page.locator('details.archive summary');await summary.focus();await page.keyboard.press('Enter');
-  await page.getByRole('link',{name:'פתיחת רישום הארכיון'}).waitFor({state:'visible'});
-  assert.equal(await page.getByRole('link',{name:'פתיחת רישום הארכיון'}).getAttribute('target'),'_blank');
+  for(const name of ['מצגות','תרגול לבית','משחקים ופעילויות','הערות למורה']){
+   const link=page.getByRole('link',{name,exact:true});
+   const bounds=await link.boundingBox();
+   assert.ok(bounds && bounds.height <= 64,`${name} should fit in a compact link on ${viewport.width}px`);
+  }
+  assert.equal(await page.getByText('ארכיון החומרים הקודמים',{exact:false}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.dir),'rtl');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'native hub must fit narrow screens');
-  await summary.evaluate(el=>el.blur());await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:join(evidence,`native-${viewport.width}.png`),fullPage:true});
   await page.goto(server.baseUrl+'/app/dashboard');
   const toolbar=page.getByRole('region',{name:'סנכרון Drive'});

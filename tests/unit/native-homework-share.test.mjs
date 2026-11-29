@@ -259,3 +259,107 @@ test('an uncertain named grant is held for review, never claimed or deleted auto
  assert.ok(f.permissions.some(p=>p.emailAddress===writer));
  assert.ok(!f.writes.some(w=>w.method==='DELETE'));
 });
+
+/* ---- WP4: a delivered native Doc becomes one homework row (submit, grade, plan evidence) ---- */
+const {register}=await import('node:module');
+const {fileURLToPath,pathToFileURL}=await import('node:url');
+const {dirname}=await import('node:path');
+const SERVER_ROOT=pathToFileURL(join(dirname(fileURLToPath(import.meta.url)),'../../src/lib/server')+'/').href;
+register(`data:text/javascript,${encodeURIComponent(`
+ export async function resolve(specifier,context,nextResolve){
+  if(specifier.startsWith('$server/'))return nextResolve(new URL(specifier.slice(8),${JSON.stringify(SERVER_ROOT)}).href,context);
+  if(specifier.startsWith('$lib/'))return nextResolve(new URL('../'+specifier.slice(5),${JSON.stringify(SERVER_ROOT)}).href,context);
+  return nextResolve(specifier,context);
+ }`)}`,import.meta.url);
+const S=await import('../../src/lib/server/plans/store.ts');
+const L=await import('../../src/lib/server/lessons.ts');
+const EV=await import('../../src/lib/server/plans/evidence.ts');
+const {PATCH}=await import('../../src/routes/api/portal/[code]/homework/+server.ts');
+
+const planTemplate={id:'demo',version:1,subject:'מתמטיקה',track:'5 יח״ל',reviewed:null,topics:[{key:'calc',title:'חשבון',branches:[{key:'calc.r',title:'כללי גזירה',skills:[
+ {key:'calc.r.a',title:'חוקי חזקות',requires:[]},{key:'calc.r.b',title:'כלל המנה',requires:[]}]}]}]};
+/** A fixture whose lesson has a plan and an authored bundle: `homework` lists the objective of each homework task. */
+function plannedFixture(objectives,homework){
+ const f=fixture();
+ E.upsertEnrollment({studentId:f.student.id,subject:'מתמטיקה',level:'כיתה יא',teacherId:null});
+ const enrollment=E.enrollmentsForStudent(f.student.id)[0];
+ const planId=S.createPlan({studentId:f.student.id,enrollmentId:enrollment.id,template:planTemplate,goal:'ב'});
+ const nodes=S.planData(planId).nodes.filter(n=>n.kind==='skill');
+ handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.enrollmentId',?,'$.authored',json(?)) WHERE student_id=?`)
+  .run(enrollment.id,JSON.stringify({bundle:{objectives,homework:homework.map(objectiveId=>({objectiveId}))}}),f.student.id);
+ return {...f,nodes};
+}
+const hwRows=studentId=>handle().prepare('SELECT * FROM homework WHERE student_id=?').all(studentId);
+const jobBooking=studentId=>Number(handle().prepare('SELECT booking_id FROM native_lesson_jobs WHERE student_id=?').get(studentId).booking_id);
+const studentAccess=f=>({identity:{kind:'student',id:f.student.id},students:[f.student],isSelf:false});
+
+test('the first delivery of a Doc creates exactly one homework row; repeated passes never duplicate it',async()=>{
+ const f=fixture();
+ await f.sync();
+ assert.equal(hwRows(f.student.id).length,0,'nothing is delivered before approval');
+ f.approve();
+ assert.equal((await f.sync()).shared,1);
+ const [row,...extra]=hwRows(f.student.id);
+ assert.equal(extra.length,0);
+ assert.equal(row.task,f.material.title);
+ assert.equal(row.booking_id,jobBooking(f.student.id));
+ assert.equal(row.node_id,null,'no resolvable skill means NULL, never a guess');
+ assert.equal(row.submitted_at,null);
+ assert.equal(row.graded_at,null);
+ await f.sync();await f.sync();
+ assert.equal(hwRows(f.student.id).length,1);
+ // The row is keyed on the delivery, and the page can find the Doc through it.
+ const link=H.studentHomeworkLinks(studentAccess(f),f.student.id)[0];
+ assert.equal(link.homeworkId,row.id);
+ assert.deepEqual(H.nativeHomeworkIds(f.student.id),[row.id]);
+ // Withdrawn and re-approved: the same row comes back, no second one.
+ f.assignment.status='cancelled';await f.sync();
+ f.approve();await f.sync();
+ assert.equal(hwRows(f.student.id).length,1);
+});
+
+test('a failed delivery creates no homework row',async()=>{
+ const f=fixture();f.approve();f.failCreate();
+ assert.equal((await f.sync()).failed,1);
+ assert.equal(hwRows(f.student.id).length,0);
+ assert.equal((await f.sync()).failed,0);
+ assert.equal(hwRows(f.student.id).length,1);
+});
+
+test('node_id is the plan skill of the homework objective only when exactly one resolves',async()=>{
+ const one=plannedFixture([{id:'o1',title:'חוקי חזקות'}],['o1','o1']);one.approve();await one.sync();
+ assert.equal(hwRows(one.student.id)[0].node_id,one.nodes.find(n=>n.title==='חוקי חזקות').id);
+ const mixed=plannedFixture([{id:'o1',title:'חוקי חזקות'},{id:'o2',title:'כלל המנה'}],['o1','o2']);mixed.approve();await mixed.sync();
+ assert.equal(hwRows(mixed.student.id)[0].node_id,null,'two objectives in one Doc is not one skill');
+ const unknown=plannedFixture([{id:'o1',title:'נושא שאינו בתוכנית'}],['o1']);unknown.approve();await unknown.sync();
+ assert.equal(hwRows(unknown.student.id)[0].node_id,null);
+});
+
+test('a graded native homework is evidence for its skill, for that student only',async()=>{
+ const f=plannedFixture([{id:'o1',title:'חוקי חזקות'}],['o1']);f.approve();await f.sync();
+ const [row]=hwRows(f.student.id),node=f.nodes.find(n=>n.title==='חוקי חזקות').id;
+ assert.deepEqual(EV.evidenceForSkill(f.student.id,node).homework.map(h=>h.grade),[null],'delivered, not yet done');
+ L.gradeHomework(row.id,'ok');
+ const evidence=EV.evidenceForSkill(f.student.id,node).homework;
+ assert.equal(evidence.length,1);
+ assert.equal(evidence[0].grade,'ok');
+ assert.equal(evidence[0].submitted,true);
+ assert.equal(EV.evidenceForSkill(fixture().student.id,node).homework.length,0);
+});
+
+test('the existing submit endpoint works for the native row and is scoped to that student',async()=>{
+ const mine=fixture(),other=fixture();mine.approve();other.approve();await mine.sync();await other.sync();
+ const [row]=hwRows(mine.student.id),[theirs]=hwRows(other.student.id);
+ const patch=(f,code,id,submitted)=>PATCH({params:{code},locals:{authenticated:false,family:{kind:'student',id:f.student.id}},
+  request:new Request('http://localhost/x',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({id,submitted})})});
+ const ok=await patch(mine,mine.student.code,row.id,true);
+ assert.equal(ok.status,200);
+ assert.deepEqual((await ok.json()).homework.map(h=>[h.id,h.submitted]),[[row.id,true]]);
+ const stored=hwRows(mine.student.id)[0];
+ assert.ok(stored.submitted_at);assert.equal(stored.submitted_by,'student');
+ assert.equal((await patch(mine,mine.student.code,theirs.id,true)).status,404,'another child\'s row is not found through my path');
+ assert.equal((await patch(mine,other.student.code,theirs.id,true)).status,401,'another child\'s path is refused');
+ assert.equal(hwRows(other.student.id)[0].submitted_at,null);
+ assert.equal((await patch(mine,mine.student.code,row.id,false)).status,200,'submission is reversible');
+ assert.equal(hwRows(mine.student.id)[0].submitted_at,null);
+});

@@ -186,6 +186,10 @@
   /** Still open means not handed in. A graded task is finished either way. */
   const hwOpen = $derived((DATA?.homework ?? []).filter(h => !h.submitted && !h.graded).length);
   const writtenHomework = $derived(DATA?.homework ?? []);
+  /* A homework row made for a delivered Google Doc is shown through its Doc
+     card (link + the same "finished" button), not as a written task. */
+  const nativeIds = $derived(new Set(data.nativeHomeworkIds));
+  const writtenTasks = $derived(writtenHomework.filter(h => h.id == null || !nativeIds.has(h.id)));
   const writtenSubmitted = $derived(writtenHomework.filter(h => h.submitted || h.graded).length);
   const today = israelToday();
   /* What the home card says about money. Owing nothing yet but having a
@@ -468,12 +472,34 @@
       {#if activeView === 'hw'}
         <h1 class="view-title">שיעורי הבית שלי</h1>
         {#each data.nativeHomework as homework (homework.url)}
-          <div class="card" dir="rtl">
+          {@const h = homework.homeworkId == null ? undefined : writtenHomework.find(x => x.id === homework.homeworkId)}
+          <article class="card homework-card" dir="rtl">
+            {#if h}
+              <header class="homework-heading">
+                <h2 class="card-title"><FormulaText text={h.task} /></h2>
+                <span class="badge {hwStatus(h).cls}">{hwStatus(h).label}</span>
+              </header>
+            {/if}
             <a href={homework.url} target="_blank" rel="noopener noreferrer">פתיחת מטלה ב־Google Docs</a>
             {#if homework.forwardable}
               <p class="card-meta">כל מי שמקבל את הקישור יכול לערוך את המסמך.</p>
             {/if}
-          </div>
+            {#if h && !h.graded && h.id != null}
+              <button
+                type="button"
+                class="hw-submit"
+                class:is-submitted={h.submitted}
+                aria-label="{hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'} — {h.task}"
+                aria-pressed={h.submitted}
+                aria-busy={hwBusy === h.id}
+                aria-disabled={hwBusy !== null}
+                onclick={() => toggleSubmitted(h)}
+              >
+                <Icon name={h.submitted ? 'done' : 'check'} size={17} />
+                {hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'}
+              </button>
+            {/if}
+          </article>
         {/each}
         <div class="card" dir="rtl">
           <p class="progress-words" role="status" aria-atomic="true">
@@ -515,7 +541,7 @@
           </div>
         {:else}
           {#if hwError}<div class="hw-error" role="alert">{hwError}</div>{/if}
-          {#each DATA.homework ?? [] as h, taskIndex (h.id ?? `legacy-${taskIndex}`)}
+          {#each writtenTasks as h, taskIndex (h.id ?? `legacy-${taskIndex}`)}
             {@const st = hwStatus(h)}
             {@const problems = homeworkProblems(h.task)}
             <article class="card homework-card" dir="rtl" aria-labelledby="homework-title-{taskIndex}">

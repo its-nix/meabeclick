@@ -2,13 +2,15 @@ import {decodeWorkspaceRows} from '../../learning/workspace.ts';
 import {handle} from '../db.ts';
 import {parentGoogleEmail,studentGoogleEmail} from '../google-login.ts';
 import type {FamilyAccess} from '../family.ts';
+import {addHomework} from '../lessons.ts';
+import {resolveSkillNode} from './results.ts';
 import type {ApprovalSheet} from './approval-sync.ts';
 
 const LINK='*';
 const idPattern=/^[\w-]{10,200}$/;
 type Role='reader'|'writer';
 export type HomeworkGrant={role:Role|null;permissionId:string|null};
-type Target={materialId:string;studentId:number;docId:string;reviewFolderId:string;releaseId:string};
+type Target={materialId:string;studentId:number;bookingId:number;title:string;docId:string;reviewFolderId:string;releaseId:string};
 export interface HomeworkShareApi {
  place(target:Target):Promise<string>;
  restrictSharing(docId:string,parentId:string,grants:ReadonlyMap<string,Role>,prior:ReadonlyMap<string,HomeworkGrant>):Promise<void>;
@@ -49,9 +51,43 @@ function eligibleHomework(grids:Awaited<ReturnType<ApprovalSheet['read']>>['grid
   if(!live)continue;
   if(seen.has(docId)){for(const [key,t] of targets)if(t.docId===docId)targets.delete(key);continue;}
   seen.add(docId);
-  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),reviewFolderId:receipt.reviewFolderId,releaseId:m.release_id});
+  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),bookingId:Number(job.booking_id),title:String(m.title??'').trim().slice(0,200)||'שיעורי בית',reviewFolderId:receipt.reviewFolderId,releaseId:m.release_id});
  }
  return {targets,problems:[...materials.problems,...assignments.problems]};
+}
+
+/** The one plan skill this Doc practises, or null. Only when every homework task of the authored lesson names the same objective, and the plan resolves it to exactly one visible skill — otherwise unknown stays unknown. */
+function homeworkSkillNode(target:Target):number|null {
+ const row=handle().prepare("SELECT json_extract(snapshot,'$.authored.bundle') AS bundle FROM native_lesson_jobs WHERE booking_id=? AND student_id=?").get(target.bookingId,target.studentId);
+ try{
+  const bundle=JSON.parse(String(row?.bundle)) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
+  const ids=new Set((bundle.homework??[]).map(t=>String(t?.objectiveId??'')));
+  if(ids.size!==1)return null;
+  const [objectiveId]=ids;
+  if(!objectiveId)return null;
+  const title=bundle.objectives?.find(o=>o?.id===objectiveId)?.title;
+  const node=resolveSkillNode(target.studentId,target.bookingId,objectiveId,typeof title==='string'?title:undefined);
+  return node===null?null:Number(node);
+ }catch{return null;}// an unreadable or missing authored lesson resolves to no skill
+}
+
+/** Makes the homework row for a delivered Doc, once. The delivery row remembers it, so every later pass (and a withdraw-then-reapprove) finds it and does nothing. */
+function recordHomework(target:Target) {
+ const db=handle();
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  const delivery=db.prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=?').get(target.materialId);
+  if(delivery&&delivery.homework_id==null){
+   const id=addHomework({studentId:target.studentId,task:target.title,bookingId:target.bookingId,nodeId:homeworkSkillNode(target)});
+   db.prepare('UPDATE native_homework_delivery SET homework_id=? WHERE material_id=? AND homework_id IS NULL').run(id,target.materialId);
+  }
+  db.exec('COMMIT');
+ }catch(e){db.exec('ROLLBACK');throw e;}
+}
+
+/** Homework rows that stand for a native Doc: the student page shows these through the Doc card, not as written tasks. */
+export function nativeHomeworkIds(studentId:number):number[] {
+ return handle().prepare('SELECT homework_id FROM native_homework_delivery WHERE student_id=? AND homework_id IS NOT NULL ORDER BY homework_id').all(studentId).map(r=>Number(r.homework_id));
 }
 
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error';
@@ -135,6 +171,7 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    if(grantAttempted||recoveringGrant)await checkCurrent();
    else if(current?.state!=='review'||JSON.stringify([...(wanted(target.studentId)??[])])!==JSON.stringify([...grants]))throw Error('homework_approval_changed');
    ready.run(key,id);
+   recordHomework(target);
   }catch(e){
    hide.run(id);out.failed++;out.problems.push(`${id}: ${safeCode(e)}`);
    // Even if Drive lost its response, stop an obsolete grant from surviving the failed publication pass.
@@ -160,7 +197,7 @@ export function studentHomeworkLinks(access:FamilyAccess,studentId:number) {
  const parentPreview=access.identity.kind!=='student'&&!access.isSelf;
  const parentEmail=parentPreview?parentGoogleEmail(studentId)?.toLowerCase():null;
  if(parentPreview&&!parentEmail)return [];
- return handle().prepare(`SELECT d.doc_id,d.access_mode,d.resource_key FROM native_homework_delivery d
+ return handle().prepare(`SELECT d.doc_id,d.access_mode,d.resource_key,d.homework_id FROM native_homework_delivery d
   JOIN native_lesson_jobs j ON d.material_id='native-'||j.id||'-homework' AND j.student_id=d.student_id
   JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
   WHERE d.student_id=? AND d.ready=1 AND b.status='confirmed' AND j.state='review' AND json_extract(j.bundle,'$.homework.id')=d.doc_id
@@ -173,6 +210,6 @@ export function studentHomeworkLinks(access:FamilyAccess,studentId:number) {
    const forwardable=r.access_mode==='link';
    const url=new URL(`https://docs.google.com/document/d/${r.doc_id}/${parentPreview?'view':'edit'}`);
    if(forwardable&&typeof r.resource_key==='string')url.searchParams.set('resourcekey',r.resource_key);
-   return {url:url.href,forwardable};
+   return {url:url.href,forwardable,homeworkId:r.homework_id==null?null:Number(r.homework_id)};
   });
 }

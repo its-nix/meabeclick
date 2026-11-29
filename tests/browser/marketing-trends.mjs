@@ -25,7 +25,9 @@ try {
   await context.addCookies([{ name, value, url: server.baseUrl, httpOnly: true, sameSite: 'Lax' }]);
   await page.goto(server.baseUrl + '/app/marketing');
   await page.getByText('אין ביקורים או הזמנות בטווח הזה.', { exact: true }).waitFor();
-  assert.equal(await page.locator('svg[role="img"]').count(), 2);
+  await page.getByText('אין חיובים בטווח הזה.', { exact: true }).waitFor();
+  const charts = page.locator('figure svg[role="img"]');
+  assert.equal(await charts.count(), 0);
 
   const db = new DatabaseSync(server.dbPath, { enableForeignKeyConstraints: false });
   try {
@@ -40,6 +42,7 @@ try {
   } finally { db.close(); }
   await page.reload();
   await page.getByRole('heading', { name: 'מבקרים והזמנות לאורך זמן' }).waitFor();
+  assert.equal(await charts.count(), 2);
   assert.ok(await page.locator('.paid-bar').evaluateAll(bars => bars.some(bar => +bar.getAttribute('height') > 0)));
   assert.ok(await page.locator('.visitor-dot').evaluateAll(dots => dots.some(dot => +dot.getAttribute('cy') < 170)));
   for (const width of [320, 390, 1440]) {

@@ -20,7 +20,7 @@ export type PaymentRow = {
   paid_source: string | null; paid_reference: string | null;
 };
 
-type LedgerPaymentRow = PaymentRow & { paid_at: string | null; paid_note: string | null };
+type LedgerPaymentRow = PaymentRow & { paid_at: string | null };
 
 export function addPayment(p: {
   accountId: number; studentId: number; bookingId?: number | null;
@@ -46,24 +46,46 @@ export function addPayment(p: {
   return Number(info.lastInsertRowid);
 }
 
-/** Voids every charge attached to a booking — used when the hour is
+/** Voids the unpaid charges attached to a booking — used when the hour is
  *  released because a downstream step failed. A voided row keeps the
- *  history without being owed. */
-export function voidChargeForBooking(bookingId: number): void {
-  handle().prepare(
-    `UPDATE payments SET status = 'void' WHERE booking_id = ?`
-  ).run(bookingId);
+ *  history without being owed. A charge that is already paid is never
+ *  voided here: money was received, so it is left for the owner to
+ *  reconcile, and its id is returned (and logged) instead. */
+export function voidChargeForBooking(bookingId: number): { voided: number[]; paidSkipped: number[] } {
+  return inTransaction(() => {
+    const db = handle();
+    const rows = db.prepare(
+      `SELECT id, status FROM payments WHERE booking_id = ? AND status != 'void'`
+    ).all(bookingId) as Pick<PaymentRow, 'id' | 'status'>[];
+    const voided: number[] = [];
+    const paidSkipped: number[] = [];
+    const update = db.prepare(`UPDATE payments SET status = 'void' WHERE id = ? AND status != 'paid'`);
+    const audit = db.prepare(`
+      INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
+      VALUES (?, ?, 'void', 'system', ?)
+    `);
+    for (const row of rows) {
+      if (row.status === 'paid') { paidSkipped.push(row.id); continue; }
+      update.run(row.id);
+      audit.run(row.id, row.status, new Date().toISOString());
+      voided.push(row.id);
+    }
+    if (paidSkipped.length) {
+      console.error(`[payments] booking ${bookingId} released but charge(s) ${paidSkipped.join(',')} are already paid; left for reconciliation`);
+    }
+    return { voided, paidSkipped };
+  });
 }
 
-/** Reverts or voids charges in one transaction. The caller checks that all
- *  ids exist. A processor settlement blocks the whole batch. */
+/** Reverts or voids charges in one transaction. An unknown id or a
+ *  processor settlement throws and rolls back the whole batch. */
 export function setPaymentStatus(ids: number[], status: 'owed' | 'void'): number {
   return inTransaction(() => {
     const db = handle();
     const lookup = db.prepare(`SELECT status, paid_source FROM payments WHERE id = ?`);
     const update = db.prepare(`
       UPDATE payments SET status = ?, claimed_at = NULL, claim_note = NULL,
-        paid_source = NULL, paid_reference = NULL, paid_at = NULL, paid_note = NULL WHERE id = ?
+        paid_source = NULL, paid_reference = NULL, paid_at = NULL WHERE id = ?
     `);
     const audit = db.prepare(`
       INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
@@ -72,7 +94,7 @@ export function setPaymentStatus(ids: number[], status: 'owed' | 'void'): number
     let changed = 0;
     for (const id of ids) {
       const row = lookup.get(id) as Pick<PaymentRow, 'status' | 'paid_source'> | undefined;
-      if (!row) continue;
+      if (!row) throw new Error(`setPaymentStatus: unknown charge ${id}`);
       if (row.paid_source === 'processor') {
         throw new Error(`setPaymentStatus: charge ${id} was paid by a processor`);
       }

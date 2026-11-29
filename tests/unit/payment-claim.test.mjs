@@ -15,7 +15,7 @@ const acct = E.createAccount({ name: 'משפחה', credential: 'c' });
 const kid = E.createStudent({ code: 'kid', name: 'ילד', accountId: acct.id, credential: 'k' });
 const charge = (amountAgorot = 12000) => P.addPayment({ accountId: acct.id, studentId: kid.id, date: '2026-11-01', kind: 'single', amountAgorot, status: 'owed' });
 const events = id => handle().prepare(`
-  SELECT from_status, to_status, source, actor, note, created_at
+  SELECT from_status, to_status, source, created_at
   FROM payment_events WHERE payment_id = ? ORDER BY id
 `).all(id).map(row => ({ ...row }));
 
@@ -54,7 +54,7 @@ test('manual confirmation pays, clears the claim and records provenance', () => 
   assert.equal(new Date(row.paid_at).toISOString(), row.paid_at);
   assert.equal(C.confirmPayment({ chargeId: id, source: 'manual', amountAgorot: 12000 }).changed, false);
   assert.deepEqual(events(id), [{
-    from_status: 'owed', to_status: 'paid', source: 'manual', actor: null, note: null, created_at: row.paid_at,
+    from_status: 'owed', to_status: 'paid', source: 'manual', created_at: row.paid_at,
   }]);
 });
 
@@ -79,7 +79,7 @@ test('processor confirmation is idempotent by reference and rejects conflicts', 
   assert.equal(P.paymentById(b).status, 'owed');
   assert.equal(P.paymentById(a).paid_at, paidAt);
   assert.deepEqual(events(a), [{
-    from_status: 'owed', to_status: 'paid', source: 'processor', actor: null, note: null, created_at: paidAt,
+    from_status: 'owed', to_status: 'paid', source: 'processor', created_at: paidAt,
   }]);
   assert.deepEqual(events(b), []);
 });

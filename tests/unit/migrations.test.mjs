@@ -222,9 +222,9 @@ test('003 preserves existing payment rows exactly', async () => {
   // Column by column, not a spot check: the copy lists its columns
   // positionally, so a mismatched list would shift every value one place
   // left and still leave a plausible-looking row behind.
-  const { claimed_at, claim_note, paid_source, paid_reference, paid_at, paid_note, ...original } = rows[0];
+  const { claimed_at, claim_note, paid_source, paid_reference, paid_at, ...original } = rows[0];
   assert.deepEqual([claimed_at, claim_note, paid_source, paid_reference], [null, null, null, null], '051 columns start empty');
-  assert.deepEqual([paid_at, paid_note], [null, null], '054 columns start empty');
+  assert.equal(paid_at, null, '054 column starts empty');
   assert.deepEqual({ ...original }, { ...before }, 'a value changed across the table rebuild');
   assert.equal(rows[0].id, before.id, 'the id must survive — charges point at it');
   assert.equal(rows[0].amount_agorot, 21500);

@@ -32,6 +32,7 @@
   interface SkillT {
     id: number; key: string; title: string; visibility: Visibility;
     status: SkillStatus; changed: boolean; blocked: boolean; blockedBy: string[]; recommended: boolean;
+    foundationSuggestions?: { ref: string; title: string; templateId: string; grade: string | null }[];
   }
   interface ProgressT { total: number; completed: number; mastered: number; percent: number }
   interface BranchT { id: number; key: string; title: string; visibility: Visibility; counts: Record<string, number>; progress: ProgressT; skills: SkillT[] }
@@ -232,6 +233,19 @@
       }
     } catch (err) {
       sheetError = (err as Error).message;
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function handleAttachFoundation(nodeId: number, refs: string[]) {
+    saving = true;
+    pageError = null;
+    try {
+      const result = await postEvent({ type: 'attach_foundation', nodeId, refs });
+      if (result) { planRow = result.plan; tree = result.tree; events = result.events; }
+    } catch (err) {
+      pageError = (err as Error).message;
     } finally {
       saving = false;
     }
@@ -442,6 +456,7 @@
       student={{ id: data.student.code, name: data.student.name, subject: data.current?.subject ?? 'תכנית אישית', goals: planRow.goal, level: '', progress: 0 }}
       topics={tree}
       onstatus={handleTreeStatus}
+      onattachfoundation={handleAttachFoundation}
     />
 
     <!-- Kept server-rendered but visually removed while older smoke tests and

@@ -7,6 +7,7 @@
  * acts on and they must not be buried in a Svelte component or an SQL string.
  */
 import { SATISFIED, STATUSES, type Evidence, type SkillStatus, type Visibility } from '../../plan-status.ts';
+import type { PlanTemplate } from './templates.ts';
 
 export type NodeRow = {
   id: number;
@@ -36,6 +37,23 @@ export type EventRow = {
 
 export type PrereqRow = { skill_id: number; requires_id: number };
 
+/** An earlier-grade skill the tutor could attach to strengthen a struggling one. */
+export interface FoundationSuggestion {
+  /** "<templateId>:<skillKey>" — also the node key it gets once attached. */
+  ref: string;
+  title: string;
+  templateId: string;
+  /** The grade(s) its template covers, e.g. "כיתה ט"; null when unconstrained. */
+  grade: string | null;
+}
+
+/** What buildTree needs to resolve foundationRequires: the catalog, and
+ *  which template this plan's own (un-prefixed) node keys belong to. */
+export interface FoundationContext { planTemplateId: string; templates: PlanTemplate[] }
+
+/** Statuses at which an earlier-grade gap is worth suggesting. */
+const STRUGGLING: SkillStatus[] = ['needs_review', 'started', 'guided'];
+
 export interface SkillView {
   id: number;
   key: string;
@@ -53,6 +71,9 @@ export interface SkillView {
    *  not_checked is the honest state after a first lesson: shown as
    *  «נלמד, טרם נבדק», not as a bare «לא נבדק». */
   coveredAt: string | null;
+  /** Earlier-grade skills this one declares as foundations that are not yet in
+   *  the plan. Present only for a skill that is struggling and has some left. */
+  foundationSuggestions?: FoundationSuggestion[];
 }
 
 export type Counts = Record<SkillStatus, number>;
@@ -165,6 +186,7 @@ export function buildTree(
   prereqs: PrereqRow[],
   events: EventRow[],
   lastLessonAt: string | null,
+  foundations?: FoundationContext,
 ): TopicView[] {
   const byId = new Map(nodes.map(n => [n.id, n]));
   const childrenOf = new Map<number | null, NodeRow[]>();
@@ -191,6 +213,29 @@ export function buildTree(
     requiredBy.set(skill_id, [...(requiredBy.get(skill_id) ?? []), requires_id]);
   }
 
+  const nodeKeys = new Set(nodes.map(n => n.key));
+  const templateSkills = new Map<string, { skill: PlanTemplate['topics'][number]['branches'][number]['skills'][number]; template: PlanTemplate }>();
+  for (const template of foundations?.templates ?? []) {
+    for (const topic of template.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
+      templateSkills.set(`${template.id}:${skill.key}`, { skill, template });
+    }
+  }
+  /** Foundation nodes are keyed "<template>:<key>"; the plan's own are bare. */
+  const foundationsFor = (node: NodeRow, own: SkillStatus): FoundationSuggestion[] => {
+    if (!foundations || !STRUGGLING.includes(own)) return [];
+    const ref = node.key.includes(':') ? node.key : `${foundations.planTemplateId}:${node.key}`;
+    const out: FoundationSuggestion[] = [];
+    for (const wanted of templateSkills.get(ref)?.skill.foundationRequires ?? []) {
+      const found = templateSkills.get(wanted);
+      if (!found || nodeKeys.has(wanted)) continue;
+      out.push({
+        ref: wanted, title: found.skill.title, templateId: found.template.id,
+        grade: found.template.grades?.join(' / ') ?? null,
+      });
+    }
+    return out;
+  };
+
   const skillView = (node: NodeRow): SkillView => {
     const blockedBy: string[] = [];
     for (const requiredId of requiredBy.get(node.id) ?? []) {
@@ -202,6 +247,7 @@ export function buildTree(
     }
     const own = status.get(node.id) ?? 'not_checked';
     const at = changedAt.get(node.id);
+    const suggestions = foundationsFor(node, own);
     return {
       id: node.id,
       key: node.key,
@@ -213,6 +259,7 @@ export function buildTree(
       blockedBy,
       recommended: blockedBy.length === 0 && ['needs_review', 'guided', 'started'].includes(own),
       coveredAt: lastCoveredAt(events, node.id),
+      ...(suggestions.length ? { foundationSuggestions: suggestions } : {}),
     };
   };
 

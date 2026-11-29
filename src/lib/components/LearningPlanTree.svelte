@@ -3,17 +3,18 @@
 
   type Kind = 'subject' | 'topic' | 'subtopic' | 'goal';
   type Progress = { total: number; completed: number; mastered: number; percent: number };
-  type CurriculumSkill = { id: number; title: string; status: string; visibility: string; changed?: boolean; recommended?: boolean; blocked?: boolean };
+  type FoundationSuggestion = { ref: string; title: string; templateId: string; grade: string | null };
+  type CurriculumSkill = { id: number; key?: string; title: string; status: string; visibility: string; changed?: boolean; recommended?: boolean; blocked?: boolean; foundationSuggestions?: FoundationSuggestion[] };
   type CurriculumBranch = { id: number; title: string; visibility: string; progress: Progress; skills: CurriculumSkill[] };
   type CurriculumTopic = { id: number; title: string; visibility: string; progress: Progress; branches: CurriculumBranch[] };
   type Student = { id: string; name: string; subject: string; goals: string; level: string; progress: number };
   type Node = {
-    id: string; sourceId?: number; sourceStatus?: string; kind: Kind; title: string; subtitle: string; status: string; progress: Progress;
+    id: string; sourceId?: number; sourceStatus?: string; foundations?: FoundationSuggestion[]; kind: Kind; title: string; subtitle: string; status: string; progress: Progress;
     children: Node[];
   };
   type FlatNode = Node & { depth: number; hasChildren: boolean };
 
-  let { student, topics = [], filter = 'all', returnTo = '/app/dashboard', onstatus }: { student: Student; topics?: CurriculumTopic[]; filter?: FilterKind; returnTo?: string; onstatus?: (nodeId: number, status: string) => void | Promise<void> } = $props();
+  let { student, topics = [], filter = 'all', returnTo = '/app/dashboard', onstatus, onattachfoundation }: { student: Student; topics?: CurriculumTopic[]; filter?: FilterKind; returnTo?: string; onstatus?: (nodeId: number, status: string) => void | Promise<void>; onattachfoundation?: (nodeId: number, refs: string[]) => void | Promise<void> } = $props();
   let expanded = $state<string[]>([]);
   let collapsed = $state<string[]>([]);
   let filterContext = '';
@@ -22,10 +23,12 @@
     if (context !== filterContext) {
       collapsed = [];
       editingStatus = null;
+      addingFoundation = null;
       filterContext = context;
     }
   });
   let editingStatus = $state<string | null>(null);
+  let addingFoundation = $state<string | null>(null);
   const statusOptions = [
     ['not_checked', 'לא נבדק'], ['started', 'התחלה'], ['guided', 'בתרגול מודרך'],
     ['with_help', 'בוצע עם עזרה'], ['independent', 'בוצע עצמאית'], ['needs_review', 'דורש חזרה'],
@@ -43,7 +46,7 @@
 
   function statusFor(status: string): string {
     if (status === 'independent') return 'הושלם';
-    if (status === 'guided' || status === 'with_help') return 'בתהליך';
+    if (status === 'started' || status === 'guided' || status === 'with_help') return 'בתהליך';
     if (status === 'needs_review' || status === 'blocked') return 'נדרש חיזוק';
     return 'טרם התחלנו';
   }
@@ -66,8 +69,8 @@
         const skills = branch.skills
           .filter(skill => matchesPlanFilter(skill, filter))
           .map(skill => ({
-            id: `goal:${skill.id}`, sourceId: skill.id, sourceStatus: skill.status, kind: 'goal' as const, title: skill.title,
-            subtitle: 'יכולת מתוך תכנית הלימודים', status: statusFor(skill.status),
+            id: `goal:${skill.id}`, sourceId: skill.id, sourceStatus: skill.status, foundations: skill.foundationSuggestions, kind: 'goal' as const, title: skill.title,
+            subtitle: skill.key?.includes(':') ? 'יכולת קדם מכיתה קודמת' : 'יכולת מתוך תכנית הלימודים', status: statusFor(skill.status),
             progress: skillProgress(skill.status),
             children: [],
           }));
@@ -147,6 +150,13 @@
     editingStatus = null;
     await onstatus(node.sourceId, status);
   }
+
+  async function attachFoundation(node: Node, ref: string, event: MouseEvent) {
+    event.stopPropagation();
+    if (!node.sourceId || !onattachfoundation) return;
+    addingFoundation = null;
+    await onattachfoundation(node.sourceId, [ref]);
+  }
 </script>
 
 <section class="learning-tree" dir="rtl" aria-label={`תכנית הלמידה של ${student.name}`}>
@@ -188,6 +198,18 @@
                 <div class="status-editor" role="group" aria-label={`סטטוס עבור ${node.title}`}>
                   {#each statusOptions as [value, label]}
                     <button class:active={node.sourceStatus === value} onclick={(e) => updateStatus(node, value, e)}>{label}</button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+          {#if node.kind === 'goal' && onattachfoundation && node.foundations?.length}
+            <div class="status-editor-wrap">
+              <button class="status-edit" aria-label={`הוספת יכולת קדם לחיזוק עבור ${node.title}`} aria-expanded={addingFoundation === node.id} onclick={(e) => { e.stopPropagation(); addingFoundation = addingFoundation === node.id ? null : node.id; }}>הוספת יכולת קדם לחיזוק</button>
+              {#if addingFoundation === node.id}
+                <div class="status-editor" role="group" aria-label={`יכולות קדם עבור ${node.title}`}>
+                  {#each node.foundations as f (f.ref)}
+                    <button onclick={(e) => attachFoundation(node, f.ref, e)}>{f.title}{f.grade ? ` · ${f.grade}` : ''}</button>
                   {/each}
                 </div>
               {/if}

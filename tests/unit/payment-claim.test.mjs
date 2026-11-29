@@ -9,10 +9,15 @@ const E = await import('../../src/lib/server/entities.ts');
 const P = await import('../../src/lib/server/payments.ts');
 const C = await import('../../src/lib/server/payments/confirmation.ts');
 const L = await import('../../src/lib/server/payments/claim.ts');
+const { handle } = await import('../../src/lib/server/db.ts');
 
 const acct = E.createAccount({ name: 'משפחה', credential: 'c' });
 const kid = E.createStudent({ code: 'kid', name: 'ילד', accountId: acct.id, credential: 'k' });
 const charge = (amountAgorot = 12000) => P.addPayment({ accountId: acct.id, studentId: kid.id, date: '2026-11-01', kind: 'single', amountAgorot, status: 'owed' });
+const events = id => handle().prepare(`
+  SELECT from_status, to_status, source, actor, note, created_at
+  FROM payment_events WHERE payment_id = ? ORDER BY id
+`).all(id).map(row => ({ ...row }));
 
 test('a claim records time, never marks paid, and is idempotent', () => {
   const id = charge();
@@ -46,7 +51,11 @@ test('manual confirmation pays, clears the claim and records provenance', () => 
   assert.deepEqual(C.confirmPayment({ chargeId: id, source: 'manual', amountAgorot: 12000 }), { chargeId: id, changed: true });
   const row = P.paymentById(id);
   assert.equal(row.status, 'paid'); assert.equal(row.paid_source, 'manual'); assert.equal(row.claimed_at, null);
+  assert.equal(new Date(row.paid_at).toISOString(), row.paid_at);
   assert.equal(C.confirmPayment({ chargeId: id, source: 'manual', amountAgorot: 12000 }).changed, false);
+  assert.deepEqual(events(id), [{
+    from_status: 'owed', to_status: 'paid', source: 'manual', actor: null, note: null, created_at: row.paid_at,
+  }]);
 });
 
 test('amount mismatch, void, unknown and non-integer inputs are rejected', () => {
@@ -63,17 +72,54 @@ test('processor confirmation is idempotent by reference and rejects conflicts', 
   const a = charge(), b = charge();
   assert.throws(() => C.confirmPayment({ chargeId: a, source: 'processor', amountAgorot: 12000 }), /reference/);
   assert.equal(C.confirmPayment({ chargeId: a, source: 'processor', reference: 'tx-1', amountAgorot: 12000 }).changed, true);
+  const paidAt = P.paymentById(a).paid_at;
   assert.equal(C.confirmPayment({ chargeId: a, source: 'processor', reference: 'tx-1', amountAgorot: 12000 }).changed, false);
   assert.throws(() => C.confirmPayment({ chargeId: a, source: 'processor', reference: 'tx-2', amountAgorot: 12000 }), /different reference/);
   assert.throws(() => C.confirmPayment({ chargeId: b, source: 'processor', reference: 'tx-1', amountAgorot: 12000 }), /already used/);
   assert.equal(P.paymentById(b).status, 'owed');
+  assert.equal(P.paymentById(a).paid_at, paidAt);
+  assert.deepEqual(events(a), [{
+    from_status: 'owed', to_status: 'paid', source: 'processor', actor: null, note: null, created_at: paidAt,
+  }]);
+  assert.deepEqual(events(b), []);
 });
 
-test('un-marking paid clears provenance so the reference can be reused', () => {
-  const id = charge(); C.confirmPayment({ chargeId: id, source: 'processor', reference: 'tx-9', amountAgorot: 12000 });
-  P.setPaymentStatus([id], 'owed');
+test('processor settlements refuse owed and void changes, even in a batch', () => {
+  const id = charge(), sibling = charge();
+  const settlement = { chargeId: id, source: 'processor', reference: 'tx-9', amountAgorot: 12000 };
+  C.confirmPayment(settlement);
+  const paid = P.paymentById(id);
+
+  assert.throws(() => P.setPaymentStatus([id], 'owed'), /processor/i);
+  assert.throws(() => P.setPaymentStatus([sibling, id], 'void'), /processor/i);
+  assert.deepEqual(P.paymentById(id), paid);
+  assert.equal(P.paymentById(sibling).status, 'owed');
+  assert.deepEqual(events(sibling), []);
+  assert.deepEqual(C.confirmPayment(settlement), { chargeId: id, changed: false });
+  assert.equal(events(id).length, 1);
+  assert.throws(() => C.confirmPayment({ ...settlement, chargeId: sibling }), /already used/);
+});
+
+test('reverting a manual payment clears settlement fields and records status changes only', () => {
+  const id = charge();
+  C.confirmPayment({ chargeId: id, source: 'manual', reference: 'manual-1', amountAgorot: 12000 });
+  assert.equal(P.setPaymentStatus([id], 'owed'), 1);
   const row = P.paymentById(id);
-  assert.equal(row.paid_reference, null); assert.equal(row.status, 'owed');
+  assert.equal(row.paid_reference, null);
+  assert.equal(row.paid_source, null);
+  assert.equal(row.paid_at, null);
+  assert.equal(row.status, 'owed');
+
+  L.claimPayment(id, 'ביט');
+  assert.equal(P.setPaymentStatus([id], 'owed'), 1);
+  assert.equal(P.paymentById(id).claimed_at, null);
+
+  assert.equal(P.setPaymentStatus([id], 'void'), 1);
+  assert.deepEqual(events(id).map(({ from_status, to_status, source }) => [from_status, to_status, source]), [
+    ['owed', 'paid', 'manual'],
+    ['paid', 'owed', 'manual'],
+    ['owed', 'void', 'manual'],
+  ]);
 });
 
 test('claim attempts are rate limited per key', () => {

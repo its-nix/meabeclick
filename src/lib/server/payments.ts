@@ -10,7 +10,7 @@
  * a hundred times is not 100 in binary floating point, and a balance a
  * parent reads must be exact.
  */
-import { handle } from './db.ts';
+import { handle, inTransaction } from './db.ts';
 import { israelDay, israelToday } from '../dates.ts';
 
 export type PaymentRow = {
@@ -19,6 +19,8 @@ export type PaymentRow = {
   claimed_at: string | null; claim_note: string | null;
   paid_source: string | null; paid_reference: string | null;
 };
+
+type LedgerPaymentRow = PaymentRow & { paid_at: string | null; paid_note: string | null };
 
 export function addPayment(p: {
   accountId: number; studentId: number; bookingId?: number | null;
@@ -53,20 +55,37 @@ export function voidChargeForBooking(bookingId: number): void {
   ).run(bookingId);
 }
 
-/** Sets the status of several charges at once, and reports how many rows
- *  changed. Never to 'paid': only payments/confirmation.ts does that. All-or-nothing is enforced by the caller checking existence
- *  first — a half-applied batch on money is worse than a rejected one. */
+/** Reverts or voids charges in one transaction. The caller checks that all
+ *  ids exist. A processor settlement blocks the whole batch. */
 export function setPaymentStatus(ids: number[], status: 'owed' | 'void'): number {
-  const db = handle();
-  const stmt = db.prepare(`UPDATE payments SET status = ?, claimed_at = NULL, claim_note = NULL, paid_source = NULL, paid_reference = NULL WHERE id = ?`);
-  let changed = 0;
-  for (const id of ids) changed += Number(stmt.run(status, id).changes);
-  return changed;
+  return inTransaction(() => {
+    const db = handle();
+    const lookup = db.prepare(`SELECT status, paid_source FROM payments WHERE id = ?`);
+    const update = db.prepare(`
+      UPDATE payments SET status = ?, claimed_at = NULL, claim_note = NULL,
+        paid_source = NULL, paid_reference = NULL, paid_at = NULL, paid_note = NULL WHERE id = ?
+    `);
+    const audit = db.prepare(`
+      INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
+      VALUES (?, ?, ?, 'manual', ?)
+    `);
+    let changed = 0;
+    for (const id of ids) {
+      const row = lookup.get(id) as Pick<PaymentRow, 'status' | 'paid_source'> | undefined;
+      if (!row) continue;
+      if (row.paid_source === 'processor') {
+        throw new Error(`setPaymentStatus: charge ${id} was paid by a processor`);
+      }
+      changed += Number(update.run(status, id).changes);
+      if (row.status !== status) audit.run(id, row.status, status, new Date().toISOString());
+    }
+    return changed;
+  });
 }
 
 /** One charge by id, for confirmation and claim routes. */
-export function paymentById(id: number): PaymentRow | null {
-  return (handle().prepare(`SELECT * FROM payments WHERE id = ?`).get(id) as PaymentRow | undefined) ?? null;
+export function paymentById(id: number): LedgerPaymentRow | null {
+  return (handle().prepare(`SELECT * FROM payments WHERE id = ?`).get(id) as LedgerPaymentRow | undefined) ?? null;
 }
 
 export function paymentsExist(ids: number[]): boolean {

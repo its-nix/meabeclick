@@ -222,8 +222,9 @@ test('003 preserves existing payment rows exactly', async () => {
   // Column by column, not a spot check: the copy lists its columns
   // positionally, so a mismatched list would shift every value one place
   // left and still leave a plausible-looking row behind.
-  const { claimed_at, claim_note, paid_source, paid_reference, ...original } = rows[0];
+  const { claimed_at, claim_note, paid_source, paid_reference, paid_at, paid_note, ...original } = rows[0];
   assert.deepEqual([claimed_at, claim_note, paid_source, paid_reference], [null, null, null, null], '051 columns start empty');
+  assert.deepEqual([paid_at, paid_note], [null, null], '054 columns start empty');
   assert.deepEqual({ ...original }, { ...before }, 'a value changed across the table rebuild');
   assert.equal(rows[0].id, before.id, 'the id must survive — charges point at it');
   assert.equal(rows[0].amount_agorot, 21500);
@@ -440,4 +441,45 @@ test('051 adds claim columns on fresh and populated databases and keeps the uniq
   assert.equal(row.status, 'paid'); assert.equal(row.claimed_at, null);
   populated.exec(`UPDATE payments SET paid_reference = 'r' WHERE id = 1`);
   assert.throws(() => populated.exec(`INSERT INTO payments (account_id, student_id, date, kind, amount_agorot, status, paid_reference) VALUES (1, 1, '2026-08-13', 'single', 100, 'paid', 'r')`), /UNIQUE/);
+});
+
+async function ledgerBefore054() {
+  const db = await freshDb();
+  migrateUpTo(db, 53);
+  db.exec(`
+    INSERT INTO accounts (id, name, credential, created_at) VALUES (1, 'family', 'x', '2026-09-01');
+    INSERT INTO students_v2 (id, code, name, account_id, credential, created_at) VALUES (1, 'kid', 'student', 1, 'x', '2026-09-01');
+    INSERT INTO bookings_v2 (id, student_id, start, end, at) VALUES (1, 1, '2026-09-02T10:00', '2026-09-02T10:45', '2026-09-01');
+  `);
+  const insert = db.prepare(`
+    INSERT INTO payments (account_id, student_id, booking_id, date, kind, amount_agorot, status)
+    VALUES (1, 1, ?, '2026-09-02', 'single', 12000, ?)
+  `);
+  return { db, insert };
+}
+
+test('054 allows only one live charge per booking and preserves void and unlinked charges', async () => {
+  const { db, insert } = await ledgerBefore054();
+  insert.run(1, 'paid');
+  insert.run(1, 'void');
+  migrate(db);
+
+  assert.equal(db.prepare(`SELECT paid_at FROM payments WHERE id = 1`).get().paid_at, null);
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM payment_events`).get().n, 0);
+  assert.throws(() => insert.run(1, 'owed'), /UNIQUE constraint failed: payments.booking_id/);
+  assert.throws(() => db.exec(`UPDATE payments SET status = 'owed' WHERE id = 2`), /UNIQUE/);
+  insert.run(1, 'void');
+  insert.run(null, 'owed');
+  insert.run(null, 'owed');
+});
+
+test('054 rolls back on duplicate live charges without rewriting the ledger', async () => {
+  const { db, insert } = await ledgerBefore054();
+  insert.run(1, 'paid');
+  insert.run(1, 'owed');
+  const before = db.prepare(`SELECT * FROM payments ORDER BY id`).all();
+
+  assert.throws(() => migrate(db), /migration 054_payment_ledger failed: UNIQUE constraint failed: payments.booking_id/);
+  assert.equal(versions(db).includes(54), false);
+  assert.deepEqual(db.prepare(`SELECT * FROM payments ORDER BY id`).all(), before);
 });

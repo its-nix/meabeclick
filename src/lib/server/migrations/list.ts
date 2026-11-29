@@ -52,6 +52,7 @@ import { sql as sql050 } from './050_remove_legacy_generator.ts';
 import { sql as sql051 } from './051_payment_claims.ts';
 import { sql as sql053 } from './053_native_homework_delivery.ts';
 import { sql as sql052 } from './052_native_result_difficulty.ts';
+import { sql as sql054 } from './054_payment_ledger.ts';
 
 export interface Migration {
   version: number;
@@ -123,4 +124,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 51, name: '051_payment_claims', sql: sql051 },
   { version: 52, name: '052_native_result_difficulty', sql: sql052 },
   { version: 53, name: '053_native_homework_delivery', sql: sql053 },
+  { version: 54, name: '054_payment_ledger', sql: sql054 },
 ];

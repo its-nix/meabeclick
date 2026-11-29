@@ -41,6 +41,7 @@ import { lessonWhen, israelDay, israelToday } from '$lib/dates.ts';
 import { toFamilyLesson } from '$lib/family-lesson.ts';
 import { planFor } from '$lib/plans.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
+import { accessibleHomework } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
 import type { RequestHandler } from './$types';
 
@@ -52,6 +53,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   const deny = () =>
     json({ error: 'אין גישה לדף הזה' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
 
+  const access = !locals.authenticated && locals.family ? resolveFamilyAccess(locals.family) : null;
   if (!CODE_FORMAT.test(code)) return deny();
 
   /* The tutor reads every student's page from her dashboard. Checked first
@@ -61,7 +63,6 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   if (!locals.authenticated) {
     if (!locals.family) return deny();
 
-    const access = resolveFamilyAccess(locals.family);
     if (!access) return deny();
 
     // Both checks matter. The first stops a family reading another
@@ -120,8 +121,9 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
        duplicates because it only applies when the table is empty. */
     const student = authorizedStudent;
     const rows = student ? homeworkForStudent(student.id) : [];
+    const visible = student ? accessibleHomework(access, student.id, rows) : [];
     if (rows.length) {
-      data.homework = rows.map(h => ({
+      data.homework = visible.map(h => ({
         id: h.id,
         task: h.task,
         assigned: h.assigned_at ? israelDay(h.assigned_at) : null,
@@ -142,7 +144,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
        hand-typed integer that was 0 for every student on production and
        always had been, so a child with a lesson, homework and three games
        was told they were at zero. See progress.ts for what replaces it. */
-    data.progress = progressFor(code);
+    data.progress = progressFor(code, visible);
 
     /* Lessons in the one shape both family pages read: slides linked, the
        tutor's note hidden, and "coming" apart from "happened". */

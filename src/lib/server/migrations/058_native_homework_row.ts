@@ -7,5 +7,7 @@
  */
 export const sql = `
 ALTER TABLE native_homework_delivery ADD COLUMN homework_id INTEGER;
+-- Existing deliveries are published again with their homework row on the next sync.
+UPDATE native_homework_delivery SET ready=0;
 CREATE UNIQUE INDEX native_homework_delivery_homework ON native_homework_delivery(homework_id) WHERE homework_id IS NOT NULL;
 `;

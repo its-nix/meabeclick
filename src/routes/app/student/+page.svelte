@@ -236,7 +236,7 @@
       };
       const byId = new Map(homework.map(x => [x.id, x]));
       if (DATA?.homework) {
-        DATA.homework = DATA.homework.map(item =>
+        DATA.homework = DATA.homework.filter(item => item.id == null || byId.has(item.id)).map(item =>
           item.id != null && byId.has(item.id) ? { ...item, ...byId.get(item.id)! } : item);
       }
       /* And the figure derived from it, or the page would show two numbers
@@ -473,33 +473,33 @@
         <h1 class="view-title">שיעורי הבית שלי</h1>
         {#each data.nativeHomework as homework (homework.url)}
           {@const h = homework.homeworkId == null ? undefined : writtenHomework.find(x => x.id === homework.homeworkId)}
-          <article class="card homework-card" dir="rtl">
-            {#if h}
+          {#if h}
+            <article class="card homework-card" dir="rtl">
               <header class="homework-heading">
                 <h2 class="card-title"><FormulaText text={h.task} /></h2>
                 <span class="badge {hwStatus(h).cls}">{hwStatus(h).label}</span>
               </header>
-            {/if}
-            <a href={homework.url} target="_blank" rel="noopener noreferrer">פתיחת מטלה ב־Google Docs</a>
-            {#if homework.forwardable}
-              <p class="card-meta">כל מי שמקבל את הקישור יכול לערוך את המסמך.</p>
-            {/if}
-            {#if h && !h.graded && h.id != null}
-              <button
-                type="button"
-                class="hw-submit"
-                class:is-submitted={h.submitted}
-                aria-label="{hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'} — {h.task}"
-                aria-pressed={h.submitted}
-                aria-busy={hwBusy === h.id}
-                aria-disabled={hwBusy !== null}
-                onclick={() => toggleSubmitted(h)}
-              >
-                <Icon name={h.submitted ? 'done' : 'check'} size={17} />
-                {hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'}
-              </button>
-            {/if}
-          </article>
+              <a href={homework.url} target="_blank" rel="noopener noreferrer">פתיחת מטלה ב־Google Docs</a>
+              {#if homework.forwardable}
+                <p class="card-meta">כל מי שמקבל את הקישור יכול לערוך את המסמך.</p>
+              {/if}
+              {#if !h.graded && h.id != null}
+                <button
+                  type="button"
+                  class="hw-submit"
+                  class:is-submitted={h.submitted}
+                  aria-label="{hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'} — {h.task}"
+                  aria-pressed={h.submitted}
+                  aria-busy={hwBusy === h.id}
+                  aria-disabled={hwBusy !== null}
+                  onclick={() => toggleSubmitted(h)}
+                >
+                  <Icon name={h.submitted ? 'done' : 'check'} size={17} />
+                  {hwBusy === h.id ? 'שומר…' : h.submitted ? 'ביטול הגשה' : 'סיימתי'}
+                </button>
+              {/if}
+            </article>
+          {/if}
         {/each}
         <div class="card" dir="rtl">
           <p class="progress-words" role="status" aria-atomic="true">

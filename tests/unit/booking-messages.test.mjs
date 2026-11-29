@@ -19,7 +19,7 @@ register(
             createTransport() {
               return {
                 sendMail(msg) {
-                  if (globalThis.__failNext && msg.to === 'bad@example.com') return Promise.reject(new Error('smtp down'));
+                  if (globalThis.__failNext && msg.to === 'bad@example.com') return Promise.reject(Object.assign(new Error('550 mailbox unavailable: bad@example.com'), { responseCode: 550 }));
                   globalThis.__sentMail.push(msg);
                   return Promise.resolve({ messageId: 'test' });
                 },
@@ -128,6 +128,16 @@ test('moved, tutor changed but both go to one mailbox: sent once', () => {
   assert.deepEqual(msgs.map(m => m.to), ['parent@example.com', 'office@example.com']);
 });
 
+test('moved between two tutors who share a name and mailbox: the change is still announced', () => {
+  const msgs = bookingMovedEmails({
+    before: { start: SUMMER, durationMin: 60, subject: 'מתמטיקה', tutor: { id: 1, name: 'ניקול' } },
+    after: { start: WINTER, durationMin: 60, subject: 'מתמטיקה', tutor: { id: 2, name: 'ניקול' } },
+    student, family,
+  });
+  assert.deepEqual(msgs.map(m => [m.audience, m.to]), [['family', 'parent@example.com'], ['tutor', 'office@example.com']]);
+  assert.ok(msgs[1].subject.includes('הועבר אליך'), 'the incoming tutor is told the lesson is now theirs');
+});
+
 test('series: one family message lists every weekly occurrence, with the room', () => {
   const m = seriesBookedEmail({
     student, family, tutor: nicole, subject: 'מתמטיקה', durationMin: 60, place: online,
@@ -197,7 +207,8 @@ test('send: one failing recipient is logged and does not stop or throw into the 
     const r = await sendBookingMessages(msgs);
     assert.deepEqual(r, { sent: 1, failed: 1 });
   } finally { console.error = orig; }
-  assert.ok(logged.some(l => l.includes('smtp down')));
+  assert.ok(logged.some(l => l.includes('550')), 'the failure code is logged');
+  assert.ok(!logged.some(l => l.includes('bad@example.com')), 'no recipient address reaches the log');
   assert.deepEqual(globalThis.__sentMail.map(m => m.to), ['nicole@example.com']);
 });
 

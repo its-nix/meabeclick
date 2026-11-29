@@ -25,7 +25,9 @@ export interface BookingMessage {
   html: string;
 }
 
-export interface TutorRef { name: string; email?: string | null }
+/** `id` is the stable teacher id; pass it so two tutors who share a name or a
+ *  fallback mailbox are still told apart. */
+export interface TutorRef { id?: number | null; name: string; email?: string | null }
 export interface FamilyRef { email?: string | null }
 
 /** One lesson as it stands, before or after a change. */
@@ -102,8 +104,9 @@ export function bookingMovedEmails(a: {
   family: FamilyRef;
 }): BookingMessage[] {
   const { before, after, student, family } = a;
-  const changedTutor = before.tutor.name !== after.tutor.name
-    || tutorAddress(before.tutor) !== tutorAddress(after.tutor);
+  const changedTutor = before.tutor.id != null && after.tutor.id != null
+    ? before.tutor.id !== after.tutor.id
+    : before.tutor.name !== after.tutor.name || tutorAddress(before.tutor) !== tutorAddress(after.tutor);
   const was = `היה: ${whenLabel(before.start)}`;
   const subject = `🔁 השיעור של ${student.name} הועבר — מאה בקליק`;
   const out: BookingMessage[] = [];
@@ -189,7 +192,10 @@ export async function sendBookingMessages(
 ): Promise<{ sent: number; failed: number }> {
   const results = await Promise.all(messages.map(m =>
     sendMessage(m).catch(err => {
-      console.error(`[booking-messages] ${m.audience} email failed:`, (err as Error).message);
+      // Only a code: SMTP errors can quote recipient addresses and server replies.
+      const code = (err as { code?: unknown; responseCode?: unknown })?.responseCode
+        ?? (err as { code?: unknown })?.code ?? 'error';
+      console.error(`[booking-messages] ${m.audience} email failed: ${String(code)}`);
       return false;
     })));
   const sent = results.filter(Boolean).length;

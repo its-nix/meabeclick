@@ -128,3 +128,12 @@ test('an event already gone from the calendar is not-found; other Google refusal
   assert.equal(rt.reason, 'failed');
   assert.match(rt.detail, /Token error 400/);
 });
+
+test('updateLessonEvent checks the event id first and never throws on a bad date', async () => {
+  assert.deepEqual(await updateLessonEvent(SA, CAL, null, { start: 'not a date', durationMin: 60 }),
+    { ok: false, reason: 'no-event-id' });
+  assert.deepEqual(await updateLessonEvent(SA, CAL, 'evt42', { start: 'not a date', durationMin: 60 }),
+    { ok: false, reason: 'failed', detail: 'invalid start or duration' });
+  assert.deepEqual(await updateLessonEvent(SA, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: Number.NaN }),
+    { ok: false, reason: 'failed', detail: 'invalid start or duration' });
+});

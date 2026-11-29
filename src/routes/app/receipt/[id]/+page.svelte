@@ -38,7 +38,7 @@
     <div><dt>תאריך התשלום</dt><dd>{paidDateHe(data.paidAt)}</dd></div>
   </dl>
 
-  <p class="receipt-note">מסמך זה אינו חשבונית מס. אסמכתא לתשלום לפי דין, כולל חשבונית מס, מונפקת לפי בקשה.</p>
+  <p class="receipt-note">מסמך זה אינו חשבונית מס. אסמכתא על התשלום לפי דין תינתן לבקשתכם, כמפורט בתנאי השימוש.</p>
 
   <button type="button" class="print-btn no-print" onclick={() => window.print()}>הדפסה</button>
 </main>

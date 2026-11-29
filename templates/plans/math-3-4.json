@@ -1,0 +1,222 @@
+{
+  "id": "math-3-4",
+  "version": 1,
+  "subject": "מתמטיקה",
+  "track": "יסודי — כיתות ג–ד",
+  "source": "Verified 2026-11-29 against Ministry of Education elementary math curriculum (תשפ\"ז: grade 3 new curriculum Newprogramgrade3.pdf; grade 4 2006 curriculum kita4.pdf): pop.education.gov.il/tchumey_daat/matmatika/yesodi/oraat-math/new-curriculum/ and pop.education.gov.il/tchumey_daat/matmatika/yesodi/oraat-math/tohnit-limudim/",
+  "reviewed": null,
+  "grades": [
+    "כיתה ג–ד"
+  ],
+  "topics": [
+    {
+      "key": "num",
+      "title": "מספרים ופעולות",
+      "branches": [
+        {
+          "key": "num.place34",
+          "title": "המבנה העשרוני ומספרים גדולים",
+          "skills": [
+            {
+              "key": "num.place34.tenk",
+              "title": "מספרים טבעיים בתחום הרבבה (עד 10,000): המבנה העשרוני, ישר המספרים, הגדלה והקטנה פי 10 ופי 100",
+              "gloss": "whole numbers up to 10,000: place value, number line, multiplying and dividing by 10 and 100",
+              "requires": []
+            },
+            {
+              "key": "num.place34.million",
+              "title": "מספרים טבעיים עד מיליון: קריאה, כתיבה, עיגול ואומדן",
+              "gloss": "whole numbers up to one million: reading, writing, rounding and estimation",
+              "requires": [
+                "num.place34.tenk"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "num.ops34",
+          "title": "ארבע פעולות החשבון, סדר פעולות ותכונות מספרים",
+          "skills": [
+            {
+              "key": "num.ops34.addsub",
+              "title": "חיבור וחיסור במאונך ובמאוזן בתחום הרבבה ועד מיליון",
+              "gloss": "vertical and horizontal addition and subtraction up to 10,000 and one million",
+              "requires": [
+                "num.place34.tenk"
+              ]
+            },
+            {
+              "key": "num.ops34.tables",
+              "title": "שליטה מלאה בלוח הכפל עד 10×10, תכונות ה-0 וה-1 וכפל וחילוק בעל פה",
+              "gloss": "mastery of multiplication and division facts up to 10×10; properties of 0 and 1",
+              "requires": [
+                "num.ops34.addsub"
+              ]
+            },
+            {
+              "key": "num.ops34.divrules",
+              "title": "סימני התחלקות ב-2, 5 ו-10 (ג) וסדר פעולות עם סוגריים",
+              "gloss": "divisibility rules for 2, 5 and 10; order of operations with parentheses",
+              "requires": [
+                "num.ops34.tables"
+              ]
+            },
+            {
+              "key": "num.ops34.multidigit",
+              "title": "כפל במאונך בגורם רב-ספרתי וחילוק ארוך (כולל שארית)",
+              "gloss": "multi-digit vertical multiplication and long division with remainders",
+              "requires": [
+                "num.ops34.tables",
+                "num.place34.million"
+              ]
+            },
+            {
+              "key": "num.ops34.order",
+              "title": "סדר פעולות חשבון, סוגריים ושאלות מילוליות דו-שלביות ורב-שלביות",
+              "gloss": "order of operations, parentheses and two-step or multi-step word problems",
+              "requires": [
+                "num.ops34.tables"
+              ]
+            },
+            {
+              "key": "num.ops34.primes",
+              "title": "סימני התחלקות ב-3, 6 ו-9, מספרים ראשוניים ופריקים וחזקות",
+              "gloss": "divisibility rules for 3, 6 and 9; prime and composite numbers; basic powers",
+              "requires": [
+                "num.ops34.divrules"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "frac",
+      "title": "היכרות עם שברים פשוטים",
+      "branches": [
+        {
+          "key": "frac.intro34",
+          "title": "שברים יסודיים והשבר הפשוט",
+          "skills": [
+            {
+              "key": "frac.intro34.unit",
+              "title": "שברים יסודיים (חצי, שליש, רבע, חמישית ועוד): חלק משלם וחלק מכמות",
+              "gloss": "unit fractions (1/2, 1/3, 1/4, 1/5, ...): part of a whole and part of a quantity",
+              "requires": [
+                "num.ops34.tables"
+              ]
+            },
+            {
+              "key": "frac.intro34.terms",
+              "title": "השבר הפשוט: מונה, מכנה, מספר מעורב, שמות שונים לשבר והשוואת שברים",
+              "gloss": "simple fractions: numerator, denominator, mixed numbers, equivalent names and comparing",
+              "requires": [
+                "frac.intro34.unit"
+              ]
+            },
+            {
+              "key": "frac.intro34.addsub",
+              "title": "היכרות עם חיבור וחיסור שברים ומספרים מעורבים בעלי מכנים שווים או קרובים (מכנה אחד כפולה של האחר)",
+              "gloss": "introductory addition and subtraction of fractions and mixed numbers with equal or related denominators (one a multiple of the other)",
+              "requires": [
+                "frac.intro34.terms"
+              ]
+            },
+            {
+              "key": "frac.intro34.wholetimes",
+              "title": "כפל מספר שלם בשבר כחיבור חוזר של אותו שבר, ושאלות מילוליות בשברים",
+              "gloss": "multiplying a whole number by a fraction as repeated addition; fraction word problems",
+              "requires": [
+                "frac.intro34.addsub"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "geo",
+      "title": "גאומטריה ומדידות",
+      "branches": [
+        {
+          "key": "geo.angles34",
+          "title": "זוויות, ישרים, משולשים ומרובעים",
+          "skills": [
+            {
+              "key": "geo.angles34.lines",
+              "title": "זוויות (ישרה, חדה, קהה), ישרים מקבילים ומאונכים",
+              "gloss": "right, acute and obtuse angles; parallel and perpendicular lines",
+              "requires": []
+            },
+            {
+              "key": "geo.angles34.triquad",
+              "title": "מיון משולשים לפי צלעות וזוויות, מרובעים, אלכסון וסימטריה",
+              "gloss": "classifying triangles by sides and angles; quadrilaterals, diagonals and symmetry",
+              "requires": [
+                "geo.angles34.lines"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "geo.measure34",
+          "title": "מדידות, שטח, היקף ונפח",
+          "skills": [
+            {
+              "key": "geo.measure34.units",
+              "title": "מדידות אורך, משקל, נפח וחישובי זמן ולוח שנה",
+              "gloss": "measuring length, weight and volume; calendar and time calculations",
+              "requires": [
+                "num.ops34.addsub"
+              ]
+            },
+            {
+              "key": "geo.measure34.rectarea",
+              "title": "שטח והיקף של מלבן וריבוע (יחידות סמ\"ר ומ\"ר)",
+              "gloss": "area and perimeter of rectangles and squares in cm² and m²",
+              "requires": [
+                "geo.angles34.triquad",
+                "num.ops34.tables"
+              ]
+            },
+            {
+              "key": "geo.measure34.cuboid",
+              "title": "היכרות עם תיבה וקובייה: נפח ושטח פנים",
+              "gloss": "cuboid and cube: introductory volume and surface area",
+              "requires": [
+                "geo.measure34.rectarea"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "title": "חקר נתונים",
+      "branches": [
+        {
+          "key": "data.charts34",
+          "title": "ייצוג נתונים וניתוחם",
+          "skills": [
+            {
+              "key": "data.charts34.bars",
+              "title": "איסוף, ארגון וייצוג נתונים בטבלה ובדיאגרמת עמודות",
+              "gloss": "collecting, organising and representing data in tables and bar charts",
+              "requires": []
+            },
+            {
+              "key": "data.charts34.interpret",
+              "title": "קריאה, הסקת מסקנות והשוואה מדיאגרמות וניתוח סיכויים ראשוני",
+              "gloss": "interpreting charts, drawing conclusions and introductory chance analysis",
+              "requires": [
+                "data.charts34.bars",
+                "frac.intro34.unit"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

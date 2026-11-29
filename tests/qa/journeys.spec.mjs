@@ -216,6 +216,8 @@ test('workspace: verified retirement opens the native library and the legacy end
  const homework=qa.row('SELECT count(*) n FROM homework').n;
  const db=new DatabaseSync(qa.dbPath);seedRetired(db);db.close();
  const page=await qa.page('tutor');await page.goto('/app/library');
+ await expect(page.locator('[data-central-drive]')).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'ניהול החיבור',exact:true})).toHaveAttribute('href','/app/library/connection');
  await expect(page.getByRole('heading',{name:'מרחב ההוראה',exact:true})).toBeVisible();
  await expect(page.locator('#library-catalog')).toHaveCount(0);
  await expect(page.getByRole('link',{name:'פתיחת המרחב ב־Drive'})).toHaveAttribute('href',`https://drive.google.com/drive/folders/${nativeReceipt.workspaceId}`);

@@ -1,13 +1,8 @@
 <script lang="ts">
   import TutorPageHeader from './TutorPageHeader.svelte';
-  import CentralDriveCard from './CentralDriveCard.svelte';
   import type { NativeWorkspace } from '$server/learning-archive.ts';
-  import type { centralSyncController } from '$server/central-drive/sync.ts';
 
-  let { workspace, centralDrive }: {
-    workspace: NativeWorkspace;
-    centralDrive: ReturnType<ReturnType<typeof centralSyncController>['view']>;
-  } = $props();
+  let { workspace }: { workspace: NativeWorkspace } = $props();
 
   const folder = (id: string) => `https://drive.google.com/drive/folders/${id}`;
   const groups = $derived([
@@ -50,8 +45,6 @@
       </ul>
     </section>
   {/each}
-
-  <CentralDriveCard initial={centralDrive}/>
 </main>
 
 <style>

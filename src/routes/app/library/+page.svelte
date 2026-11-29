@@ -9,7 +9,7 @@
 <svelte:head><title>מרחב ההוראה — מאה בקליק</title></svelte:head>
 
 {#if data.nativeWorkspace}
-  <DriveWorkspace workspace={data.nativeWorkspace} centralDrive={data.centralDrive}/>
+  <DriveWorkspace workspace={data.nativeWorkspace}/>
 {:else}
   <main class="workspace-page" id="workspace-content" tabindex="-1">
     <TutorPageHeader title="מרחב ההוראה">

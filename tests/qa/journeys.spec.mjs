@@ -233,6 +233,8 @@ test('workspace: verified retirement opens the native library and the legacy end
  ];
  for(const [name,href] of destinations){
   const link=page.getByRole('link',{name,exact:true});
+  await expect(link).toHaveClass(/workspace-button/);
+  await expect(link.locator('[aria-hidden="true"] svg')).toBeVisible();
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute('href',href);
   await expect(link).toHaveAttribute('target','_blank');

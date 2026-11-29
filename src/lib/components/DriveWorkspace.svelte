@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/icons/Icon.svelte';
   import TutorPageHeader from './TutorPageHeader.svelte';
   import type { NativeWorkspace } from '$server/learning-archive.ts';
 
@@ -9,22 +10,22 @@
     {
       title: 'חומרי ההוראה',
       links: [
-        { label: 'מצגות', href: folder(workspace.presentationsId) },
-        { label: 'תרגול לבית', href: folder(workspace.homeworkId) },
-        { label: 'משחקים ופעילויות', href: folder(workspace.gamesId) },
-        { label: 'הערות למורה', href: folder(workspace.notesId) }
+        { label: 'מצגות', icon: 'slides', href: folder(workspace.presentationsId) },
+        { label: 'תרגול לבית', icon: 'homework', href: folder(workspace.homeworkId) },
+        { label: 'משחקים ופעילויות', icon: 'games', href: folder(workspace.gamesId) },
+        { label: 'הערות למורה', icon: 'edit', href: folder(workspace.notesId) }
       ]
     },
     {
       title: 'תלמידים ותכנון',
       links: [
-        { label: 'רישום והתקדמות', href: `https://docs.google.com/spreadsheets/d/${workspace.indexId}/edit` },
-        { label: 'תיקי התלמידים', href: folder(workspace.studentsId) },
-        { label: 'תבניות', href: folder(workspace.templatesId) },
-        { label: 'מדריך למרחב', href: `https://docs.google.com/document/d/${workspace.guideId}/edit` }
+        { label: 'רישום והתקדמות', icon: 'progress', href: `https://docs.google.com/spreadsheets/d/${workspace.indexId}/edit` },
+        { label: 'תיקי התלמידים', icon: 'student', href: folder(workspace.studentsId) },
+        { label: 'תבניות', icon: 'subjects', href: folder(workspace.templatesId) },
+        { label: 'מדריך למרחב', icon: 'faq', href: `https://docs.google.com/document/d/${workspace.guideId}/edit` }
       ]
     }
-  ]);
+  ] as const);
 </script>
 
 <main class="workspace-page" id="workspace-content" tabindex="-1" data-native-workspace>
@@ -40,7 +41,11 @@
       <h2>{group.title}</h2>
       <ul>
         {#each group.links as link (link.href)}
-          <li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<span aria-hidden="true">↗</span></a></li>
+          <li>
+            <a class="workspace-button" href={link.href} target="_blank" rel="noopener noreferrer">
+              <Icon name={link.icon} size={18} />{link.label}
+            </a>
+          </li>
         {/each}
       </ul>
     </section>
@@ -54,22 +59,11 @@
   }
   h2 { margin: 0; font-size: 1rem; color: var(--text-primary); }
   ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
-    column-gap: 12px;
-    margin: 4px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 0;
     padding: 0;
     list-style: none;
   }
-  li a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-block-size: 44px;
-    color: var(--accent-deep);
-    text-decoration: underline;
-    text-underline-offset: .2em;
-  }
-  li span { font-size: .8em; }
-  li a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

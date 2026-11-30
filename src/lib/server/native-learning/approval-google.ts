@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {updateMaterialStatuses} from './material-status-sheet.ts';
 import {workspaceTables,workspaceHeader,type WorkspaceCell} from '../../learning/workspace.ts';
-import {syncNativeGameApprovals,type ApprovalSheet} from './approval-sync.ts';
+import {syncNativeGameApprovals,assertWritableCells,type ApprovalSheet} from './approval-sync.ts';
 import type {GamesDrive} from './games.ts';
 import {appendNativeResultsToProgress,type ProgressSheet,type NativeResult} from './results.ts';
 import {handle} from '../db.ts';
@@ -75,6 +75,12 @@ export function googleApprovalSheet(api:GoogleApi,indexId:string):ApprovalSheet 
    if(!cells.length)return;
    const snapshot=await read();
    if(snapshot.revision!==revision)fail('conflict');
+   assertWritableCells(cells);
+   for(const cell of cells){
+    const label=String(snapshot.grids[cell.table][0]?.[cell.column]??'').trim();
+    const key=label.match(/\[([a-z][a-z0-9_]+)\]$/)?.[1]??label;
+    if(key!==cell.key)fail('column_not_writable');
+   }
    await updateMaterialStatuses(api,base,snapshot.grids.Materials,cells);
   },
  };
@@ -122,12 +128,15 @@ export async function syncNativeProgress(sheet:ProgressSheet){
  return {appended,...(errors.length?{error:[...new Set(errors)].join('; ')}:{})};
 }
 
+export type ApprovalContext={api:GoogleApi;indexId:string;homeworkApi?:HomeworkShareApi};
 let running:Promise<unknown>|null=null;
-/** One pass of the approval sync over the live central Drive; single-flight. Returns null when no native workspace is connected. */
-export async function runNativeGameApprovals(deps?:{api:()=>Promise<{api:GoogleApi;indexId:string;homeworkApi?:HomeworkShareApi}|null>}) {
- if(running)return null;
+/** One pass of the approval sync over the live central Drive; single-flight. Returns null when no native workspace is connected,
+ * or when a pass is already running — unless `wait` is set: then it waits for that pass and runs a fresh one, so a new report authorization
+ * is reconciled by a pass that starts after it commits. */
+export async function runNativeGameApprovals(deps?:{api?:()=>Promise<ApprovalContext|null>;wait?:boolean}) {
+ while(running){if(!deps?.wait)return null;await running.catch(()=>{});}
  const job=(async()=>{
-  const ctx=await(deps?.api??liveApi)();if(!ctx)return null;
+  const ctx=await(deps?.api??nativeApprovalContext)();if(!ctx)return null;
   const sheet=googleApprovalSheet(ctx.api,ctx.indexId),games=await syncNativeGameApprovals({sheet,drive:googleGamesDrive(ctx.api)});
   const homework=ctx.homeworkApi?await syncHomeworkShares({sheet,api:ctx.homeworkApi}):null;
   const progress=await syncNativeProgress(googleProgressSheet(ctx.api,ctx.indexId)).catch(e=>({appended:0,error:String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error'}));
@@ -136,7 +145,8 @@ export async function runNativeGameApprovals(deps?:{api:()=>Promise<{api:GoogleA
  running=job;
  try{return await job;}finally{running=null;}
 }
-async function liveApi(){
+/** The live central Drive context the timer's pass uses; null when no native workspace is connected or sync is off. */
+export async function nativeApprovalContext():Promise<ApprovalContext|null>{
  const {nativeWorkspace}=await import('../learning-archive.ts'),{learningService}=await import('../learning-google.ts'),{centralDriveApi}=await import('../central-drive/api.ts');
  const workspace=nativeWorkspace();if(!workspace)return null;
  const service=learningService();if(!service.status().automaticSyncEnabled)return null;

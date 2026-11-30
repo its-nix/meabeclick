@@ -43,16 +43,12 @@ export async function emailFamilyAfterReport(
   bookingId: number,
   deps: { send?: typeof sendLessonReportedEmail } = {},
 ): Promise<AfterReportEmail> {
-  // Every filing, including a note-only correction, waits before claiming the
-  // shared notice. Keep the existing one-minute limit for an unresponsive provider.
-  const active = activeLessonDelivery(bookingId);
-  if (active) {
-    await new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, 60_000);
-      timer.unref?.();
-      const finish = () => { clearTimeout(timer); resolve(); };
-      active.then(finish, finish);
-    });
+  // A correction can overlap the original filing or a retry. Claim the notice
+  // only after delivery settles so its homework list reflects the outcome.
+  let active = activeLessonDelivery(bookingId);
+  while (active) {
+    await active;
+    active = activeLessonDelivery(bookingId);
   }
   const send = deps.send ?? sendLessonReportedEmail;
   const booking = handle().prepare(`SELECT id, student_id, start FROM bookings_v2 WHERE id = ?`)

@@ -4,6 +4,13 @@
  * Returns the refreshed plan view alongside the report, so the page that
  * posted it can show what the report moved without a second request — and
  * so nothing on screen is ever a guess about what was written.
+ *
+ * The same confirmation can carry `delivery.materialIds`: the lesson's
+ * student-audience materials to release (native-learning/delivery.ts). The
+ * selection is checked before anything is saved; delivery itself runs after
+ * the report is committed and its failure never undoes the report. A body of
+ * `{ bookingId, retryDelivery: true }` re-runs the recorded delivery only —
+ * no re-filing, so no stale-form conflict, and idempotent.
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
@@ -16,10 +23,30 @@ import { fileReport, reportForBooking, bookingForReport, planForReport } from '$
 import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
+import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
+  DeliverySelectionError, type LessonDelivery } from '$server/native-learning/delivery.ts';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 const MAX_NOTE = 2000;
+/** How long the request waits for delivery before answering 'pending' (it carries on server-side). */
+const DELIVERY_WAIT_MS = 20_000;
+/** The family email waits for delivery so it can name delivered homework, but never longer than this. */
+const EMAIL_WAIT_MS = 60_000;
+
+/** Resolves with the promise's value, or undefined after `ms` — never rejects. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    timer.unref?.();
+    promise.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(undefined); });
+  });
+}
+
+async function runDelivery(bookingId: number) {
+  const run = deliverLesson(bookingId);
+  return { run, delivery: publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId)) };
+}
 
 export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
@@ -40,6 +67,12 @@ export const POST: RequestHandler = async (event) => {
   // correctly regardless of which offset each carries.
   if (new Date(booking.end).getTime() > Date.now()) {
     return json({ error: 'אי אפשר לדווח על שיעור שטרם הסתיים' }, { status: 400 });
+  }
+
+  if (body.retryDelivery === true) {
+    if (!reportForBooking(booking.id)) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
+    if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
+    return json({ delivery: (await runDelivery(booking.id)).delivery });
   }
 
   const note = body.note == null ? null : String(body.note);
@@ -80,14 +113,30 @@ export const POST: RequestHandler = async (event) => {
     if (node.kind !== 'skill') return json({ error: 'אפשר לסמן רק יכולת מהתכנית' }, { status: 400 });
   }
 
+  // Only this lesson's student-audience materials, refused as a whole before anything is saved.
+  const deliveryBinding = (body.delivery as { binding?: unknown } | null)?.binding;
+  const deliveryIds = body.delivery === undefined ? undefined
+    : (body.delivery && typeof body.delivery === 'object' ? (body.delivery as Record<string, unknown>).materialIds ?? null : null);
+  if (deliveryIds !== undefined) {
+    if (typeof deliveryBinding !== 'string' || !deliveryBinding) {
+      return json({ error: 'יש לרענן את הדיווח לפני בחירת חומרים למסירה' }, { status: 400 });
+    }
+    try { checkDeliverySelection(booking, deliveryIds); }
+    catch { return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 }); }
+  }
+
   try {
     const selection = body.coverage === undefined ? null : coverageInput(body.coverage);
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
-      coverage: body.coverage, verifiedNative });
+      coverage: body.coverage, verifiedNative,
+      recordDelivery: deliveryIds === undefined ? undefined : reportId => {
+        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding });
+      } });
   } catch (err) {
+    if (err instanceof DeliverySelectionError) return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 });
     if (err instanceof ReportConflict) {
       return json({ error: 'הדיווח או גרסת המצגת השתנו או אינם זמינים. העתיקו את השינויים ורעננו את העמוד.' }, { status: 409 });
     }
@@ -95,16 +144,27 @@ export const POST: RequestHandler = async (event) => {
     return json({ error: 'אי אפשר לשמור את הדיווח הזה' }, { status: 400 });
   }
 
-  /* The family's "lesson reported" email. Not awaited, once per lesson. */
-  emailFamilyAfterReport(booking.id)
+  /* The report is committed. Delivery runs after it and cannot undo it:
+     a failure is recorded on the intent and shown with a retry. */
+  let delivery: ReturnType<typeof publicDelivery> = publicDelivery(lessonDelivery(booking.id));
+  let deliveryRun: Promise<LessonDelivery | null> = Promise.resolve(null);
+  if (deliveryIds !== undefined && delivery) {
+    ({ run: deliveryRun, delivery } = await runDelivery(booking.id));
+  }
+
+  /* The family's "lesson reported" email, once per lesson. It waits (capped)
+     for delivery so a delivered homework Doc can be named in it. */
+  within(deliveryRun, EMAIL_WAIT_MS)
+    .then(() => emailFamilyAfterReport(booking.id))
     .catch(err => console.error('[reports] family email failed:', (err as Error).message));
 
   const report = reportForBooking(booking.id);
-  if (!plan) return json({ report, plan: null, tree: [], events: [] });
+  if (!plan) return json({ report, delivery, plan: null, tree: [], events: [] });
 
   const fresh = planData(plan.id);
   return json({
     report,
+    delivery,
     plan: fresh.plan,
     tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id)),
     events: fresh.events,

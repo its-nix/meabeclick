@@ -5,6 +5,12 @@
  * which skills to put in front of her first — the ones the plan already
  * flags as recommended or in progress, because those are what a lesson
  * usually covers.
+ *
+ * A new report on a native lesson opens prepopulated: the authored
+ * objectives default to covered and each one's plan skill (objectiveSkillMap)
+ * is ticked, so the tutor only toggles exceptions. Assessments are never
+ * prefilled. The lesson's student-audience materials are listed for delivery
+ * (native-learning/delivery.ts), with no Drive ids in the page.
  */
 import { error } from '@sveltejs/kit';
 import { requireAuth } from '$server/auth.ts';
@@ -16,6 +22,8 @@ import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
 import { buildTree, type TopicView } from '$server/plans/view.ts';
 import { templatesForSubject } from '$server/plans/templates.ts';
+import { objectiveSkillMap, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
+import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
 import type { PageServerLoad } from './$types';
@@ -84,7 +92,15 @@ export const load: PageServerLoad = async (event) => {
     }
   }
 
-  const coveredSkillIds = report && plan ? coveredSkillsForReport(plan.id, report.id).map(e => e.node_id) : [];
+  const bundle = nativeReportBundle(booking);
+  const hasNativeBundle = !!bundle;
+  const current = hasNativeBundle ? await nativeReportSource(booking).catch(() => null) : null;
+  const planSkills = tree.flatMap(t => t.branches.flatMap(b => b.skills)).filter(s => s.visibility !== 'hidden');
+  const objectiveSkills = bundle && plan ? objectiveSkillMap(bundle.objectives, planSkills) : {};
+  // A correction shows what was filed; a new report starts from the plan's objectives.
+  const coveredSkillIds = report
+    ? (plan ? coveredSkillsForReport(plan.id, report.id).map(e => e.node_id) : [])
+    : current ? prepopulatedSkillIds(objectiveSkills) : [];
   const covered = new Set(coveredSkillIds);
   const offerFirst = (s: { id: number; recommended: boolean; status: SkillStatus }) =>
     covered.has(s.id) || s.recommended || IN_PROGRESS.includes(s.status);
@@ -111,8 +127,6 @@ export const load: PageServerLoad = async (event) => {
       ? { source: coverage.source, topics: coverage.topics, bundle: { token: coverage.bundle.token, slides: coverage.bundle.slides } }
       : coverage,
   })) : [];
-  const hasNativeBundle = !!nativeReportBundle(booking);
-  const current = hasNativeBundle ? await nativeReportSource(booking).catch(() => null) : null;
 
   return {
     reportable: true as const,
@@ -132,6 +146,15 @@ export const load: PageServerLoad = async (event) => {
     } : null,
     filedEntries,
     coveredSkillIds,
+    objectiveSkills,
+    // The verified current deck is the default source of a new native report.
+    defaultMode: !report && current ? 'current' as const : '' as const,
+    delivery: bundle ? {
+      binding: bundle.binding,
+      enabled: studentDeliveryEnabled(),
+      materials: deliverableMaterials(booking),
+      intent: publicDelivery(lessonDelivery(booking.id)),
+    } : null,
     // Offered first, then everything else behind the search line.
     suggested: skills.filter(offerFirst),
     rest: skills.filter(s => !offerFirst(s)),

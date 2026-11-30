@@ -174,6 +174,7 @@ export function fileReport(input: {
   entries: { nodeId: number; status: SkillStatus }[];
   coveredSkillIds?: number[];
   expectedFiling?: unknown; coverage?: unknown; verifiedNative?: NativeReportSource;
+  recordDelivery?: (reportId: number) => void;
 }): number {
   const db = handle();
   db.exec('BEGIN IMMEDIATE');
@@ -271,6 +272,7 @@ export function fileReport(input: {
       }
     }
 
+    input.recordDelivery?.(reportId);
     db.exec('COMMIT');
     return reportId;
   } catch (err) {

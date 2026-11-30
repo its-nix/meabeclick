@@ -88,15 +88,17 @@ export function addHomework(h: {
    *  millisecond ticked mid-batch; with a shared stamp, ties fall back to
    *  the order the tasks were written in (homeworkForStudent's id ASC). */
   assignedAt?: string;
+  /** The lesson (booking) this homework belongs to, when the caller knows it. */
+  bookingId?: number | null;
 }): number {
   /* No submission and no grade: a task starts life as neither finished nor
      judged, which is the only honest state for work nobody has done yet. */
   const info = handle().prepare(`
-    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(h.lessonId ?? null, h.studentId, h.task,
          h.assignedAt ?? new Date().toISOString(), h.dueAt ?? null,
-         h.nodeId ?? null, h.answer ?? null);
+         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null);
   return Number(info.lastInsertRowid);
 }
 

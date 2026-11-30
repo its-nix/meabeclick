@@ -15,7 +15,7 @@
 import { redirect } from '@sveltejs/kit';
 import { resolveFamilyAccess, studentInScope, defaultStudent } from '$server/family.ts';
 import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
-import { studentHomeworkLinks } from '$server/native-learning/homework-share.ts';
+import { nativeHomeworkIds, studentHomeworkLinks } from '$server/native-learning/homework-share.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url, setHeaders }) => {
@@ -36,6 +36,8 @@ export const load: PageServerLoad = ({ locals, url, setHeaders }) => {
   if(nativeHomework.length)setHeaders({'cache-control':'private, no-store'});
   return {
     nativeHomework,
+    /** Homework rows that are a native Doc: shown through the Doc card, not as a written task. */
+    nativeHomeworkIds: nativeHomeworkIds(student.id),
     googleEnabled: googleEnabled(),
     googleLinked: hasGoogleIdentity(access.identity),
     studentId: student.id,

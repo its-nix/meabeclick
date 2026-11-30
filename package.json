@@ -24,6 +24,7 @@
     "test:pilot:browser": "node tests/browser/visual-controls.mjs && node tests/browser/game-player-fit.mjs && node tests/browser/visual-pilot.mjs && node tests/browser/native-player-evidence.mjs",
     "test:booking:browser": "node tests/browser/booking-weekly-journey.mjs",
     "test:workspace:browser": "node tests/browser/tutor-workspace.mjs",
+    "test:report:browser": "node tests/browser/report-journey.mjs",
     "start": "node build/index.js",
     "test": "node --test \"tests/**/*.test.mjs\"",
     "dev": "vite dev",

@@ -1,12 +1,12 @@
 import {error} from '@sveltejs/kit';
-import {requireAuth} from '$server/auth.ts';
+import {requireOwner} from '$server/auth.ts';
 import {documentHeaders} from '$server/document-policy.ts';
 import {getPilot,ensurePreviewSession} from '$server/visual-pilot.ts';
 import {renderVisualDeck} from '$server/visual-deck-render.ts';
 import type {RequestHandler} from './$types';
 /** Protected review runtime; no assignments, learner scores, or delivery. */
 export const GET:RequestHandler=event=>{
- requireAuth(event);
+ requireOwner(event);
  const pilot=getPilot();if(!pilot)error(503,'חומרי הבדיקה אינם זמינים');
  const raw=event.url.searchParams.get('view')??'game';
  if(!['game','homework'].includes(raw))error(404,'התצוגה לא נמצאה');

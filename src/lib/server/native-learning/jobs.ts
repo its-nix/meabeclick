@@ -75,14 +75,23 @@ export function cacheNativePublication(input:{bookingId:number;attempt:number;pu
  .get(JSON.stringify({pendingPublication:input.publication}),now,input.bookingId,input.attempt,now));
 }
 /** Persist a safe error code, not upstream bodies that might contain private source material. */
-export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean}): NativeLessonJob | null {
+export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}}): NativeLessonJob | null {
  if (!/^[a-z0-9_-]{1,80}$/.test(input.code)) throw new Error('invalid native lesson error code');
- const now=new Date().toISOString();
- const retryAt=input.retryable && input.attempt<3 ? new Date(Date.now()+60_000*2**(input.attempt-1)).toISOString():null;
+ const time=Date.now(),now=new Date(time).toISOString();
+ const quota=input.quota;
+ const reset=Date.parse(quota?.reset??'');
+ let next:number|undefined;
+ if(quota && reset>time)next=reset;
+ else if((quota||input.retryable)&&input.attempt<3)next=time+60_000*2**(input.attempt-1);
+ // Both provider-directed and fallback retries must still be useful for this lesson.
+ const retryAt=next!==undefined&&(!quota||next<Date.parse(quota.lessonStart))?new Date(next).toISOString():null;
  return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=?,lease_until=NULL,
+ snapshot=CASE WHEN ?='engine-quota' AND bundle IS NULL
+ AND json_extract(snapshot,'$.reviewRepair.parentVersion')=json_extract(snapshot,'$.authored.version')
+ THEN json_remove(snapshot,'$.reviewRepair') ELSE snapshot END,
  updated_at=? WHERE booking_id=? AND attempts=? AND state='preparing' AND lease_until>?
  AND EXISTS (SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed') RETURNING *`)
- .get(input.code,retryAt,now,input.bookingId,input.attempt,now));
+ .get(input.code,retryAt,input.code,now,input.bookingId,input.attempt,now));
 }
 export function listNativeLessonJobs(input: {studentId?: number} = {}): NativeLessonJob[] {
  return handle().prepare(`SELECT * FROM native_lesson_jobs WHERE (? IS NULL OR student_id=?) ORDER BY id DESC`)

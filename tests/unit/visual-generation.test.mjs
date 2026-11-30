@@ -25,6 +25,7 @@ test('invalid nested output repairs once; quota and unknown sources never retry'
 test('authoring diagnostics distinguish private parser errors from bounded contract rules and known field paths',async()=>{
  const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
  const invalid=visualDeckFixture();
+ invalid.objectives.push({id:'new-goal',title:'יעד נוסף'});
  invalid.tasks[0].prompt+=' invalid ^{formatted}';
  invalid['private-student-property']='^{private-note}';
  invalid.sourceSolutions=[{questionId:'private-student-question',part:'private-part',answer:'private-student-answer',slideId:'none'}];
@@ -35,6 +36,7 @@ test('authoring diagnostics distinguish private parser errors from bounded contr
  assert.deepEqual(diagnostics[0],{kind:'invalid_json'});
  assert.equal(diagnostics[1].kind,'lesson_contract');
  assert.ok(diagnostics[1].violations.some(v=>v.field==='/tasks/0/prompt'));
+ assert.ok(diagnostics[1].violations.some(v=>v.field==='/objectives/1/id'));
  assert.ok(diagnostics[1].violations.some(v=>v.rule==='פתרון מקור לא מאומת'));
  assert.doesNotMatch(JSON.stringify(diagnostics),/private-|formatted/);
 });
@@ -92,7 +94,7 @@ test('chained revision parents reject missing or changed lineage evidence',async
 
 test('booking authoring passes the tutor readiness and request through the actual CLI prompt',async()=>{
  const{generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
- await inert([visualDeckFixture()],async dir=>{await generateVisualLesson({context:{...context,purpose:'booking',readiness:'TUTOR_REPORTED_FRACTIONS_GAP',request:'PERSONALIZED_REQUEST'},sourceIds:[],timeoutMs:3000});const prompt=await readFile(join(dir,'prompt-0'),'utf8');assert.match(prompt,/TUTOR_REPORTED_FRACTIONS_GAP/);assert.match(prompt,/PERSONALIZED_REQUEST/);assert.match(prompt,/prerequisite gap/);const args=JSON.parse(await readFile(join(dir,'args.json'),'utf8'));assert.ok(args.includes('read-only'));assert.ok(args.includes('shell_tool'));assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'));});
+ await inert([visualDeckFixture()],async dir=>{await generateVisualLesson({context:{...context,purpose:'booking',readiness:'TUTOR_REPORTED_FRACTIONS_GAP',request:'PERSONALIZED_REQUEST'},sourceIds:[],timeoutMs:3000});const prompt=await readFile(join(dir,'prompt-0'),'utf8');assert.match(prompt,/TUTOR_REPORTED_FRACTIONS_GAP/);assert.match(prompt,/PERSONALIZED_REQUEST/);assert.match(prompt,/prerequisite gap/);assert.match(prompt,/objectiveId exactly matches and whose support is independent/);const args=JSON.parse(await readFile(join(dir,'args.json'),'utf8'));assert.ok(args.includes('read-only'));assert.ok(args.includes('shell_tool'));assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'));});
 });
 
 test('rules follow the booked subject, level and duration instead of one pilot topic',async()=>{

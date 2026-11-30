@@ -111,7 +111,9 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
  for(const t of [...tasks,...homework])checkTask(t);
  const gameIds=new Set<string>();for(const g of games){if(!object(g)){errors.push('משחק לא תקין');continue;}need(id(g.id)&&!gameIds.has(g.id)&&text(g.title,120)&&text(g.intro,300)&&['region','axis','quiz'].includes(g.kind),'משחק לא תקין');gameIds.add(g.id);const rounds=list(g.rounds,GAME_MAX_ROUNDS,GAME_MIN_ROUNDS);gameRounds(errors,rounds);for(const t of rounds)checkTask(t);}
  for(const s of slides.filter(object))need(s.taskId===null||tasks.some(t=>object(t)&&t.id===s.taskId),'שקף מפנה למשימת כיתה חסרה');
- for(const goal of goals)need([...tasks,...homework].some(t=>object(t)&&t.objectiveId===goal&&t.support==='independent'),'יעד ללא בדיקה עצמאית חדשה');
+ for(const [i,goal] of objectives.entries()){
+  if(object(goal))need([...tasks,...homework].some(t=>object(t)&&t.objectiveId===goal.id&&t.support==='independent'),`יעד ללא בדיקה עצמאית חדשה: lesson.objectives.${i}.id`);
+ }
  const solutions=list(p.sourceSolutions,20,0);
  for(const s of solutions){const valid=object(s)&&slideIds.has(s.slideId)&&typeof s.answer==='string'&&options.sourceAnswers?.[s.questionId]?.[s.part]===s.answer;need(valid,'פתרון מקור לא מאומת'+(object(s)?`: ${String(s.questionId).slice(0,80)}/${String(s.part).slice(0,40)}; expected ${options.sourceAnswers?.[s.questionId]?.[s.part]??'unknown part'}, received ${String(s.answer).slice(0,100)}`:''));}
  for(const [qid,parts] of Object.entries(options.sourceAnswers??{})){need(sourceIds.has(qid),'השאלה הרשמית חסרה');for(const part of Object.keys(parts))need(solutions.some(s=>object(s)&&s.questionId===qid&&s.part===part),`סעיף מקור ללא פתרון: ${qid}/${part}=${parts[part]}`);}

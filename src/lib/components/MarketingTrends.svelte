@@ -21,8 +21,9 @@
 <section class="trends" aria-label="מגמות לאורך זמן">
   <figure>
     <figcaption><h2>מבקרים והזמנות לאורך זמן</h2></figcaption>
+    {#if !hasActivity}<p class="empty-chart">אין ביקורים או הזמנות בטווח הזה.</p>
+    {:else}
     <p class="legend"><span class="visitors">מבקרים יומיים</span><span class="bookings">הזמנות</span></p>
-    {#if !hasActivity}<p class="empty-chart">אין ביקורים או הזמנות בטווח הזה.</p>{/if}
     <svg viewBox="0 0 620 205" role="img" aria-label="מגמת מבקרים והזמנות יומית. הנתונים המלאים בטבלה מתחת לגרפים.">
       {#each activityTicks as tick}
         <line class="grid" x1="64" x2="592" y1={y(tick, activityMax)} y2={y(tick, activityMax)} />
@@ -39,12 +40,14 @@
       {/each}
     </svg>
     <p class="explanation">מבקר נספר פעם ביום. אותו מבקר יכול להופיע בכמה ימים, ולכן סכום הימים שונה מסך המבקרים הייחודיים. השעות לפי שעון ישראל; היום הראשון והיום הנוכחי עשויים להיות חלקיים.</p>
+    {/if}
   </figure>
 
   <figure>
     <figcaption><h2>תשלומים לפי תאריך החיוב</h2></figcaption>
     <p class="legend"><span class="paid">שולם: {money(paid)}</span><span class="owed">לתשלום: {money(owed)}</span></p>
-    {#if paid === 0 && owed === 0}<p class="empty-chart">אין חיובים בטווח הזה.</p>{/if}
+    {#if paid === 0 && owed === 0}<p class="empty-chart">אין חיובים בטווח הזה.</p>
+    {:else}
     <svg viewBox="0 0 620 205" role="img" aria-label="חיובים שסומנו כשולמו וחיובים לתשלום לפי יום. הנתונים המלאים בטבלה מתחת לגרפים.">
       {#each [0, 0.5, 1] as fraction}
         <line class="grid" x1="64" x2="592" y1={y(paymentMax * fraction, paymentMax)} y2={y(paymentMax * fraction, paymentMax)} />
@@ -59,6 +62,7 @@
       {/each}
     </svg>
     <p class="explanation">הסכומים בש״ח, לפי תאריכי החיוב בטווח והסטטוס הנוכחי שלהם. מועד קבלת הכסף אינו נשמר. חיובים שבוטלו אינם נכללים.</p>
+    {/if}
   </figure>
 
   {#if hasActivity || paid !== 0 || owed !== 0}
@@ -75,8 +79,8 @@
 </section>
 
 <style>
-  .trends { display: grid; gap: 16px; margin-bottom: 28px; min-width: 0; }
-  figure { margin: 0; padding: 20px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+  .trends { display: grid; gap: 16px; margin-bottom: 12px; min-width: 0; }
+  figure { margin: 0; padding-block: 8px; min-width: 0; }
   h2 { font-size: 1.05rem; font-weight: 700; }
   .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-block: 10px; font-size: .85rem; font-weight: 700; }
   .legend span::before { content: ''; display: inline-block; width: 12px; height: 4px; margin-inline-end: 6px; vertical-align: middle; background: var(--action-fill); }
@@ -104,5 +108,5 @@
   thead { background: var(--bg-surface); }
   /* The SVG scales down on phones; compensate so axis labels stay readable. */
   @media (max-width: 600px) { svg text { font-size:30px; } }
-  @media (max-width: 400px) { figure { padding: 16px; } }
+  @media (min-width: 850px) { .trends { grid-template-columns: repeat(2,minmax(0,1fr)); } details { grid-column: 1 / -1; } }
 </style>

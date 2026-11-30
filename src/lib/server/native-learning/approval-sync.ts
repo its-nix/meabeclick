@@ -5,7 +5,7 @@ import {approveNativeLesson,approvedMaterialIds,approvedRelease,withdrawNativeGa
 export interface ApprovalSheet {
  read():Promise<{revision:string;grids:Record<string,WorkspaceCell[][]>}>;
  /** Cell writes by 0-based row/column of the grid. Only the site's own status column is ever passed. */
- update(cells:{table:'Materials';row:number;column:number;value:string}[],revision:string):Promise<void>;
+ update(cells:{table:'Materials';materialId:string;row:number;column:number;value:string}[],revision:string):Promise<void>;
 }
 export interface ReleaseTick {materialId:string;studentId:number;bookingId:number;releaseId:string;fileId:string;contentSha256:string}
 export interface SiteStatusRow {materialId:string;status:'approved'|'rejected'|'withdrawn';code?:string}
@@ -38,12 +38,12 @@ export async function writeSiteStatus(sheet:ApprovalSheet,rows:SiteStatusRow[]):
  const key=(h:unknown)=>String(h??'').trim().match(/\[([a-z][a-z0-9_]+)\]$/)?.[1]??String(h??'').trim();
  const keys=grid[0].map(key),idCol=keys.indexOf('material_id'),siteKey=workspaceSiteColumns.Materials[0].key,siteCol=keys.indexOf(siteKey);
  if(idCol<0||siteCol<0||siteCol===idCol)throw new Error('site_status_unavailable');
- const cells:{table:'Materials';row:number;column:number;value:string}[]=[];
+ const cells:{table:'Materials';materialId:string;row:number;column:number;value:string}[]=[];
  for(const r of rows){
   const row=grid.findIndex((g,i)=>i>0&&String(g[idCol]??'').trim()===r.materialId);
   if(row<0)continue;
   const value=r.code?`${r.status}: ${r.code}`.slice(0,200):r.status;
-  if(String(grid[row][siteCol]??'')!==value)cells.push({table:'Materials',row,column:siteCol,value});
+  if(String(grid[row][siteCol]??'')!==value)cells.push({table:'Materials',materialId:r.materialId,row,column:siteCol,value});
  }
  if(cells.length)await sheet.update(cells,revision);
  return cells.length;

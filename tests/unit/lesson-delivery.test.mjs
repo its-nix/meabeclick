@@ -460,3 +460,27 @@ test('a correction during a scheduled games download fences the pending publicat
  assert.deepEqual(result.rejections,[{materialId:id,code:'delivery_changed'}]);
  assert.equal(visible(f).games,0);
 });
+
+for (const refile of [false,true]) {
+ test(`replacing the receipt during a scheduled game download prevents publication (refile=${refile})`,async()=>{
+  const f=lesson(),reportId=fileManual(f.bookingId),id=f.prefix+'-games-file';
+  const save=()=>D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[id]});
+  const original=save();
+  const failed=await D.deliverLesson(f.bookingId,{context:async()=>({...await f.context(),sync:async()=>{throw Error('interrupted');}})});
+  assert.equal(failed.status,'failed');
+  const read=f.drive.read;
+  f.drive.read=async fileId=>{
+   handle().prepare('UPDATE native_lesson_jobs SET bundle=? WHERE id=?')
+    .run(JSON.stringify({...f.receipt,slides:{...f.receipt.slides,id:'replacementSlides'}}),f.job.id);
+   if(refile)assert.notEqual(save().releaseId,original.releaseId);
+   return read(fileId);
+  };
+  const result=await f.sync();
+  assert.deepEqual(result.rejections,[{materialId:id,code:'delivery_changed'}]);
+  assert.equal(visible(f).games,0);
+  f.drive.read=read;
+  if(!refile)save();
+  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
+  assert.equal(visible(f).games,2);
+ });
+}

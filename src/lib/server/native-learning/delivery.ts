@@ -275,7 +275,15 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
       if(material.kind==='games')gameChecks.set(id,()=>{
        const active=handle().prepare(`SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=?
         AND receipt_release=? AND signature=? AND revoked=0`).get(workspace,id,grant.receipt_release,grant.signature);
-       if(!studentDeliveryEnabled() || !active)throw Error('delivery_changed');
+       // The Drive read yielded. Recheck the booking, receipt and selection inside
+       // the game insert transaction, even when a correction reused the material ID.
+       const currentBooking=bookingForReport(booking.id);
+       const bundle=currentBooking?.status==='confirmed' ? nativeReportBundle(currentBooking) : null;
+       const currentIntent=lessonDelivery(booking.id);
+       if(!studentDeliveryEnabled() || !active || !bundle ||
+          receiptRelease(booking.id,bundle.jobId,bundle.binding)!==grant.receipt_release ||
+          currentIntent?.releaseId!==grant.receipt_release ||
+          !currentIntent.materials.some(m=>m.materialId===id))throw Error('delivery_changed');
       });
      }
      continue;

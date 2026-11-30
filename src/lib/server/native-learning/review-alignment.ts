@@ -195,19 +195,12 @@ function demonstratedConcepts(text: string): Set<string> {
   for (const passage of text.split(/[!?\n]/u)) {
     const calculation = /\d[^.!?=]{0,80}[+*/÷×−-][^.!?=]{0,80}=\s*\d|\d\s*\\?%?\s*=\s*\d[^.!?=]{0,40}[+*/÷×−-]\s*\d/u.test(passage);
     const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?),?\s+((?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+.+)/iu.exec(passage);
-    if (method) {
-      for (const term of terms(method[1])) {
-        if (!term.concept) continue;
-        if (term.label === 'mean') {
-          // Summing is only the numerator. Require the method to divide that sum
-          // by the number of observations in the same explanation.
-          const steps = method[2];
-          const hebrew = /^,?\s*(?:מחברים|סוכמים) את (?:כל )?(?:הערכים|המספרים|התצפיות|הנתונים) ומחלקים (?:את (?:הסכום|התוצאה) )?ב(?:מספרם|מספר (?:הערכים|המספרים|התצפיות|הנתונים))(?:[\s.,;:]|$)/u;
-          const english = /^,?\s*(?:add|sum) (?:up )?(?:all )?(?:the )?(?:values|numbers|observations) and divide (?:the (?:sum|result) |it )?by (?:their (?:number|count)|the (?:number|count) of (?:values|numbers|observations))\b/iu;
-          if (!hebrew.test(steps) && !english.test(steps)) continue;
-        }
-        shown.add(term.label);
-      }
+    if (method && terms(method[1]).some(term => term.concept && term.label === 'mean')) {
+      // Summing alone is only the numerator.
+      const steps = method[2];
+      const hebrew = /^,?\s*(?:מחברים|סוכמים) את (?:כל )?(?:הערכים|המספרים|התצפיות|הנתונים) ומחלקים (?:את (?:הסכום|התוצאה) )?ב(?:מספרם|מספר (?:הערכים|המספרים|התצפיות|הנתונים))(?:[\s.,;:]|$)/u;
+      const english = /^,?\s*(?:add|sum) (?:up )?(?:all )?(?:the )?(?:values|numbers|observations) and divide (?:the (?:sum|result) |it )?by (?:their (?:number|count)|the (?:number|count) of (?:values|numbers|observations))\b/iu;
+      if (hebrew.test(steps) || english.test(steps)) shown.add('mean');
     }
     if (calculation) {
       // A numeric percentage identity demonstrates combining percentages
@@ -216,6 +209,23 @@ function demonstratedConcepts(text: string): Set<string> {
     }
   }
   return shown;
+}
+
+// Verify the common-denominator step and the sum before accepting this example
+// as scaffolding for addition. It supplies no evidence for other operations.
+function showsFractionAddition(text: string): boolean {
+  const plain = text.replace(/\\(?:d?frac)\{(\d+)\}\{(\d+)\}/gu,'$1/$2').replace(/[^\S\n]+/gu,'');
+  const fraction = String.raw`(\d{1,5})/(\d{1,5})`;
+  const addition = fraction + String.raw`\+` + fraction;
+  const equation = new RegExp(String.raw`(?<![\d/.-])` + [addition,addition,fraction].join('=') + String.raw`(?![\d/])`, 'u');
+  for (const line of plain.split(/[\n;]/u)) {
+    const example = equation.exec(line);
+    if (!example) continue;
+    const [a,b,c,d,x,m,y,n,sum,total] = example.slice(1).map(Number);
+    if (b > 0 && d > 0 && b !== d && m > 0 && m === n && total > 0 &&
+        a*m === x*b && c*m === y*d && (x+y)*total === sum*m) return true;
+  }
+  return false;
 }
 
 function requestsWork(text: string): boolean {
@@ -229,9 +239,11 @@ function requestsWork(text: string): boolean {
 
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
   if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
-  const instruction = [bundle.title, bundle.subtitle, ...bundle.objectives.map(o => o.title),
-    ...bundle.slides.flatMap(s => [s.title, s.prompt, ...s.blocks.map(b => b.text)]),
-    ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt)];
+  const instruction = [
+    ...bundle.slides.flatMap(s => [s.prompt, s.presenterNotes.explanation, ...s.blocks.map(b => b.text)]),
+    ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt),
+    ...bundle.games.flatMap(game => game.rounds.map(round => round.prompt)),
+  ];
   const evidence = new Set(instruction.flatMap(text => terms(text).filter(t=>t.concept).map(t=>t.label)));
   if (!alignment.goal.clauses.every(clause => evidence.has(clause.concept))) return false;
 
@@ -241,7 +253,12 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     .filter(c => c.action === 'not-understood' || c.action === 'needs-support')
     .map(c => c.concept));
   if (!needsInstruction.size) return true;
-  const usesMissing = (prompt: string) => terms(prompt).some(t => t.concept && needsInstruction.has(t.label));
+  let fractionAdditionShown = false;
+  const usesMissing = (prompt: string) => {
+    const addFractions = /^(?:add (?:the )?fractions|חברו (?:את )?(?:ה)?שברים)[.?!:]?$/u.test(normalize(prompt));
+    return terms(prompt).some(t => t.concept && needsInstruction.has(t.label) &&
+      !(t.label === 'fractions' && fractionAdditionShown && addFractions));
+  };
   const tasks = new Map(bundle.tasks.map(task => [task.id, task]));
   const linked = new Set<string>();
   for (const slide of bundle.slides) {
@@ -256,6 +273,7 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     const teaching = [slide.presenterNotes.explanation, ...slide.blocks.map(block => block.text)];
     if (task?.support === 'guided') teaching.push(...task.hints, task.solution);
     for (const text of teaching) {
+      if (needsInstruction.has('fractions') && showsFractionAddition(text)) fractionAdditionShown = true;
       for (const concept of demonstratedConcepts(text)) needsInstruction.delete(concept);
     }
   }

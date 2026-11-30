@@ -193,6 +193,41 @@ test('a candidate covering only one of two confirmed goals cannot pass, even aft
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
 });
 
+test('a title alone cannot establish a second lesson goal',async()=>{
+ const job=booking({request:'לתרגל אחוזים ושברים',priorKnowledge:'knows addition but struggles with fractions'});
+ const d=dependencies(), candidate=await d.deps.generate(job);
+ candidate.bundle.title+=' · fractions';
+ candidate.version=hash(JSON.stringify(candidate.bundle));
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+  .run(JSON.stringify(candidate),job.id);
+ await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+});
+
+test('independent fraction addition requires a demonstrated method for unlike denominators',async()=>{
+ for(const [example,valid] of [
+  ['To find fractions, add the numerators.',false],
+  ['1/2 + 1/3 = 3/6 + 1/6 = 4/6',false],
+  ['1/2 + 1/3 = 3/6 + 2/6 = 5/6',true],
+ ]){
+  const job=booking({request:'אחוזים',priorKnowledge:'knows addition but struggles with fractions'});
+  const d=dependencies(),candidate=await d.deps.generate(job),deck=candidate.bundle;
+  deck.slides[0].blocks[0].text=example;
+  deck.slides[1].taskId=deck.tasks[0].id;
+  deck.tasks[0].prompt='Add the fractions.';
+  deck.tasks[0].givens='1/4 + 1/3';
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  const result=prepareReviewedNativeLesson(job,d.deps);
+  if(valid)assert.equal((await result).validation.status,'pass');
+  else{
+   await assert.rejects(result,/native_review_blocked/);
+   assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+  }
+ }
+});
+
 test('a fully covered goal cannot pass with an explicit unsupported prerequisite at lesson entry',async()=>{
  for (const [priorKnowledge, practiceIndex, shouldPass, standalone] of [
   ['יודע ממוצע',0,true], ['אינו מבין ממוצע',0,false], ['אינו מבין ממוצע',1,true],

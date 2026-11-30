@@ -364,6 +364,8 @@ test('filing a native report rechecks the displayed Drive version and preserves 
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
     try {
+      // The running server also writes to this fixture database.
+      db.exec('PRAGMA busy_timeout=5000');
       const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
       const bundle = { objectives: [{ id: 'exponents', title: 'חזקות' }] };
       const version = sha(bundle);

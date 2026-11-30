@@ -37,8 +37,8 @@ export interface LearnerIntake {
 /**
  * Weekly series contract: every occurrence is its own bookings_v2 row (own
  * charge, own preparation job, own report), linked by bookings_v2.series_id.
- * Only the next upcoming occurrence is prepared eagerly; later occurrences are
- * prepared closer to their date from then-current evidence.
+ * Each occurrence becomes eligible for preparation within the configured window
+ * (72 hours by default). The worker refreshes its evidence when claiming the job.
  */
 export interface SeriesRequest {
   /** Number of weekly occurrences including the first, 1..12. */

@@ -170,7 +170,7 @@ export interface LessonEventPatch {
  *  answer turned into a result. */
 async function changeLessonEvent(
   sa: ServiceAccount | null, calendarId: string, calendarEventId: string | null | undefined,
-  method: 'PATCH' | 'DELETE', body: unknown, fetchImpl: typeof fetch, creationPending = false,
+  method: 'PATCH' | 'DELETE', body: unknown, fetchImpl: typeof fetch,
 ): Promise<LessonEventResult> {
   if (!calendarEventId) return { ok: false, reason: 'no-event-id' };
   if (!sa) return { ok: false, reason: 'no-service-account' };
@@ -189,8 +189,8 @@ async function changeLessonEvent(
     // An event DELETE has no sync token. A 410 means already deleted.
     // A 404 can also mean access to the calendar was lost.
     if (method === 'DELETE' && r.status === 410) return { ok: true };
-    if (method === 'DELETE' && r.status === 404 && creationPending) {
-      // A pending ID may never have been inserted. Confirm this identity can
+    if (method === 'DELETE' && r.status === 404) {
+      // An absent event and an inaccessible calendar both return 404. Confirm we can
       // still see and edit the calendar before discarding the local reference.
       const access = await fetchImpl(eventUrl(calendarId) + '?maxResults=1&fields=accessRole', {
         headers: { Authorization: `Bearer ${token}` },
@@ -233,7 +233,7 @@ export function updateLessonEvent(
 /** Removes a cancelled lesson from the tutor's calendar. */
 export function cancelLessonEvent(
   sa: ServiceAccount | null, calendarId: string, calendarEventId: string | null | undefined,
-  fetchImpl: typeof fetch = fetch, creationPending = false,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<LessonEventResult> {
-  return changeLessonEvent(sa, calendarId, calendarEventId, 'DELETE', undefined, fetchImpl, creationPending);
+  return changeLessonEvent(sa, calendarId, calendarEventId, 'DELETE', undefined, fetchImpl);
 }

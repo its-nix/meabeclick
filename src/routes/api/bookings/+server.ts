@@ -131,7 +131,7 @@ async function afterChange(bookingId: number, operation: string, work: () => Pro
 
 async function removeCalendarEvent(booking: ChangeLesson) {
   if (!booking.eventId) return;
-  const result = await cancelLessonEvent(serviceAccount(), booking.calendarId ?? '', booking.eventId, fetch, !!booking.createPending);
+  const result = await cancelLessonEvent(serviceAccount(), booking.calendarId ?? '', booking.eventId);
   if (result.ok) {
     handle().prepare(`UPDATE bookings_v2 SET calendar_event_id = NULL, event_calendar_id = NULL,
       event_create_pending = 0 WHERE id = ? AND calendar_event_id = ? AND event_calendar_id IS ?`)
@@ -188,7 +188,7 @@ async function syncMovedEvent(
     let id = booking.eventId;
     const transferring = booking.calendarId !== target;
     if (transferring) {
-      const deleted = await cancelLessonEvent(sa, booking.calendarId ?? '', id, fetch, !!booking.createPending);
+      const deleted = await cancelLessonEvent(sa, booking.calendarId ?? '', id);
       if (!deleted.ok) {
         reportCalendarResult(booking, deleted);
         return;

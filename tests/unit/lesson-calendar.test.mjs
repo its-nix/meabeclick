@@ -116,7 +116,8 @@ test('no service account configured: a result, not a crash', async () => {
 test('DELETE accepts already deleted but preserves the link when calendar access is unknown', async () => {
   const gone = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 410, body: 'Resource has been deleted' }]);
   assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', gone.fetchImpl), { ok: true });
-  const hidden = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 404, body: 'Not Found' }]);
+  const hidden = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 404, body: 'Not Found' },
+    { status: 403, body: 'Forbidden' }]);
   assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', hidden.fetchImpl),
     { ok: false, reason: 'failed', detail: 'Calendar error 404: Not Found' });
   const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 403, body: 'Forbidden' }]);

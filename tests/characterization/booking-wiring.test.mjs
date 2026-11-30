@@ -329,6 +329,37 @@ test('confirmation of a legacy hold with an unusable enrollment email returns 40
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
 });
 
+for (const action of ['cancel', 'move', 'cancel with read-only access']) {
+  test(`established event missing from its calendar: ${action}`, async t => {
+    const readOnly = action.includes('read-only');
+    const { db, book, post, calendar } = await fixture(t, true, {
+      FAKE_BOOKING_EVENT_DISAPPEARED: '1', FAKE_BOOKING_ACCESS_ROLE: readOnly ? 'reader' : 'owner',
+    });
+    const cookie = session(await book());
+    const original = db.prepare('SELECT * FROM bookings_v2').get();
+    assert.ok(original.calendar_event_id);
+    assert.equal(original.event_create_pending, 0);
+    if (action === 'move') {
+      // A reconfigured tutor calendar makes this move a cross-calendar transfer.
+      db.prepare('UPDATE teachers SET calendar_id=? WHERE id=?').run('new@example.test', original.teacher_id);
+    }
+    const before = calendar().length;
+    const result = await post('bookings', { action: action === 'move' ? 'move' : 'cancel',
+      bookingId: original.id, newStart: second.start }, cookie);
+    assert.equal(result.status, 200);
+    const row = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(original.id);
+    assert.deepEqual(calendar().slice(before).map(r => r.method), action === 'move' ? ['DELETE', 'GET', 'POST'] : ['DELETE', 'GET']);
+    if (action === 'move') {
+      assert.equal(row.event_calendar_id, 'new@example.test');
+      assert.equal(row.calendar_event_id, JSON.parse(calendar().at(-1).body).id);
+      assert.equal(row.event_create_pending, 0);
+    } else {
+      assert.equal(row.status, 'cancelled');
+      assert.equal(row.calendar_event_id, readOnly ? original.calendar_event_id : null);
+    }
+  });
+}
+
 for (const action of ['cancel', 'move', 'cancel with lost write access']) {
   test(`a replacement that failed before insertion can reconcile on ${action}`, async t => {
     const lostAccess = action.includes('lost write access');

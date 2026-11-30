@@ -21,6 +21,7 @@ const calendarEvents = new Set();
 let patchFailures = Number(process.env.FAKE_BOOKING_PATCH_FAILURES ?? 0);
 let deleteFailures = Number(process.env.FAKE_BOOKING_DELETE_FAILURES ?? 0);
 const deletedEvents = new Set();
+let forgetEvent = !!process.env.FAKE_BOOKING_EVENT_DISAPPEARED;
 let failReplacement = !!process.env.FAKE_BOOKING_FAIL_BEFORE_INSERT;
 let loseReplacementResponse = !!process.env.FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE;
 
@@ -76,6 +77,10 @@ globalThis.fetch = async (input, init = {}) => {
       if (deleteFailures > 0) {
         deleteFailures--;
         return answer(503, { error: 'backendError' });
+      }
+      if (forgetEvent) {
+        forgetEvent = false;
+        calendarEvents.delete(url.pathname);
       }
       if (!calendarEvents.delete(url.pathname)) return answer(deletedEvents.has(url.pathname) ? 410 : 404, {});
       deletedEvents.add(url.pathname);

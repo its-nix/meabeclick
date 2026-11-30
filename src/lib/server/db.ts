@@ -65,18 +65,29 @@ export type CalendarFailureRow = {
 const DB_PATH = process.env.DB_PATH || join(process.env.DATA_DIR ?? './data', 'results.db');
 mkdirSync(dirname(DB_PATH), { recursive: true });
 
-// Sort by UTC second, then by the original fractional digits. Date and
-// julianday alone lose precision at the half-open ends of old bookings.
-export function bookingInstant(value: unknown): string | null {
+function parseBookingInstant(value: unknown) {
   if (typeof value !== 'string') return null;
-  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:(?:T| +)(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
+  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T ]+(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
   if (!iso) return null;
   const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
   const ms = Date.parse(date + 'T' + time + zone);
   if (!Number.isFinite(ms)) return null;
+  return { ms, fraction: fraction.replace(/0+$/, '') };
+}
+
+export function bookingIso(value: string): string | null {
+  const instant = parseBookingInstant(value);
+  if (!instant) return null;
+  return new Date(instant.ms).toISOString().replace('.000Z', '.' + instant.fraction.padEnd(3, '0') + 'Z');
+}
+
+// Sort by UTC second, then by the original fractional digits.
+export function bookingInstant(value: unknown): string | null {
+  const instant = parseBookingInstant(value);
+  if (!instant) return null;
   // Bias by the JS Date epoch limit so fixed-width seconds sort across year zero.
-  const seconds = String(ms / 1000 + 8_640_000_000_000).padStart(14, '0');
-  return seconds + '.' + fraction.replace(/0+$/, '');
+  const seconds = String(instant.ms / 1000 + 8_640_000_000_000).padStart(14, '0');
+  return seconds + '.' + instant.fraction;
 }
 
 // Wrapped in singleton() so Vite HMR re-evaluating this module in dev cannot

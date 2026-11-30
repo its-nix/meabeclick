@@ -88,15 +88,18 @@ test('a stored booking extending past year 9999 still blocks tutor and learner o
   }
 });
 
-test('historical SQLite timestamps with repeated spaces block both tutor and learner overlap', async () => {
+test('historical SQLite timestamp separators block both tutor and learner overlap', async () => {
   const { slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
   const { student } = family('legacy-spacing');
   const tutor = bookableTutor('Tutor');
   const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
-  db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?').run('2099-03-23  08:45:00Z', id);
+  const update = db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?');
   const slot = ['2099-03-22T09:00:00Z', '2099-03-22T09:45:00Z'];
-  assert.equal(slotTakenFor(tutor.id, ...slot), true);
-  assert.equal(learnerSlotTaken(student.id, ...slot), true);
+  for (const separator of ['  ', 'TT', ' T T ']) {
+    update.run('2099-03-23' + separator + '08:45:00Z', id);
+    assert.equal(slotTakenFor(tutor.id, ...slot), true);
+    assert.equal(learnerSlotTaken(student.id, ...slot), true);
+  }
 });
 
 test('family actions use the upcoming list’s exact start boundary', async t => {
@@ -114,6 +117,7 @@ test('family actions use the upcoming list’s exact start boundary', async t =>
   const future = '2099-03-22T08:00:00.0004Z';
   setStart.run(future, bookingId);
   const [upcoming] = listUpcomingForAccount(account.id);
+  assert.equal(upcoming.start, future);
   assert.ok(upcoming.canCancel && upcoming.canMove);
   assert.equal((await move()).ok, true);
   setStart.run(future, bookingId);
@@ -131,6 +135,18 @@ test('fractional endpoint ordering preserves overlaps and exact adjacency', asyn
     const start = '2099-03-22T08:45:00.' + fraction + 'Z';
     assert.equal(slotTakenFor(tutor.id, start, end), overlaps);
     assert.equal(learnerSlotTaken(student.id, start, end), overlaps);
+  }
+});
+
+test('upcoming lessons interpret timezone-free historical start times as UTC', async () => {
+  const { listUpcomingForAccount } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student } = family('unzoned-list');
+  const teacherId = createTeacher({ name: 'Tutor' }).id;
+  const id = reserveBooking({ studentId: student.id, teacherId, ...hour });
+  const update = db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?');
+  for (const start of ['2099-03-22T08:00:00', '2099-03-22TT08:00:00', '2099-03-22T10:00:00+02:00']) {
+    update.run(start, id);
+    assert.equal(listUpcomingForAccount(account.id)[0].start, hour.start);
   }
 });
 

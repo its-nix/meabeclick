@@ -5,7 +5,7 @@ import { SUBJECT } from '../subjects.ts';
 import { minutesOf } from '../teaching-hours.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, SeriesRequest, UpcomingBooking } from './booking-contracts.ts';
 import type { BusyInterval } from './calendar.ts';
-import { bookingInstant, handle, inTransaction } from './db.ts';
+import { bookingInstant, bookingIso, handle, inTransaction } from './db.ts';
 import {
   accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
 } from './entities.ts';
@@ -143,7 +143,7 @@ type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'durationMin' | 'canCancel' | 
 };
 
 const durationOf = (booking: Pick<UpcomingRow, 'durationMin' | 'start' | 'end'>) =>
-  booking.durationMin ?? (Date.parse(booking.end) - Date.parse(booking.start)) / MINUTE_MS;
+  booking.durationMin ?? (Date.parse(bookingIso(booking.end) ?? '') - Date.parse(bookingIso(booking.start) ?? '')) / MINUTE_MS;
 
 export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
   const now = new Date();
@@ -158,7 +158,7 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
   `).all(accountId, now.toISOString()) as UpcomingRow[];
   return rows.map(({ end, ...booking }) => ({
     ...booking,
-    start: new Date(booking.start).toISOString(),
+    start: bookingIso(booking.start)!,
     durationMin: durationOf({ ...booking, end }),
     mode: booking.mode === 'in_person' ? 'in-person' : 'online',
     canCancel: cancellationPolicy(booking, now).allowed,

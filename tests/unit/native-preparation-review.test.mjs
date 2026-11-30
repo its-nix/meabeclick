@@ -131,3 +131,24 @@ test('authoring records both rejected outputs on the active lease and excludes r
  },()=>({model:'fixture',cliVersion:'fixture'})),/paused/);
  assert.equal(J.getNativeLessonJob(stale.bookingId).snapshot.authoringDiagnostics,undefined);
 });
+
+test('a quota refusal during repair preserves the reviewed parent and permits a later repair', async () => {
+ const job=booking(),d=dependencies();
+ const quota=Object.assign(new Error('quota exhausted'),{kind:'engine-quota'});
+ const interrupted={...d.deps,review:async input=>report(input,'revise'),
+  generate:(current,feedback)=>feedback
+   ? authorNativeLesson(current,async()=>{throw quota;},()=>({model:'same-model',cliVersion:'fixture'}),feedback)
+   : d.deps.generate(current)};
+ await assert.rejects(prepareReviewedNativeLesson(job,interrupted),e=>e===quota);
+ const reset=new Date(Date.now()+3600_000).toISOString();
+ const failure=J.failNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,code:'engine-quota',providerRetryAt:reset});
+ assert.equal(failure.retryAt,reset);
+ assert.equal(failure.snapshot.reviewRepair,undefined);
+ assert.equal(failure.snapshot.validation.contentHash,failure.snapshot.authored.version);
+ assert.equal(J.claimNativeLessonJob({bookingId:job.bookingId}),null);
+ bindNativePreparation({bookingId:job.bookingId,studentId:job.studentId,request:job.snapshot.brief.request,priorKnowledge:job.snapshot.brief.priorKnowledge});
+ const resumed=J.claimNativeLessonJob({bookingId:job.bookingId});
+ const result=await prepareReviewedNativeLesson(resumed,d.deps);
+ assert.equal(result.validation.status,'pass');
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);
+});

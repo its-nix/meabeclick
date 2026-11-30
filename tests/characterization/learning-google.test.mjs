@@ -1,3 +1,4 @@
+import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -6,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {startServer,login} from './harness.mjs';
 const workspace={version:1,ownerEmail:'owner@example.com',projectFolderId:'project12345',learningFolderId:'learning12345',spreadsheetId:'spreadsheet12345',templatesFolderId:'templates12345',libraryFolderId:'library12345',studentsFolderId:'students12345',reviewFolderId:'review12345',studentProfileTemplateId:'profile12345',lessonBriefTemplateId:'brief12345'};
 const path='/app/library/connection';
-test('personal connection page is tutor-only, unconfigured setup is explicit and errors reveal no credentials',async()=>{
+test('personal connection page is owner-only, unconfigured setup is explicit and errors reveal no credentials',async()=>{
  const s=await startServer();try{
   const publicPage=await fetch(s.baseUrl+path,{redirect:'manual'});assert.equal(publicPage.status,302);assert.match(publicPage.headers.get('location'),/^\/login\?next=/);
   const cookie=await login(s.baseUrl),page=await fetch(s.baseUrl+path,{headers:{Cookie:cookie}});assert.equal(page.status,200);assert.match(page.headers.get('cache-control'),/no-store/);assert.match(await page.text(),/החיבור עדיין לא הוגדר/);
@@ -29,6 +30,15 @@ test('hosted consent uses its own cookie and a same-session callback; normal log
   const cross=await fetch(s.baseUrl+path+'?/connect',{method:'POST',redirect:'manual',headers:{Cookie:cookie,Origin:'https://evil.test',Accept:'text/html'},body:new URLSearchParams()});assert.equal(cross.status,403);
   const page=await fetch(s.baseUrl+path+'?connectionError=arbitrary-secret',{headers:{Cookie:cookie}});const html=await page.text();assert.ok(!html.includes('synthetic-learning-secret'));assert.ok(!html.includes('arbitrary-secret'));
   const setup=await(await fetch(s.baseUrl+path+'?connectionError=api_setup',{headers:{Cookie:cookie}})).text();assert.match(setup,/https:\/\/console.cloud.google.com\/apis\/library\/drive.googleapis.com\?project=123456789012/);
+  assert.ok(html.includes(workspace.ownerEmail));
+  assert.ok(html.includes(workspace.learningFolderId));
+  const db = new DatabaseSync(s.dbPath);
+  try { db.prepare("UPDATE teachers SET role='tutor' WHERE role='owner'").run(); } finally { db.close(); }
+  const denied = await fetch(s.baseUrl+path, {headers:{Cookie:cookie}});
+  assert.equal(denied.status,403);
+  const deniedHtml = await denied.text();
+  assert.ok(!deniedHtml.includes(workspace.ownerEmail));
+  assert.ok(!deniedHtml.includes(workspace.learningFolderId));
  }finally{await s.stop();await rm(dir,{recursive:true,force:true});}
 });
 test('a complete personal callback persists a server-only connection and can verify it again',async()=>{

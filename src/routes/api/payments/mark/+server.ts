@@ -7,6 +7,7 @@
  * tell which rows moved.
  */
 import { json } from '@sveltejs/kit';
+import { canAccessStudent } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
@@ -28,6 +29,11 @@ export const POST: RequestHandler = async (event) => {
   if (ids instanceof Response) return ids;
   const status = String(body.status ?? '');
   if (!STATUSES.has(status)) return json({ error: 'unknown status' }, { status: 400 });
+  const tutor = event.locals.tutor!;
+  if (tutor.role === 'tutor' && ids.some(id => {
+    const charge = paymentById(id);
+    return !charge || !canAccessStudent(tutor, charge.student_id);
+  })) return json({ error: 'unknown payment' }, { status: 404 });
   if (!paymentsExist(ids)) return json({ error: 'unknown payment' }, { status: 400 });
 
   if (status === 'paid') {

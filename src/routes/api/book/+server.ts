@@ -22,9 +22,11 @@
  * prepares review drafts separately and never blocks this response.
  */
 import { json, type Cookies } from '@sveltejs/kit';
+import type { TutorIdentity } from '$server/auth.ts';
+import { canAccessStudent } from '$server/tutor-scope.ts';
 import { flagCalendarFailure } from '$server/db.ts';
-import { reserveBooking, slotTakenFor, cancelBooking, findAccountByEmail, type AccountRow, type TeacherRow } from '$server/entities.ts';
-import { bookingCandidates, heldCandidates, type Candidates } from '$server/tutor-candidates.ts';
+import { reserveBooking, slotTakenFor, cancelBooking, findAccountByEmail, findStudentInAccountByName, enrollmentsForStudent, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { availabilityCandidates, bookingCandidates, heldCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { assignTutor, calendarBusyAround, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
 import type { BusyInterval } from '$server/calendar.ts';
 import { holdBooking, pendingById, claimPending, confirmLink } from '$server/pending-bookings.ts';
@@ -354,7 +356,7 @@ async function book(
        silently. flagCalendarFailure() gives the dashboard something to
        alert on, since the parent-facing email alone is easy to miss. */
     console.error('[book] calendar write failed:', (err as Error).message);
-    flagCalendarFailure(booking, (err as Error).message);
+    flagCalendarFailure(booking, (err as Error).message, tutor.id);
     const sent = await notify(false);
     return { status: 200, responseBody: { ok: false, fallback: true, ...sent, place: responsePlace, portal: handoff, linkEmailed: !!forEmail && !mayHandOver }, enrolledCode, signInAccountId };
   }
@@ -433,12 +435,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      they answer. docs/superpowers/specs/2026-09-28-confirm-known-email-booking-design.md */
   const signedInAs = locals.family?.kind === 'account' ? locals.family.id : null;
   const known = findAccountByEmail(body.email);
-  if (known && known.id !== signedInAs && !locals.authenticated) {
+  if (known && known.id !== signedInAs && !locals.tutor) {
     return holdForConfirmation(body, known, { attribution, heardFrom, heardFromDetail });
   }
 
   return completeBooking(body, {
-    cookies, sessionAccountId: signedInAs, byTutor: !!locals.authenticated, attribution, heardFrom, heardFromDetail,
+    cookies, sessionAccountId: signedInAs, byTutor: !!locals.tutor, tutor: locals.tutor, attribution, heardFrom, heardFromDetail,
   });
 };
 
@@ -459,6 +461,7 @@ interface CompleteCtx {
   sessionAccountId: number | null;
   /** The tutor booking for a family: not a step in anyone's funnel. */
   byTutor: boolean;
+  tutor?: TutorIdentity | null;
   attribution: Attribution | null;
   heardFrom: string | null;
   heardFromDetail: string | null;
@@ -543,6 +546,15 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   return res;
 }
 
+function tutorBookingAllowed(tutor: TutorIdentity, body: ConfirmedBookBody): boolean {
+  const account = findAccountByEmail(body.email);
+  if (!account) return false;
+  const student = findStudentInAccountByName(account.id, body.name);
+  if (!student || !canAccessStudent(tutor, student.id)) return false;
+  const enrollment = enrollmentsForStudent(student.id).find(e => e.subject === String(body.subject).trim());
+  return !enrollment || enrollment.teacher_id === tutor.teacherId;
+}
+
 /** Everything after the decision to book: enrolment, the hour, the charge,
  *  calendar and email (book()), generation, and the response. */
 async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promise<Response> {
@@ -561,8 +573,14 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
      hour is claimed, and they come BEFORE the synchronous block below, so
      they open no race: the choice is made against the database as it is
      when the block runs. A confirmed hold keeps the tutor it was held with. */
-  const candidates = candidatesFor(body, ctx.heldTutorId);
+  const scopedTutor = ctx.tutor?.role === 'tutor' ? ctx.tutor : null;
+  const hidden = () => json({ error: 'student not found' }, { status: 404 });
+  if (scopedTutor && !tutorBookingAllowed(scopedTutor, body)) return hidden();
+  const candidates: Candidates = scopedTutor
+    ? { tutors: availabilityCandidates({ tutorId: scopedTutor.teacherId }), returning: false, familyTutorId: null }
+    : candidatesFor(body, ctx.heldTutorId);
   const calendar = ctx.calendar ?? await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
+  if (scopedTutor && !tutorBookingAllowed(scopedTutor, body)) return hidden();
 
   /* ── Synchronous from here to reserveBooking's return. ── The tutor is
      chosen, the family enrolled with them, and the hour claimed for them,
@@ -613,6 +631,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       flagCalendarFailure(
         { name: body.name, start: body.start },
         `רישום המשפחה נכשל — ההזמנה צריכה השלמה ידנית: ${message}`,
+        tutor.id,
       );
     } catch (flagErr) {
       console.error('[book] flagCalendarFailure failed:', flagErr);
@@ -755,7 +774,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
        fail a booking that has already succeeded and already been emailed
        to the family — measurement can never break the site.
 
-       Skipped when the tutor is the one booking (`locals.authenticated`):
+       Skipped when the tutor is the one booking:
        this is Nicole booking for a family herself (phone/in person), not a
        visitor's own funnel step, and counting it would inflate `bookings`/
        `lessonsHeld` with lessons that were never "scheduled" through any

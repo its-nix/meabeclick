@@ -17,7 +17,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
-import { listStudents } from '$server/entities.ts';
+import { scopedRoster } from '$server/tutor-scope.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = (event) => {
@@ -25,6 +25,6 @@ export const GET: RequestHandler = (event) => {
   if (denied) return denied;
 
   return json({
-    students: listStudents().map(s => ({ code: s.code, name: s.name })),
+    students: scopedRoster(event.locals.tutor!).map(s => ({ code: s.code, name: s.name })),
   }, { headers: { 'Cache-Control': 'no-store' } });
 };

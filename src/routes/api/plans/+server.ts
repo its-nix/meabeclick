@@ -6,9 +6,9 @@
  * and nothing downstream would notice.
  */
 import { json } from '@sveltejs/kit';
+import { scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
-import { getStudentByCode, enrollmentsForStudent } from '$server/entities.ts';
 import { templateById } from '$server/plans/templates.ts';
 import { createPlan, planData, planForEnrollment, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
@@ -22,14 +22,15 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const student = getStudentByCode(String(body.code ?? ''));
+  const student = scopedStudent(event.locals.tutor!, String(body.code ?? ''));
   if (!student) return json({ error: 'לא נמצא תלמיד/ה' }, { status: 404 });
 
   // The subject identifies the enrollment: enrollments is UNIQUE per
   // (student, subject), and the roster the tutor comes from carries subject
-  // names rather than enrollment ids.
+  // names rather than enrollment ids. A subject another tutor teaches is
+  // answered exactly like one the learner never took.
   const subject = String(body.subject ?? '').trim();
-  const enrollment = enrollmentsForStudent(student.id).find(e => e.subject === subject);
+  const enrollment = scopedEnrollments(event.locals.tutor!, student.id).find(e => e.subject === subject);
   if (!enrollment) return json({ error: 'התלמיד/ה אינו/ה רשום/ה למקצוע הזה' }, { status: 400 });
 
   const template = templateById(String(body.templateId ?? ''));

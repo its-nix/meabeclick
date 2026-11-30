@@ -351,16 +351,16 @@ export function roster(teacherId: number | null = null): RosterRow[] {
            a.email AS email,
            a.phone AS account_phone,
            (SELECT GROUP_CONCAT(e.subject, ', ')
-              FROM enrollments e WHERE e.student_id = s.id) AS subjects,
+              FROM enrollments e WHERE e.student_id = s.id AND (? IS NULL OR e.teacher_id = ?)) AS subjects,
            (SELECT json_group_array(json_object('id', e.id, 'subject', e.subject, 'teacherId', e.teacher_id))
-              FROM enrollments e WHERE e.student_id = s.id) AS enrollments_json
+              FROM enrollments e WHERE e.student_id = s.id AND (? IS NULL OR e.teacher_id = ?)) AS enrollments_json
     FROM students_v2 s
     JOIN accounts a ON a.id = s.account_id
     WHERE (? IS NULL OR EXISTS (
       SELECT 1 FROM enrollments e WHERE e.student_id = s.id AND e.teacher_id = ?
     ))
     ORDER BY s.created_at DESC
-  `).all(teacherId, teacherId) as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
+  `).all(teacherId, teacherId, teacherId, teacherId, teacherId, teacherId) as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
   return rows.map(({ enrollments_json, ...r }) => ({
     ...r,
     enrollments: (JSON.parse(enrollments_json) as RosterRow['enrollments']).sort((a, b) => a.id - b.id),

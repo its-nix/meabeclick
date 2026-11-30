@@ -18,7 +18,7 @@
 
   let { data }: { data: PageData } = $props();
   const returnTo = $derived(safeTutorReturn(page.url.searchParams.get('returnTo'), page.url.origin,
-    '/app/students/' + encodeURIComponent(data.student.code)));
+    data.reportable && !data.canOpenEnrollmentPlan ? '/app/dashboard' : '/app/students/' + encodeURIComponent(data.student.code)));
 
   // Local mirror of the shape +page.server.ts hands us — same convention
   // the plan page uses, rather than importing across the server/client
@@ -162,6 +162,10 @@
       if (!res.ok) throw new Error(json.error || 'שגיאה בשמירת הדיווח');
       // Back to the plan, with the filter that shows exactly what this
       // report just moved — she should never have to go hunting for it.
+      if (!data.canOpenEnrollmentPlan) {
+        await goto(returnTo);
+        return;
+      }
       const query = data.subject
         ? `?subject=${encodeURIComponent(data.subject)}&filter=changed`
         : '?filter=changed';
@@ -292,6 +296,8 @@
          with a 400) still rendered the whole fillable form. She now finds
          out before typing anything, not after a rejected submit. -->
     <p class="no-plan">{data.reason}</p>
+  {:else if data.planId === null && !data.canOpenEnrollmentPlan}
+    <p class="no-plan">אפשר לדווח על השיעור כאן. עדכון התכנית מתבצע על ידי המורה האחראי/ת לתכנית.</p>
   {:else if data.planId === null}
     <p class="no-plan">
       אין עדיין תכנית {data.subject ? `ל${data.subject}` : ''} לתלמיד/ה הזה/ו.

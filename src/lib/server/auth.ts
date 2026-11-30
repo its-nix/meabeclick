@@ -47,7 +47,7 @@ export function validToken(token: string | null): TutorIdentity | null {
   const match = /^(\d+)\.(\d+)$/.exec(payload);
   if (!match || Number(match[2]) <= Date.now()) return null;
   const teacher = getTeacher(Number(match[1]));
-  return teacher?.active && teacher.role === 'owner' ? { teacherId: teacher.id, role: teacher.role } : null;
+  return teacher?.active ? { teacherId: teacher.id, role: teacher.role } : null;
 }
 
 /**

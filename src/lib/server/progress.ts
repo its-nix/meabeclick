@@ -25,6 +25,8 @@
  * the fallback, and it is honest about being one: it counts what was handed
  * in, which is effort, not mastery.
  */
+import { scopedEnrollments } from './tutor-scope.ts';
+import type { TutorIdentity } from './auth.ts';
 import { getStudentByCode, enrollmentsForStudent } from './entities.ts';
 import { planForEnrollment, planData, lastLessonAt, FOUNDATION_TOPIC_KEY } from './plans/store.ts';
 import { buildTree } from './plans/view.ts';
@@ -41,7 +43,7 @@ export type { ProgressFacts } from '../progress-facts.ts';
 const pct = (done: number, total: number): number =>
   total > 0 ? Math.round((done / total) * 100) : 0;
 
-export function progressFor(code: string): ProgressFacts {
+export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submitted:boolean; graded:boolean}>, tutor?: TutorIdentity | null): ProgressFacts {
   const student = getStudentByCode(code);
   const note = student?.progress_note?.trim() || null;
   if (!student) return { kind: 'none', done: 0, total: 0, percent: 0, note: null, seen: null };
@@ -51,7 +53,8 @@ export function progressFor(code: string): ProgressFacts {
      `completed` is SATISFIED — done with help counts, needs-review does
      not — which is the same rule the plan page shows the tutor, so the two
      cannot disagree about the same child. */
-  for (const enrollment of enrollmentsForStudent(student.id)) {
+  const enrollments = tutor ? scopedEnrollments(tutor, student.id) : enrollmentsForStudent(student.id);
+  for (const enrollment of enrollments) {
     const plan = planForEnrollment(enrollment.id);
     if (!plan) continue;
     const { nodes, prereqs, events } = planData(plan.id);
@@ -77,7 +80,7 @@ export function progressFor(code: string): ProgressFacts {
   /* Homework handed in. Effort rather than understanding, and labelled as
      such by the caller — but it is a real number that moves when the child
      does something, which the hand-typed one never was. */
-  const homework = homeworkForStudent(student.id);
+  const homework = visibleHomework ?? homeworkForStudent(student.id);
   if (homework.length) {
     const done = homework.filter(h => h.submitted || h.graded).length;
     return { kind: 'homework', done, total: homework.length, percent: pct(done, homework.length), note, seen };

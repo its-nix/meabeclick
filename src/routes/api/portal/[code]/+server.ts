@@ -1,7 +1,7 @@
 /**
  * `GET /api/portal/:code` — one student's page.
  *
- * SECURITY-CRITICAL: a bad code format, a nonexistent student, a visitor
+ * For family access, a bad code format, a nonexistent student, a visitor
  * with no session, and a session scoped to a different student must ALL
  * answer with the identical 401 body. That uniform denial is what stops
  * this endpoint from being usable to discover which students exist. Keep
@@ -30,10 +30,11 @@
  * parent view of its own record.
  */
 import { json } from '@sveltejs/kit';
+import { scopedStudent } from '$server/tutor-scope.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { portalDir } from '$server/paths.ts';
-import { balanceForAccount, chargesForStudent, todayInIsrael } from '$server/payments.ts';
+import { balanceForAccount, balanceForStudent, chargesForStudent, todayInIsrael } from '$server/payments.ts';
 import { selfPayerFinance } from '$server/self-payer-finance.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode, nextBookingForStudent } from '$server/entities.ts';
@@ -52,13 +53,12 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   const deny = () =>
     json({ error: 'אין גישה לדף הזה' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
 
-  if (!CODE_FORMAT.test(code)) return deny();
-
-  /* The tutor reads every student's page from her dashboard. Checked first
-     and separately: her session is a different cookie with a different
-     audience, and folding the two into one predicate is how a family
-     session ends up satisfying a tutor-only guard. */
-  if (!locals.authenticated) {
+  if (locals.tutor) {
+    if (!CODE_FORMAT.test(code) || !scopedStudent(locals.tutor, code)) {
+      return json({ error: 'לא נמצא' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
+  } else {
+    if (!CODE_FORMAT.test(code)) return deny();
     if (!locals.family) return deny();
 
     const access = resolveFamilyAccess(locals.family);
@@ -70,8 +70,6 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     // balance.
     if (!studentInScope(access, code)) return deny();
     if (kind === 'parent' && !access.canSeeParentView) return deny();
-  } else if (!getStudentByCode(code)) {
-    return deny();
   }
 
   /* Past this point the caller is known to be entitled to this student, so
@@ -142,7 +140,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
        hand-typed integer that was 0 for every student on production and
        always had been, so a child with a lesson, homework and three games
        was told they were at zero. See progress.ts for what replaces it. */
-    data.progress = progressFor(code);
+    data.progress = progressFor(code, rows, locals.tutor);
 
     /* Lessons in the one shape both family pages read: slides linked, the
        tutor's note hidden, and "coming" apart from "happened". */
@@ -164,7 +162,9 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     if (kind === 'parent') {
       const student = getStudentByCode(code);
       if (student) {
-        data.balance = balanceForAccount(student.account_id, todayInIsrael());
+        data.balance = locals.tutor?.role === 'tutor'
+          ? balanceForStudent(student.id, todayInIsrael())
+          : balanceForAccount(student.account_id, todayInIsrael());
         data.charges = chargesForStudent(student.id);
       }
     }

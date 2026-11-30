@@ -56,11 +56,11 @@ test('tutor decides an awaiting-review round once; progress row becomes appendab
  const a = setup(), b = setup();
  const open = rec(a, 'r2');
  assert.equal(R.progressRowForResult(open, 'calc.r.a', { studentRef: 's', lessonId: 'l', assignmentId: 'a' }), null);
- assert.throws(() => T.decideTutorReview(b.student.id, open.id, 'correct'), e => e.status === 404);
- assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'awaiting-review'), e => e.status === 400);
- assert.throws(() => T.decideTutorReview(a.student.id, 'x', 'correct'), e => e.status === 400);
- const done = T.decideTutorReview(a.student.id, open.id, 'assisted');
+ assert.throws(() => T.decideTutorReview(b.student.id, open.id, 'correct', null), e => e.status === 404);
+ assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'awaiting-review', null), e => e.status === 400);
+ assert.throws(() => T.decideTutorReview(a.student.id, 'x', 'correct', null), e => e.status === 400);
+ const done = T.decideTutorReview(a.student.id, open.id, 'assisted', null);
  assert.equal(done.outcome, 'assisted');
  assert.ok(R.progressRowForResult(done, 'calc.r.a', { studentRef: 's', lessonId: 'l', assignmentId: 'a' }));
- assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'correct'), e => e.status === 409);
+ assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'correct', null), e => e.status === 409);
 });

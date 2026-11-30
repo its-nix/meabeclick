@@ -17,6 +17,7 @@
  * separate guards is what stops a family session ever reaching a judgement.
  */
 import { json } from '@sveltejs/kit';
+import { scopedStudent } from '$server/tutor-scope.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode } from '$server/entities.ts';
@@ -33,26 +34,23 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   const deny = () =>
     json({ error: 'אין גישה לדף הזה' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
 
-  if (!CODE_FORMAT.test(code)) return deny();
-
-  /* Same shape as the portal read: the tutor's session is checked first and
-     separately, because it is a different cookie with a different audience
-     and folding the two into one predicate is how a family session ends up
-     satisfying a tutor-only guard. */
-  let by: 'student' | 'teacher' = 'teacher';
-  if (!locals.authenticated) {
+  const tutor = locals.tutor;
+  if (!tutor) {
+    if (!CODE_FORMAT.test(code)) return deny();
     if (!locals.family) return deny();
     const access = resolveFamilyAccess(locals.family);
     if (!access) return deny();
     if (!studentInScope(access, code)) return deny();
-    by = 'student';
   }
 
-  const student = getStudentByCode(code);
-  if (!student) return deny();
-
   const parsed = await readJson(request);
+
+  const student = CODE_FORMAT.test(code) ? (tutor ? scopedStudent(tutor, code) : getStudentByCode(code)) : null;
+  if (!student) {
+    return tutor ? json({ error: 'לא נמצא' }, { status: 404, headers: { 'Cache-Control': 'no-store' } }) : deny();
+  }
   if (parsed instanceof Response) return parsed;
+  const by = tutor ? 'teacher' : 'student';
   const body = parsed as Record<string, unknown>;
 
   const id = Number(body.id);
@@ -84,10 +82,11 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
      changed. Without it the page shows two numbers about the same child
      that disagree — the open-homework count drops while the progress tile
      stays where it was — until something forces a reload. */
+  const updated = homeworkForStudent(student.id);
   return json(
     {
-      homework: homeworkForStudent(student.id).map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
-      progress: progressFor(code),
+      homework: updated.map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
+      progress: progressFor(code, updated, tutor),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { handle } from '../db.ts';
 import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
 
@@ -93,9 +94,13 @@ export function failNativeLessonJob(input: {bookingId:number;attempt:number;code
  AND EXISTS (SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed') RETURNING *`)
  .get(input.code,retryAt,input.code,now,input.bookingId,input.attempt,now));
 }
-export function listNativeLessonJobs(input: {studentId?: number} = {}): NativeLessonJob[] {
- return handle().prepare(`SELECT * FROM native_lesson_jobs WHERE (? IS NULL OR student_id=?) ORDER BY id DESC`)
- .all(input.studentId??null,input.studentId??null).map(row=>decode(row)!);
+export function listNativeLessonJobs(input: {studentId?: number; teacherId?: number | null} = {}): NativeLessonJob[] {
+ return handle().prepare(`SELECT j.* FROM native_lesson_jobs j
+ JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+ WHERE (? IS NULL OR j.student_id=?)
+ AND ${BOOKING_TEACHER_SCOPE}
+ ORDER BY j.id DESC`)
+ .all(input.studentId??null,input.studentId??null,input.teacherId??null,input.teacherId??null).map(row=>decode(row)!);
 }
 /** Booking has already succeeded. Preparation failure must never roll it back. */
 export function enqueueNativeLessonForBooking(input: {bookingId:number;studentId:number}): NativeLessonJob | null {

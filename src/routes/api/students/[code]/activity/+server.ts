@@ -1,23 +1,19 @@
 /** Server-backed activity for one tutor-dashboard student card. */
 import { json } from '@sveltejs/kit';
+import { scopedStudent } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
-import { getStudentByCode, getTeacher, nextBookingForStudent } from '$server/entities.ts';
-import { chargesForStudent, addPayment } from '$server/payments.ts';
+import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
+import { chargesForStudent } from '$server/payments.ts';
 import {
   addHomework, deleteHomework, homeworkForStudent, setHomeworkSubmitted, gradeHomework,
   lessonsForStudent, HOMEWORK_GRADES, type HomeworkGrade,
 } from '$server/lessons.ts';
 import type { TutorHomework } from '$lib/tutor-homework.ts';
 import { israelDay, lessonWhen } from '$lib/dates.ts';
+import type { StudentRow } from '$server/entities.ts';
 import type { RequestHandler } from './$types';
 
-function studentOr404(code: string) {
-  return getStudentByCode(code);
-}
-
-function view(code: string) {
-  const student = studentOr404(code);
-  if (!student) return null;
+function view(student: StudentRow) {
   const booking = nextBookingForStudent(student.id);
   return {
     nextLesson: booking ? {
@@ -48,29 +44,29 @@ function view(code: string) {
 export const GET: RequestHandler = (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  const data = view(event.params.code);
-  return data ? json(data, { headers: { 'Cache-Control': 'no-store' } }) : json({ error: 'student not found' }, { status: 404 });
+  const student = scopedStudent(event.locals.tutor!, event.params.code);
+  return student ? json(view(student), { headers: { 'Cache-Control': 'no-store' } }) : json({ error: 'student not found' }, { status: 404 });
 };
 
 export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  const student = studentOr404(event.params.code);
-  if (!student) return json({ error: 'student not found' }, { status: 404 });
   const body = await event.request.json().catch(() => ({})) as Record<string, unknown>;
+  const student = scopedStudent(event.locals.tutor!, event.params.code);
+  if (!student) return json({ error: 'student not found' }, { status: 404 });
   if (body.kind !== 'homework') return json({ error: 'unsupported activity' }, { status: 400 });
   const task = String(body.task ?? '').trim();
   if (!task) return json({ error: 'task is required' }, { status: 400 });
   addHomework({ studentId: student.id, task, dueAt: String(body.date ?? '').trim() || null });
-  return json(view(event.params.code));
+  return json(view(student));
 };
 
 export const PATCH: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  const student = studentOr404(event.params.code);
-  if (!student) return json({ error: 'student not found' }, { status: 404 });
   const body = await event.request.json().catch(() => ({})) as Record<string, unknown>;
+  const student = scopedStudent(event.locals.tutor!, event.params.code);
+  if (!student) return json({ error: 'student not found' }, { status: 404 });
   const id = Number(body.id);
   if (!Number.isInteger(id) || body.kind !== 'homework') return json({ error: 'invalid activity' }, { status: 400 });
   const owned = homeworkForStudent(student.id).some(h => h.id === id);
@@ -89,16 +85,16 @@ export const PATCH: RequestHandler = async (event) => {
   } else {
     return json({ error: 'לא ברור מה לעדכן — צריך submitted או grade' }, { status: 400 });
   }
-  return json(view(event.params.code));
+  return json(view(student));
 };
 
 export const DELETE: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  const student = studentOr404(event.params.code);
+  const student = scopedStudent(event.locals.tutor!, event.params.code);
   if (!student) return json({ error: 'student not found' }, { status: 404 });
   const id = Number(event.url.searchParams.get('id'));
   if (!Number.isInteger(id) || !homeworkForStudent(student.id).some(h => h.id === id)) return json({ error: 'activity not found' }, { status: 404 });
   deleteHomework(id);
-  return json(view(event.params.code));
+  return json(view(student));
 };

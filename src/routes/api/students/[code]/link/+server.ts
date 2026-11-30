@@ -15,8 +15,9 @@
  * does not sign out a device that is already using the portal.
  */
 import { json } from '@sveltejs/kit';
+import { canAccessAccount, scopedStudent } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
-import { getStudentByCode, accountForStudent } from '$server/entities.ts';
+import { accountForStudent } from '$server/entities.ts';
 import { issueAccountCredential, issueStudentCredentials } from '$server/access-credentials.ts';
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
@@ -25,17 +26,19 @@ export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
 
-  const student = getStudentByCode(event.params.code);
+  const parsed = await readJson(event.request);
+  const tutor = event.locals.tutor!;
+  const student = scopedStudent(tutor, event.params.code);
   if (!student) return json({ error: 'student not found' }, { status: 404 });
+  if (parsed instanceof Response) return parsed;
 
   const account = accountForStudent(student.id);
   if (!account) return json({ error: 'student has no account' }, { status: 500 });
 
-  const parsed = await readJson(event.request);
-  if (parsed instanceof Response) return parsed;
   const scope = (parsed as Record<string, unknown>)?.scope;
 
   if (scope === 'account') {
+    if (!canAccessAccount(tutor, account.id)) return json({ error: 'student not found' }, { status: 404 });
     const credential = issueAccountCredential(account.id, { type: 'admin' });
     return json({
       scope,

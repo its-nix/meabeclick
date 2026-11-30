@@ -7,8 +7,8 @@
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
-import { getStudentByCode } from '$server/entities.ts';
-import { addPayment, chargesForStudent, balanceForAccount, todayInIsrael } from '$server/payments.ts';
+import { scopedStudent } from '$server/tutor-scope.ts';
+import { addPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
 import { confirmPayment } from '$server/payments/confirmation.ts';
 import type { RequestHandler } from './$types';
 
@@ -17,12 +17,15 @@ export const GET: RequestHandler = (event) => {
   if (denied) return denied;
 
   const code = event.url.searchParams.get('student') ?? '';
-  const student = getStudentByCode(code);
+  const tutor = event.locals.tutor!;
+  const student = scopedStudent(tutor, code);
   if (!student) return json({ error: 'student not found' }, { status: 404 });
 
   return json({
     charges: chargesForStudent(student.id),
-    balance: balanceForAccount(student.account_id, todayInIsrael()),
+    balance: tutor.role === 'owner'
+      ? balanceForAccount(student.account_id, todayInIsrael())
+      : balanceForStudent(student.id, todayInIsrael()),
   }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
@@ -30,11 +33,12 @@ export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
   const body = await event.request.json().catch(() => ({})) as Record<string, unknown>;
-  const student = getStudentByCode(String(body.studentCode ?? ''));
+  const student = scopedStudent(event.locals.tutor!, String(body.studentCode ?? ''));
   const amount = Number(body.amountAgorot);
   const date = String(body.date ?? '').trim();
   const kind = String(body.kind ?? 'single');
-  if (!student || !date || !Number.isInteger(amount) || amount <= 0 || !['single', 'double', 'triple'].includes(kind)) {
+  if (!student) return json({ error: 'student not found' }, { status: 404 });
+  if (!date || !Number.isInteger(amount) || amount <= 0 || !['single', 'double', 'triple'].includes(kind)) {
     return json({ error: 'invalid payment' }, { status: 400 });
   }
   const id = addPayment({

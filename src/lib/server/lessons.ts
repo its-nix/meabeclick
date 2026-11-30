@@ -161,6 +161,10 @@ export function deleteHomework(id: number): void {
   });
 }
 
+export function usesLegacyHomeworkFile(studentId: number): boolean {
+  return !handle().prepare('SELECT 1 FROM homework_portal_authority WHERE student_id=?').get(studentId);
+}
+
 export function deletedWrittenTasks(studentId: number): string[] {
   return handle().prepare('SELECT task FROM deleted_written_homework WHERE student_id=?').all(studentId)
     .map(row => String(row.task).trim());

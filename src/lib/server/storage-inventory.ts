@@ -99,6 +99,7 @@ export const STORAGE: Record<string, TableFact> = {
   native_games: { status: 'live', note: 'Validated copies of tutor-approved Drive game files, written by the Sheet sync; students read only these.' },
   native_results: { status: 'live', note: 'Runtime store for native game results; Progress rows are appended from it.' },
   native_homework_documents: { status: 'live', note: 'Assignment identity for each published homework Doc, including replaced Docs.' },
+  homework_portal_authority: { status: 'live', note: 'Learners whose written homework table already superseded the portal file at upgrade.' },
   deleted_written_homework: { status: 'live', note: 'Deleted written tasks whose legacy portal copies must stay hidden.' },
   native_homework_delivery: { status: 'live', note: 'Approved homework Docs, the access mode confirmed by the Drive reconciliation worker, and the homework row made for each delivered Doc (homework_id).' },
   native_homework_grants: { status: 'live', note: 'Homework grants managed by the site, including writes whose Google response may have been lost.' },

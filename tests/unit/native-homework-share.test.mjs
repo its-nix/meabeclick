@@ -522,3 +522,24 @@ test('family portal and submission return counts for accessible work and retain 
  L.deleteHomework(written);
  assert.deepEqual((await read(student)).homework,[]);
 });
+
+test('upgrading preserves table authority after an old deletion even after the remaining task is removed', async () => {
+ const {GET}=await import('../../src/routes/api/portal/[code]/+server.ts');
+ const {migrate}=await import('../../src/lib/server/migrations/index.ts');
+ const f=fixture(), db=handle(), params={code:f.student.code};
+ writeFileSync(join(process.env.PORTAL_DIR,params.code+'.json'),JSON.stringify({name:'Learner',homework:[{task:'Old assignment'}]}));
+ // Recreate the pre-upgrade schema and a deletion before tombstones existed.
+ db.exec('DROP TABLE homework_portal_authority; DELETE FROM schema_version WHERE version=64');
+ const old=L.addHomework({studentId:f.student.id,task:'Old assignment'});
+ const remaining=L.addHomework({studentId:f.student.id,task:'Remaining assignment'});
+ db.prepare('DELETE FROM homework WHERE id=?').run(old);
+ migrate(db);
+ async function tasks(){
+  const response=await GET({params,locals:{family:{kind:'student',id:f.student.id}},url:new URL('http://localhost/x')});
+  assert.equal(response.status,200);
+  return (await response.json()).homework.map(row=>row.task);
+ }
+ assert.deepEqual(await tasks(),['Remaining assignment']);
+ L.deleteHomework(remaining);
+ assert.deepEqual(await tasks(),[]);
+});

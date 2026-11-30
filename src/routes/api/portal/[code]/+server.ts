@@ -40,7 +40,7 @@ import { getStudentByCode, nextBookingForStudent } from '$server/entities.ts';
 import { lessonWhen, israelDay, israelToday } from '$lib/dates.ts';
 import { toFamilyLesson } from '$lib/family-lesson.ts';
 import { planFor } from '$lib/plans.ts';
-import { deletedWrittenTasks, homeworkForStudent } from '$server/lessons.ts';
+import { deletedWrittenTasks, homeworkForStudent, usesLegacyHomeworkFile } from '$server/lessons.ts';
 import { accessibleHomework, nativeHomeworkIds } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
 import type { RequestHandler } from './$types';
@@ -114,7 +114,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
       // The historical backfill matched written assignments by student and trimmed task text.
       const written = new Set(rows.filter(row => !nativeIds.has(row.id)).map(row => row.task.trim()));
       for (const task of deletedWrittenTasks(student.id)) written.add(task);
-      const legacy = Array.isArray(data.homework)
+      const legacy = Array.isArray(data.homework) && usesLegacyHomeworkFile(student.id)
         ? data.homework.filter((entry: { task?: string } | null) => !written.has(String(entry?.task ?? '').trim()))
         : [];
       data.homework = legacy.concat(visible.map(h => ({

@@ -177,7 +177,7 @@ async function changeLessonEvent(
     if (r.status === 404 || r.status === 410) return { ok: false, reason: 'not-found' };
     throw new Error(`Calendar error ${r.status}: ${(await r.text()).slice(0, 300)}`);
   } catch (err) {
-    return { ok: false, reason: 'failed', detail: (err as Error).message };
+    return { ok: false, reason: 'failed', detail: err instanceof Error ? err.message : 'Calendar request failed' };
   }
 }
 

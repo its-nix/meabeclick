@@ -146,3 +146,14 @@ test('updateLessonEvent rejects an out-of-range end before contacting Google', a
   assert.deepEqual(result, { ok: false, reason: 'failed', detail: 'invalid start or duration' });
   assert.equal(g.calls.length, 0);
 });
+
+test('calendar changes return a failed result when fetch rejects without an error', async () => {
+  for (const reason of [null, undefined]) {
+    const reject = async () => { throw reason; };
+    const expected = { ok: false, reason: 'failed', detail: 'Calendar request failed' };
+    assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', reject), expected);
+    assert.deepEqual(await updateLessonEvent(SA, CAL, 'evt42', {
+      start: '2026-10-01T10:00:00.000Z', durationMin: 60,
+    }, reject), expected);
+  }
+});

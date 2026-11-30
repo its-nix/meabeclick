@@ -1,18 +1,3 @@
 {
-  "buildPath": "code",
-  "detector": {
-    "ignoreRules": [],
-    "ignoreFiles": [],
-    "ignoreValues": [
-      {
-        "rule": "overused-font",
-        "value": "arial",
-        "files": [
-          "src/lib/server/email.ts"
-        ],
-        "createdAt": "2026-11-29T14:55:01.408Z",
-        "reason": "Claude (orchestrator) judgment: pre-existing inline font stack in transactional email HTML; mail clients strip web fonts, so a system font is correct"
-      }
-    ]
-  }
+  "buildPath": "code"
 }

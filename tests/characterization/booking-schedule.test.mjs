@@ -269,6 +269,8 @@ test('an overlapping move excludes only the original Google calendar occurrence'
   assert.deepEqual(await moveBooking(input), { ok: false, reason: 'slot-taken' });
   feed.run('https://calendar.example.test/own', teacher.id);
   assert.deepEqual(await moveBooking(input), { ok: true, bookingId, start: input.newStart, teacherId: teacher.id });
+  const second = { ...input, newStart: '2099-03-22T08:15:00.000Z' };
+  assert.deepEqual(await moveBooking(second), { ok: true, bookingId, start: second.newStart, teacherId: teacher.id });
 });
 
 test('move falls back to the continuity tutor and preserves the review draft', async () => {

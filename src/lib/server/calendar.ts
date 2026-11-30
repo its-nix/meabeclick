@@ -26,6 +26,7 @@ interface IcalEvent {
   transparency?: string;
   start?: Date & { dateOnly?: boolean };
   end?: Date;
+  recurrenceid?: Date;
   rrule?: { between: (after: Date, before: Date, inc: boolean) => Date[] };
   exdate?: Record<string, unknown>;
   recurrences?: Record<string, IcalEvent & { status?: string; start: Date; end: Date }>;
@@ -102,6 +103,11 @@ export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, e
 
   for (const ev of Object.values(parsed)) {
     if (skip(ev)) continue;
+
+    // Each booked lesson has its own Google event. A cached feed can show an
+    // earlier time after a move, but the UID of a standalone event is stable.
+    if (except && ev.uid === except.eventId + '@google.com'
+      && !ev.rrule && !ev.recurrenceid && !Object.keys(ev.recurrences ?? {}).length) continue;
 
     for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end, ev.uid);
 

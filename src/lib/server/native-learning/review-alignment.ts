@@ -218,6 +218,15 @@ function demonstratedConcepts(text: string): Set<string> {
   return shown;
 }
 
+function requestsWork(text: string): boolean {
+  const prompt = normalize(text);
+  // Hebrew directions also use an impersonal modal plus an infinitive, or
+  // the infinitive alone at the start of an instruction ("יש לחשב", "לחשב").
+  const infinitiveDirection = /(?:^|[.!?:;]\s*|(?:^|\s)(?:יש|נא|צריך|צריכים|צריכות|עליך|עלייך|עליכם|עליכן|נדרש|נדרשים|נדרשות)\s+)(?:לחשב|למצוא|לפתור|לקבוע|להשוות|להשלים|להסביר|להראות|לכתוב|להעריך)(?=\s|$)/u;
+  return infinitiveDirection.test(prompt) ||
+    /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(prompt);
+}
+
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
   if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
   const instruction = [bundle.title, bundle.subtitle, ...bundle.objectives.map(o => o.title),
@@ -240,8 +249,7 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     if (task) linked.add(task.id);
     // Slides can contain exercises even when there is no linked task. Distinguish
     // questions and directions to the learner from declarative teaching examples.
-    const requestsWork = /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(slide.prompt);
-    if (task?.support === 'independent' || requestsWork) {
+    if (task?.support === 'independent' || requestsWork(slide.prompt)) {
       const prompts = [slide.prompt, task?.prompt ?? ''];
       if (prompts.some(usesMissing)) return false;
     }

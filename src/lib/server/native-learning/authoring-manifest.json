@@ -12,8 +12,8 @@
     "src/lib/server/native-learning/context.ts": "1ff701b30eeb3c8eba23eac0e6f04e184d596e71acc3e7e9d28d0e2d7789a937",
     "src/lib/server/native-learning/preparation-brief.ts": "a523a8f7679d237161705065906cdb198780090fdf74b41eaf8e0acdddcf6263",
     "src/lib/server/native-learning/preparation-review.ts": "fa235aac672dec97747bfa2b7abc8d8e04cd9f37fa6df4093ca95851add9394f",
-    "src/lib/server/native-learning/review-alignment.ts": "036e325b5e494e4dcf4c8f2af7c2629599d906d84248965e1e2c7cab3e57401c",
+    "src/lib/server/native-learning/review-alignment.ts": "f058fbf0c977a4d406a36c564bc8f4377a7919efc57c63481a7490efc4536aed",
     "src/lib/server/native-learning/validation.ts": "6f56d889b8987172fe28b0feece72ee878cdff05061777f35cefdd21911f5703"
   },
-  "fingerprint": "dbe22a1e5881def3af82b059dcb3ef1fda44a14dc1bf25e8d317e3e06b82b1e3"
+  "fingerprint": "6c2530adfe885f95daa9431e18ef0197f29703c5c05a7d7152f07613684c4c6e"
 }

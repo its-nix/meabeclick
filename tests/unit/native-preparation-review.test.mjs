@@ -194,8 +194,9 @@ test('a candidate covering only one of two confirmed goals cannot pass, even aft
 });
 
 test('a fully covered goal cannot pass with an explicit unsupported prerequisite at lesson entry',async()=>{
- for (const [priorKnowledge, practiceIndex, shouldPass] of [
+ for (const [priorKnowledge, practiceIndex, shouldPass, standalone] of [
   ['יודע ממוצע',0,true], ['אינו מבין ממוצע',0,false], ['אינו מבין ממוצע',1,true],
+  ['יודע ממוצע',0,true,true], ['אינו מבין ממוצע',1,true,true],
  ]) {
   const job=booking({request:'אחוזים',priorKnowledge});
   const d=dependencies(),candidate=await d.deps.generate(job);
@@ -203,8 +204,8 @@ test('a fully covered goal cannot pass with an explicit unsupported prerequisite
   openingTask.support='independent';
   openingTask.prompt='חשבו ממוצע בעצמכם ללא הסבר.';
   if (practiceIndex>0) candidate.bundle.slides[0].blocks[0].text='כדי למצוא ממוצע מחברים את הערכים ומחלקים במספרם. לדוגמה: (2+4)/2=3.';
-  candidate.bundle.slides[practiceIndex].taskId=openingTask.id;
-  candidate.bundle.slides[practiceIndex].prompt=openingTask.prompt;
+  candidate.bundle.slides[practiceIndex].taskId=standalone ? null : openingTask.id;
+  candidate.bundle.slides[practiceIndex].prompt=standalone ? 'יש לחשב את הממוצע.' : openingTask.prompt;
   candidate.version=hash(JSON.stringify(candidate.bundle));
   handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
    .run(JSON.stringify(candidate),job.id);
@@ -218,16 +219,16 @@ test('a fully covered goal cannot pass with an explicit unsupported prerequisite
 });
 
 test('naming a missing prerequisite cannot authorize independent practice on any lesson surface',async t=>{
- for(const surface of ['slide','standalone slide prompt','incomplete mean procedure','unlinked task','homework','game']) await t.test(surface,async()=>{
+ for(const surface of ['slide','standalone slide prompt','standalone calculation directive','incomplete mean procedure','unlinked task','homework','game']) await t.test(surface,async()=>{
   const job=booking({request:'אחוזים',priorKnowledge:'אינו מבין ממוצע'});
   const d=dependencies(),candidate=await d.deps.generate(job);
   const deck=candidate.bundle;
   deck.slides[0].blocks[0].text='ממוצע';
   deck.slides[0].presenterNotes.explanation='ממוצע';
   const prompt='חשבו את הממוצע.';
-  if(surface==='standalone slide prompt') {
+  if(surface==='standalone slide prompt' || surface==='standalone calculation directive') {
    assert.equal(deck.slides[0].taskId,null);
-   deck.slides[0].prompt='חשבו את הממוצע בעצמכם.';
+   deck.slides[0].prompt=surface==='standalone calculation directive' ? 'יש לחשב את הממוצע.' : 'חשבו את הממוצע בעצמכם.';
   } else if(surface==='incomplete mean procedure') {
    deck.slides[0].blocks[0].text='כדי למצוא ממוצע מחברים את הערכים.';
    deck.slides[1].taskId=deck.tasks[0].id;

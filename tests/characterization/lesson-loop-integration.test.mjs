@@ -76,6 +76,9 @@ test('intake to next lesson: the tutor confirmation releases the drafted lesson 
     assert.equal(reported.delivery?.status, 'applied', JSON.stringify(reported.delivery));
     assert.deepEqual(reported.delivery.materialIds.sort(), [`${prefix}-games-file`, `${prefix}-homework`].sort());
 
+    assert.equal(review.documentRequest(review.homeworkUrl, homeworkAccounts.student).status, 200,
+      'the student can open the same homework document after the tutor confirms');
+
     const released = await get(gamePath, child);
     assert.equal(released.status, 200, 'the confirmed lesson opens for the child');
     const attempt = { version: review.version, taskId: 'axis-1', action: 'attempt', input: '38', eventId: 'e-loop-1', studentId: 999 };

@@ -11,6 +11,9 @@
 
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { error, json, redirect, type RequestEvent } from '@sveltejs/kit';
+import { getTeacher, type TeacherRole } from './entities.ts';
+
+export type TutorIdentity = { teacherId: number; role: TeacherRole };
 
 export const COOKIE_NAME = 'maab_session';
 const MAX_AGE  = 30 * 24 * 60 * 60 * 1000;   // 30 days
@@ -24,24 +27,27 @@ if (!process.env.SESSION_SECRET) {
   console.warn('SESSION_SECRET is not set — using a random one, so sessions drop on restart.');
 }
 
-const sign = (v: string): string => createHmac('sha256', SECRET).update(v).digest('base64url');
+const sign = (v: string): string => createHmac('sha256', SECRET).update(`tutor:${v}`).digest('base64url');
 
-export function makeToken(): string {
-  const payload = String(Date.now() + MAX_AGE);
+export function makeToken(teacherId: number): string {
+  const payload = `${teacherId}.${Date.now() + MAX_AGE}`;
   return `${payload}.${sign(payload)}`;
 }
 
-export function validToken(token: string | null): boolean {
-  if (typeof token !== 'string') return false;
+export function validToken(token: string | null): TutorIdentity | null {
+  if (typeof token !== 'string') return null;
   const dot = token.lastIndexOf('.');
-  if (dot < 1) return false;
+  if (dot < 1) return null;
   const payload = token.slice(0, dot);
   const given   = Buffer.from(token.slice(dot + 1));
   const want    = Buffer.from(sign(payload));
   // Constant-time compare, and only after a length check — timingSafeEqual
   // throws on mismatched lengths.
-  if (given.length !== want.length || !timingSafeEqual(given, want)) return false;
-  return Number(payload) > Date.now();
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  const match = /^(\d+)\.(\d+)$/.exec(payload);
+  if (!match || Number(match[2]) <= Date.now()) return null;
+  const teacher = getTeacher(Number(match[1]));
+  return teacher?.active && teacher.role === 'owner' ? { teacherId: teacher.id, role: teacher.role } : null;
 }
 
 /**
@@ -56,8 +62,8 @@ export function validToken(token: string | null): boolean {
  * not the `{ error: 'unauthorized' }` shape every API caller expects. Use
  * apiAuthDenied below instead.
  */
-export function requireAuth(event: RequestEvent): void {
-  if (event.locals.authenticated) return;
+export function requireAuth(event: RequestEvent): TutorIdentity {
+  if (event.locals.tutor) return event.locals.tutor;
   if (event.url.pathname.startsWith('/api/')) error(401, 'unauthorized');
   // Carry where she was going: the report email links straight into a form,
   // and a lapsed session must not swallow that and land her on the dashboard.
@@ -78,8 +84,16 @@ export function requireAuth(event: RequestEvent): void {
  * which this deliberately does not do.
  */
 export function apiAuthDenied(event: RequestEvent): Response | null {
-  if (event.locals.authenticated) return null;
+  if (event.locals.tutor) return null;
   return json({ error: 'unauthorized' }, { status: 401 });
+}
+
+export function requireOwner(event: RequestEvent): void {
+  if (requireAuth(event).role !== 'owner') error(403, 'forbidden');
+}
+
+export function ownerDenied(event: RequestEvent): Response | null {
+  return apiAuthDenied(event) ?? (event.locals.tutor?.role === 'owner' ? null : json({ error: 'forbidden' }, { status: 403 }));
 }
 
 /**

@@ -8,7 +8,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login, familySession } from './harness.mjs';
-import { book, post, pastLesson, nativeLesson } from './report-native-fixture.mjs';
+import { openReportDatabase, book, post, pastLesson, nativeLesson } from './report-native-fixture.mjs';
 
 /** A child's own session, which is what /app/student serves — a parent's
  *  account-level session is redirected to /app/parent instead. Mirrors
@@ -29,8 +29,7 @@ async function pastLessonWithNoEnrollment(baseUrl, dbPath) {
   const booked = await book(baseUrl);
   const cookie = await login(baseUrl);
 
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { timeout: 5000 });
+  const db = openReportDatabase(dbPath);
   db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z', enrollment_id = NULL`).run();
   const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
   db.close();
@@ -125,8 +124,7 @@ test('a lesson recorded with a non-UTC offset end can be reported once it has pa
     const trueEnd = new Date(Date.now() - 2 * 60 * 60 * 1000);   // 2h ago, truly
     const trueStart = new Date(trueEnd.getTime() - 90 * 60 * 1000);
 
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath, { timeout: 5000 });
+    const db = openReportDatabase(dbPath);
     db.prepare(`UPDATE bookings_v2 SET start = ?, "end" = ?`).run(offsetIso(trueStart), offsetIso(trueEnd));
     const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
     db.close();
@@ -149,8 +147,7 @@ test('malformed entries are refused, and nothing is written', async () => {
     assert.equal((await post(url, { bookingId, entries: [{ nodeId: 999999, status: 'guided' }] }, cookie)).status, 404);
 
     // After every refusal, the lesson is still unreported.
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath, { timeout: 5000 });
+    const db = openReportDatabase(dbPath);
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM lesson_reports`).get().n, 0);
     db.close();
   } finally { await stop(); }
@@ -221,8 +218,7 @@ test('a report records taught plan skills separately from topics and assessments
   const { baseUrl, dbPath, stop } = await startServer();
   try {
     const { cookie, bookingId, skill, planId } = await pastLesson(baseUrl, dbPath);
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath, { timeout: 5000 });
+    const db = openReportDatabase(dbPath);
     try {
       const assessed = db.prepare("SELECT id, title FROM plan_nodes WHERE plan_id = ? AND kind = 'skill' AND id != ? LIMIT 1")
         .get(planId, skill.id);
@@ -326,8 +322,7 @@ test('filing a native report rechecks the displayed Drive version and preserves 
     }), { redirect: 'manual', headers: { Cookie: cookie + '; ' + browser } });
     assert.equal(complete.headers.get('location'), '/app/library/connection');
 
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath, { timeout: 5000 });
+    const db = openReportDatabase(dbPath);
     try {
       const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
       const bundle = { objectives: [{ id: 'exponents', title: 'חזקות' }] };

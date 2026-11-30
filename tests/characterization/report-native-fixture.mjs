@@ -1,11 +1,19 @@
 // Synthetic report fixtures: a booked student with a plan, a past lesson, and a
 // native lesson whose draft sits in review behind a verifiable current deck
 // (fake Google). Shared by report-api.test.mjs and tests/browser/report-journey.mjs.
+import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login } from './harness.mjs';
+
+// The fixture shares this SQLite file with the running app.
+export function openReportDatabase(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout=5000');
+  return db;
+}
 
 export const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -33,8 +41,7 @@ export async function pastLesson(baseUrl, dbPath) {
     code: booked.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות',
   }, cookie)).json();
 
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { timeout: 5000 });
+  const db = openReportDatabase(dbPath);
   db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z'`).run();
   const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
   db.close();
@@ -72,8 +79,7 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
     state, code: 'learning.synthetic-code', picked_file_ids: workspace.learningFolderId,
   }), { redirect: 'manual', headers: { Cookie: lesson.cookie + '; ' + browser } });
 
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath, { timeout: 5000 });
+  const db = openReportDatabase(dbPath);
   const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(lesson.bookingId);
   const bundle = { title, objectives: objectives ?? [{ id: 'planned', title: lesson.skill.title }, { id: 'extra', title: 'נושא מחוץ לתכנית' }], games };
   const version = sha(bundle);

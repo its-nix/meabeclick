@@ -101,6 +101,21 @@ function enrollment(student, tutor) {
   ).lastInsertRowid);
 }
 
+test('preview and move reject an unrepresentable lesson or calendar window', async () => {
+  const { previewAssignment, moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { student, account, actor } = family('boundary');
+  const tutor = bookableTutor('boundary tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  // The first lesson end overflows. The second fits, but its calendar margin overflows.
+  for (const start of ['+275760-09-13T00:00:00.000Z', '+275760-09-12T12:00:00.000Z']) {
+    assert.equal(await previewAssignment({ studentId: student.id, accountId: account.id,
+      durationMin: 45, mode: 'online', start }), null);
+    assert.deepEqual(await moveBooking({ bookingId, accountId: account.id, actor, newStart: start }),
+      { ok: false, reason: 'not-allowed' });
+  }
+  assert.equal(db.prepare('SELECT start FROM bookings_v2 WHERE id=?').get(bookingId).start, hour.start);
+});
+
 test('preview chooses the same continuity tutor as checkout', async () => {
   const { previewAssignment } = await import('../../src/lib/server/booking-schedule.ts');
   const { bookingCandidates } = await import('../../src/lib/server/tutor-candidates.ts');

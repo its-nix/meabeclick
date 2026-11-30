@@ -10,7 +10,7 @@ import {
   accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
 } from './entities.ts';
 import type { FamilyIdentity } from './family-auth.ts';
-import { assignTutor, calendarBusyAround, tutorsToAsk } from './tutor-assign.ts';
+import { assignTutor, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
 import { bookingCandidatesFor, heldCandidates } from './tutor-candidates.ts';
 import { clashes, ilMinutesToUTC } from './tutor-slots.ts';
 
@@ -35,7 +35,8 @@ export async function previewAssignment(input: AssignmentRequest): Promise<Assig
   const { studentId, durationMin } = input;
   let { accountId } = input;
   const startMs = Date.parse(input.start);
-  if (!Number.isFinite(startMs) || !planFor(durationMin)) return null;
+  const endMs = startMs + durationMin * MINUTE_MS;
+  if (!planFor(durationMin) || !calendarWindowFits(startMs, endMs)) return null;
   if (studentId !== null) {
     const owner = accountForStudent(studentId);
     if (!owner || (accountId !== null && owner.id !== accountId)) return null;
@@ -43,7 +44,7 @@ export async function previewAssignment(input: AssignmentRequest): Promise<Assig
   }
 
   const start = new Date(startMs).toISOString();
-  const end = new Date(startMs + durationMin * MINUTE_MS).toISOString();
+  const end = new Date(endMs).toISOString();
   const candidates = bookingCandidatesFor(studentId, accountId, SUBJECT);
   const calendar = await calendarBusyAround(tutorsToAsk(candidates), start, end);
   if (studentId !== null && learnerSlotTaken(studentId, start, end)) return null;
@@ -226,13 +227,14 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   if (!original) return { ok: false, reason: 'not-found' };
   const startMs = Date.parse(input.newStart);
   const durationMin = durationOf(original);
-  if (!Number.isFinite(startMs) || !(durationMin > 0)) return { ok: false, reason: 'not-allowed' };
+  const endMs = startMs + durationMin * MINUTE_MS;
+  if (!(durationMin > 0) || !calendarWindowFits(startMs, endMs)) return { ok: false, reason: 'not-allowed' };
   const denied = moveDenial(original, input, startMs);
   if (denied) return { ok: false, reason: denied };
   const { bookingId, accountId } = input;
   const start = new Date(startMs).toISOString();
   if (Date.parse(original.start) === startMs) return { ok: true, bookingId, start, teacherId: original.teacherId };
-  const end = new Date(startMs + durationMin * MINUTE_MS).toISOString();
+  const end = new Date(endMs).toISOString();
 
   const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);
   const teacher = lessonTeacher(original.teacherId);

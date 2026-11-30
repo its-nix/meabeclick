@@ -101,8 +101,13 @@ test('native-lessons: preparation progress refreshes automatically when a draft 
  const page=await qa.page('tutor');await page.clock.install();const hydrated=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());await page.goto(`/app/students/${b.code}`);await hydrated;const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});await expect(panel).toContainText('בהכנה');
  const url='https://docs.google.com/presentation/d/synthetic-ready/edit';mutate(qa,db=>db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL,bundle=? WHERE booking_id=?").run(JSON.stringify({slides:{url},studentDelivery:'blocked-owner-review-required'}),b.bookingId));
  await page.clock.fastForward(16000);await expect(panel.getByRole('link',{name:'מצגת והערות למורה',exact:true})).toHaveAttribute('href',url);
- await page.goto('/app/dashboard');
- const row=page.getByRole('row').filter({has:page.locator(`a[href="/app/students/${b.code}"]`)});
+ // The student page uses a simulated clock to trigger its refresh. Open the
+ // dashboard with its own clock and wait for the hydrated roster before clicking.
+ const dashboard=await qa.page('tutor');
+ const roster=dashboard.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());
+ await dashboard.goto('/app/dashboard');
+ await roster;
+ const row=dashboard.getByRole('row').filter({has:dashboard.locator(`a[href="/app/students/${b.code}"]`)});
  await row.getByText('חומרי שיעור',{exact:true}).click();
  await expect(row.getByRole('link',{name:'מצגת',exact:true})).toHaveAttribute('href',url);
  await expect(row.getByRole('link',{name:'שיעורי בית',exact:true})).toHaveCount(0);

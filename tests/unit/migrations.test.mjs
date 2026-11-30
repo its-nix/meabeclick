@@ -46,6 +46,27 @@ test('migrate is idempotent', async () => {
   );
 });
 
+test('a database already at 062 gains the missing manual-payment columns on boot', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 60));
+    const columns = table => db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.ok(!columns('payments').includes('paid_method'));
+    assert.ok(!columns('payment_events').includes('note'));
+
+    migrate(db);
+    for (const field of ['paid_method', 'manual_added_at', 'manual_added_as']) {
+      assert.ok(columns('payments').includes(field), field);
+    }
+    assert.ok(columns('payment_events').includes('note'));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version = 60').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
+});
+
 test('002 backfills a legacy student into an account, student and enrollment', async () => {
   const db = await freshDb();
 
@@ -222,9 +243,13 @@ test('003 preserves existing payment rows exactly', async () => {
   // Column by column, not a spot check: the copy lists its columns
   // positionally, so a mismatched list would shift every value one place
   // left and still leave a plausible-looking row behind.
-  const { claimed_at, claim_note, paid_source, paid_reference, paid_at, ...original } = rows[0];
+  const {
+    claimed_at, claim_note, paid_source, paid_reference, paid_at,
+    paid_method, manual_added_at, manual_added_as, ...original
+  } = rows[0];
   assert.deepEqual([claimed_at, claim_note, paid_source, paid_reference], [null, null, null, null], '051 columns start empty');
   assert.equal(paid_at, null, '054 column starts empty');
+  assert.deepEqual([paid_method, manual_added_at, manual_added_as], [null, null, null], '060 columns start empty');
   assert.deepEqual({ ...original }, { ...before }, 'a value changed across the table rebuild');
   assert.equal(rows[0].id, before.id, 'the id must survive — charges point at it');
   assert.equal(rows[0].amount_agorot, 21500);

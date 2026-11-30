@@ -127,10 +127,11 @@ test("the room is the lesson's teacher's; with no teacher on it, the default tea
 test('the reminder carries the mode and the room', () => {
   const NOW = '2027-03-01T09:00:00.000Z';
   const start = new Date(Date.parse(NOW) + 20 * 3600e3).toISOString();
+  const end = new Date(Date.parse(start) + 45 * 60_000).toISOString();
   const [first] = E.listTeachers();
   setRoom(first.id, ROOM);
   const { student, enr } = seed(first.id);
-  const id = E.reserveBooking({ studentId: student.id, enrollmentId: enr.id, start, end: start, durationMin: 45, mode: 'online' });
+  const id = E.reserveBooking({ studentId: student.id, enrollmentId: enr.id, start, end, durationMin: 45, mode: 'online' });
   const due = R.pendingReminders(NOW).find((b) => b.id === id);
   assert.ok(due, 'due a reminder');
   assert.equal(due.mode, 'online');

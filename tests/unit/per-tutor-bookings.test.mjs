@@ -28,11 +28,13 @@ const tutorOfBooking = id => handle().prepare(`SELECT teacher_id FROM bookings_v
 
 test("another tutor's lesson does not take this tutor's hour", () => {
   const h = hour();
+  // A second learner: one student cannot hold two lessons at once.
+  const sibling = E.createStudent({ code: 'pt1b', name: 'עומר', accountId: account.id, credential: 'x' });
   assert.ok(E.reserveBooking({ studentId: student.id, ...h, durationMin: 90, teacherId: NIKOL }));
   assert.equal(E.slotTakenFor(NIKOL, h.start, h.end), true);
   assert.equal(E.slotTakenFor(LIOR, h.start, h.end), false);
-  assert.ok(E.reserveBooking({ studentId: student.id, ...h, durationMin: 90, teacherId: LIOR }), 'Lior can teach at the same hour');
-  assert.equal(E.reserveBooking({ studentId: student.id, ...h, durationMin: 90, teacherId: LIOR }), null, 'but not twice');
+  assert.ok(E.reserveBooking({ studentId: sibling.id, ...h, durationMin: 90, teacherId: LIOR }), 'Lior can teach at the same hour');
+  assert.equal(E.reserveBooking({ studentId: sibling.id, ...h, durationMin: 90, teacherId: LIOR }), null, 'but not twice');
   assert.equal(E.slotTaken(h.start, h.end), true, 'slotTaken still asks about anyone');
 });
 

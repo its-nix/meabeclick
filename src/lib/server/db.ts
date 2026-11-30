@@ -65,6 +65,46 @@ export type CalendarFailureRow = {
 const DB_PATH = process.env.DB_PATH || join(process.env.DATA_DIR ?? './data', 'results.db');
 mkdirSync(dirname(DB_PATH), { recursive: true });
 
+function parseBookingInstant(value: unknown) {
+  if (typeof value !== 'string') return null;
+  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)[T\x09-\x0d ]*(?:(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?\s*(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
+  if (!iso) return null;
+  const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
+  // SQLite treats 24:mm:ss as the corresponding time on the next day.
+  const nextDay = time.startsWith('24:');
+  const clock = nextDay ? '00' + time.slice(2) : time;
+  const ms = Date.parse(date + 'T' + clock + zone) + (nextDay ? 86_400_000 : 0);
+  if (!Number.isFinite(new Date(ms).getTime())) return null;
+  return { ms, fraction: fraction.replace(/0+$/, '') };
+}
+
+export function bookingIso(value: string): string | null {
+  const instant = parseBookingInstant(value);
+  if (!instant) return null;
+  return new Date(instant.ms).toISOString().replace('.000Z', '.' + instant.fraction.padEnd(3, '0') + 'Z');
+}
+
+export function bookingInterval(start: string, end: string) {
+  const first = parseBookingInstant(start), last = parseBookingInstant(end);
+  if (!first || !last) return { ms: NaN, wholeMilliseconds: false };
+  const firstTail = first.fraction.slice(3), lastTail = last.fraction.slice(3);
+  const integerMs = last.ms - first.ms
+    + Number(last.fraction.slice(0, 3).padEnd(3, '0')) - Number(first.fraction.slice(0, 3).padEnd(3, '0'));
+  // Compare the digits before conversion: even a difference too small for
+  // Number to display prevents storing an exact millisecond end after a move.
+  const remainder = Number('0.' + lastTail) - Number('0.' + firstTail);
+  return { ms: integerMs + remainder, wholeMilliseconds: firstTail === lastTail && Number.isSafeInteger(integerMs) };
+}
+
+// Sort by UTC second, then by the original fractional digits.
+export function bookingInstant(value: unknown): string | null {
+  const instant = parseBookingInstant(value);
+  if (!instant) return null;
+  // Bias by the JS Date epoch limit so fixed-width seconds sort across year zero.
+  const seconds = String(instant.ms / 1000 + 8_640_000_000_000).padStart(14, '0');
+  return seconds + '.' + instant.fraction;
+}
+
 // Wrapped in singleton() so Vite HMR re-evaluating this module in dev cannot
 // open a second DatabaseSync handle against the same file.
 // Migrations run inside the singleton factory, not in hooks.server.ts,
@@ -72,6 +112,7 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 // running them there would leave every test on an unmigrated database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
+  handle.function('booking_instant', { deterministic: true }, bookingInstant);
   // SQLite ignores FOREIGN KEY declarations unless this is on, per
   // connection. Without it every constraint in 001_entities.sql is a comment.
   handle.exec(`PRAGMA foreign_keys = ON`);

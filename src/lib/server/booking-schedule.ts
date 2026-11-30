@@ -1,0 +1,301 @@
+import { israelDay, israelTime } from '../dates.ts';
+import type { LessonMode } from '../lesson-mode.ts';
+import { planFor } from '../plans.ts';
+import { SUBJECT } from '../subjects.ts';
+import { minutesOf } from '../teaching-hours.ts';
+import type { AssignmentPreview, CancelOutcome, MoveOutcome, SeriesRequest, UpcomingBooking } from './booking-contracts.ts';
+import type { BusyInterval } from './calendar.ts';
+import { bookingInstant, bookingInterval, bookingIso, handle, inTransaction } from './db.ts';
+import {
+  accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
+} from './entities.ts';
+import type { FamilyIdentity } from './family-auth.ts';
+import { assignTutor, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
+import { bookingCandidatesFor, heldCandidates } from './tutor-candidates.ts';
+import { clashes, ilMinutesToUTC } from './tutor-slots.ts';
+
+type SeriesReservation = Omit<Parameters<typeof reserveBooking>[0], 'end' | 'durationMin' | 'teacherId'>
+  & SeriesRequest & { durationMin: number; teacherId: number };
+type SeriesOutcome =
+  | { ok: true; seriesId: number; bookingIds: number[] }
+  | { ok: false; conflictDate: string };
+
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+
+function exactStartMs(value: string): number {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return NaN;
+  return bookingInstant(value) === bookingInstant(new Date(ms).toISOString()) ? ms : NaN;
+}
+
+type AssignmentRequest = {
+  studentId: number | null;
+  accountId: number | null;
+  start: string;
+  durationMin: number;
+  mode: LessonMode | null;
+};
+
+export async function previewAssignment(input: AssignmentRequest): Promise<AssignmentPreview | null> {
+  const { studentId, durationMin } = input;
+  let { accountId } = input;
+  const startMs = exactStartMs(input.start);
+  const endMs = startMs + durationMin * MINUTE_MS;
+  if (!planFor(durationMin) || !calendarWindowFits(startMs, endMs)) return null;
+  if (studentId !== null) {
+    const owner = accountForStudent(studentId);
+    if (!owner || (accountId !== null && owner.id !== accountId)) return null;
+    accountId = owner.id;
+  }
+
+  const start = new Date(startMs).toISOString();
+  const end = new Date(endMs).toISOString();
+  const candidates = bookingCandidatesFor(studentId, accountId, SUBJECT);
+  const calendar = await calendarBusyAround(tutorsToAsk(candidates), start, end);
+  if (studentId !== null && learnerSlotTaken(studentId, start, end)) return null;
+  const { tutor } = assignTutor(candidates, start, end, calendar);
+  return tutor && { teacherId: tutor.id, teacherName: tutor.name, continuity: candidates.studentTutorId === tutor.id };
+}
+
+function weeklyStart(first: Date, day: Date, date: string): string | null {
+  const clock = israelTime(first.toISOString());
+  const remainder = first.getUTCSeconds() * 1000 + first.getUTCMilliseconds();
+  // On a transition day either adjacent day's offset can apply. Prefer the
+  // earlier instant if the clock repeats and reject a skipped wall time.
+  const options = [-DAY_MS, 0, DAY_MS].map(shift =>
+    ilMinutesToUTC(new Date(day.getTime() + shift), minutesOf(clock)) - shift + remainder,
+  ).sort((a, b) => a - b);
+  return options.map(ms => new Date(ms).toISOString())
+    .find(iso => israelDay(iso) === date && israelTime(iso) === clock) ?? null;
+}
+
+/** Pass an already-read calendar when converting a pending hold in a synchronous transaction. */
+export function reserveSeries(input: SeriesReservation, calendar: BusyInterval[]): SeriesOutcome;
+export function reserveSeries(input: SeriesReservation): Promise<SeriesOutcome>;
+export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[]): SeriesOutcome | Promise<SeriesOutcome> {
+  const { weeks, durationMin, teacherId } = input;
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new RangeError('weeks must be 1..12');
+  const first = new Date(exactStartMs(input.start));
+  const lastEndMs = +first + (weeks - 1) * 7 * DAY_MS + durationMin * MINUTE_MS;
+  if (!calendarWindowFits(+first, lastEndMs) || !planFor(durationMin)) {
+    throw new RangeError('invalid lesson interval');
+  }
+  const tutor = getTeacher(teacherId);
+  if (!tutor) throw new RangeError('unknown tutor');
+
+  const firstDay = Date.parse(`${israelDay(input.start)}T00:00:00.000Z`);
+  const occurrences = Array.from({ length: weeks }, (_, index) => {
+    const day = new Date(firstDay + index * 7 * DAY_MS);
+    const date = israelDay(day.toISOString());
+    const start = index === 0 ? first.toISOString() : weeklyStart(first, day, date);
+    return {
+      date,
+      start,
+      end: start ? new Date(Date.parse(start) + durationMin * MINUTE_MS).toISOString() : null,
+    };
+  });
+  const reserve = (busy: BusyInterval[]): SeriesOutcome =>
+    inTransaction(() => {
+      const slots: BusyInterval[] = [];
+      for (const { date, start, end } of occurrences) {
+        if (!start || !end || clashes({ calendar: busy, bookings: [] }, start, end)
+          || slotTakenFor(teacherId, start, end) || learnerSlotTaken(input.studentId, start, end)) {
+          return { ok: false, conflictDate: date };
+        }
+        slots.push({ start, end });
+      }
+
+      const bookingIds = slots.map(({ start, end }) => {
+        const id = reserveBooking({ ...input, start, end });
+        // All slots were checked in this transaction and weeks cannot overlap.
+        if (id === null) throw new Error('series reservation changed after preflight');
+        return id;
+      });
+      const seriesId = bookingIds[0];
+      const link = handle().prepare(`UPDATE bookings_v2 SET series_id = ? WHERE id = ?`);
+      for (const id of bookingIds) link.run(seriesId, id);
+      return { ok: true, seriesId, bookingIds };
+    });
+  if (calendar) return reserve(calendar);
+  const calendarEnd = occurrences.findLast(slot => slot.end !== null)!.end!;
+  return calendarBusyAround([tutor], first.toISOString(), calendarEnd)
+    .then(byTutor => reserve(byTutor.get(teacherId) ?? []));
+}
+
+function bookingStartsAfter(start: string, now: Date): boolean {
+  const instant = bookingInstant(start);
+  const boundary = bookingInstant(now.toISOString());
+  return instant !== null && boundary !== null && instant > boundary;
+}
+
+export function cancellationPolicy(
+  booking: Pick<UpcomingBooking, 'start' | 'status'>, now: Date,
+): { allowed: boolean; feeAgorot: number } {
+  // The cancellation window and fee are pending an owner decision.
+  return { allowed: booking.status === 'confirmed' && bookingStartsAfter(booking.start, now), feeAgorot: 0 };
+}
+
+type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'durationMin' | 'canCancel' | 'canMove'> & {
+  mode: LessonMode | null;
+  durationMin: number | null;
+  end: string;
+};
+
+function durationOf(booking: Pick<UpcomingRow, 'durationMin' | 'start' | 'end'>) {
+  if (booking.durationMin === null) return bookingInterval(booking.start, booking.end);
+  const ms = booking.durationMin * MINUTE_MS;
+  return { ms, wholeMilliseconds: Number.isSafeInteger(ms) };
+}
+
+export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
+  const now = new Date();
+  const rows = handle().prepare(`
+    SELECT b.id AS bookingId, b.series_id AS seriesId, b.start, b."end", b.duration AS durationMin,
+      b.mode, b.status, s.id AS studentId, s.name AS studentName, t.id AS teacherId, t.name AS teacherName
+    FROM students_v2 s JOIN bookings_v2 b ON b.student_id = s.id
+    LEFT JOIN teachers t ON t.id = b.teacher_id
+    WHERE s.account_id = ? AND b.status IN ('confirmed', 'cancelled')
+      AND booking_instant(b.start) > booking_instant(?)
+    ORDER BY booking_instant(b.start), b.id
+  `).all(accountId, now.toISOString()) as UpcomingRow[];
+  return rows.map(({ end, ...booking }) => {
+    const duration = durationOf({ ...booking, end });
+    return {
+      ...booking,
+      start: bookingIso(booking.start)!,
+      durationMin: duration.ms / MINUTE_MS,
+      mode: booking.mode === 'in_person' ? 'in-person' : 'online',
+      canCancel: cancellationPolicy(booking, now).allowed,
+      canMove: booking.status === 'confirmed' && duration.wholeMilliseconds && duration.ms > 0,
+    };
+  });
+}
+
+type BookingAction = { bookingId: number; accountId: number; actor: FamilyIdentity };
+type ScopedBooking = Pick<UpcomingRow, 'studentId' | 'start' | 'end' | 'status' | 'teacherId' | 'durationMin'> & {
+  calendarEventId: string | null;
+  occurrenceStart: string;
+  isSelf: number;
+  subject: string | null;
+};
+
+function scopedBooking({ bookingId, accountId }: BookingAction): ScopedBooking | undefined {
+  return handle().prepare(`
+    SELECT s.id AS studentId, a.is_self AS isSelf, b.start, b."end", b.status,
+      COALESCE(b.calendar_occurrence_start, b.start) AS occurrenceStart, b.calendar_event_id AS calendarEventId, b.teacher_id AS teacherId, b.duration AS durationMin, e.subject
+    FROM bookings_v2 b
+    JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id
+    LEFT JOIN enrollments e ON e.id = b.enrollment_id AND e.student_id = s.id
+    WHERE b.id = ? AND a.id = ?
+  `).get(bookingId, accountId) as ScopedBooking | undefined;
+}
+
+function calendarOccurrence(booking: ScopedBooking) {
+  return booking.calendarEventId
+    ? { eventId: booking.calendarEventId, start: bookingIso(booking.occurrenceStart) ?? booking.occurrenceStart }
+    : undefined;
+}
+
+function isPayer(booking: ScopedBooking, { actor, accountId }: BookingAction): boolean {
+  return actor.kind === 'account' ? actor.id === accountId : booking.isSelf === 1 && actor.id === booking.studentId;
+}
+
+export function cancelBooking(input: BookingAction): CancelOutcome {
+  return inTransaction(() => {
+    const booking = scopedBooking(input);
+    if (!booking) return { ok: false, reason: 'not-found' };
+    if (!isPayer(booking, input)) return { ok: false, reason: 'not-allowed' };
+    if (booking.status === 'cancelled') return { ok: false, reason: 'already-cancelled' };
+    const now = new Date();
+    if (!bookingStartsAfter(booking.start, now)) return { ok: false, reason: 'started' };
+    if (!cancellationPolicy(booking, now).allowed) return { ok: false, reason: 'not-allowed' };
+
+    markCancelled(input.bookingId);
+    const db = handle();
+    // Only unpaid, unclaimed charges are voided. A family's pending "I paid"
+    // claim may mean money was sent, so it stays for the tutor to review.
+    const voided = db.prepare(`
+      UPDATE payments SET status = 'void'
+      WHERE booking_id = ? AND status = 'owed' AND claimed_at IS NULL RETURNING id
+    `).all(input.bookingId) as { id: number }[];
+    const audit = db.prepare(`
+      INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
+      VALUES (?, 'owed', 'void', 'family', ?)
+    `);
+    const at = now.toISOString();
+    for (const row of voided) audit.run(row.id, at);
+    const paid = db.prepare(`
+      SELECT id FROM payments WHERE booking_id = ?
+        AND (status = 'paid' OR (status = 'owed' AND claimed_at IS NOT NULL)) ORDER BY id
+    `).all(input.bookingId) as { id: number }[];
+    return {
+      ok: true,
+      voidedChargeIds: voided.map(row => row.id).sort((a, b) => a - b),
+      paidChargeIdsNeedingReview: paid.map(row => row.id),
+    };
+  });
+}
+
+type MoveRequest = BookingAction & { newStart: string };
+type MoveFailure = Extract<MoveOutcome, { ok: false }>['reason'];
+
+function moveDenial(booking: ScopedBooking, input: MoveRequest, startMs: number): MoveFailure | null {
+  if (!isPayer(booking, input)) return 'not-allowed';
+  if (booking.status === 'cancelled') return 'cancelled';
+  if (booking.status !== 'confirmed') return 'not-allowed';
+  const now = new Date();
+  if (!bookingStartsAfter(booking.start, now) || startMs <= +now) return 'started';
+  return null;
+}
+
+export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
+  const original = scopedBooking(input);
+  if (!original) return { ok: false, reason: 'not-found' };
+  const startMs = exactStartMs(input.newStart);
+  const duration = durationOf(original);
+  const endMs = startMs + duration.ms;
+  if (!duration.wholeMilliseconds || !calendarWindowFits(startMs, endMs)) return { ok: false, reason: 'not-allowed' };
+  const denied = moveDenial(original, input, startMs);
+  if (denied) return { ok: false, reason: denied };
+  const { bookingId, accountId } = input;
+  const start = new Date(startMs).toISOString();
+  if (bookingInstant(original.start) === bookingInstant(start)) return { ok: true, bookingId, start, teacherId: original.teacherId };
+  const end = new Date(endMs).toISOString();
+
+  const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);
+  const teacher = lessonTeacher(original.teacherId);
+  const preferred = teacher?.active ? heldCandidates(teacher.id) : null;
+  const tutors = [...new Map([...candidates.tutors, ...(preferred?.tutors ?? [])].map(t => [t.id, t])).values()];
+  const calendar = await calendarBusyAround(tutors, start, end, calendarOccurrence(original));
+
+  return inTransaction(() => {
+    const booking = scopedBooking(input);
+    if (!booking) return { ok: false, reason: 'not-found' };
+    const denied = moveDenial(booking, input, startMs);
+    if (denied) return { ok: false, reason: denied };
+    // Do not overwrite a move that completed while the calendars were read.
+    if (booking.start !== original.start || booking.teacherId !== original.teacherId
+      || learnerSlotTaken(booking.studentId, start, end, bookingId)) {
+      return { ok: false, reason: 'slot-taken' };
+    }
+
+    // Same picker as previewAssignment, with the original tutor tried first
+    // and the occurrence being moved excluded from the local busy times.
+    const tutor = (preferred && assignTutor(preferred, start, end, calendar, bookingId).tutor)
+      || assignTutor(candidates, start, end, calendar, bookingId).tutor;
+    if (!tutor) return { ok: false, reason: 'slot-taken' };
+
+    const db = handle();
+    db.prepare(`UPDATE bookings_v2 SET start = ?, "end" = ?, teacher_id = ? WHERE id = ?`)
+      .run(start, end, tutor.id, bookingId);
+    db.prepare(`
+      UPDATE native_lesson_jobs
+      SET snapshot = CASE state WHEN 'queued' THEN json_set(snapshot, '$.start', ?, '$.teacherId', ?)
+                                ELSE json_set(snapshot, '$.start', ?) END,
+          updated_at = ?
+      WHERE booking_id = ? AND state != 'cancelled'
+    `).run(start, tutor.id, start, new Date().toISOString(), bookingId);
+    return { ok: true, bookingId, start, teacherId: tutor.id };
+  });
+}

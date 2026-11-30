@@ -8,7 +8,7 @@
  * is at that instant, so the tutor chosen is the tutor reserveBooking
  * claims the hour for, with nothing awaited between.
  */
-import { fetchTutorBusy, type BusyInterval } from './calendar.ts';
+import { fetchTutorBusy, type BusyInterval, type CalendarOccurrence } from './calendar.ts';
 import { readBookingsFor, type TeacherRow } from './entities.ts';
 import { busyAddresses, teachingHours } from './tutor-settings.ts';
 import { bookableTutors, type Candidates } from './tutor-candidates.ts';
@@ -16,6 +16,13 @@ import { pickTutor, type TutorDay } from './tutor-slots.ts';
 
 /** A day either side of the lesson: enough for any buffer or break. */
 const MARGIN_MS = 24 * 3600 * 1000;
+const FIRST_CALENDAR_MS = Date.parse('0000-01-01T00:00:00Z');
+const LAST_CALENDAR_MS = Date.parse('9999-12-31T23:59:59.999Z');
+export function calendarWindowFits(startMs: number, endMs: number): boolean {
+  return startMs - MARGIN_MS >= FIRST_CALENDAR_MS
+    && endMs + MARGIN_MS <= LAST_CALENDAR_MS && startMs < endMs;
+}
+
 const around = (start: string, end: string) => ({
   from: new Date(Date.parse(start) - MARGIN_MS).toISOString(),
   to: new Date(Date.parse(end) + MARGIN_MS).toISOString(),
@@ -36,11 +43,11 @@ export function tutorsToAsk(c: Candidates): TeacherRow[] {
  * the dashboard's warning (calendar.ts).
  */
 export async function calendarBusyAround(
-  tutors: TeacherRow[], start: string, end: string,
+  tutors: TeacherRow[], start: string, end: string, except?: CalendarOccurrence,
 ): Promise<Map<number, BusyInterval[]>> {
   const { from, to } = around(start, end);
   const reads = await Promise.all(tutors.map(async t => {
-    const read = await fetchTutorBusy({ id: t.id, name: t.name, addresses: busyAddresses(t) }, from, to);
+    const read = await fetchTutorBusy({ id: t.id, name: t.name, addresses: busyAddresses(t) }, from, to, except);
     return [t.id, read.busy] as const;
   }));
   return new Map(reads);
@@ -58,12 +65,13 @@ export interface Assignment {
  *  enrolment and reserveBooking. */
 export function assignTutor(
   c: Candidates, start: string, end: string, calendar: Map<number, BusyInterval[]>,
+  exceptBookingId?: number,
 ): Assignment {
   const { from, to } = around(start, end);
   const day = (t: TeacherRow): TutorDay => ({
     hours: teachingHours(t),
     calendar: calendar.get(t.id) ?? [],
-    bookings: readBookingsFor(t.id, from, to),
+    bookings: readBookingsFor(t.id, from, to, exceptBookingId),
   });
   const tutor = pickTutor(c.tutors, start, end, day);
   if (tutor || !c.returning) return { tutor, tutorBusy: false };

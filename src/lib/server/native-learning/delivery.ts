@@ -259,7 +259,7 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
   const grants=handle().prepare('SELECT * FROM report_material_authorizations WHERE workspace=? AND revoked=0').all(workspace);
   if(!grants.length)return snapshot;
   const grids=structuredClone(snapshot.grids);
-  const gameChecks=new Map<string,()=>void>();
+  const publicationChecks=new Map<string,()=>void>();
   for(const grant of grants){
    const booking=bookingForReport(Number(grant.booking_id)),id=String(grant.material_id);
    if(!booking || booking.status!=='confirmed')continue;
@@ -272,18 +272,17 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
      const selected=intent?.releaseId===grant.receipt_release && intent.materials.some(m=>m.materialId===id);
      if(studentDeliveryEnabled() && (selected || target.delivered())){
       target.apply();
-      if(material.kind==='games')gameChecks.set(id,()=>{
+      publicationChecks.set(id,()=>{
        const active=handle().prepare(`SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=?
         AND receipt_release=? AND signature=? AND revoked=0`).get(workspace,id,grant.receipt_release,grant.signature);
-       // The Drive read yielded. Recheck the booking, receipt and selection inside
-       // the game insert transaction, even when a correction reused the material ID.
+       // Recheck the captured approval after Drive I/O, at the actual write boundary.
        const currentBooking=bookingForReport(booking.id);
        const bundle=currentBooking?.status==='confirmed' ? nativeReportBundle(currentBooking) : null;
        const currentIntent=lessonDelivery(booking.id);
        if(!studentDeliveryEnabled() || !active || !bundle ||
           receiptRelease(booking.id,bundle.jobId,bundle.binding)!==grant.receipt_release ||
           currentIntent?.releaseId!==grant.receipt_release ||
-          !currentIntent.materials.some(m=>m.materialId===id))throw Error('delivery_changed');
+          (!currentIntent.materials.some(m=>m.materialId===id) && !(material.kind==='homework' && target.delivered())))throw Error('delivery_changed');
       });
      }
      continue;
@@ -295,7 +294,7 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
    handle().prepare('UPDATE report_material_authorizations SET revoked=1 WHERE workspace=? AND material_id=? AND signature=?')
     .run(workspace,id,grant.signature);
   }
-  return {...snapshot,grids,beforeGamePublish:(id:string)=>gameChecks.get(id)?.()};
+  return {...snapshot,grids,beforeMaterialPublish:(id:string)=>publicationChecks.get(id)?.()};
  }};
 }
 

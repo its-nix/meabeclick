@@ -28,7 +28,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   const text=await response.text();if(text.length>2*1024*1024)fail('google_response');
   try{return JSON.parse(text);}catch{fail('google_response');}
  }
- async function request(url:string,init:RequestInit={},allowed:number[]=[]):Promise<Response>{
+ async function request(url:string,init:RequestInit={},allowed:number[]=[],beforeSend?:()=>void):Promise<Response>{
   let target:URL;try{target=new URL(url);}catch{fail('google_response');}
   if(target.username||target.password||!['https://www.googleapis.com','https://sheets.googleapis.com','https://slides.googleapis.com','https://docs.googleapis.com'].includes(target.origin)||target.origin==='https://www.googleapis.com'&&!/^\/(drive\/v3\/|upload\/drive\/v3\/files)/.test(target.pathname)||target.origin==='https://sheets.googleapis.com'&&!target.pathname.startsWith('/v4/spreadsheets/')||target.origin==='https://slides.googleapis.com'&&!/^\/v1\/presentations\/[\w-]+(?:$|\/|:)/.test(target.pathname)||target.origin==='https://docs.googleapis.com'&&!/^\/v1\/documents\/[\w-]+(?:$|\/|:)/.test(target.pathname))fail('google_response');
   access.assertCurrent();
@@ -37,6 +37,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
    catch(e){if(e instanceof Error&&e.message==='paused')throw e;fail('authorization');}
   }
   access.assertCurrent(); // Consent/policy may change while token renewal is awaited.
+  beforeSend?.();
   let response:Response;
   try{response=await fetchImpl(url,{...init,redirect:'manual',headers:{...Object.fromEntries(new Headers(init.headers)),Authorization:`Bearer ${token.value}`},signal:AbortSignal.timeout(45000)});}catch{fail('google');}
   if(!response.ok&&!allowed.includes(response.status)){
@@ -46,7 +47,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   }
   return response;
  }
- async function json(url:string,init:RequestInit={}){return parse(await request(url,init));}
+ async function json(url:string,init:RequestInit={},beforeSend?:()=>void){return parse(await request(url,init,[],beforeSend));}
  function ready(){access.assertCurrent();if(!prepared)fail('not_ready');}
  function validate(file:CentralFile,type:string,parent:string,key:string){
   if(!validId(file?.id)||file.mimeType!==type||file.trashed||!file.parents?.includes(parent)||file.appProperties?.meaCentralScope!==scope||file.appProperties?.meaCentralKey!==marker(key))fail('conflict');

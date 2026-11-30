@@ -484,3 +484,29 @@ for (const refile of [false,true]) {
   assert.equal(visible(f).games,2);
  });
 }
+
+for (const change of ['deselect','disable','replace receipt']) {
+ test(`scheduled homework rechecks authorization immediately before granting access: ${change}`,async()=>{
+  const f=lesson(),reportId=fileManual(f.bookingId),id=f.prefix+'-homework';
+  const save=materialIds=>D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds});
+  save([id]);
+  const failed=await D.deliverLesson(f.bookingId,{context:async()=>({...await f.context(),sync:async()=>{throw Error('interrupted');}})});
+  assert.equal(failed.status,'failed');
+  const ensure=f.hw.ensure;
+  f.hw.ensure=(doc,parent,grantee,role,prior,checkCurrent,beforeWrite)=>
+   ensure(doc,parent,grantee,role,prior,async()=>{
+    await checkCurrent();
+    if(change==='deselect')save([]);
+    if(change==='disable')process.env.NATIVE_STUDENT_DELIVERY_ENABLED='false';
+    if(change==='replace receipt'){
+     handle().prepare('UPDATE native_lesson_jobs SET bundle=? WHERE id=?')
+      .run(JSON.stringify({...f.receipt,slides:{...f.receipt.slides,id:'replacementSlides'}}),f.job.id);
+     save([id]);
+    }
+   },beforeWrite);
+  const result=await f.sync();
+  assert.equal(f.hw.created,0);
+  assert.equal(result.homework.failed,1);
+  assert.equal(visible(f).homework,0);
+ });
+}

@@ -40,7 +40,8 @@ function fixture(){
  const writes=[];
  let failCreate=false,failDelete=false,afterCreate=()=>{},keepPermissionOnDelete=false,inherited=false,value='original worksheet',differentFolders=false;
  const api={scope:'fixture',ownerEmail:owner,
-  async json(raw,init){
+  async json(raw,init,beforeSend){
+   beforeSend?.();
    const url=new URL(raw),fileId=url.pathname.split('/')[4];
    if([review,target].includes(fileId)){
     assert.equal(init?.method,undefined);

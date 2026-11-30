@@ -7,8 +7,8 @@
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
-import { getStudentByCode } from '$server/entities.ts';
-import { addManualPayment, chargesForStudent, balanceForAccount, todayInIsrael } from '$server/payments.ts';
+import { scopedStudent } from '$server/tutor-scope.ts';
+import { addManualPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
 import { manualPaymentDetails } from '$server/payments/confirmation.ts';
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
@@ -18,12 +18,15 @@ export const GET: RequestHandler = (event) => {
   if (denied) return denied;
 
   const code = event.url.searchParams.get('student') ?? '';
-  const student = getStudentByCode(code);
+  const tutor = event.locals.tutor!;
+  const student = scopedStudent(tutor, code);
   if (!student) return json({ error: 'student not found' }, { status: 404 });
 
   return json({
     charges: chargesForStudent(student.id),
-    balance: balanceForAccount(student.account_id, todayInIsrael()),
+    balance: tutor.role === 'owner'
+      ? balanceForAccount(student.account_id, todayInIsrael())
+      : balanceForStudent(student.id, todayInIsrael()),
   }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
@@ -34,7 +37,7 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   if (!parsed || typeof parsed !== 'object') return json({ error: 'invalid payment' }, { status: 400 });
   const body = parsed as Record<string, unknown>;
-  const student = getStudentByCode(String(body.studentCode ?? ''));
+  const student = scopedStudent(event.locals.tutor!, String(body.studentCode ?? ''));
   const amount = Number(body.amountAgorot);
   const date = String(body.date ?? '').trim();
   const kind = body.kind ?? 'single';

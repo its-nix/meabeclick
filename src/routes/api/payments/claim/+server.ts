@@ -8,6 +8,7 @@
  * inside a family account is refused, and so is a charge of another family.
  */
 import { json } from '@sveltejs/kit';
+import { canAccessStudent } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
@@ -47,5 +48,10 @@ export const DELETE: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const ids = paymentBatchIds((parsed as { ids?: unknown } | null)?.ids);
   if (ids instanceof Response) return ids;
+  const tutor = event.locals.tutor!;
+  if (tutor.role === 'tutor' && ids.some(id => {
+    const charge = paymentById(id);
+    return !charge || !canAccessStudent(tutor, charge.student_id);
+  })) return json({ error: 'לא נמצא' }, { status: 404, headers: NO_STORE });
   return json({ cleared: clearClaims(ids) });
 };

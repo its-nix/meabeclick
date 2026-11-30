@@ -27,11 +27,13 @@ if (!process.env.SESSION_SECRET) {
   console.warn('SESSION_SECRET is not set — using a random one, so sessions drop on restart.');
 }
 
-const sign = (v: string): string => createHmac('sha256', SECRET).update(`tutor:${v}`).digest('base64url');
+const sign = (v: string, role: TeacherRole): string => createHmac('sha256', SECRET).update(
+  (role === 'owner' ? 'tutor:' : 'assigned-tutor:') + v
+).digest('base64url');
 
-export function makeToken(teacherId: number): string {
+export function makeToken(teacherId: number, role: TeacherRole = 'owner'): string {
   const payload = `${teacherId}.${Date.now() + MAX_AGE}`;
-  return `${payload}.${sign(payload)}`;
+  return `${payload}.${sign(payload, role)}`;
 }
 
 export function validToken(token: string | null): TutorIdentity | null {
@@ -40,14 +42,15 @@ export function validToken(token: string | null): TutorIdentity | null {
   if (dot < 1) return null;
   const payload = token.slice(0, dot);
   const given   = Buffer.from(token.slice(dot + 1));
-  const want    = Buffer.from(sign(payload));
-  // Constant-time compare, and only after a length check — timingSafeEqual
-  // throws on mismatched lengths.
-  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
   const match = /^(\d+)\.(\d+)$/.exec(payload);
   if (!match || Number(match[2]) <= Date.now()) return null;
   const teacher = getTeacher(Number(match[1]));
-  return teacher?.active && teacher.role === 'owner' ? { teacherId: teacher.id, role: teacher.role } : null;
+  if (!teacher?.active) return null;
+  const want = Buffer.from(sign(payload, teacher.role));
+  // Constant-time compare, and only after a length check — timingSafeEqual
+  // throws on mismatched lengths.
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  return { teacherId: teacher.id, role: teacher.role };
 }
 
 /**

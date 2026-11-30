@@ -1,7 +1,8 @@
+import type { TutorIdentity } from '$server/auth.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
-import { reserveBooking, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
-import { heldCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
+import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
@@ -233,7 +234,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
         }
       } catch (err) {
         inCalendar = false;
-        flagBookingFailure({ name, start: occurrence.start }, (err as Error).message);
+        flagBookingFailure({ name, start: occurrence.start }, (err as Error).message, tutor.id);
       }
     }
 
@@ -242,7 +243,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
     }) : null;
     const [emailed, familyEmailed] = await Promise.all([
       sendBookingEmail({ ...booking, occurrences: occurrences.map(({ start }) => ({ start })) }, inCalendar, forEmail).catch(err => {
-        flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`);
+        flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`, tutor.id);
         return false;
       }),
       familyMessage && forEmail
@@ -264,10 +265,10 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
   return { fallback, deliver };
 }
 
-function flagBookingFailure(booking: { name: string; start: string }, message: string) {
+function flagBookingFailure(booking: { name: string; start: string }, message: string, teacherId: number) {
   console.error('[book]', message);
   try {
-    flagCalendarFailure(booking, message);
+    flagCalendarFailure(booking, message, teacherId);
   } catch (err) {
     console.error('[book] flagCalendarFailure failed:', err);
   }
@@ -348,12 +349,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      they answer. docs/superpowers/specs/2026-09-28-confirm-known-email-booking-design.md */
   const signedInAs = locals.family?.kind === 'account' ? locals.family.id : null;
   const known = findAccountByEmail(body.email);
-  if (known && known.id !== signedInAs && !locals.authenticated) {
+  if (known && known.id !== signedInAs && !locals.tutor) {
     return holdForConfirmation(body, known, { attribution, heardFrom, heardFromDetail });
   }
 
   return completeBooking(body, {
-    cookies, sessionAccountId: signedInAs, byTutor: !!locals.authenticated, attribution, heardFrom, heardFromDetail,
+    cookies, sessionAccountId: signedInAs, tutor: locals.tutor, byTutor: !!locals.tutor, attribution, heardFrom, heardFromDetail,
   });
 };
 
@@ -375,6 +376,7 @@ interface CompleteCtx {
   sessionAccountId: number | null;
   /** The tutor booking for a family: not a step in anyone's funnel. */
   byTutor: boolean;
+  tutor?: TutorIdentity | null;
   intake?: ValidIntake;
   attribution: Attribution | null;
   heardFrom: string | null;
@@ -383,7 +385,17 @@ interface CompleteCtx {
 }
 
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
-function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'hold'> = {}): Candidates {
+function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}): Candidates {
+  const scoped = ctx.tutor;
+  if (scoped?.role === 'tutor') {
+    const account = findAccountByEmail(body.email);
+    const student = account && findStudentInAccountByName(account.id, body.name);
+    const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === String(body.subject).trim());
+    if (enrollment?.teacher_id !== scoped.teacherId) {
+      throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
+    }
+    return { tutors: availabilityCandidates({ tutorId: scoped.teacherId }), returning: false, familyTutorId: null };
+  }
   return ctx.hold?.teacherId != null ? heldCandidates(ctx.hold.teacherId) : bookingCandidates(body);
 }
 
@@ -587,7 +599,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     try {
       write();
     } catch (err) {
-      flagBookingFailure({ name: body.name, start: body.start }, `portal page not written: ${(err as Error).message}`);
+      flagBookingFailure({ name: body.name, start: body.start }, `portal page not written: ${(err as Error).message}`, reservation.tutor.id);
     }
   }
 

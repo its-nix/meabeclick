@@ -1,11 +1,11 @@
 import {fail,redirect,error} from '@sveltejs/kit';
-import {requireAuth,COOKIE_NAME} from '$server/auth.ts';
+import {requireOwner,COOKIE_NAME} from '$server/auth.ts';
 import {learningGoogleConfig,learningService,learningFiles,LEARNING_FLOW_COOKIE,LEARNING_GOOGLE_ERRORS} from '$server/learning-google.ts';
 import {centralLearningSync} from '$server/central-drive/sync.ts';
 import type {Actions,PageServerLoad} from './$types';
 
 export const load:PageServerLoad=event=>{
- requireAuth(event);
+ requireOwner(event);
  // no-referrer makes native same-origin POSTs send Origin:null in Chromium.
  event.setHeaders({'Cache-Control':'private, no-store','Referrer-Policy':'same-origin'});
  const reason=event.url.searchParams.get('connectionError')??'';
@@ -20,7 +20,7 @@ export const load:PageServerLoad=event=>{
 
 export const actions:Actions={
  connect:async event=>{
-  requireAuth(event);
+  requireOwner(event);
   if(event.request.headers.get('origin')!==event.url.origin)error(403,'origin');
   let started:ReturnType<ReturnType<typeof learningService>['start']>;
   try{started=learningService().start(event.cookies.get(COOKIE_NAME)??'');}
@@ -29,7 +29,7 @@ export const actions:Actions={
   redirect(303,started.url,{external:['https://accounts.google.com']});
  },
  verify:async event=>{
-  requireAuth(event);
+  requireOwner(event);
   if(event.request.headers.get('origin')!==event.url.origin)error(403,'origin');
   try{await learningService().verify();}
   catch(e){return fail(503,{message:LEARNING_GOOGLE_ERRORS[e instanceof Error?e.message:'']??LEARNING_GOOGLE_ERRORS.google});}

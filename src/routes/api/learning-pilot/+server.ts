@@ -1,9 +1,9 @@
 import {json} from '@sveltejs/kit';
-import {apiAuthDenied} from '$server/auth.ts';
+import {ownerDenied} from '$server/auth.ts';
 import {getPilot,previewAction} from '$server/visual-pilot.ts';
 import type {RequestHandler} from './$types';
 export const POST:RequestHandler=async event=>{
- const denied=apiAuthDenied(event);if(denied)return denied;
+ const denied=ownerDenied(event);if(denied)return denied;
  const headers={'Cache-Control':'private, no-store'};
  const pilot=getPilot();if(!pilot)return json({error:'הפיילוט עדיין בהכנה'},{status:503,headers});
  let data;try{const raw=await event.request.text();if(raw.length>12000)throw Error();data=JSON.parse(raw);}catch{return json({error:'בקשה לא תקינה'},{status:400,headers});}

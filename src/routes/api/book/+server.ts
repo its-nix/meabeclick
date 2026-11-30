@@ -7,7 +7,7 @@ import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, 
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { HEARD_DETAIL_MAX, HEARD_FROM_VALUES } from '$lib/marketing-labels.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
-import { enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
+import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
 import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, esc, shell, type EnrolledForEmail } from '$server/email.ts';
 import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
@@ -570,8 +570,11 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       return { prepared: delivery, reservation: booking };
     }));
   } catch (err) {
-    if (!(err instanceof BookingRejected)) throw err;
-    const { outcome } = err;
+    let outcome: ConfirmationOutcome;
+    if (err instanceof BookingRejected) outcome = err.outcome;
+    else if (err instanceof EnrollError && err.code === 'EMAIL_REQUIRED') {
+      outcome = { status: 400, body: { error: err.message } };
+    } else throw err;
     if (hold && outcome.status !== 410) {
       inTransaction(() => {
         if (claimPending(hold.id)) saveConfirmationOutcome(hold.id, outcome);

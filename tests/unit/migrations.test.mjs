@@ -507,3 +507,19 @@ test('059 bootstraps a password-only owner when every teacher is inactive', () =
       [{ role: 'owner', email: null }]);
   } finally { db.close(); }
 });
+
+test('boot installs weekly holds when 062 is recorded and 061 is missing', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 61));
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_hold_slots'").get(), undefined);
+    migrate(db);
+    db.prepare('SELECT validated_intake FROM pending_bookings').all();
+    db.prepare('SELECT hold_id, student_id, start, "end" FROM booking_hold_slots').all();
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version=61').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
+});

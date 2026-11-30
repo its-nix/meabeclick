@@ -157,3 +157,21 @@ test('a weekly hold discloses its scope after inbox proof and concurrent confirm
   assert.equal(calendar().length, 4);
   assert.equal(mail().filter(m => m.to === 'learner@example.test' && /3 שיעורים שבועיים/.test(m.subject)).length, 1);
 });
+
+test('confirmation of a legacy hold with an unusable enrollment email returns 400 and writes no charge', async t => {
+  const { db, book, post, mail } = await fixture(t, true);
+  assert.equal((await book()).status, 200);
+  assert.equal((await (await book({ ...second })).json()).awaitingConfirmation, true);
+  const message = mail().find(m => m.text.includes('/confirm-booking?t='));
+  const token = new URL(message.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]).searchParams.get('t');
+  // Confirmation reads the saved booking directly, bypassing new-request email validation.
+  db.exec(`UPDATE accounts SET email='legacy-address' WHERE email='learner@example.test';
+    UPDATE pending_bookings SET body=json_set(body,'$.email','legacy-address')`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await post('book', { confirm: token });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'צריך כתובת מייל כדי לשלוח את הקישור לדף האישי');
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
+});

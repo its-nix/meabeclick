@@ -76,6 +76,28 @@ test('correcting a failed delivery cancels pending grants and preserves individu
  });
 });
 
+test('deselecting partially delivered practice preserves the published games and their publication check', async () => {
+  const f = lesson();
+  const reportId = fileManual(f.bookingId);
+  const games = f.prefix + '-games-file';
+  const save = materialIds => D.recordDeliveryIntent({ bookingId: f.bookingId, reportId, materialIds });
+  save([games, f.prefix + '-homework']);
+  f.hw.ensure = async () => { throw Error('drive_unavailable'); };
+  assert.equal((await D.deliverLesson(f.bookingId, { context: f.context })).status, 'failed');
+  assert.deepEqual(visible(f), { games: 2, homework: 0 });
+
+  save([]);
+  const sheet = D.reportApprovalSheet(f.sheet, 'fixture-' + f.bookingId);
+  const snapshot = await sheet.read();
+  // An unchanged game normally skips the download. Exercise the write guard as well.
+  assert.equal(typeof snapshot.beforeMaterialPublish, 'function');
+  assert.doesNotThrow(() => snapshot.beforeMaterialPublish(games));
+  const result = await f.sync();
+  assert.equal(result.approved, 1);
+  assert.deepEqual(result.rejections, []);
+  assert.deepEqual(visible(f), { games: 2, homework: 0 });
+});
+
 test('a correction during a scheduled games download fences the pending publication',async()=>{
  const f=lesson(),reportId=fileManual(f.bookingId),id=f.prefix+'-games-file';
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[id]});

@@ -57,6 +57,6 @@ test('a withdrawn delivery cannot send a Drive permission request after token ac
  };
  const api=centralDriveApi({access:p.access,fetch,checkpoint:p.checkpoint});
  await assert.rejects(api.json('https://www.googleapis.com/drive/v3/files/testDoc1234/permissions',
-  {method:'POST'},()=>{if(!authorized)throw Error('delivery_changed');}),/delivery_changed/);
+  {method:'POST'},async()=>{await Promise.resolve();if(!authorized)throw Error('delivery_changed');}),/delivery_changed/);
  assert.equal(p.calls.filter(call=>call.url.includes('/permissions')).length,0);
 });

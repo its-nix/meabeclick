@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout } from 'node:timers/promises';
 import { startServer } from './harness.mjs';
 
 const first = { start: '2099-03-22T10:00:00+02:00', end: '2099-03-22T11:30:00+02:00' };
@@ -114,6 +115,34 @@ test('a charge failure after enrollment rolls back the series without publishing
   assert.deepEqual(mail(), []);
 });
 
+test('cancel deletes the stored calendar event without changing the paid charge', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  const cookie = session(await book());
+  const charge = db.prepare('SELECT id, booking_id FROM payments').get();
+  db.prepare("UPDATE payments SET status = 'paid' WHERE id = ?").run(charge.id);
+  const response = await post('bookings', { action: 'cancel', bookingId: charge.booking_id }, cookie);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).paidChargeIdsNeedingReview, [charge.id]);
+  assert.equal(db.prepare('SELECT status FROM payments').get().status, 'paid');
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-1')));
+  const notices = mail().filter(m => /בוטל/.test(m.subject));
+  assert.deepEqual(notices.map(m => m.to).sort(), ['learner@example.test', 'owner@example.test']);
+  assert.match(notices.find(m => m.to === 'owner@example.test').text, new RegExp(`#${charge.id}\\b`));
+});
+
+test('move patches the stored calendar event when the tutor stays the same', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  const cookie = session(await book());
+  const bookingId = db.prepare('SELECT id FROM bookings_v2').get().id;
+  const response = await post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+  assert.equal(response.status, 200);
+  const patch = calendar().find(r => r.method === 'PATCH' && r.url.endsWith('/events/fake-event-1'));
+  assert.ok(patch);
+  assert.equal(JSON.parse(patch.body).start.dateTime, '2099-03-29T07:00:00.000Z');
+  assert.deepEqual(mail().filter(m => /הועבר/.test(m.subject)).map(m => m.to).sort(),
+    ['learner@example.test', 'owner@example.test']);
+});
+
 test('assignment preview identifies continuity only in the matching family session', async t => {
   const { baseUrl, db, book, post } = await fixture(t);
   const cookie = session(await book());
@@ -127,6 +156,24 @@ test('assignment preview identifies continuity only in the matching family sessi
   const guest = await post('booking-preview', { ...input, email: 'learner@example.test' });
   assert.equal(guest.status, 200);
   assert.equal((await guest.json()).assignment.continuity, false);
+});
+
+test('move to a different tutor replaces the event in the new calendar', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  db.exec("UPDATE teachers SET calendar_id = 'other-calendar@example.test', busy_ics = 'http://127.0.0.1:1/other.ics', name = (SELECT name FROM teachers WHERE id = 1) WHERE id = 2");
+  const cookie = session(await book());
+  const bookingId = db.prepare('SELECT id FROM bookings_v2').get().id;
+  assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+  db.exec('UPDATE enrollments SET teacher_id = 2 WHERE student_id = (SELECT student_id FROM bookings_v2 WHERE id = 1)');
+
+  const response = await post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).teacherId, 2);
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-1')));
+  assert.match(calendar().at(-1).url, /other-calendar%40example.test\/events$/);
+  const current = db.prepare('SELECT calendar_event_id FROM bookings_v2 WHERE id = ?').get(bookingId);
+  assert.equal(current.calendar_event_id, 'fake-event-3');
+  assert.ok(mail().some(m => /הועבר אליך/.test(m.subject)), 'teacher ids distinguish tutors sharing a name and mailbox');
 });
 
 test('a weekly hold discloses its scope after inbox proof and concurrent confirmations book it once', async t => {
@@ -156,4 +203,20 @@ test('a weekly hold discloses its scope after inbox proof and concurrent confirm
   assert.equal(snapshots(db).filter(row => row.goals === 'להתכונן לבגרות').length, 3);
   assert.equal(calendar().length, 4);
   assert.equal(mail().filter(m => m.to === 'learner@example.test' && /3 שיעורים שבועיים/.test(m.subject)).length, 1);
+});
+
+
+test('a cancellation during calendar creation deletes the new event', async t => {
+  const { db, book, post, calendar } = await fixture(t, true, { FAKE_BOOKING_CALENDAR_DELAY_MS: '400' });
+  const cookie = session(await book());
+  const creating = book(second, cookie);
+  for (let i = 0; i < 50 && calendar().length < 2; i++) await setTimeout(10);
+  assert.equal(calendar().length, 2, 'the second calendar write is in flight');
+  const bookingId = db.prepare('SELECT MAX(id) AS id FROM bookings_v2').get().id;
+  const cancelling = post('bookings', { action: 'cancel', bookingId }, cookie);
+  const [created, cancelled] = await Promise.all([creating, cancelling]);
+  assert.equal(created.status, 200);
+  assert.equal(cancelled.status, 200);
+  assert.equal(db.prepare('SELECT status FROM bookings_v2 WHERE id = ?').get(bookingId).status, 'cancelled');
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-2')));
 });

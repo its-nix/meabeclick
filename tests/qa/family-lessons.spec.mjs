@@ -1,0 +1,157 @@
+import { DatabaseSync } from 'node:sqlite';
+import { test, expect } from './fixtures.mjs';
+import { familySession } from '../characterization/harness.mjs';
+import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
+
+const room = 'https://meet.google.com/aaa-bbbb-ccc';
+
+for (const role of ['parent', 'self']) {
+  test(`parent-history: ${role} can join, move and cancel a lesson`, async ({ qa }, info) => {
+    let code = qa.learner.code;
+    if (role === 'self') {
+      const response = await qa.request('/api/book', { method: 'POST', cookie: '', json: {
+        name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567',
+        email: 'self@example.test', durationMin: 45, isSelf: true, mode: 'online',
+        start: '2028-01-10T10:00:00+02:00', end: '2028-01-10T10:45:00+02:00',
+      } });
+      expect(response.ok).toBe(true);
+      const { portal } = await response.json();
+      code = portal.code;
+      qa.cookies.self = await familySession(portal.link.replace(qa.browserUrl, qa.baseUrl));
+    }
+    const db = new DatabaseSync(qa.dbPath);
+    try {
+      db.prepare('UPDATE teachers SET meet_url = ?').run(room);
+      db.prepare('UPDATE bookings_v2 SET mode = ? WHERE student_id = ?').run('online', qa.learner.studentId);
+      db.prepare(`INSERT INTO bookings_v2 (student_id, teacher_id, start, end, at, duration, mode)
+        SELECT id, 1, '2099-01-15T08:00:00Z', '2099-01-15T08:45:00Z',
+          '2026-01-01T00:00:00Z', 45, 'in_person' FROM students_v2 WHERE code = ?`).run(code);
+    } finally { db.close(); }
+
+    const phone = info.project.name.endsWith('phone');
+    const page = await qa.page(role, { isMobile: phone, hasTouch: phone,
+      viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
+    await page.goto('/app/parent');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    if (role === 'parent') {
+      await expect(page.getByRole('link', { name: 'הצטרפות לשיעור' })).toHaveAttribute('href', room);
+      await expect(page.getByText('אין שיעורים קרובים לאחות בדיקה.')).toBeVisible();
+      await page.locator(`.kid-card[href$="${code}"]`).click();
+    }
+
+    const location = page.getByRole('link', { name: 'הצטרפות לשיעור' });
+    await expect(location).toHaveAttribute('href', room);
+    const popup = page.waitForEvent('popup');
+    await location.click();
+    const joined = await popup;
+    await expect(joined).toHaveURL(room);
+    await joined.close();
+    await location.scrollIntoViewIfNeeded();
+    await qa.evidence(page, `${role}-next`);
+
+    const lesson = page.locator('[data-booking]').first();
+    const id = Number(await lesson.getAttribute('data-booking'));
+    const start = () => qa.row('SELECT start FROM bookings_v2 WHERE id = ?', id).start;
+    if (role === 'self') {
+      const charge = qa.row('SELECT id FROM payments WHERE booking_id = ?', id);
+      const marked = await qa.request('/api/payments/mark', {
+        method: 'POST', json: { ids: [charge.id], status: 'paid', method: 'cash' },
+      });
+      expect(marked.status).toBe(200);
+    }
+    const before = start();
+    await lesson.getByRole('button', { name: 'שינוי מועד' }).click();
+    const slot = lesson.getByRole('button', { name: /בשעה/ }).first();
+    await slot.click();
+    await qa.evidence(page, `${role}-reschedule`);
+    await lesson.getByRole('button', { name: 'אישור מועד חדש' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'השיעור הועבר' })).toBeVisible();
+    expect(start()).not.toBe(before);
+    await expect(page.locator(role === 'self' ? '.next-meta' : '.nl-meta')).toContainText(await lesson.locator('.time').innerText());
+
+    await lesson.getByRole('button', { name: 'ביטול' }).click();
+    await page.getByRole('button', { name: 'לא, להשאיר' }).click();
+    await expect(lesson.getByRole('button', { name: 'ביטול' })).toBeVisible();
+    await lesson.getByRole('button', { name: 'ביטול' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const bounds = await dialog.boundingBox();
+    const viewport = page.viewportSize();
+    expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2);
+    expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2);
+    await info.attach(`${role}-cancel`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.getByRole('button', { name: 'כן, לבטל את השיעור' }).click();
+    await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
+    if (role === 'self') {
+      await expect(page.getByRole('status').filter({ hasText: 'התשלום עבורו ייבדק על ידי המשרד' })).toBeVisible();
+      expect(qa.row('SELECT status FROM payments WHERE booking_id = ?', id).status).toBe('paid');
+    }
+    await expect(lesson.getByRole('button')).toHaveCount(0);
+    await expect(location).toHaveCount(0);
+    const next = page.locator(role === 'self' ? '.next' : '.next-lesson-box');
+    await expect(next).toContainText(OFFICE_ADDRESS);
+    await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
+    await page.reload();
+    await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
+  });
+}
+
+test('parent-history: a child sees only their own read-only lesson list', async ({ qa }) => {
+  const page = await qa.page('student');
+  await page.goto('/app/student');
+  const panel = page.locator('.upcoming-lessons');
+  await expect(panel.locator('[data-booking]')).toHaveCount(1);
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'קביעת שיעור' })).toHaveCount(0);
+});
+
+test('parent-history: move picker excludes sibling-only hours and learner conflicts', async ({ qa }, info) => {
+  const week = (from, to) => JSON.stringify(Object.fromEntries(
+    [0, 1, 2, 3, 4, 5].map(day => [day, [from, to]]),
+  ));
+  const db = new DatabaseSync(qa.dbPath);
+  let id, foreignId, available;
+  const cookie = qa.cookies.parent;
+  try {
+    db.prepare('UPDATE teachers SET teaching_hours = ? WHERE id = 1').run(week('09:00', '12:00'));
+    db.prepare(`UPDATE teachers SET teaching_hours = ?, calendar_id = 'sibling@example.test',
+      busy_ics = (SELECT busy_ics FROM teachers WHERE id = 1) WHERE id = 2`).run(week('15:00', '16:00'));
+    db.prepare(`UPDATE enrollments SET teacher_id = 2
+      WHERE student_id = (SELECT id FROM students_v2 WHERE code = ?)`).run(qa.sibling);
+
+    const ordinary = await qa.request('/api/availability?duration=45', { cookie });
+    expect(ordinary.ok).toBe(true);
+    const { slots } = await ordinary.json();
+    const firstDay = slots.filter(slot => slot.dateLabel === slots[0].dateLabel);
+    expect(firstDay.map(s => s.timeLabel)).toContain('15:00');
+    const conflict = firstDay.find(s => s.timeLabel === '09:00');
+    available = firstDay.find(s => s.timeLabel === '10:00');
+    const current = firstDay.find(s => s.timeLabel === '10:30');
+    id = db.prepare('SELECT id FROM bookings_v2 WHERE student_id = ?').get(qa.learner.studentId).id;
+    db.prepare('UPDATE bookings_v2 SET start = ?, end = ? WHERE id = ?').run(current.start, current.end, id);
+    db.prepare(`INSERT INTO bookings_v2 (student_id, teacher_id, start, end, at, duration)
+      VALUES (?, 2, ?, ?, ?, 45)`).run(qa.learner.studentId, conflict.start, conflict.end, conflict.start);
+    foreignId = Number(db.prepare(`INSERT INTO bookings_v2 (student_id, teacher_id, start, end, at, duration)
+      SELECT id, 2, '2099-01-15T08:00:00Z', '2099-01-15T08:45:00Z', ?, 45
+      FROM students_v2 WHERE code = ?`).run(conflict.start, qa.outsider).lastInsertRowid);
+  } finally { db.close(); }
+
+  const path = `/api/availability?bookingId=${id}`;
+  expect((await qa.request(path, { cookie: '' })).status).toBe(401);
+  expect((await qa.request(path, { cookie: qa.cookies.student })).status).toBe(403);
+  expect((await qa.request(`/api/availability?bookingId=${foreignId}`, { cookie })).status).toBe(404);
+
+  const phone = info.project.name.endsWith('phone');
+  const page = await qa.page('parent', { isMobile: phone, hasTouch: phone });
+  await page.goto('/app/parent');
+  const lesson = page.locator(`[data-booking="${id}"]`);
+  await lesson.getByRole('button', { name: 'שינוי מועד' }).click();
+  const slot = time => lesson.getByRole('button', { name: `${available.dateLabel} בשעה ${time}`, exact: true });
+  await expect(slot('10:00')).toBeVisible();
+  for (const unavailable of ['09:00', '09:30', '10:30', '15:00']) await expect(slot(unavailable)).toHaveCount(0);
+  await slot('10:00').click();
+  await lesson.getByRole('button', { name: 'אישור מועד חדש' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'השיעור הועבר' })).toBeVisible();
+  expect(qa.row('SELECT start, teacher_id FROM bookings_v2 WHERE id = ?', id))
+    .toEqual({ start: available.start, teacher_id: 1 });
+});

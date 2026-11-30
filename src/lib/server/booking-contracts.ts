@@ -54,7 +54,7 @@ export interface UpcomingBooking {
   teacherName: string | null;
   start: string; // ISO
   durationMin: number;
-  mode: 'online' | 'in-person';
+  mode: 'online' | 'in-person' | null;
   status: 'confirmed' | 'cancelled';
   canCancel: boolean;
   canMove: boolean;

@@ -11,7 +11,7 @@ export const POST:RequestHandler=async event=>{
  if(id==='sample'){const forbidden=ownerDenied(event);if(forbidden)return forbidden;}
  const raw=await event.request.text();
  const pilot=id==='sample'||canAccessBooking(event.locals.tutor!,Number(id))?nativeActivitySource(id):null;
- if(!pilot)return json({error:'חומרי השיעור אינם זמינים'},{status:404,headers});
+ if(!pilot)return json({error:'חומרי השיעור אינם זמינים'},{status:id==='sample'?503:404,headers});
  let data;try{if(raw.length>12000)throw Error();data=JSON.parse(raw);}catch{return json({error:'בקשה לא תקינה'},{status:400,headers});}
  if(!data||typeof data!=='object'||data.version!==pilot.version)return json({error:'הגרסה התחלפה. פתחו מחדש את התרגול.'},{status:409,headers});
  const task=[...pilot.bundle.tasks,...pilot.bundle.homework,...pilot.bundle.games.flatMap(g=>g.rounds)].find(t=>t.id===data.taskId);

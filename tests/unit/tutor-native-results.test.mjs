@@ -59,7 +59,9 @@ test('tutor decides an awaiting-review round once; progress row becomes appendab
  assert.throws(() => T.decideTutorReview(b.student.id, open.id, 'correct', null), e => e.status === 404);
  assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'awaiting-review', null), e => e.status === 400);
  assert.throws(() => T.decideTutorReview(a.student.id, 'x', 'correct', null), e => e.status === 400);
- const done = T.decideTutorReview(a.student.id, open.id, 'assisted', null);
+ handle().prepare('UPDATE bookings_v2 SET teacher_id=2 WHERE id=?').run(a.bookingId);
+ assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'assisted', 1), e => e.status === 404);
+ const done = T.decideTutorReview(a.student.id, open.id, 'assisted', 2);
  assert.equal(done.outcome, 'assisted');
  assert.ok(R.progressRowForResult(done, 'calc.r.a', { studentRef: 's', lessonId: 'l', assignmentId: 'a' }));
  assert.throws(() => T.decideTutorReview(a.student.id, open.id, 'correct', null), e => e.status === 409);

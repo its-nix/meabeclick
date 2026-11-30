@@ -106,7 +106,7 @@ export const POST: RequestHandler = async (event) => {
   return json({
     report,
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id, undefined, teacherId)),
     events: fresh.events,
   });
 };

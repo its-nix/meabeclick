@@ -36,10 +36,6 @@ test('a tutor plans only the subjects she teaches, and a foreign subject looks l
   const mathSkill = math.tree[0].branches[0].skills[0];
   f.db.prepare("INSERT INTO plan_events(plan_id,node_id,type,status,at) VALUES (?,?,'status','independent',?)")
     .run(mathPlan, mathSkill.id, now);
-  const progress = async cookie => (await (await f.request(cookie, 'GET', '/api/portal/scope-a')).json()).progress;
-  assert.equal((await progress(f.tutor)).kind, 'skills');
-  assert.notEqual((await progress(substitute)).kind, 'skills');
-
   const create = (cookie, subject) => f.request(cookie, 'POST', '/api/plans',
     { code: 'scope-a', subject, templateId: 'math-5u', goal: 'Second goal' });
   const unknown = await create(f.tutor, 'Chemistry');

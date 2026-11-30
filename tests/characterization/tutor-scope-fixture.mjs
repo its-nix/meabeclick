@@ -8,8 +8,8 @@ const now = new Date().toISOString();
 const recent = new Date(Date.now() - 86400000).toISOString();
 const sample = JSON.parse(readFileSync(new URL('../../src/lib/server/native-learning/review-sample.json', import.meta.url)));
 
-function tutorCookie(id, prefix = 'tutor:') {
-  const payload = `${id}.${Date.now() + 60_000}`;
+function tutorCookie(id, prefix = 'assigned-tutor:') {
+  const payload = `${id}.${Date.now() + 600_000}`;
   const signature = createHmac('sha256', 'test-secret-not-a-real-one').update(prefix + payload).digest('base64url');
   return `maab_session=${payload}.${signature}`;
 }
@@ -72,7 +72,7 @@ async function fixture(t) {
   const bReview = booking(b, 3, 'review', sample);
   const result = Number(db.prepare(`INSERT INTO native_results (student_id, booking_id, game_id, round_id, outcome, at)
     VALUES (?, ?, 'scope-game', 'scope-round', 'awaiting-review', ?)`).run(b.id, bBooking, now).lastInsertRowid);
-  return { db, owner, tutor, request, students, aCharge, bCharge, homework, ownBooking, bBooking, bReview, result, booking };
+  return { dataDir: server.dataDir, db, owner, tutor, request, students, aCharge, bCharge, homework, ownBooking, bBooking, bReview, result, booking };
 }
 
 async function assertHidden(f, method, path, body, missingPath, missingBody = body) {

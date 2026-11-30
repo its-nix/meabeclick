@@ -1,5 +1,4 @@
 import type { TutorIdentity } from '$server/auth.ts';
-import { canAccessStudent } from '$server/tutor-scope.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
@@ -392,7 +391,7 @@ function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' |
     const account = findAccountByEmail(body.email);
     const student = account && findStudentInAccountByName(account.id, body.name);
     const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === String(body.subject).trim());
-    if (!student || !canAccessStudent(scoped, student.id) || (enrollment && enrollment.teacher_id !== scoped.teacherId)) {
+    if (enrollment?.teacher_id !== scoped.teacherId) {
       throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
     }
     return { tutors: availabilityCandidates({ tutorId: scoped.teacherId }), returning: false, familyTutorId: null };

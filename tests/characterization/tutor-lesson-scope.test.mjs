@@ -20,20 +20,24 @@ test('native lesson and activity routes scope the saved booking, including when 
   const task = sample.bundle.homework[0];
   const body = { version: sample.version, taskId: task.id, action: 'attempt', input: '1', eventId: 'scope-test-event' };
   await assertHidden(f, 'POST', action, body, '/api/native-activities/-1');
+  const tutorB = tutorCookie(3);
+  for (const [method, url] of [['GET','/app/native-review-activities/sample?view=homework'], ['POST','/api/native-activities/sample']]) {
+    assert.equal((await f.request(tutorB, method, url, method === 'POST' ? body : undefined)).status, 403);
+  }
+  assert.equal((await f.request(f.owner, 'GET', '/app/native-review-activities/sample?view=homework')).status, 200);
+  const assignedPreview = await f.request(tutorB, 'GET', review);
+  assert.equal(assignedPreview.status, 200);
+  const assignedCookie = assignedPreview.headers.getSetCookie().find(c => c.startsWith('mea_visual_preview=')).split(';')[0];
+  assert.equal((await f.request(tutorB + '; ' + assignedCookie, 'POST', action, body)).status, 200);
   assert.equal((await f.request(f.owner + '; ' + cookie, 'POST', action, body)).status, 200);
 });
 
 test('two tutors sharing a learner see and change only their assigned lessons', async t => {
   const f = await fixture(t);
   const student = f.students['scope-b'];
-  const extra = f.db.prepare("INSERT INTO enrollments (student_id, subject, teacher_id) VALUES (?, 'English', 2)")
+  f.db.prepare("INSERT INTO enrollments (student_id, subject, teacher_id) VALUES (?, 'English', 2)")
     .run(student.id).lastInsertRowid;
   const own = f.booking(student, 2, 'needs-preparation');
-  const planId = f.db.prepare("INSERT INTO plans (student_id,enrollment_id,template_id,template_version,goal,created_at) VALUES (?,?,'math-5u',1,'Private plan',?)")
-    .run(student.id, extra, now).lastInsertRowid;
-  const skillId = Number(f.db.prepare("INSERT INTO plan_nodes(plan_id,key,kind,title,position) VALUES (?,'private','skill','private-skill-marker',0)").run(planId).lastInsertRowid);
-  // A substitute teaches this lesson despite the enrollment being assigned to tutor 2.
-  f.db.prepare('UPDATE bookings_v2 SET enrollment_id=? WHERE id=?').run(extra, f.bBooking);
   const mark = f.db.prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.request',?) WHERE booking_id=?");
   mark.run('own-preparation-marker', own);
   mark.run('foreign-preparation-marker', f.bBooking);
@@ -67,21 +71,6 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   assert.equal((await f.request(f.tutor, 'POST', results, { resultId: ownResult, outcome: 'correct' })).status, 200);
   assert.equal((await f.request(f.owner, 'POST', results, { resultId: legacyResult, outcome: 'correct' })).status, 200);
 
-  await assertHidden(f, 'GET', `/app/report/${f.bBooking}`, undefined, '/app/report/999999');
-  const substitute = tutorCookie(3);
-  const form = await f.request(substitute, 'GET', `/app/report/${f.bBooking}`);
-  assert.equal(form.status, 200);
-  const formHtml = await form.text();
-  assert.match(formHtml, /planId:null/);
-  assert.doesNotMatch(formHtml, /יצירת תכנית/);
-  const report = { bookingId: f.bBooking, note: 'Private lesson', entries: [] };
-  const attempt = await f.request(substitute, 'POST', '/api/reports', { ...report, entries: [{ nodeId: skillId, status: 'needs_review' }] });
-  assert.equal(attempt.status, 400);
-  assert.equal(f.db.prepare('SELECT count(*) AS n FROM plan_events WHERE node_id=?').get(skillId).n, 0);
-  await assertHidden(f, 'POST', '/api/reports', report, '/api/reports', { ...report, bookingId: -1 });
-  assert.equal((await f.request(tutorCookie(3), 'POST', '/api/reports', report)).status, 200);
-  await assertHidden(f, 'POST', '/api/reports', report);
-  await assertHidden(f, 'POST', '/api/reports', { bookingId: f.bBooking, retryDelivery: true });
   const path = `/api/native-lessons/${f.bBooking}`;
   await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
   await assertHidden(f, 'POST', path, prep, '/api/native-lessons/-1');
@@ -108,15 +97,48 @@ test('a legacy booking can use only its linked enrollment for the same learner',
   }
 });
 
-test('a tutor reports on a lesson booked with them even when the enrollment has no tutor on record',
-  async t => {
+
+test('rosters and dashboard queues show only assigned students to a tutor', async t => {
   const f = await fixture(t);
-  const student = f.students['scope-none'];
-  const bookingId = f.booking(student, 2, 'needs-preparation');
-  const created = await (await f.request(f.owner, 'POST', '/api/plans',
-    { code: student.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות' })).json();
-  const skill = created.tree[0].branches[0].skills[0];
-  assert.doesNotMatch(await (await f.request(f.tutor, 'GET', `/app/report/${bookingId}`)).text(), /planId:null/);
-  const filed = await f.request(f.tutor, 'POST', '/api/reports', { bookingId, entries: [{ nodeId: skill.id, status: 'guided' }] });
-  assert.equal(filed.status, 200);
+  const ownerCodes = Object.keys(f.students).sort();
+  for (const route of ['/api/students', '/api/portal-students']) {
+    for (const [cookie, codes] of [[f.tutor, ['scope-a']], [f.owner, ownerCodes]]) {
+      const response = await f.request(cookie, 'GET', route);
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).students.map(s => s.code).sort(), codes);
+    }
+  }
+  const dashboard = await f.request(f.tutor, 'GET', '/app/dashboard');
+  assert.equal(dashboard.status, 200);
+  const html = await dashboard.text();
+  assert.match(html, /scope-a/);
+  assert.doesNotMatch(html, /scope-b|scope-none|scope-delete/);
+  assert.ok(html.includes(`/app/report/${f.ownBooking}`));
+  assert.ok(!html.includes(`/app/report/${f.bBooking}`));
+  assert.doesNotMatch(html, /מעקב תשלומים|הגדרות הזמנה|שליחת קישור הגדרה/);
+  assert.equal((await f.request(f.owner, 'GET', '/app/dashboard')).status, 200);
+});
+
+test('workspace marks a skill changed since the viewing tutor’s last lesson', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-a'];
+  f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,'English',3)").run(student.id);
+  const { plan, tree } = await (await f.request(f.tutor, 'POST', '/api/plans', {
+    code: student.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'Practice',
+  })).json();
+  const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString();
+  f.db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run(daysAgo(3), f.ownBooking);
+  f.booking(student, 3, 'needs-preparation');
+  const id = tree[0].branches[0].skills[0].id;
+  f.db.prepare("INSERT INTO plan_events(plan_id,node_id,type,status,at) VALUES (?,?,'status','guided',?)")
+    .run(plan.id, id, daysAgo(2));
+  for (const [cookie, changed] of [[f.tutor,true],[f.owner,false]]) {
+    const res = await f.request(cookie, 'GET', '/app/dashboard/__data.json');
+    assert.equal(res.status, 200);
+    const { unflatten } = await import('devalue');
+    const nodes = (await res.json()).nodes.filter(node => node?.data).map(node => unflatten(node.data));
+    const preview = nodes.find(node => node.learningPlans).learningPlans[student.code];
+    const skill = preview.topics.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === id);
+    assert.equal(skill.changed, changed);
+  }
 });

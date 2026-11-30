@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture, assertHidden, now, sample, tutorCookie } from './tutor-scope-fixture.mjs';
+
+test('a tutor reports on a lesson booked with them even when the enrollment has no tutor on record',
+  async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-none'];
+  const bookingId = f.booking(student, 2, 'needs-preparation');
+  const created = await (await f.request(f.owner, 'POST', '/api/plans',
+    { code: student.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות' })).json();
+  const skill = created.tree[0].branches[0].skills[0];
+  const page = await f.request(f.tutor, 'GET', `/app/report/${bookingId}`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, new RegExp(`planId:${created.plan.id},canOpenEnrollmentPlan:false`));
+  assert.match(html, new RegExp(`id:${skill.id},`));
+  await assertHidden(f, 'GET', `/app/plan/${student.code}`);
+  await assertHidden(f, 'POST', `/api/plans/${created.plan.id}/events`, { type: 'goal', goal: 'outside report' });
+  const filed = await f.request(f.tutor, 'POST', '/api/reports', { bookingId, entries: [{ nodeId: skill.id, status: 'guided' }] });
+  assert.equal(filed.status, 200);
+  const saved = await filed.json();
+  assert.equal(saved.plan.id, created.plan.id);
+  assert.ok(saved.events.some(e => e.node_id === skill.id && e.status === 'guided'));
+});
+
+test('a substitute can save a report without opening the enrollment teacher’s plan', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-b'];
+  const extra = f.db.prepare("INSERT INTO enrollments (student_id, subject, teacher_id) VALUES (?, 'English', 2)")
+    .run(student.id).lastInsertRowid;
+  const planId = f.db.prepare("INSERT INTO plans (student_id,enrollment_id,template_id,template_version,goal,created_at) VALUES (?,?,'math-5u',1,'Private plan',?)")
+    .run(student.id, extra, now).lastInsertRowid;
+  const skillId = Number(f.db.prepare("INSERT INTO plan_nodes(plan_id,key,kind,title,position) VALUES (?,'private','skill','private-skill-marker',0)").run(planId).lastInsertRowid);
+  // A substitute teaches this lesson despite the enrollment being assigned to tutor 2.
+  f.db.prepare('UPDATE bookings_v2 SET enrollment_id=? WHERE id=?').run(extra, f.bBooking);
+  await assertHidden(f, 'GET', `/app/report/${f.bBooking}`, undefined, '/app/report/999999');
+  const substitute = tutorCookie(3);
+  const form = await f.request(substitute, 'GET', `/app/report/${f.bBooking}`);
+  assert.equal(form.status, 200);
+  const formHtml = await form.text();
+  assert.match(formHtml, /planId:null/);
+  assert.doesNotMatch(formHtml, /יצירת תכנית/);
+  const report = { bookingId: f.bBooking, note: 'Private lesson', entries: [] };
+  const attempt = await f.request(substitute, 'POST', '/api/reports', { ...report, entries: [{ nodeId: skillId, status: 'needs_review' }] });
+  assert.equal(attempt.status, 400);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM plan_events WHERE node_id=?').get(skillId).n, 0);
+  await assertHidden(f, 'POST', '/api/reports', report, '/api/reports', { ...report, bookingId: -1 });
+  assert.equal((await f.request(tutorCookie(3), 'POST', '/api/reports', report)).status, 200);
+  await assertHidden(f, 'POST', '/api/reports', report);
+  await assertHidden(f, 'POST', '/api/reports', { bookingId: f.bBooking, retryDelivery: true });
+});

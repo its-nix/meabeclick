@@ -75,7 +75,7 @@ export const load: PageServerLoad = async (event) => {
   let filedEntries: { title: string; status: SkillStatus }[] = [];
   if (plan) {
     const { nodes, prereqs, events } = planData(plan.id);
-    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id));
+    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherId));
     if (report) {
       const titleById = new Map(nodes.map(n => [n.id, n.title]));
       filedEntries = events

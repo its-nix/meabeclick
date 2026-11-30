@@ -1,3 +1,4 @@
+import {tutorCookie} from './tutor-scope-fixture.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +35,9 @@ test('hosted consent uses its own cookie and a same-session callback; normal log
   assert.ok(html.includes(workspace.learningFolderId));
   const db = new DatabaseSync(s.dbPath);
   try { db.prepare("UPDATE teachers SET role='tutor' WHERE role='owner'").run(); } finally { db.close(); }
-  const denied = await fetch(s.baseUrl+path, {headers:{Cookie:cookie}});
+  const stale = await fetch(s.baseUrl+path, {redirect:'manual',headers:{Cookie:cookie}});
+  assert.equal(stale.status,302);
+  const denied = await fetch(s.baseUrl+path, {headers:{Cookie:tutorCookie(1)}});
   assert.equal(denied.status,403);
   const deniedHtml = await denied.text();
   assert.ok(!deniedHtml.includes(workspace.ownerEmail));

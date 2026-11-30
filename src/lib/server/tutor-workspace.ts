@@ -61,7 +61,7 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
       .find(Boolean) ?? null;
     if (!plan) return [student.code, null];
     const { nodes, prereqs, events } = planData(plan.id);
-    return [student.code, { planId: plan.id, topics: buildTree(nodes, prereqs, events, lastLessonAt(student.id)) }];
+    return [student.code, { planId: plan.id, topics: buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherId)) }];
   }));
   return {
     selectedStudentCode, role: tutor.role,

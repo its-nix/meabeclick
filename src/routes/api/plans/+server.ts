@@ -6,7 +6,7 @@
  * and nothing downstream would notice.
  */
 import { json } from '@sveltejs/kit';
-import { scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
+import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { templateById } from '$server/plans/templates.ts';
@@ -63,5 +63,5 @@ export const POST: RequestHandler = async (event) => {
   // events alongside tree, for the same reason and in the same shape as the
   // events endpoint below — a freshly created plan has none yet, but the
   // page no longer has to special-case that; it just gets an empty array.
-  return json({ plan, tree: buildTree(nodes, prereqs, events, lastLessonAt(student.id)), events });
+  return json({ plan, tree: buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherFilter(event.locals.tutor!))), events });
 };

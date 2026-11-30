@@ -138,7 +138,7 @@ test('the family email names the delivered native homework once delivery applied
  assert.deepEqual(sent.tasks,[],'an undelivered Doc is not announced');
 });
 
-test('a correction without delivery waits for the original homework before claiming the one family email', async()=>{
+test('a correction without delivery waits for the original homework before claiming the one family email, even after a minute', async t=>{
  const f=lesson();
  handle().prepare('UPDATE accounts SET is_self=1,email=? WHERE id=?').run('correction@example.test',f.account.id);
  const save = extra => Store.fileReport({bookingId:f.bookingId,note:'fixture',entries:[],
@@ -152,9 +152,13 @@ test('a correction without delivery waits for the original homework before claim
  const sent=[];
  const mail={send:async message=>{sent.push(message.tasks);return true;}};
  save({expectedFiling:Store.lastReportFiling(reportId)});
+ t.mock.timers.enable({apis:['setTimeout']});
  const correction=N.emailFamilyAfterReport(f.bookingId,mail);
+ t.mock.timers.tick(60_001);
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(sent,[]);
+ assert.equal(handle().prepare("SELECT count(*) AS n FROM lesson_reminders WHERE booking_id=?").get(f.bookingId).n,0);
+ t.mock.timers.reset();
  resume();
  assert.equal((await delivery).status,'applied');
  const original=N.emailFamilyAfterReport(f.bookingId,mail);

@@ -148,7 +148,7 @@ export const POST: RequestHandler = async (event) => {
     delivery = await runDelivery(booking.id);
   }
 
-  /* The family's "lesson reported" email, once per lesson. It waits (capped)
+  /* The family's "lesson reported" email, once per lesson. It waits
      for delivery so a delivered homework Doc can be named in it. */
   emailFamilyAfterReport(booking.id)
     .catch(err => console.error('[reports] family email failed:', (err as Error).message));

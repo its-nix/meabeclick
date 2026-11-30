@@ -190,7 +190,14 @@ try {
   const bookingsBefore = before.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n;
   before.close();
   await chooseSeries(held, 2, '2099-06-28T10:00:00+03:00');
+  // Keep the advisory preview pending through checkout. The real booking API
+  // must still check availability and create the confirmation hold.
+  await held.route('**/api/booking-preview', () => {});
+  const pendingPreview = held.waitForRequest(req => new URL(req.url()).pathname === '/api/booking-preview');
   const heldDialog = await guestDetails(held, { name: LEARNER, email: DESKTOP_FAMILY });
+  await pendingPreview;
+  assert.match(await heldDialog.locator('.sheet-assignment').textContent(), /בודקים מי פנוי/);
+  assert.ok(await heldDialog.locator('.sheet-foot .btn-primary').isEnabled());
   await submit(held, heldDialog);
   assert.match(await held.locator('#confirmation-title').textContent(), /כמעט סיימנו: אשרו במייל/);
   db = dbRead();

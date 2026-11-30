@@ -24,16 +24,13 @@ import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
 import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
-  DeliverySelectionError, type LessonDelivery } from '$server/native-learning/delivery.ts';
+  DeliverySelectionError } from '$server/native-learning/delivery.ts';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 const MAX_NOTE = 2000;
 /** How long the request waits for delivery before answering 'pending' (it carries on server-side). */
 const DELIVERY_WAIT_MS = 20_000;
-/** The family email waits for delivery so it can name delivered homework, but never longer than this. */
-const EMAIL_WAIT_MS = 60_000;
-
 /** Resolves with the promise's value, or undefined after `ms` — never rejects. */
 function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise(resolve => {
@@ -45,7 +42,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
 
 async function runDelivery(bookingId: number, revision?: string) {
   const run = deliverLesson(bookingId, {}, revision);
-  return { run, delivery: publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId)) };
+  return publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId));
 }
 
 export const POST: RequestHandler = async (event) => {
@@ -74,7 +71,7 @@ export const POST: RequestHandler = async (event) => {
     if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
     try {
       if (typeof body.revision !== 'string') throw new ReportConflict();
-      return json({ delivery: (await runDelivery(booking.id, body.revision)).delivery });
+      return json({ delivery: await runDelivery(booking.id, body.revision) });
     } catch (err) {
       if (err instanceof ReportConflict) return json({ error: 'בחירת החומרים השתנתה. רעננו את הדיווח לפני ניסיון חוזר.' }, { status: 409 });
       throw err;
@@ -153,15 +150,13 @@ export const POST: RequestHandler = async (event) => {
   /* The report is committed. Delivery runs after it and cannot undo it:
      a failure is recorded on the intent and shown with a retry. */
   let delivery: ReturnType<typeof publicDelivery> = publicDelivery(lessonDelivery(booking.id));
-  let deliveryRun: Promise<LessonDelivery | null> = Promise.resolve(null);
   if (deliveryIds !== undefined && delivery) {
-    ({ run: deliveryRun, delivery } = await runDelivery(booking.id));
+    delivery = await runDelivery(booking.id);
   }
 
   /* The family's "lesson reported" email, once per lesson. It waits (capped)
      for delivery so a delivered homework Doc can be named in it. */
-  within(deliveryRun, EMAIL_WAIT_MS)
-    .then(() => emailFamilyAfterReport(booking.id))
+  emailFamilyAfterReport(booking.id)
     .catch(err => console.error('[reports] family email failed:', (err as Error).message));
 
   const report = reportForBooking(booking.id);

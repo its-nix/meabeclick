@@ -15,7 +15,7 @@ import { claimReminder, finishReminder } from './reminders.ts';
 import { sendLessonReportedEmail } from './email.ts';
 import { resolveFamilyAccess } from './family.ts';
 import { accessibleHomework } from './native-learning/homework-share.ts';
-import { reportHomeworkTitle } from './native-learning/delivery.ts';
+import { activeLessonDelivery, reportHomeworkTitle } from './native-learning/delivery.ts';
 
 /**
  * A child handed work in. Only on the change to "handed in", and only when
@@ -43,6 +43,17 @@ export async function emailFamilyAfterReport(
   bookingId: number,
   deps: { send?: typeof sendLessonReportedEmail } = {},
 ): Promise<AfterReportEmail> {
+  // Every filing, including a note-only correction, waits before claiming the
+  // shared notice. Keep the existing one-minute limit for an unresponsive provider.
+  const active = activeLessonDelivery(bookingId);
+  if (active) {
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 60_000);
+      timer.unref?.();
+      const finish = () => { clearTimeout(timer); resolve(); };
+      active.then(finish, finish);
+    });
+  }
   const send = deps.send ?? sendLessonReportedEmail;
   const booking = handle().prepare(`SELECT id, student_id, start FROM bookings_v2 WHERE id = ?`)
     .get(bookingId) as { id: number; student_id: number; start: string } | undefined;

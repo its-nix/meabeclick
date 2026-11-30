@@ -23,6 +23,12 @@ type SeriesOutcome =
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 
+function exactStartMs(value: string): number {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return NaN;
+  return bookingInstant(value) === bookingInstant(new Date(ms).toISOString()) ? ms : NaN;
+}
+
 type AssignmentRequest = {
   studentId: number | null;
   accountId: number | null;
@@ -34,7 +40,7 @@ type AssignmentRequest = {
 export async function previewAssignment(input: AssignmentRequest): Promise<AssignmentPreview | null> {
   const { studentId, durationMin } = input;
   let { accountId } = input;
-  const startMs = Date.parse(input.start);
+  const startMs = exactStartMs(input.start);
   const endMs = startMs + durationMin * MINUTE_MS;
   if (!planFor(durationMin) || !calendarWindowFits(startMs, endMs)) return null;
   if (studentId !== null) {
@@ -70,7 +76,7 @@ export function reserveSeries(input: SeriesReservation): Promise<SeriesOutcome>;
 export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[]): SeriesOutcome | Promise<SeriesOutcome> {
   const { weeks, durationMin, teacherId } = input;
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new RangeError('weeks must be 1..12');
-  const first = new Date(input.start);
+  const first = new Date(exactStartMs(input.start));
   const lastEndMs = +first + (weeks - 1) * 7 * DAY_MS + durationMin * MINUTE_MS;
   if (!calendarWindowFits(+first, lastEndMs) || !planFor(durationMin)) {
     throw new RangeError('invalid lesson interval');
@@ -233,7 +239,7 @@ function moveDenial(booking: ScopedBooking, input: MoveRequest, startMs: number)
 export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   const original = scopedBooking(input);
   if (!original) return { ok: false, reason: 'not-found' };
-  const startMs = Date.parse(input.newStart);
+  const startMs = exactStartMs(input.newStart);
   const durationMin = durationOf(original);
   const endMs = startMs + durationMin * MINUTE_MS;
   if (!(durationMin > 0) || !calendarWindowFits(startMs, endMs)) return { ok: false, reason: 'not-allowed' };
@@ -241,9 +247,7 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   if (denied) return { ok: false, reason: denied };
   const { bookingId, accountId } = input;
   const start = new Date(startMs).toISOString();
-  const requestedInstant = bookingInstant(input.newStart);
-  if (requestedInstant !== bookingInstant(start)) return { ok: false, reason: 'not-allowed' };
-  if (bookingInstant(original.start) === requestedInstant) return { ok: true, bookingId, start, teacherId: original.teacherId };
+  if (bookingInstant(original.start) === bookingInstant(start)) return { ok: true, bookingId, start, teacherId: original.teacherId };
   const end = new Date(endMs).toISOString();
 
   const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);

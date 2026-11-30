@@ -177,6 +177,28 @@ test('preview and move reject an unrepresentable lesson or calendar window', asy
   assert.equal(db.prepare('SELECT start FROM bookings_v2 WHERE id=?').get(bookingId).start, hour.start);
 });
 
+test('series reservation rejects a start between milliseconds before writing any booking', async () => {
+  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
+  const { student } = family('fractional-series');
+  const teacherId = bookableTutor('Tutor').id;
+  const input = { studentId: student.id, teacherId, weeks: 1, durationMin: 45 };
+  assert.throws(() => reserveSeries({ ...input, start: '2099-03-22T08:00:00.0004Z' }, []), /invalid lesson interval/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM bookings_v2').get().n, 0);
+});
+
+test('assignment preview rejects a start that rounding would make available', async () => {
+  const { previewAssignment } = await import('../../src/lib/server/booking-schedule.ts');
+  const { student, account } = family('fractional-preview');
+  const tutor = bookableTutor('Tutor');
+  enrollment(student, tutor);
+  const id = reserveBooking({ studentId: student.id, teacherId: tutor.id,
+    start: hour.end, end: '2099-03-22T09:30:00Z' });
+  db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run('2099-03-22T08:45:00.0003Z', id);
+  const input = { studentId: student.id, accountId: account.id, durationMin: 45, mode: 'online' };
+  assert.equal((await previewAssignment({ ...input, start: hour.start })).teacherId, tutor.id);
+  assert.equal(await previewAssignment({ ...input, start: '2099-03-22T08:00:00.0004Z' }), null);
+});
+
 test('preview chooses the same continuity tutor as checkout', async () => {
   const { previewAssignment } = await import('../../src/lib/server/booking-schedule.ts');
   const { bookingCandidates } = await import('../../src/lib/server/tutor-candidates.ts');

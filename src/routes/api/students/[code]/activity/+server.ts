@@ -2,7 +2,7 @@
 import { json } from '@sveltejs/kit';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { inTransaction } from '$server/db.ts';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { chargesForStudent } from '$server/payments.ts';
 import {
@@ -63,13 +63,15 @@ export const POST: RequestHandler = async (event) => {
   const body = await activityBody(event);
   if (body instanceof Response) return body;
   return inTransaction(() => {
-    const teacherId = teacherFilter(event.locals.tutor!);
-    const student = scopedStudent(event.locals.tutor!, event.params.code);
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+    const teacherId = teacherFilter(tutor);
+    const student = scopedStudent(tutor, event.params.code);
     if (!student) return json({ error: 'student not found' }, { status: 404 });
     if (body.kind !== 'homework') return json({ error: 'unsupported activity' }, { status: 400 });
     const task = String(body.task ?? '').trim();
     if (!task) return json({ error: 'task is required' }, { status: 400 });
-    addHomework({ studentId: student.id, assignedByTeacherId: event.locals.tutor!.teacherId, task, dueAt: String(body.date ?? '').trim() || null });
+    addHomework({ studentId: student.id, assignedByTeacherId: tutor.teacherId, task, dueAt: String(body.date ?? '').trim() || null });
     return json(view(student, teacherId));
   });
 };
@@ -80,8 +82,10 @@ export const PATCH: RequestHandler = async (event) => {
   const body = await activityBody(event);
   if (body instanceof Response) return body;
   return inTransaction(() => {
-    const teacherId = teacherFilter(event.locals.tutor!);
-    const student = scopedStudent(event.locals.tutor!, event.params.code);
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+    const teacherId = teacherFilter(tutor);
+    const student = scopedStudent(tutor, event.params.code);
     if (!student) return json({ error: 'student not found' }, { status: 404 });
     const id = Number(body.id);
     if (!Number.isInteger(id) || body.kind !== 'homework') return json({ error: 'invalid activity' }, { status: 400 });
@@ -109,8 +113,10 @@ export const DELETE: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
   return inTransaction(() => {
-    const teacherId = teacherFilter(event.locals.tutor!);
-    const student = scopedStudent(event.locals.tutor!, event.params.code);
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+    const teacherId = teacherFilter(tutor);
+    const student = scopedStudent(tutor, event.params.code);
     if (!student) return json({ error: 'student not found' }, { status: 404 });
     const id = Number(event.url.searchParams.get('id'));
     if (!Number.isInteger(id) || !homeworkForStudent(student.id, teacherId).some(h => h.id === id)) return json({ error: 'activity not found' }, { status: 404 });

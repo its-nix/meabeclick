@@ -162,14 +162,12 @@
       if (!res.ok) throw new Error(json.error || 'שגיאה בשמירת הדיווח');
       // Back to the plan, with the filter that shows exactly what this
       // report just moved — she should never have to go hunting for it.
-      if (!data.canOpenEnrollmentPlan) {
-        await goto(returnTo);
+      if (!json.planTarget) {
+        await goto('/app/dashboard');
         return;
       }
-      const query = data.subject
-        ? `?subject=${encodeURIComponent(data.subject)}&filter=changed`
-        : '?filter=changed';
-      goto(`/app/plan/${data.student.code}${query}&returnTo=${encodeURIComponent(returnTo)}`);
+      const query = `?subject=${encodeURIComponent(json.planTarget.subject)}&filter=changed`;
+      goto(`/app/plan/${encodeURIComponent(json.planTarget.code)}${query}&returnTo=${encodeURIComponent(returnTo)}`);
     } catch (err) {
       // Saving is never optimistic: a failure leaves the form exactly as
       // the tutor left it and shows the server's own message.

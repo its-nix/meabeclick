@@ -19,6 +19,7 @@
 import { json } from '@sveltejs/kit';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { inTransaction } from '$server/db.ts';
+import { currentTutor } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode } from '$server/entities.ts';
@@ -38,6 +39,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 
   const tutor = locals.tutor;
   function target() {
+    if (tutor && !currentTutor(tutor)) return deny();
     const access = !locals.tutor && locals.family ? resolveFamilyAccess(locals.family) : null;
     if (!tutor) {
       if (!CODE_FORMAT.test(code)) return deny();

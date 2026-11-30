@@ -49,4 +49,3 @@ test('tutor balances and links do not grant access to unassigned siblings', asyn
   assert.equal((await f.request(f.tutor, 'POST', '/api/students/scope-a/link', { scope: 'student' })).status, 200);
   assert.equal((await f.request(f.owner, 'POST', '/api/students/scope-a/link', { scope: 'account' })).status, 200);
 });
-

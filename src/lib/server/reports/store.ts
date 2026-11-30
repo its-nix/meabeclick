@@ -107,6 +107,11 @@ export function bookingForReport(bookingId: number, teacherId: number | null = n
   ).get(bookingId, teacherId, teacherId) as BookingRow) ?? null;
 }
 
+export function canOpenEnrollmentPlan(booking: BookingRow, teacherId: number | null): boolean {
+  return teacherId === null || enrollmentsForStudent(booking.student_id)
+    .some(e => e.id === booking.enrollment_id && e.teacher_id === teacherId);
+}
+
 export function planForReport(booking: BookingRow, teacherId: number | null = null) {
   const enrollment = enrollmentsForStudent(booking.student_id).find(e => e.id === booking.enrollment_id);
   if (!enrollment || (teacherId !== null && (enrollment.teacher_id ?? booking.teacher_id) !== teacherId)) return null;

@@ -1,4 +1,4 @@
-import type { TutorIdentity } from '$server/auth.ts';
+import { currentTutor, type TutorIdentity } from '$server/auth.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
@@ -387,6 +387,7 @@ interface CompleteCtx {
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
 function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}): Candidates {
   const scoped = ctx.tutor;
+  if (scoped && !currentTutor(scoped)) throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
   if (scoped?.role === 'tutor') {
     const account = findAccountByEmail(body.email);
     const student = account && findStudentInAccountByName(account.id, body.name);

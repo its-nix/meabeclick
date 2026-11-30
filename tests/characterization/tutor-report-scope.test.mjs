@@ -20,6 +20,7 @@ test('a tutor reports on a lesson booked with them even when the enrollment has 
   const filed = await f.request(f.tutor, 'POST', '/api/reports', { bookingId, entries: [{ nodeId: skill.id, status: 'guided' }] });
   assert.equal(filed.status, 200);
   const saved = await filed.json();
+  assert.equal(saved.canOpenEnrollmentPlan,false);
   assert.equal(saved.plan.id, created.plan.id);
   assert.ok(saved.events.some(e => e.node_id === skill.id && e.status === 'guided'));
 });
@@ -60,7 +61,8 @@ test('note-only filing returns no plan if the enrollment changes before the resp
     END`);
   const saved = await f.request(f.tutor,'POST','/api/reports',{bookingId:f.ownBooking,note:'Substitute note',entries:[]});
   assert.equal(saved.status,200);
-  const { report,plan,tree,events } = await saved.json();
+  const { report,plan,tree,events,canOpenEnrollmentPlan } = await saved.json();
+  assert.equal(canOpenEnrollmentPlan,false);
   assert.equal(report.note,'Substitute note');
   assert.deepEqual([plan,tree,events],[null,[],[]]);
 });

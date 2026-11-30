@@ -144,7 +144,7 @@ function readRawField(
   return undefined;
 }
 
-function readRawMaterialLinks(
+function readRepeatedField(
   source: FormData | URLSearchParams | Record<string, unknown>,
   keys: readonly string[],
 ): unknown {
@@ -262,35 +262,41 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
   );
   if (goals !== undefined) value.goals = goals;
 
-  const rawExamDate = readRawField(source, ['intake_upcoming_exam_date', 'upcomingExamDate', 'upcoming_exam_date']);
-  if (rawExamDate !== undefined && rawExamDate !== null) {
-    if (typeof rawExamDate !== 'string') {
-      errors.upcomingExamDate = 'תאריך מבחן לא תקין';
-    } else {
-      const trimmedDate = rawExamDate.trim();
-      if (trimmedDate) {
-        const today = options?.today ?? todayIsrael();
-        if (trimmedDate === options?.existing?.upcomingExamDate) {
-          // Unchanged saved value: nothing to update, and not an error.
-        } else if (!isValidIsoDate(trimmedDate)) {
-          errors.upcomingExamDate = 'הזינו תאריך תקין בפורמט YYYY-MM-DD';
-        } else if (trimmedDate < today) {
-          errors.upcomingExamDate = 'תאריך המבחן לא יכול להיות בעבר';
-        } else {
-          value.upcomingExamDate = trimmedDate;
+  const rawClear = readRepeatedField(source, ['intake_clear', 'clear']);
+  const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
+    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
+  const clear = [...new Set(clearList)];
+  if (!clear.includes('exam')) {
+    const rawExamDate = readRawField(source, ['intake_upcoming_exam_date', 'upcomingExamDate', 'upcoming_exam_date']);
+    if (rawExamDate !== undefined && rawExamDate !== null) {
+      if (typeof rawExamDate !== 'string') {
+        errors.upcomingExamDate = 'תאריך מבחן לא תקין';
+      } else {
+        const trimmedDate = rawExamDate.trim();
+        if (trimmedDate) {
+          const today = options?.today ?? todayIsrael();
+          if (trimmedDate === options?.existing?.upcomingExamDate) {
+            // Unchanged saved value: nothing to update, and not an error.
+          } else if (!isValidIsoDate(trimmedDate)) {
+            errors.upcomingExamDate = 'הזינו תאריך תקין בפורמט YYYY-MM-DD';
+          } else if (trimmedDate < today) {
+            errors.upcomingExamDate = 'תאריך המבחן לא יכול להיות בעבר';
+          } else {
+            value.upcomingExamDate = trimmedDate;
+          }
         }
       }
     }
+
+    const upcomingExamNote = parseOptionalText(
+      readRawField(source, ['intake_upcoming_exam_note', 'upcomingExamNote', 'upcoming_exam_note']),
+      'upcomingExamNote',
+      errors,
+    );
+    if (upcomingExamNote !== undefined) value.upcomingExamNote = upcomingExamNote;
   }
 
-  const upcomingExamNote = parseOptionalText(
-    readRawField(source, ['intake_upcoming_exam_note', 'upcomingExamNote', 'upcoming_exam_note']),
-    'upcomingExamNote',
-    errors,
-  );
-  if (upcomingExamNote !== undefined) value.upcomingExamNote = upcomingExamNote;
-
-  const rawLinks = readRawMaterialLinks(source, ['intake_material_links', 'materialLinks', 'material_links']);
+  const rawLinks = readRepeatedField(source, ['intake_material_links', 'materialLinks', 'material_links']);
   if (rawLinks !== undefined && rawLinks !== null) {
     let entries: string[] | null = null;
     if (typeof rawLinks === 'string') {
@@ -322,17 +328,12 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
     }
   }
 
-  const rawClear = readRawField(source, ['intake_clear', 'clear']);
-  const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
-    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
-  const clear = [...new Set(clearList)];
   for (const field of clear) {
     if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') {
       delete value[field];
       delete errors[field];
     }
   }
-  if (clear.includes('exam')) { delete value.upcomingExamDate; delete value.upcomingExamNote; delete errors.upcomingExamDate; }
   if (clear.includes('materialLinks')) { delete value.materialLinks; delete errors.materialLinks; }
 
   if (Object.keys(errors).length > 0) {

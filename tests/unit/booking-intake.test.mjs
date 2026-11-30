@@ -457,3 +457,25 @@ test('a family can clear a past exam and saved links explicitly; an unchanged pa
   assert.deepEqual(saved.materialLinks, []);
   assert.equal(saved.goals, 'להצליח', 'fields not cleared are kept');
 });
+
+test('both checked clear controls survive native form submission', () => {
+  for (const form of [new FormData(), new URLSearchParams()]) {
+    form.append('intake_clear', 'exam');
+    form.append('intake_clear', 'materialLinks');
+    assert.deepEqual(I.parseIntakeForm(form), { ok: true, value: {}, clear: ['exam', 'materialLinks'] });
+  }
+});
+
+test('clearing the exam discards an invalid date and note without discarding other edits', () => {
+  const form = new FormData();
+  form.set('intake_clear', 'exam');
+  form.set('intake_upcoming_exam_date', 'invalid');
+  form.set('intake_upcoming_exam_note', 'x'.repeat(1001));
+  form.set('intake_goals', 'תרגול');
+  assert.deepEqual(I.parseIntakeForm(form), { ok: true, value: { goals: 'תרגול' }, clear: ['exam'] });
+  form.delete('intake_clear');
+  const parsed = I.parseIntakeForm(form);
+  assert.equal(parsed.ok, false);
+  assert.ok(parsed.errors.upcomingExamDate);
+  assert.ok(parsed.errors.upcomingExamNote);
+});

@@ -103,6 +103,23 @@ test('historical SQLite timestamp separators block both tutor and learner overla
   }
 });
 
+test('historical SQLite hour 24 ends block both parties until the exact following-day instant', async () => {
+  const { slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
+  const { student } = family('legacy-hour');
+  const tutor = bookableTutor('Tutor');
+  const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  const update = db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?');
+  for (const end of ['2099-03-22T24:15:00.0004Z', '2099-03-22T24:45:00.0004+00:30']) {
+    update.run(end, id);
+    for (const [start, busy] of [['2099-03-22T09:00:00Z', true], ['2099-03-23T00:15:00Z', true],
+      ['2099-03-23T00:15:00.0004Z', false]]) {
+      const until = '2099-03-23T01:00:00Z';
+      assert.equal(slotTakenFor(tutor.id, start, until), busy);
+      assert.equal(learnerSlotTaken(student.id, start, until), busy);
+    }
+  }
+});
+
 test('family actions use the upcoming list’s exact start boundary', async t => {
   const { listUpcomingForAccount, cancelBooking, moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(hour.start) });

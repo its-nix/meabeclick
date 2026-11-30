@@ -70,8 +70,11 @@ function parseBookingInstant(value: unknown) {
   const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T\x09-\x0d ]*(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?\s*(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
   if (!iso) return null;
   const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
-  const ms = Date.parse(date + 'T' + time + zone);
-  if (!Number.isFinite(ms)) return null;
+  // SQLite treats 24:mm:ss as the corresponding time on the next day.
+  const nextDay = time.startsWith('24:');
+  const clock = nextDay ? '00' + time.slice(2) : time;
+  const ms = Date.parse(date + 'T' + clock + zone) + (nextDay ? 86_400_000 : 0);
+  if (!Number.isFinite(new Date(ms).getTime())) return null;
   return { ms, fraction: fraction.replace(/0+$/, '') };
 }
 

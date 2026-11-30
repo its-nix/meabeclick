@@ -183,10 +183,10 @@ test('a booking without tutor fields is never authored',async()=>{
  const f=booking({bind:false});let calls=0;const worker=controller({generate:async()=>{calls++;throw Error('must not author');}});worker.queue();await worker.settled();assert.equal(J.getNativeLessonJob(f.bookingId).reason,'missing_brief');assert.equal(calls,0);
 });
 
-test('generation quota errors retain a safe code and do not automatically retry',async()=>{
+test('generation quota errors retain a safe code when scheduling fallback',async()=>{
  const f=booking({bind:false});C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,request:'להבין את הנושא',priorKnowledge:'טרם נבדק באופן עצמאי'});
  const worker=controller({generate:async()=>{throw Object.assign(Error('PRIVATE_PROVIDER_RESPONSE'),{kind:'engine-quota'});}});worker.queue();await worker.settled();
- const failed=J.getNativeLessonJob(f.bookingId);assert.equal(failed.errorCode,'engine-quota');assert.equal(failed.retryAt,null);assert.doesNotMatch(JSON.stringify(failed),/PRIVATE_PROVIDER_RESPONSE/);
+ const failed=J.getNativeLessonJob(f.bookingId);assert.equal(failed.errorCode,'engine-quota');assert.ok(Date.parse(failed.retryAt)>Date.now());assert.doesNotMatch(JSON.stringify(failed),/PRIVATE_PROVIDER_RESPONSE/);
 });
 
 test('synthetic owner-review sample is validated and never requires a fake booking',async()=>{
@@ -217,4 +217,36 @@ test('sealed file registration revalidates privacy, location and ownership befor
  await run();assert.equal(folders,3);
  for(const [mutation,reason] of [[{permissions:[{type:'anyone'}]},'privacy'],[{permissions:undefined},'privacy'],[{owners:[{emailAddress:'other@example.test'}]},'ownership'],[{trashed:true},'conflict'],[{parents:['elsewhere']},'conflict'],[{appProperties:{meaCentralScope:'foreign'}},'conflict']]){change=mutation;await assert.rejects(run(),new RegExp(reason));}
  change={};api.privateFolder=async()=>{throw Error('conflict');};await assert.rejects(run(),/conflict/);
+});
+
+test('worker schedules quota retries before the lesson and bounds unknown-reset retries',async t=>{
+ const now=Date.UTC(2027,0,1);
+ t.mock.timers.enable({apis:['Date'],now});
+ const quotaError=Object.assign(Error('quota'),{kind:'engine-quota'});
+ const worker=controller({generate:async()=>{throw quotaError;}});
+ const run=async()=>{worker.queue();await worker.settled();};
+ const setReset=until=>handle().prepare('INSERT OR REPLACE INTO engine_status (engine,kind,until,at) VALUES (?,?,?,?)').run('codex','engine-quota',until,new Date().toISOString());
+ try{
+  for(const reset of [null,new Date(now-1000).toISOString(),new Date(now+30_000).toISOString()]){
+   const {bookingId}=booking();
+   const started=Date.now();
+   const futureReset=reset&&Date.parse(reset)>now;
+   setReset(futureReset?new Date(started+30_000).toISOString():reset);
+   await run();
+   const first=J.getNativeLessonJob(bookingId);
+   assert.equal(Date.parse(first.retryAt),started+(futureReset?30_000:60_000));
+   t.mock.timers.tick(Date.parse(first.retryAt)-started);
+   await run();
+   assert.equal(J.getNativeLessonJob(bookingId).attempts,2);
+   t.mock.timers.tick(120_000);await run();
+   assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
+  }
+  const {bookingId}=booking();
+  const start=J.getNativeLessonJob(bookingId).snapshot.start;
+  setReset(start);await run();
+  assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
+  setReset(null);t.mock.timers.setTime(Date.parse(start)-1000);
+  C.bindNativePreparation({bookingId,studentId:J.getNativeLessonJob(bookingId).studentId,...PREPARATION});
+  await run();assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
+ }finally{handle().prepare("DELETE FROM engine_status WHERE engine='codex'").run();}
 });

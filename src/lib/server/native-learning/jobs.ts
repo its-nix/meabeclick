@@ -75,11 +75,16 @@ export function cacheNativePublication(input:{bookingId:number;attempt:number;pu
  .get(JSON.stringify({pendingPublication:input.publication}),now,input.bookingId,input.attempt,now));
 }
 /** Persist a safe error code, not upstream bodies that might contain private source material. */
-export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean;providerRetryAt?:string|null}): NativeLessonJob | null {
+export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}}): NativeLessonJob | null {
  if (!/^[a-z0-9_-]{1,80}$/.test(input.code)) throw new Error('invalid native lesson error code');
- const now=new Date().toISOString();
- const quotaReset=input.code==='engine-quota' ? Date.parse(input.providerRetryAt??'') : NaN;
- const retryAt=Number.isFinite(quotaReset)&&quotaReset>Date.now() ? new Date(quotaReset).toISOString() : input.retryable && input.attempt<3 ? new Date(Date.now()+60_000*2**(input.attempt-1)).toISOString():null;
+ const time=Date.now(),now=new Date(time).toISOString();
+ const quota=input.quota;
+ const reset=Date.parse(quota?.reset??'');
+ let next:number|undefined;
+ if(quota && reset>time)next=reset;
+ else if((quota||input.retryable)&&input.attempt<3)next=time+60_000*2**(input.attempt-1);
+ // Both provider-directed and fallback retries must still be useful for this lesson.
+ const retryAt=next!==undefined&&(!quota||next<Date.parse(quota.lessonStart))?new Date(next).toISOString():null;
  return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=?,lease_until=NULL,
  snapshot=CASE WHEN ?='engine-quota' AND bundle IS NULL
  AND json_extract(snapshot,'$.reviewRepair.parentVersion')=json_extract(snapshot,'$.authored.version')

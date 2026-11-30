@@ -17,7 +17,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,7 +25,7 @@ process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'enroll-atomic-db-')), '
 const portalDir = await mkdtemp(join(tmpdir(), 'enroll-atomic-portal-'));
 process.env.PORTAL_DIR = portalDir;
 
-const { handle } = await import('../../src/lib/server/db.ts');
+const { handle, inTransaction } = await import('../../src/lib/server/db.ts');
 const { enrollFromBooking } = await import('../../src/lib/server/enroll.ts');
 
 // A subject is required so the enrollments INSERT (where the trigger lives)
@@ -70,4 +70,63 @@ test('once the fault clears, the same booking enrolls normally', () => {
     [`${result.student.code}.json`],
     'the success path must still write the portal file',
   );
+});
+
+test('the enclosing booking transaction can delay portal publication until commit', () => {
+  const next = { ...booking, name: 'Deferred learner', email: 'deferred@example.test' };
+  const accountsBefore = countAccounts();
+  let publish;
+  let path;
+  function enroll() {
+    const result = enrollFromBooking(next, undefined, write => { publish = write; });
+    path = join(portalDir, result.student.code + '.json');
+    assert.equal(existsSync(path), false);
+  }
+
+  assert.throws(() => inTransaction(() => { enroll(); throw Error('reservation failed'); }), /reservation failed/);
+  assert.equal(countAccounts(), accountsBefore);
+  assert.equal(existsSync(path), false);
+
+  inTransaction(enroll);
+  assert.equal(existsSync(path), false);
+  publish();
+  assert.equal(existsSync(path), true);
+});
+
+test('a returning learner’s next lesson refreshes on publication and a missing portal is recreated', () => {
+  const first = { ...booking, email: 'repeat@example.test' };
+  const next = { ...first, start: '2026-10-20T10:00:00.000Z' };
+  const { student } = enrollFromBooking(first);
+  const file = join(portalDir, student.code + '.json');
+  const read = () => JSON.parse(readFileSync(file, 'utf8'));
+  const prior = read();
+  prior.homework = ['existing assignment'];
+  writeFileSync(file, JSON.stringify(prior));
+  let publish;
+  const schedule = () => enrollFromBooking(next, undefined, write => { publish = write; });
+  assert.equal(schedule().created, false);
+  assert.deepEqual(read(), prior);
+  publish();
+  const updated = read();
+  assert.notDeepEqual(updated.nextLesson, prior.nextLesson);
+  assert.deepEqual(updated.homework, prior.homework);
+  unlinkSync(file);
+  assert.equal(schedule().created, false);
+  assert.equal(existsSync(file), false);
+  publish();
+  assert.deepEqual(read().nextLesson, updated.nextLesson);
+});
+
+test('an unreadable portal record does not break immediate or deferred returning enrollment', () => {
+  const input = { ...booking, email: 'corrupt@example.test' };
+  const { student } = enrollFromBooking(input);
+  const file = join(portalDir, student.code + '.json');
+  for (const contents of ['{broken', 'null', '[]']) {
+    writeFileSync(file, contents);
+    assert.equal(enrollFromBooking(input).student.id, student.id);
+    let publish;
+    assert.equal(enrollFromBooking(input, undefined, write => { publish = write; }).student.id, student.id);
+    publish();
+    assert.equal(readFileSync(file, 'utf8'), contents);
+  }
 });

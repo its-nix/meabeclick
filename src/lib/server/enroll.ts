@@ -154,7 +154,12 @@ function nextLessonFrom(booking: BookingInput): NextLesson {
 function updateNextLesson(code: string, booking: BookingInput): void {
   const file = join(PORTAL, `${code}.json`);
   let data: Record<string, unknown>;
-  try { data = JSON.parse(readFileSync(file, 'utf8')); } catch { return; }
+  try {
+    data = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
   data.nextLesson = nextLessonFrom(booking);
   writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }
@@ -230,7 +235,8 @@ export interface EnrollResult {
  *                      booking without one would enrol a family that can
  *                      never reach what was enrolled.
  */
-export function enrollFromBooking(booking: BookingInput, teacher: TeacherRow | null = defaultTeacher()): EnrollResult {
+export function enrollFromBooking(booking: BookingInput, teacher: TeacherRow | null = defaultTeacher(),
+  deferPortal?: (write: () => void) => void): EnrollResult {
   const email = normalizeEmail(booking.email);
   // Defense in depth for callers other than the public booking route: one
   // bounded mailbox string, never an address list or structured value.
@@ -323,17 +329,20 @@ export function enrollFromBooking(booking: BookingInput, teacher: TeacherRow | n
     };
   });
 
-  /* FILESYSTEM writes, moved to after the transaction commits. If they ran
-     inside (or before) it, a rolled-back enrolment — the account and
-     student never actually created — could still leave an orphan portal
-     JSON file on disk with nothing in the database to match it. Only once
-     the commit above has actually happened is there a real student to write
-     a portal file for. */
-  if (created) {
-    writePortalFile(student, booking, teacherName);
-  } else {
-    updateNextLesson(student.code, booking);
-  }
+  /* FILESYSTEM writes. A caller that is still inside a transaction passes
+     deferPortal and runs the write only after its commit: a rolled-back
+     enrolment must never leave a portal JSON on disk with no student in the
+     database to match it. */
+  const writePage = () => {
+    const path = join(PORTAL, `${student.code}.json`);
+    if (created || !existsSync(path)) {
+      writePortalFile(student, booking, teacherName);
+    } else {
+      updateNextLesson(student.code, booking);
+    }
+  };
+  if (deferPortal) deferPortal(writePage);
+  else writePage();
 
   return { account, student, created, accountCreated, enrollment, teacherName: assignedTeacherName };
 }

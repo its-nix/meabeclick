@@ -1,3 +1,5 @@
+import { handle } from '../db.ts';
+
 /**
  * Prepopulating the report form from the lesson's own plan: each authored
  * objective is matched to at most one skill of this student's plan, so the
@@ -27,4 +29,11 @@ export function objectiveSkillMap(
 /** The distinct mapped skills, in objective order. */
 export function prepopulatedSkillIds(map: Record<string, number | null>): number[] {
   return [...new Set(Object.values(map).filter((id): id is number => id !== null))];
+}
+
+export function planObjectiveSkills(planId: number, objectives: readonly { id: string; title: string }[]) {
+  const skills = handle().prepare(
+    "SELECT id, key, title FROM plan_nodes WHERE plan_id = ? AND kind = 'skill' AND visibility <> 'hidden'"
+  ).all(planId) as { id: number; key: string; title: string }[];
+  return objectiveSkillMap(objectives, skills);
 }

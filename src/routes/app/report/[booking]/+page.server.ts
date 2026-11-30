@@ -22,7 +22,7 @@ import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
 import { buildTree, type TopicView } from '$server/plans/view.ts';
 import { templatesForSubject } from '$server/plans/templates.ts';
-import { objectiveSkillMap, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
+import { objectiveSkillMap, planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
 import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
@@ -96,8 +96,7 @@ export const load: PageServerLoad = async (event) => {
   const bundle = nativeReportBundle(booking);
   const hasNativeBundle = !!bundle;
   const current = hasNativeBundle ? await nativeReportSource(booking).catch(() => null) : null;
-  const planSkills = tree.flatMap(t => t.branches.flatMap(b => b.skills)).filter(s => s.visibility !== 'hidden');
-  const objectiveSkills = bundle && plan ? objectiveSkillMap(bundle.objectives, planSkills) : {};
+  const objectiveSkills = bundle && plan ? planObjectiveSkills(plan.id, bundle.objectives) : {};
   // A correction shows what was filed; a new report starts from the plan's objectives.
   const coveredSkillIds = report
     ? (plan ? coveredSkillsForReport(plan.id, report.id).map(e => e.node_id) : [])
@@ -125,8 +124,8 @@ export const load: PageServerLoad = async (event) => {
   const expectedFiling = report ? lastReportFiling(report.id) : 0;
   const filings = report ? coverageHistory(report.id) : [];
   const savedCoverage = filings.at(-1)?.coverage;
-  const savedObjectiveSkills = savedCoverage?.source === 'native'
-    ? objectiveSkillMap(savedCoverage.bundle.objectives, skills)
+  const savedObjectiveSkills = plan && savedCoverage?.source === 'native'
+    ? savedCoverage.objectiveSkills ?? objectiveSkillMap(savedCoverage.bundle.objectives, skills)
     : {};
   const history = filings.map(({ id, at, coverage }) => ({
     id, at, coverage: coverage.source === 'native'

@@ -4,7 +4,7 @@ export type TopicCoverage = { objectiveId?: string; title: string; covered: bool
 
 export type TeachingCoverage =
   | { source: 'manual'; topics: TopicCoverage[] }
-  | { source: 'native'; topics: TopicCoverage[]; bundle: NativeReportSource };
+  | { source: 'native'; topics: TopicCoverage[]; bundle: NativeReportSource; objectiveSkills?: Record<string, number | null> };
 
 export class ReportConflict extends Error {
   override name = 'ReportConflict';

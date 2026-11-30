@@ -14,6 +14,7 @@ import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
 import { handle } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
+import { planObjectiveSkills } from './prepopulate.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
 import { nativeReportBundle, type NativeReportSource } from './native-source.ts';
 import type { SkillStatus } from '../../plan-status.ts';
@@ -194,11 +195,13 @@ export function fileReport(input: {
     if (!existing && input.coverage === undefined && nativeReportBundle(booking)) throw new ReportConflict();
 
     let bundle: NativeReportSource | undefined;
+    let savedSkills: Record<string, number | null> | undefined;
     if (input.coverage !== undefined) {
       const { source, selection, token, confirmed } = coverageInput(input.coverage);
       if (source === 'native') {
         if (selection === 'saved' && priorCoverage?.source === 'native') {
           bundle = priorCoverage.bundle;
+          savedSkills = priorCoverage.objectiveSkills;
         } else if (selection === 'current' && confirmed === true && input.verifiedNative &&
             input.verifiedNative.binding === nativeReportBundle(booking)?.binding) {
           bundle = input.verifiedNative;
@@ -212,7 +215,10 @@ export function fileReport(input: {
     // Older callers that only send assessments retain their additive coverage.
     const coveredIds = new Set(explicitSkills ?? (coverage ? [] : input.entries.map(entry => entry.nodeId)));
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
-    const plan = skillIds.size || explicitSkills !== undefined ? planForReport(booking, input.teacherId) : null;
+    const plan = skillIds.size || explicitSkills !== undefined || coverage?.source === 'native' ? planForReport(booking, input.teacherId) : null;
+    if (coverage?.source === 'native') {
+      coverage.objectiveSkills = savedSkills ?? (plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {});
+    }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
     if (existing && (skillIds.size || explicitSkills !== undefined) &&
         existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();

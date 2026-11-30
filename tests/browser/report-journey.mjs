@@ -128,6 +128,8 @@ async function correctSavedDeck(viewport, correctionMode) {
     await submitButton(page).click();
     await page.waitForURL(/\/app\/plan\//);
 
+    const renamedTitle = skill.title + ' (מעודכן)';
+    db.prepare('UPDATE plan_nodes SET title=? WHERE id=?').run(renamedTitle, skill.id);
     const row = db.prepare('SELECT snapshot, bundle FROM native_lesson_jobs WHERE id=?').get(jobId);
     const snapshot = JSON.parse(row.snapshot);
     const receipt = JSON.parse(row.bundle);
@@ -146,10 +148,10 @@ async function correctSavedDeck(viewport, correctionMode) {
     assert.ok((await mapped.innerText()).includes(nextSkill.title));
     if (correctionMode === 'saved') {
       await source.selectOption('saved');
-      assert.ok((await mapped.innerText()).includes(skill.title));
+      assert.ok((await mapped.innerText()).includes(renamedTitle));
     }
     const taught = page.locator('.coverage-topic').first().locator('select');
-    const covered = page.getByRole('checkbox', { name: `נלמד בשיעור: ${skill.title}` });
+    const covered = page.getByRole('checkbox', { name: `נלמד בשיעור: ${renamedTitle}` });
     await taught.selectOption('false');
     await source.selectOption('manual');
     await source.selectOption(correctionMode);

@@ -1,13 +1,13 @@
 {
   "id": "math-4u",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "4 יח\"ל",
   "questionnaires": [
     "35471",
     "35472"
   ],
-  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md",
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/4-points-tashpaz.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/geo-vector-4y-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/sdarot-4units.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
   "reviewed": null,
   "grades": [
     "כיתה י",
@@ -244,7 +244,7 @@
             },
             {
               "key": "calc.extrema.root",
-              "title": "בעיות קיצון בפונקציית שורש",
+              "title": "בעיות קיצון בפונקציית שורש (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
               "gloss": "optimisation with roots",
               "requires": [
                 "calc.rules.root"
@@ -379,7 +379,7 @@
             },
             {
               "key": "geo.lines.bisector",
-              "title": "משפט חוצה זווית פנימית במשולש ומשפט הפוך",
+              "title": "משפט חוצה זווית פנימית במשולש ומשפט הפוך (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
               "gloss": "angle-bisector theorem",
               "requires": [
                 "geo.lines.thales"
@@ -440,8 +440,8 @@
             },
             {
               "key": "geo.circle.incircle",
-              "title": "משולש חוסם מעגל; מרובע חוסם מעגל",
-              "gloss": "incircle / tangential quadrilateral",
+              "title": "משולש חוסם מעגל (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+              "gloss": "incircle of a triangle",
               "requires": [
                 "geo.lines.concurrency",
                 "geo.circle.tangent"
@@ -656,6 +656,199 @@
               "requires": [
                 "prob.conditional.table",
                 "prob.conditional.tree"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stats",
+      "title": "סטטיסטיקה והתפלגות נורמלית",
+      "branches": [
+        {
+          "key": "stats.descriptive",
+          "title": "סטטיסטיקה תיאורית",
+          "skills": [
+            {
+              "key": "stats.descriptive.measures",
+              "title": "סוגי משתנים, הצגת נתונים, מדדי מרכז ופיזור: ממוצע, חציון, שכיח, רבעונים וסטיית תקן (רבעונים מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+              "gloss": "variable types, data displays, measures of center and spread (mean, median, mode, quartiles, standard deviation)",
+              "requires": []
+            }
+          ]
+        },
+        {
+          "key": "stats.regression",
+          "title": "רגרסיה לינארית ומתאם",
+          "skills": [
+            {
+              "key": "stats.regression.correlation",
+              "title": "דיאגרמת פיזור ומקדם מתאם (r)",
+              "gloss": "scatter plot and linear correlation coefficient (r)",
+              "requires": [
+                "stats.descriptive.measures"
+              ]
+            },
+            {
+              "key": "stats.regression.line",
+              "title": "ישר רגרסיה וניבוי; השפעת שינויים בנתונים על מדדים ועל ישר הרגרסיה",
+              "gloss": "linear regression line, prediction, and effect of data transformations",
+              "requires": [
+                "stats.regression.correlation",
+                "analytic.line.equation"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "stats.normal",
+          "title": "התפלגות נורמלית וציון תקן",
+          "skills": [
+            {
+              "key": "stats.normal.zscore",
+              "title": "חישוב ציון תקן ופירושו כמספר סטיות התקן מעל הממוצע או מתחתיו",
+              "gloss": "calculate a z-score and interpret it as the number of standard deviations above or below the mean",
+              "requires": [
+                "stats.descriptive.measures"
+              ]
+            },
+            {
+              "key": "stats.normal.probs",
+              "title": "חישוב הסתברויות ומציאת ממוצע וסטיית תקן בהתפלגות נורמלית",
+              "gloss": "computing probabilities and finding mean/standard deviation in a normal distribution",
+              "requires": [
+                "stats.normal.zscore",
+                "prob.basics.space"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "seq",
+      "title": "סדרות",
+      "branches": [
+        {
+          "key": "seq.arith",
+          "title": "סדרה חשבונית",
+          "skills": [
+            {
+              "key": "seq.arith.term",
+              "title": "סדרה חשבונית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
+              "gloss": "arithmetic sequence: definition, recurrence relation, general term",
+              "requires": []
+            },
+            {
+              "key": "seq.arith.sum",
+              "title": "סכום סדרה חשבונית, איברים במקומות זוגיים ואי־זוגיים ושאלות מילוליות",
+              "gloss": "sum of an arithmetic sequence and applications",
+              "requires": [
+                "seq.arith.term"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "seq.geom",
+          "title": "סדרה הנדסית",
+          "skills": [
+            {
+              "key": "seq.geom.term",
+              "title": "סדרה הנדסית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
+              "gloss": "geometric sequence: definition, recurrence relation, general term",
+              "requires": []
+            },
+            {
+              "key": "seq.geom.sum",
+              "title": "סכום סדרה הנדסית סופית",
+              "gloss": "sum of a finite geometric sequence",
+              "requires": [
+                "seq.geom.term"
+              ]
+            },
+            {
+              "key": "seq.geom.infinite",
+              "title": "סכום סדרה הנדסית אינסופית מתכנס כאשר הערך המוחלט של המנה קטן מ־1",
+              "gloss": "convergent infinite geometric series",
+              "requires": [
+                "seq.geom.sum"
+              ]
+            },
+            {
+              "key": "seq.geom.combined",
+              "title": "פתרון בעיות המשלבות סדרה חשבונית וסדרה הנדסית",
+              "gloss": "problems combining arithmetic and geometric sequences",
+              "requires": [
+                "seq.arith.sum",
+                "seq.geom.sum"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "space",
+      "title": "גאומטריה במרחב ווקטורים",
+      "branches": [
+        {
+          "key": "space.solids",
+          "title": "גופים וטריגונומטריה במרחב",
+          "skills": [
+            {
+              "key": "space.solids.figures",
+              "title": "גופים במרחב: תיבה, מנסרה ופירמידה – אורכים, זוויות, שטחי פנים ונפחים",
+              "gloss": "3D solids (cuboid, prism, pyramid): lengths, angles, surface areas, volumes",
+              "requires": [
+                "trig.right.applications",
+                "trig.general.area"
+              ]
+            },
+            {
+              "key": "space.solids.plane",
+              "title": "קביעת מישור בעזרת שלוש נקודות שאינן על ישר אחד, ישר ונקודה מחוצה לו, שני ישרים נחתכים או שני ישרים מקבילים",
+              "gloss": "determining a plane from points and lines",
+              "requires": []
+            },
+            {
+              "key": "space.solids.positions",
+              "title": "מצבים הדדיים של ישרים ומישורים במרחב, ישרים מצטלבים והתנאי למאונכות ישר למישור",
+              "gloss": "relative positions of lines and planes, skew lines and the line–plane perpendicularity criterion",
+              "requires": [
+                "space.solids.plane"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "space.vectors",
+          "title": "וקטורים בגישה גאומטרית ואלגברית",
+          "skills": [
+            {
+              "key": "space.vectors.geometric",
+              "title": "וקטורים בגישה גאומטרית: פעולות, צירופים לינאריים, תלות לינארית והבעת וקטורים בגופים במרחב",
+              "gloss": "geometric vector operations, linear combinations and dependence, and representation in solids",
+              "requires": [
+                "space.solids.figures"
+              ]
+            },
+            {
+              "key": "space.vectors.dot",
+              "title": "מכפלה סקלרית: זווית בין וקטורים, מאונכות וחישוב שטחים ונפחים",
+              "gloss": "scalar (dot) product: angle between vectors, orthogonality, areas and volumes",
+              "requires": [
+                "space.vectors.geometric"
+              ]
+            },
+            {
+              "key": "space.vectors.algebraic",
+              "title": "וקטורים במערכת צירים תלת-ממדית: הצגה אלגברית, אורך וקטור ואמצע קטע",
+              "gloss": "algebraic vectors in 3D coordinates: magnitude and midpoint",
+              "requires": [
+                "space.vectors.geometric",
+                "analytic.line.points"
               ]
             }
           ]

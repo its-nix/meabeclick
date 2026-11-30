@@ -7,7 +7,7 @@
  * usually covers.
  */
 import { error } from '@sveltejs/kit';
-import { requireAuth } from '$server/auth.ts';
+import { currentTutor, requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
 import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
@@ -23,12 +23,14 @@ import type { PageServerLoad } from './$types';
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
 export const load: PageServerLoad = async (event) => {
-  const teacherId = teacherFilter(requireAuth(event));
+  const tutor = requireAuth(event);
+  const teacherId = teacherFilter(tutor);
 
   const initial = bookingForReport(Number(event.params.booking), teacherId);
   if (!initial) error(404, 'לא נמצא');
   const hasNativeBundle = !!nativeReportBundle(initial);
   const current = hasNativeBundle ? await nativeReportSource(initial).catch(() => null) : null;
+  if (!currentTutor(tutor)) error(401, 'unauthorized');
   const booking = bookingForReport(initial.id, teacherId);
   if (!booking) error(404, 'לא נמצא');
 

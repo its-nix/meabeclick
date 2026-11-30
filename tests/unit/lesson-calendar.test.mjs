@@ -137,3 +137,12 @@ test('updateLessonEvent checks the event id first and never throws on a bad date
   assert.deepEqual(await updateLessonEvent(SA, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: Number.NaN }),
     { ok: false, reason: 'failed', detail: 'invalid start or duration' });
 });
+
+test('updateLessonEvent rejects an out-of-range end before contacting Google', async () => {
+  const g = fakeGoogle([]);
+  const result = await updateLessonEvent(SA, CAL, 'evt42', {
+    start: '+275760-09-13T00:00:00.000Z', durationMin: 1,
+  }, g.fetchImpl);
+  assert.deepEqual(result, { ok: false, reason: 'failed', detail: 'invalid start or duration' });
+  assert.equal(g.calls.length, 0);
+});

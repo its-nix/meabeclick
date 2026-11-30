@@ -191,7 +191,8 @@ export function updateLessonEvent(
   if (!calendarEventId) return Promise.resolve({ ok: false, reason: 'no-event-id' });
   const { start, durationMin, summary, description, location } = patch;
   const startMs = new Date(start).getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(durationMin) || durationMin <= 0) {
+  const end = new Date(startMs + durationMin * 60_000);
+  if (!Number.isFinite(end.getTime()) || durationMin <= 0) {
     return Promise.resolve({ ok: false, reason: 'failed', detail: 'invalid start or duration' });
   }
   return changeLessonEvent(sa, calendarId, calendarEventId, 'PATCH', {
@@ -199,7 +200,7 @@ export function updateLessonEvent(
     ...(description === undefined ? {} : { description }),
     ...(location === undefined ? {} : { location }),
     start: { dateTime: new Date(startMs).toISOString(), timeZone: TZ },
-    end: { dateTime: new Date(startMs + durationMin * 60_000).toISOString(), timeZone: TZ },
+    end: { dateTime: end.toISOString(), timeZone: TZ },
   }, fetchImpl);
 }
 

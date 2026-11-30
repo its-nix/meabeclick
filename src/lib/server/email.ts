@@ -629,6 +629,7 @@ export async function sendLessonReportedEmail(r: {
 export async function sendMessage(m: { to: string; subject: string; text: string; html: string }): Promise<boolean> {
   const tx = transport();
   if (!tx) return false;
-  await tx.sendMail({ from: process.env.GMAIL_USER, ...m });
+  const { to, subject, text, html } = m;
+  await tx.sendMail({ from: process.env.GMAIL_USER, to, subject, text, html });
   return true;
 }

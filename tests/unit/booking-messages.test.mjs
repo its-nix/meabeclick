@@ -215,3 +215,10 @@ test('send: one failing recipient is logged and does not stop or throw into the 
 test('send: nothing to send is fine', async () => {
   assert.deepEqual(await sendBookingMessages([]), { sent: 0, failed: 0 });
 });
+
+test('sendMessage forwards only the declared fields and uses the configured sender', async () => {
+  const { sendMessage } = await import('../../src/lib/server/email.ts');
+  const content = { to: family.email, subject: 'Booking', text: 'Confirmed', html: '<p>Confirmed</p>' };
+  await sendMessage({ ...content, from: 'other@example.test', bcc: 'copy@example.test' });
+  assert.deepEqual(globalThis.__sentMail, [{ ...content, from: process.env.GMAIL_USER }]);
+});

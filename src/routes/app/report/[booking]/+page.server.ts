@@ -10,7 +10,7 @@ import { error } from '@sveltejs/kit';
 import { requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
-import { bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
 import { planData, lastLessonAt } from '$server/plans/store.ts';
 import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
@@ -123,7 +123,7 @@ export const load: PageServerLoad = async (event) => {
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,
-    canOpenEnrollmentPlan: teacherId === null || enrollment?.teacher_id === teacherId,
+    canOpenEnrollmentPlan: canOpenEnrollmentPlan(booking, teacherId),
     report,
     expectedFiling,
     coverageHistory: history,

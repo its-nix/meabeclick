@@ -12,7 +12,7 @@ import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
 import { nativeReportSource } from '$server/reports/native-source.ts';
 import { coverageInput, ReportConflict } from '$server/reports/coverage.ts';
-import { fileReport, reportForBooking, bookingForReport, planForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, fileReport, reportForBooking, bookingForReport, planForReport } from '$server/reports/store.ts';
 import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
@@ -104,11 +104,13 @@ export const POST: RequestHandler = async (event) => {
   if (!currentBooking) return json(NOT_FOUND, { status: 404 });
   const currentPlan = planForReport(currentBooking, teacherId);
   const report = reportForBooking(currentBooking.id);
-  if (!currentPlan) return json({ report, plan: null, tree: [], events: [] });
+  const directPlan = canOpenEnrollmentPlan(currentBooking, teacherId);
+  if (!currentPlan) return json({ canOpenEnrollmentPlan: directPlan, report, plan: null, tree: [], events: [] });
 
   const fresh = planData(currentPlan.id);
   return json({
     report,
+    canOpenEnrollmentPlan: directPlan,
     plan: fresh.plan,
     tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id, undefined, teacherId)),
     events: fresh.events,

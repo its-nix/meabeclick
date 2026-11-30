@@ -269,9 +269,11 @@ test('invitations: WhatsApp link previews safely and redeems only once', async (
 });
 
 test('payments: teacher marks debt paid and parent balance follows persisted data', async ({ qa }) => {
-  expect((await qa.request('/api/payments', { method: 'POST', json: {
+  const created = await qa.request('/api/payments', { method: 'POST', json: {
     studentCode: qa.learner.code, date: '2026-01-02', amountAgorot: 12000, kind: 'single', paid: false,
-  } })).status).toBe(200);
+  } });
+  expect(created.status).toBe(200);
+  const { id } = await created.json();
   const balance = async () => (await (await qa.request(`/api/portal/${qa.learner.code}?kind=parent`, { cookie: qa.cookies.parent })).json()).balance.dueAgorot;
   expect(await balance()).toBe(12000);
   const parent = await qa.page('parent');
@@ -292,6 +294,11 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
   await expect(parent.locator('.pay-sum-card.pending .psc-amount')).toHaveText('₪0');
   await expect(parent.locator('.pay-sum-card.paid .psc-amount')).toHaveText('₪120');
   await qa.evidence(parent, 'parent-paid');
+  const charge = parent.locator('.charges-table tbody tr:visible, .mobile-charges li:visible').filter({ hasText: '₪120' });
+  await charge.getByRole('link', { name: 'אישור תשלום', exact: true }).click();
+  await expect(parent).toHaveURL(qa.browserUrl + '/app/receipt/' + id);
+  await expect(parent.locator('.receipt-number')).toContainText('MB-' + String(id).padStart(6, '0'));
+  await expect(parent.getByRole('heading', { name: 'אישור תשלום' })).toBeVisible();
   const webhook = await qa.request('/api/payments/webhook', { cookie: '', method: 'POST', json: {} });
   expect(webhook.status).toBe(404);
 });

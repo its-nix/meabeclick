@@ -41,6 +41,23 @@ test('authoring diagnostics distinguish private parser errors from bounded contr
  assert.doesNotMatch(JSON.stringify(diagnostics),/private-|formatted/);
 });
 
+test('agenda repair identifies an oversized phase list and reports a valid-sized agenda with the wrong total',async()=>{
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ const oversized=visualDeckFixture(),wrongTotal=visualDeckFixture();
+ oversized.agenda=Array.from({length:13},()=>({...oversized.agenda[0]}));
+ wrongTotal.agenda[0].minutes=89;
+ const diagnostics=[];
+ await inert([oversized,wrongTotal],async dir=>{
+  await assert.rejects(generateVisualLesson({context:{...context,purpose:'booking'},sourceIds:[],timeoutMs:3000,onRejected:event=>diagnostics.push(event.diagnostic)}),e=>e.kind==='bad-output');
+  assert.match(await readFile(join(dir,'prompt-0'),'utf8'),/1–12 teaching phases/);
+  assert.match(await readFile(join(dir,'prompt-1'),'utf8'),/1–12, התקבלו 13.*lesson.agenda/);
+ });
+ assert.equal(diagnostics[0].violations.length,1);
+ assert.equal(diagnostics[0].violations[0].field,'/agenda');
+ assert.equal(diagnostics[1].violations[0].field,'/agenda');
+ assert.match(diagnostics[1].violations[0].rule,/90 דקות, התקבלו 89/);
+});
+
 test('official solution identities and canonical values are constrained in the actual CLI schema',async()=>{
  const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');const bundle=visualDeckFixture(),id='moe-2025a-35372-3';bundle.slides[2].blocks.push({type:'source',sourceId:id,text:'מקור',model:null,reveal:0});bundle.sourceSolutions=Object.entries({a1:'72',a2:'52,56,60,64,68,72,76,80,84,88,92',b:'16',c:'200',d:'86'}).map(([part,answer])=>({questionId:id,part,answer,slideId:'slide-3'}));
  await inert([bundle],async dir=>{await generateVisualLesson({context,sourceIds:[id],timeoutMs:3000});const schema=JSON.parse(await readFile(join(dir,'schema.json'),'utf8'));const branches=schema.properties.sourceSolutions.items.anyOf;assert.equal(branches.length,5);assert.deepEqual(branches.map(b=>b.properties.part.enum[0]),['a1','a2','b','c','d']);assert.deepEqual(branches.find(b=>b.properties.part.enum[0]==='b').properties.answer.enum,['16']);assert.equal(branches[0].properties.slideId.type,'string');});

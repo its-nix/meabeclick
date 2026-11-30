@@ -9,7 +9,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'lesson-delivery-')),'db.sqlite');
-beforeEach(() => { process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true'; });
+beforeEach(t => {
+  const previous = process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
+    else process.env.NATIVE_STUDENT_DELIVERY_ENABLED = previous;
+  });
+  process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true';
+});
 
 const E=await import('../../src/lib/server/entities.ts');
 const {handle}=await import('../../src/lib/server/db.ts');

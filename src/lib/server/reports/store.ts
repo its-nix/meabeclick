@@ -10,7 +10,8 @@
  * a lesson marked reported without the events it claims to have produced is
  * a record that lies.
  */
-import { handle } from '../db.ts';
+import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
+import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
@@ -24,7 +25,7 @@ export type ReportRow = {
 
 export type BookingRow = {
   id: number; student_id: number; enrollment_id: number | null;
-  start: string; end: string; status: string;
+  teacher_id: number | null; start: string; end: string; status: string;
 };
 
 export type PendingLesson = {
@@ -56,7 +57,7 @@ const PENDING_SELECT = `
          b."end"         AS "end"
     FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id
-    LEFT JOIN enrollments e ON e.id = b.enrollment_id
+    LEFT JOIN enrollments e ON e.id = b.enrollment_id AND e.student_id = b.student_id
    WHERE b.status = 'confirmed'
      AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id)
 `;
@@ -75,10 +76,12 @@ const PENDING_SELECT = `
  *  `sinceIso` comes first because it is the one parameter every real caller
  *  must decide; `nowIso` is what a test overrides and a real caller never
  *  does, so the default on it is the one worth keeping reachable. */
-export function lessonsAwaitingReport(sinceIso: string, nowIso: string = now()): PendingLesson[] {
+export function lessonsAwaitingReport(sinceIso: string, nowIso: string = now(), teacherId: number | null = null): PendingLesson[] {
   return handle().prepare(
-    `${PENDING_SELECT} AND datetime(b."end") <= datetime(?) AND datetime(b."end") >= datetime(?) ORDER BY datetime(b."end") DESC`
-  ).all(nowIso, sinceIso) as PendingLesson[];
+    `${PENDING_SELECT} AND datetime(b."end") <= datetime(?) AND datetime(b."end") >= datetime(?)
+       AND ${BOOKING_TEACHER_SCOPE}
+     ORDER BY datetime(b."end") DESC`
+  ).all(nowIso, sinceIso, teacherId, teacherId) as PendingLesson[];
 }
 
 /** Lessons to email about: settled, not stale, not already emailed. */
@@ -98,15 +101,21 @@ export function markPrompted(bookingId: number, nowIso: string = now()): void {
   ).run(bookingId, nowIso);
 }
 
-export function bookingForReport(bookingId: number): BookingRow | null {
+export function bookingForReport(bookingId: number, teacherId: number | null = null): BookingRow | null {
   return (handle().prepare(
-    `SELECT id, student_id, enrollment_id, start, "end" AS end, status FROM bookings_v2 WHERE id = ?`
-  ).get(bookingId) as BookingRow) ?? null;
+    `SELECT id, student_id, enrollment_id, teacher_id, start, "end" AS end, status FROM bookings_v2 b WHERE id = ? AND ${BOOKING_TEACHER_SCOPE}`
+  ).get(bookingId, teacherId, teacherId) as BookingRow) ?? null;
 }
 
-export function planForReport(booking: BookingRow) {
+export function planForReport(booking: BookingRow, teacherId: number | null = null) {
   const enrollment = enrollmentsForStudent(booking.student_id).find(e => e.id === booking.enrollment_id);
   if (!enrollment) return null;
+  if (teacherId !== null) {
+    // The booking tutor files the lesson. Plan entries also require authority over the enrollment.
+    const bookingTeacher = booking.teacher_id ?? enrollment.teacher_id;
+    if (bookingTeacher !== teacherId) return null;
+    if (enrollment.teacher_id !== null && enrollment.teacher_id !== teacherId) return null;
+  }
   const plan = planForEnrollment(enrollment.id);
   return plan?.student_id === booking.student_id ? plan : null;
 }
@@ -167,15 +176,15 @@ export function lastReportFiling(reportId: number): number {
  * no plan to check them against.
  */
 export function fileReport(input: {
-  bookingId: number; note: string | null;
+  bookingId: number; teacherId?: number | null; note: string | null;
   entries: { nodeId: number; status: SkillStatus }[];
   coveredSkillIds?: number[];
   expectedFiling?: unknown; coverage?: unknown; verifiedNative?: NativeReportSource;
+  recordDelivery?: (reportId: number) => void;
 }): number {
   const db = handle();
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const booking = bookingForReport(input.bookingId);
+  return inTransaction(() => {
+    const booking = bookingForReport(input.bookingId, input.teacherId);
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
     const existing = reportForBooking(input.bookingId);
@@ -208,7 +217,7 @@ export function fileReport(input: {
     // Older callers that only send assessments retain their additive coverage.
     const coveredIds = new Set(explicitSkills ?? (coverage ? [] : input.entries.map(entry => entry.nodeId)));
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
-    const plan = skillIds.size || explicitSkills !== undefined ? planForReport(booking) : null;
+    const plan = skillIds.size || explicitSkills !== undefined ? planForReport(booking, input.teacherId) : null;
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
     if (existing && (skillIds.size || explicitSkills !== undefined) &&
         existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();
@@ -268,10 +277,7 @@ export function fileReport(input: {
       }
     }
 
-    db.exec('COMMIT');
+    input.recordDelivery?.(reportId);
     return reportId;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  }, 'immediate');
 }

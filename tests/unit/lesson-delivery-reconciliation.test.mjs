@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {D, H, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
+import {D, H, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
 
 test('a pending material grant follows the booking tutor when another tutor teaches the enrollment', () => {
   const db = handle();
@@ -51,6 +51,29 @@ test('timer after restart cannot consume persisted report grants with the owner 
  await f.sync();
  assert.deepEqual(visible(f),{games:2,homework:0});
 });
+
+for (const [table, field, withdrawn] of [['Assignments','status','cancelled'], ['Materials','review_status','retired']]) {
+  test(`a combined ${table} withdrawal and reassignment permanently revokes the report grant`, async () => {
+    const f = lesson();
+    const material = f.prefix + '-homework';
+    const row = table === 'Assignments' ? material + '-assignment' : material;
+    D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[material]});
+    const failed = await D.deliverLesson(f.bookingId, {context:async () => ({
+      ...await f.context(), sync:async () => { throw Error('interrupted'); },
+    })});
+    assert.equal(failed.status, 'failed');
+    const prior = cell(f.sheet, table, row, field);
+    setCell(f.sheet, table, row, field, withdrawn);
+    setCell(f.sheet, table, row, 'student_id', 'student-other');
+    await f.sync();
+    assert.equal(handle().prepare('SELECT revoked FROM report_material_authorizations WHERE booking_id=?').get(f.bookingId).revoked, 1);
+    setCell(f.sheet, table, row, 'student_id', 'student-' + f.student.id);
+    setCell(f.sheet, table, row, field, prior);
+    await f.sync();
+    assert.equal(f.hw.created, 0);
+    assert.equal(visible(f).homework, 0);
+  });
+}
 
 test('correcting a failed delivery cancels pending grants and preserves individually delivered materials', async t => {
  for (const partial of [false,true]) await t.test(partial?'homework already delivered':'nothing delivered',async()=>{

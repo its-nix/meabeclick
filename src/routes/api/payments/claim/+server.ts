@@ -8,6 +8,7 @@
  * inside a family account is refused, and so is a charge of another family.
  */
 import { json } from '@sveltejs/kit';
+import { paymentBatchIds } from '$server/payments/batch.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
@@ -44,9 +45,7 @@ export const DELETE: RequestHandler = async (event) => {
   if (denied) return denied;
   const parsed = await readJson(event.request);
   if (parsed instanceof Response) return parsed;
-  const ids = (parsed as { ids?: unknown }).ids;
-  if (!Array.isArray(ids) || !ids.length || !ids.every(Number.isInteger)) {
-    return json({ error: 'no payment ids' }, { status: 400 });
-  }
-  return json({ cleared: clearClaims(ids as number[]) });
+  const ids = paymentBatchIds((parsed as { ids?: unknown } | null)?.ids);
+  if (ids instanceof Response) return ids;
+  return json({ cleared: clearClaims(ids) });
 };

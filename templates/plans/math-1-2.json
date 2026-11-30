@@ -1,0 +1,195 @@
+{
+  "id": "math-1-2",
+  "version": 1,
+  "subject": "מתמטיקה",
+  "track": "יסודי — כיתות א–ב",
+  "source": "Verified 2026-11-29 against Ministry of Education new elementary math curriculum (תשפ\"ה–תשפ\"ז), grades 1–2: pop.education.gov.il/tchumey_daat/matmatika/yesodi/oraat-math/new-curriculum/ (Newprogramgrade1.pdf, Newprogramgrade2.pdf)",
+  "reviewed": null,
+  "grades": [
+    "כיתה א–ב"
+  ],
+  "topics": [
+    {
+      "key": "num",
+      "title": "מספרים ופעולות",
+      "branches": [
+        {
+          "key": "num.sense12",
+          "title": "הכרת המספרים והמבנה העשרוני",
+          "skills": [
+            {
+              "key": "num.sense12.to100",
+              "title": "הכרת המספרים בתחום ה-100 וה-0: מנייה, ספירה, השוואה, זוגיות וישר המספרים",
+              "gloss": "whole numbers 0–100: counting, comparing, even/odd and number line",
+              "requires": []
+            },
+            {
+              "key": "num.sense12.placevalue",
+              "title": "המבנה העשרוני בתחום ה-1,000: יחידות, עשרות ומאות, ערך המקום והאפס כשומר מקום",
+              "gloss": "place value up to 1,000: ones, tens, hundreds and zero as placeholder",
+              "requires": [
+                "num.sense12.to100"
+              ]
+            },
+            {
+              "key": "num.sense12.patterns",
+              "title": "סדרות חשבוניות, ספירה בדילוגים וזיהוי חוקיות",
+              "gloss": "arithmetic sequences, skip counting and pattern recognition",
+              "requires": [
+                "num.sense12.to100"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "num.addsub12",
+          "title": "חיבור וחיסור",
+          "skills": [
+            {
+              "key": "num.addsub12.to20",
+              "title": "חיבור וחיסור בתחום ה-20, כולל השלמה לעשרת הקרובה ועשרות שלמות",
+              "gloss": "addition and subtraction within 20, bridging tens and whole tens",
+              "requires": [
+                "num.sense12.to100"
+              ]
+            },
+            {
+              "key": "num.addsub12.to100",
+              "title": "חיבור וחיסור בתחום ה-100 (עם ובלי המרה), במאוזן ובמאונך של מספרים דו-ספרתיים",
+              "gloss": "addition and subtraction within 100 with and without regrouping, horizontal and vertical with two-digit numbers",
+              "requires": [
+                "num.addsub12.to20"
+              ]
+            },
+            {
+              "key": "num.addsub12.word",
+              "title": "שאלות מילוליות בחיבור ובחיסור",
+              "gloss": "addition and subtraction word problems",
+              "requires": [
+                "num.addsub12.to100"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "num.muldiv12",
+          "title": "היכרות עם כפל, חילוק ושברי יסוד",
+          "skills": [
+            {
+              "key": "num.muldiv12.facts",
+              "title": "היכרות עם כפל וחילוק: משמעות הפעולות, כפולות של 2, 4, 5 ו-10 ושאלות מילוליות",
+              "gloss": "introduction to multiplication and division; facts for 2, 4, 5 and 10; word problems",
+              "requires": [
+                "num.addsub12.to20",
+                "num.sense12.patterns"
+              ]
+            },
+            {
+              "key": "num.muldiv12.halves",
+              "title": "היכרות ראשונית עם חצי ורבע (חלק של שלם וחלק של כמות)",
+              "gloss": "early introduction to halves and quarters of a whole and of a quantity",
+              "requires": [
+                "num.muldiv12.facts"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "geo",
+      "title": "גאומטריה ומדידות",
+      "branches": [
+        {
+          "key": "geo.shapes12",
+          "title": "מצולעים, גופים ותזוזות",
+          "skills": [
+            {
+              "key": "geo.shapes12.polygons",
+              "title": "הכרת מצולעים: זיהוי משולש, מרובע, מלבן וריבוע ותכונותיהם",
+              "gloss": "identifying polygons: triangle, quadrilateral, rectangle and square",
+              "requires": []
+            },
+            {
+              "key": "geo.shapes12.solids",
+              "title": "היכרות עם גופים (תיבה, קובייה, גליל, כדור) והזזה או שיקוף",
+              "gloss": "basic 3D solids (cuboid, cube, cylinder, sphere) and translation or reflection",
+              "requires": [
+                "geo.shapes12.polygons"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "geo.measure12",
+          "title": "מדידות",
+          "skills": [
+            {
+              "key": "geo.measure12.length",
+              "title": "מדידות אורך (ס\"מ ומטר) והשוואת אורכים",
+              "gloss": "measuring and comparing lengths in centimetres and metres",
+              "requires": [
+                "num.sense12.to100"
+              ]
+            },
+            {
+              "key": "geo.measure12.perimeter",
+              "title": "היקף מצולעים: מדידה וחישוב היקף כסכום אורכי הצלעות (בס\"מ ובמטרים שלמים)",
+              "gloss": "perimeter of polygons: measuring and computing as the sum of the side lengths in whole cm and m",
+              "requires": [
+                "geo.measure12.length",
+                "geo.shapes12.polygons",
+                "num.addsub12.to100"
+              ]
+            },
+            {
+              "key": "geo.measure12.volume",
+              "title": "השוואת נפחים של גופים (השוואה ישירה ובאמצעות מתווך) ובניית מבנים מקוביות, בלי יחידות נפח",
+              "gloss": "introductory volume comparison of solids (direct and via an intermediary) and building from cubes, without volume units",
+              "requires": [
+                "geo.shapes12.solids"
+              ]
+            },
+            {
+              "key": "geo.measure12.time",
+              "title": "קריאת שעון וחישוב משך זמן בשעות שלמות, בחצאי שעות וברבעי שעות",
+              "gloss": "reading clocks and calculating durations in whole, half and quarter hours",
+              "requires": [
+                "num.addsub12.to20"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "data",
+      "title": "חקר נתונים",
+      "branches": [
+        {
+          "key": "data.basic12",
+          "title": "איסוף וארגון מידע",
+          "skills": [
+            {
+              "key": "data.basic12.tables",
+              "title": "איסוף נתונים, מיון והצגה בטבלה פשוטה ובדיאגרמת עמודות או ציורים",
+              "gloss": "collecting, sorting and presenting data in simple tables and bar/picture charts",
+              "requires": [
+                "num.sense12.to100"
+              ]
+            },
+            {
+              "key": "data.basic12.read",
+              "title": "קריאת נתונים מטבלה ומדיאגרמה והשוואת כמויות",
+              "gloss": "reading tables and charts and comparing quantities",
+              "requires": [
+                "data.basic12.tables",
+                "num.addsub12.to20"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

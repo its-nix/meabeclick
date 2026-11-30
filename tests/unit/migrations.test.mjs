@@ -46,6 +46,27 @@ test('migrate is idempotent', async () => {
   );
 });
 
+test('a database already at 062 gains the missing manual-payment columns on boot', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 60));
+    const columns = table => db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.ok(!columns('payments').includes('paid_method'));
+    assert.ok(!columns('payment_events').includes('note'));
+
+    migrate(db);
+    for (const field of ['paid_method', 'manual_added_at', 'manual_added_as']) {
+      assert.ok(columns('payments').includes(field), field);
+    }
+    assert.ok(columns('payment_events').includes('note'));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version = 60').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
+});
+
 test('002 backfills a legacy student into an account, student and enrollment', async () => {
   const db = await freshDb();
 

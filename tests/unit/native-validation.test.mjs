@@ -39,7 +39,7 @@ test('malformed output and provider failures are safe, bounded and never automat
 test('verified official exam material is checked against canonical answers and reaches the reviewer',async()=>fixture(async({input})=>{
  const id='moe-2025a-35372-3';input.bundle.slides[2].blocks.push({type:'source',sourceId:id,text:'השאלה המקורית',model:null,reveal:0});
  input.bundle.sourceSolutions=Object.entries({a1:'72',a2:'52,56,60,64,68,72,76,80,84,88,92',b:'16',c:'200',d:'86'}).map(([part,answer])=>({questionId:id,part,answer,slideId:'slide-3'}));
- let calls=0;const r=await reviewNativeCandidate(input,{run:async request=>{calls++;assert.ok(request.prompt.includes(id));assert.match(request.prompt,/verified official-source records/);return good();}});assert.equal(r.status,'pass');assert.equal(calls,1);
+ let calls=0;const r=await reviewNativeCandidate(input,{run:async request=>{calls++;const data=JSON.parse(request.prompt.split('\n').find(line=>line.startsWith('{"bundle":')));assert.deepEqual(Object.keys(data.sources[0]),['id','transcript','accessibleText','answer','answers']);assert.equal(data.sources[0].id,id);assert.equal(data.sources[0].answers.c,'200');assert.doesNotMatch(request.prompt,/meyda.education.gov.il|verifiedBy|documentSha256/);return good();}});assert.equal(r.status,'pass');assert.equal(calls,1);
  input.bundle.sourceSolutions[0].answer='999';const rejected=await reviewNativeCandidate(input,{run:async()=>{calls++;return good();}});assert.equal(rejected.status,'blocked');assert.equal(calls,1);
 }));
 

@@ -130,14 +130,15 @@ test('payment batches reject any unassigned or missing charge before changing as
 test('booking for a family checks the student before enrollment, reservations or payment', async t => {
   const f = await fixture(t);
   const body = { name: 'scope-b', email: 'shared@example.test', level: 'כיתה ח', phone: '0501234567',
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45 };
+    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45, weeks: 3 };
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, name: 'missing' });
   assert.equal((await f.request(f.owner, 'POST', '/api/book', body)).status, 200);
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, email: 'unknown@example.test' });
   const own = { ...body, name: 'scope-a' };
   assert.equal((await f.request(f.tutor, 'POST', '/api/book', own)).status, 200);
-  const booked = f.db.prepare('SELECT teacher_id FROM bookings_v2 WHERE student_id=? ORDER BY id DESC LIMIT 1').get(f.students['scope-a'].id);
-  assert.equal(booked.teacher_id, 2);
+  const booked = f.db.prepare('SELECT teacher_id FROM bookings_v2 WHERE student_id=? AND start>=? ORDER BY start')
+    .all(f.students['scope-a'].id, new Date(body.start).toISOString());
+  assert.deepEqual(booked.map(row => row.teacher_id), [2, 2, 2]);
 });
 
 test('a tutor can create a student whose enrollment is assigned to them', async t => {

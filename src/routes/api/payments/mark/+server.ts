@@ -45,5 +45,11 @@ export const POST: RequestHandler = async (event) => {
       return json({ updated });
     } catch { return json({ error: 'cannot confirm payment' }, { status: 400 }); }
   }
-  return json({ updated: setPaymentStatus(ids, status as 'owed' | 'void') });
+  try {
+    return json({ updated: setPaymentStatus(ids, status as 'owed' | 'void') });
+  } catch {
+    /* A processor-settled charge cannot be un-paid here, and a booking keeps
+       at most one live charge; both refusals change nothing. */
+    return json({ error: 'cannot change this payment' }, { status: 409 });
+  }
 };

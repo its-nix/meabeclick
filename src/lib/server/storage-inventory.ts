@@ -64,6 +64,7 @@ export const STORAGE: Record<string, TableFact> = {
   engine_status: { status: 'live', note: 'Whether the lesson engine is down and until when; shown on the dashboard (migration 026).' },
   pending_bookings: { status: 'live', note: 'A booking with a known family\'s email, held until that family confirms it (migration 021).' },
   payments:      { status: 'live', note: 'Charges in integer agorot. Manual marking, no auto-billing.' },
+  payment_events: { status: 'live', note: 'Audit history for payment confirmations and manual status changes.' },
   homework:      { status: 'live', note: 'One store for both sides since #86; `done` is the hand-marked submission.' },
   learning_assignments: { status: 'draining', note: 'Which earlier practice each student was given. Read by the native preparation brief and the Drive archive; the removed generator was its only writer. Done when no earlier lesson matters to a brief.' },
   access_credentials: {

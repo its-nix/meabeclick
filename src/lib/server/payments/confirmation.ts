@@ -69,9 +69,15 @@ export function confirmPayment(input: ConfirmInput): ConfirmResult {
       const used = db.prepare(`SELECT id FROM payments WHERE paid_reference = ? AND id <> ?`).get(reference, chargeId);
       if (used) throw new Error(`confirmPayment: reference already used by another charge`);
     }
-    db.prepare(
-      `UPDATE payments SET status = 'paid', paid_source = ?, paid_reference = ?, claimed_at = NULL, claim_note = NULL WHERE id = ?`
-    ).run(source, reference, chargeId);
+    const paidAt = new Date().toISOString();
+    db.prepare(`
+      UPDATE payments SET status = 'paid', paid_source = ?, paid_reference = ?, paid_at = ?,
+        claimed_at = NULL, claim_note = NULL WHERE id = ?
+    `).run(source, reference, paidAt, chargeId);
+    db.prepare(`
+      INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
+      VALUES (?, ?, 'paid', ?, ?)
+    `).run(chargeId, row.status, source, paidAt);
     return { chargeId, changed: true };
   });
 }

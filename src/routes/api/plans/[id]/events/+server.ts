@@ -12,7 +12,7 @@ import { readJson } from '$server/http.ts';
 import { STATUSES, EVIDENCES, VISIBILITIES, type Evidence, type SkillStatus, type Visibility } from '$lib/plan-status.ts';
 import {
   planById, planData, nodeInPlan, addStatusEvent, addCoveredEvent, correctStatusEvent,
-  setVisibility, moveNode, updateGoal, lastLessonAt,
+  setVisibility, moveNode, updateGoal, lastLessonAt, attachFoundationSkills, foundationContext,
 } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import type { RequestHandler } from './$types';
@@ -112,6 +112,19 @@ export const POST: RequestHandler = async (event) => {
       return json({ error: 'תאריך מבחן לא תקין' }, { status: 400 });
     }
     updateGoal(plan.id, goal, examDate, body.focus ? String(body.focus).slice(0, 200) : null);
+  } else if (type === 'attach_foundation') {
+    const node = requireNode('skill');
+    if (node === null) return json(NOT_FOUND, { status: 404 });
+    if (node === undefined) return json({ error: 'אפשר להוסיף יכולת קדם רק ליכולת' }, { status: 400 });
+    const refs = body.refs;
+    if (!Array.isArray(refs) || !refs.length || refs.length > 10 || !refs.every(r => typeof r === 'string')) {
+      return json({ error: 'צריך לבחור יכולת קדם' }, { status: 400 });
+    }
+    try {
+      attachFoundationSkills(plan.id, node.id, refs, 'teacher');
+    } catch (err) {
+      return json({ error: 'לא ניתן להוסיף את יכולת הקדם הזו' }, { status: 400 });
+    }
   } else {
     return json({ error: 'סוג עדכון לא מוכר' }, { status: 400 });
   }
@@ -119,7 +132,7 @@ export const POST: RequestHandler = async (event) => {
   const fresh = planData(plan.id);
   return json({
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(plan.student_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(plan.student_id), foundationContext(plan.template_id)),
     // The skill sheet's history list needs the raw log — task 7 review
     // (finding 1): the page used to fabricate a client-side event with a
     // browser-clock timestamp because this endpoint didn't return one. Same

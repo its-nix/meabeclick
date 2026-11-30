@@ -159,7 +159,7 @@ export function clashes(t: Pick<TutorDay, 'calendar' | 'bookings'>, start: strin
 }
 
 /** Whether [start, end) lies inside this tutor's teaching hours that day. */
-function withinHours(t: TutorDay, start: string, end: string): boolean {
+export function withinHours(t: Pick<TutorDay, 'hours'>, start: string, end: string): boolean {
   const s = Date.parse(start), e = Date.parse(end);
   if (!(s < e)) return false;
   const win = windowOn(israelDate(s), t.hours);

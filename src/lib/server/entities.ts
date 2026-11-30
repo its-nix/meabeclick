@@ -391,7 +391,8 @@ const OVERLAP_SOURCE = `
   UNION ALL
   -- A booking waiting for its family's confirmation holds the hour until it
   -- expires (migration 021); read as 'confirmed' so both consumers see it.
-  SELECT start, "end" AS finish, 'confirmed' AS status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings
+  SELECT COALESCE(s.start, p.start), COALESCE(s."end", p."end"), 'confirmed', COALESCE(p.teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings p
+   LEFT JOIN booking_hold_slots s ON s.hold_id = p.id
    WHERE status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 `;
 
@@ -437,8 +438,12 @@ export function learnerSlotTaken(studentId: number, start: string, end: string, 
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
       AND booking_instant("end") > booking_instant(?) AND booking_instant(start) < booking_instant(?)
+    UNION ALL
+    SELECT 1 FROM booking_hold_slots s JOIN pending_bookings p ON p.id = s.hold_id
+    WHERE s.student_id = ? AND p.status = 'pending' AND p.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      AND booking_instant(s."end") > booking_instant(?) AND booking_instant(s.start) < booking_instant(?)
     LIMIT 1
-  `).get(studentId, exceptBookingId ?? null, start, end);
+  `).get(studentId, exceptBookingId ?? null, start, end, studentId, start, end);
 }
 
 /**
@@ -520,11 +525,19 @@ export function readBookingsFor(teacherId: number, fromIso: string, toIso: strin
  * is who teaches it (migration 029). */
 export function nextBookingForStudent(studentId: number, nowIso: string = new Date().toISOString()): {
   id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+  /** How the family chose to meet; null for a booking that predates the choice. */
+  mode: LessonMode | null;
+  /** The teacher's fixed Meet room, as stored (not yet checked by meetUrl()). */
+  meetUrl: string | null;
 } | null {
   return (handle().prepare(`
-    SELECT id, start, "end" AS end, duration, teacher_id AS teacherId
-    FROM bookings_v2
-    WHERE student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
-    ORDER BY booking_instant(start), id LIMIT 1
-  `).get(studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
+    SELECT b.id, b.start, b."end" AS end, b.duration, b.teacher_id AS teacherId,
+           b.mode, t.meet_url AS meetUrl
+    FROM bookings_v2 b LEFT JOIN teachers t ON t.id = b.teacher_id
+    WHERE b.student_id = ? AND b.status = 'confirmed' AND booking_instant(b.start) > booking_instant(?)
+    ORDER BY booking_instant(b.start), b.id LIMIT 1
+  `).get(studentId, nowIso) as {
+    id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+    mode: LessonMode | null; meetUrl: string | null;
+  } | undefined) ?? null;
 }

@@ -21,6 +21,7 @@ import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode } from '$server/entities.ts';
 import { homeworkForStudent, setHomeworkSubmitted } from '$server/lessons.ts';
+import { accessibleHomework } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
 import { noticeHomeworkSubmitted } from '$server/notices.ts';
 import { sendWhatsApp } from '$server/whatsapp.ts';
@@ -33,6 +34,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   const deny = () =>
     json({ error: 'אין גישה לדף הזה' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
 
+  const access = !locals.authenticated && locals.family ? resolveFamilyAccess(locals.family) : null;
   if (!CODE_FORMAT.test(code)) return deny();
 
   /* Same shape as the portal read: the tutor's session is checked first and
@@ -42,7 +44,6 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   let by: 'student' | 'teacher' = 'teacher';
   if (!locals.authenticated) {
     if (!locals.family) return deny();
-    const access = resolveFamilyAccess(locals.family);
     if (!access) return deny();
     if (!studentInScope(access, code)) return deny();
     by = 'student';
@@ -61,7 +62,8 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   /* The id is an integer in the body, so which student owns this row has to
      be checked rather than inferred from the path — otherwise one child's
      path submits another child's homework. */
-  const rows = homeworkForStudent(student.id);
+  const visibleRows = () => accessibleHomework(access, student.id, homeworkForStudent(student.id));
+  const rows = visibleRows();
   const row = rows.find(h => h.id === id);
   if (!row) {
     return json({ error: 'לא נמצא' }, { status: 404 });
@@ -84,10 +86,11 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
      changed. Without it the page shows two numbers about the same child
      that disagree — the open-homework count drops while the progress tile
      stays where it was — until something forces a reload. */
+  const updated = visibleRows();
   return json(
     {
-      homework: homeworkForStudent(student.id).map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
-      progress: progressFor(code),
+      homework: updated.map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
+      progress: progressFor(code, updated),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

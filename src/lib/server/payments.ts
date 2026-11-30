@@ -124,7 +124,7 @@ export function paymentsExist(ids: number[]): boolean {
 }
 
 /* Explicit columns: claim_note and paid_reference are not for portal payloads. */
-const PORTAL_COLUMNS = 'id, account_id, student_id, booking_id, date, kind, amount_agorot, status, note, claimed_at';
+const PORTAL_COLUMNS = 'id, account_id, student_id, booking_id, date, kind, amount_agorot, status, note, claimed_at, paid_at';
 
 export function paymentsForAccount(accountId: number): PaymentRow[] {
   return handle().prepare(

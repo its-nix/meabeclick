@@ -177,6 +177,26 @@ test('Google tutor sessions require an allowed email assigned to a teacher', asy
   } finally { await s.stop(); }
 });
 
+test('an allowlisted owner signs in with Google and opens the protected dashboard', async () => {
+  const s = await googleTestServer();
+  try {
+    const passwordSession = await login(s.baseUrl);
+    const [owner] = dbRead(s, "SELECT id FROM teachers WHERE role='owner' AND active=1");
+    const edit = await fetch(s.baseUrl + '/api/teachers/' + owner.id, {
+      method: 'PATCH', headers: { Cookie: passwordSession, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'tutor@gmail.com' }),
+    });
+    assert.equal(edit.status, 200);
+    const flow = await beginGoogle(s, { intent: 'tutor', next: '/app/dashboard' });
+    const result = await finishGoogle(s, flow, { email: 'tutor@gmail.com' });
+    assert.equal(result.headers.get('location'), '/app/dashboard');
+    const cookie = cookieOf(result, 'maab_session');
+    assert.ok(cookie);
+    const dashboard = await fetch(s.baseUrl + '/app/dashboard', { headers: { Cookie: cookie }, redirect: 'manual' });
+    assert.equal(dashboard.status, 200);
+  } finally { await s.stop(); }
+});
+
 test('existing device access can link Google, but logging out during linking invalidates the action', async () => {
   const s = await googleTestServer();
   try {

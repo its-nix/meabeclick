@@ -997,7 +997,8 @@ consent app for real users, rather than leaving it limited to test users.
 The default tutor allowlist is exactly `nikates2929@gmail.com` and
 `lior3226@gmail.com`, as approved for this deployment. `GOOGLE_TUTOR_EMAILS`
 can override it; an explicit empty value disables Google on `/login`.
-Migration 059 assigns ownership to the lowest-ID active teacher. Existing dashboard
+Migration 059 assigns ownership to the lowest-ID active teacher. If the roster has no active teachers, it creates a new
+owner named מנהל המערכת with no linked Google email and keeps inactive staff disabled. Existing dashboard
 sessions require a fresh login. Use `ADMIN_PASSWORD` to sign in as the owner and
 set the owner's Google email under **מורים → הגדרות הזמנה**. The address must
 also appear on the allowlist. Rotate the password if it was shared with tutors. Family Google login is hidden

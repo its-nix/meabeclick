@@ -6,8 +6,9 @@
  * so nothing on screen is ever a guess about what was written.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
+import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
 import { nativeReportSource } from '$server/reports/native-source.ts';
@@ -29,7 +30,9 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const teacherId = teacherFilter(event.locals.tutor!);
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  const teacherId = teacherFilter(tutor);
   const booking = bookingForReport(Number(body.bookingId), teacherId);
   if (!booking) return json(NOT_FOUND, { status: 404 });
   if (booking.status !== 'confirmed') return json({ error: 'השיעור בוטל' }, { status: 400 });
@@ -85,6 +88,7 @@ export const POST: RequestHandler = async (event) => {
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
+    if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative });
   } catch (err) {
@@ -103,14 +107,18 @@ export const POST: RequestHandler = async (event) => {
   const currentBooking = bookingForReport(booking.id, teacherId);
   if (!currentBooking) return json(NOT_FOUND, { status: 404 });
   const currentPlan = planForReport(currentBooking, teacherId);
-  const report = reportForBooking(currentBooking.id);
+  const student = getStudentById(currentBooking.student_id);
+  if (!student) return json(NOT_FOUND, { status: 404 });
   const directPlan = canOpenEnrollmentPlan(currentBooking, teacherId);
-  if (!currentPlan) return json({ canOpenEnrollmentPlan: directPlan, report, plan: null, tree: [], events: [] });
+  const enrollment = directPlan ? enrollmentsForStudent(student.id).find(e => e.id === currentBooking.enrollment_id) : null;
+  const planTarget = enrollment ? { code: student.code, subject: enrollment.subject } : null;
+  const report = reportForBooking(currentBooking.id);
+  if (!currentPlan) return json({ canOpenEnrollmentPlan: directPlan, planTarget, report, plan: null, tree: [], events: [] });
 
   const fresh = planData(currentPlan.id);
   return json({
     report,
-    canOpenEnrollmentPlan: directPlan,
+    canOpenEnrollmentPlan: directPlan, planTarget,
     plan: fresh.plan,
     tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id, undefined, teacherId)),
     events: fresh.events,

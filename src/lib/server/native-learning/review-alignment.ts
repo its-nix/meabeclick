@@ -193,7 +193,6 @@ export function tutorAlignment(brief: PreparationBrief | undefined) {
 function demonstratedConcepts(text: string): Set<string> {
   const shown = new Set<string>();
   for (const passage of text.split(/[!?\n]/u)) {
-    const calculation = /\d[^.!?=]{0,80}[+*/÷×−-][^.!?=]{0,80}=\s*\d|\d\s*\\?%?\s*=\s*\d[^.!?=]{0,40}[+*/÷×−-]\s*\d/u.test(passage);
     const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?),?\s+((?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+.+)/iu.exec(passage);
     if (method && terms(method[1]).some(term => term.concept && term.label === 'mean')) {
       // Summing alone is only the numerator.
@@ -202,11 +201,7 @@ function demonstratedConcepts(text: string): Set<string> {
       const english = /^,?\s*(?:add|sum) (?:up )?(?:all )?(?:the )?(?:values|numbers|observations) and divide (?:the (?:sum|result) |it )?by (?:their (?:number|count)|the (?:number|count) of (?:values|numbers|observations))\b/iu;
       if (hebrew.test(steps) || english.test(steps)) shown.add('mean');
     }
-    if (calculation) {
-      // A numeric percentage identity demonstrates combining percentages
-      // even when the authored equation uses % rather than the word.
-      if (/\d\s*\\?%/u.test(passage)) shown.add('percentages');
-    }
+
   }
   return shown;
 }
@@ -237,6 +232,42 @@ function requestsWork(text: string): boolean {
     /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(prompt);
 }
 
+// Accept a complete, arithmetically correct sum of percentages in either order.
+function showsPercentageAddition(text: string): boolean {
+  const plain = text.replaceAll('\\%', '%').trim().replace(/[.]$/u, '');
+  const amount = String.raw`(\d+(?:\.\d+)?)\s*%`;
+  for (const reversed of [false, true]) {
+    const sum = amount + String.raw`\s*\+\s*` + amount;
+    const sides = reversed ? [amount, sum] : [sum, amount];
+    const match = new RegExp('^' + sides.join(String.raw`\s*=\s*`) + '$', 'u').exec(plain);
+    if (match) {
+      const [a,b,c] = match.slice(1).map(Number);
+      return Math.abs(reversed ? a-b-c : a+b-c) < 1e-9;
+    }
+  }
+  return false;
+}
+
+function goalEvidence(text: string): string[] {
+  const evidence = new Set<string>();
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n/u)) {
+    const demonstrated = demonstratedConcepts(sentence);
+    for (const label of demonstrated) evidence.add(label);
+    if (showsFractionAddition(sentence)) evidence.add('fractions');
+    if (showsPercentageAddition(sentence)) evidence.add('percentages');
+    // Identify the object of a learner direction or an explained relationship.
+    // A concept elsewhere in the same block can be a label or a scope note.
+    const activity = /(?:^|\s)(?:calculate|find|compare|solve|add|explain|מהו|מהי|חשבו|מצאו|השוו|חברו)\s+(.+?)(?:[.!?;]|$)/iu.exec(sentence);
+    const relation = /(?:^|\s)([\p{L} ]{1,80}?)\s+(?:מייצג(?:ת)?|represents)\s+.+/iu.exec(sentence);
+    if (activity) for (const term of terms(activity[1])) if (term.concept) evidence.add(term.label);
+    if (relation) {
+      const subject = terms(relation[1].replace(/(?:^|\s)שה(?=[א-ת])/gu, ' ה')).at(-1);
+      if (subject?.concept) evidence.add(subject.label);
+    }
+  }
+  return [...evidence];
+}
+
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
   if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
   const instruction = [
@@ -244,7 +275,7 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt),
     ...bundle.games.flatMap(game => game.rounds.map(round => round.prompt)),
   ];
-  const evidence = new Set(instruction.flatMap(text => terms(text).filter(t=>t.concept).map(t=>t.label)));
+  const evidence = new Set(instruction.flatMap(goalEvidence));
   if (!alignment.goal.clauses.every(clause => evidence.has(clause.concept))) return false;
 
   // A missing prerequisite needs instruction before independent use. Slide order
@@ -253,10 +284,13 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     .filter(c => c.action === 'not-understood' || c.action === 'needs-support')
     .map(c => c.concept));
   if (!needsInstruction.size) return true;
+  let percentageAdditionShown = false;
   let fractionAdditionShown = false;
   const usesMissing = (prompt: string) => {
     const addFractions = /^(?:add (?:the )?fractions|חברו (?:את )?(?:ה)?שברים)[.?!:]?$/u.test(normalize(prompt));
+    const addPercentages = /^(?:add (?:the )?percentages|חברו (?:את )?האחוזים|מהו האחוז בין [0-9.]+ ל[־-]?[0-9.]+)[.?!:]?$/u.test(normalize(prompt));
     return terms(prompt).some(t => t.concept && needsInstruction.has(t.label) &&
+      !(t.label === 'percentages' && percentageAdditionShown && addPercentages) &&
       !(t.label === 'fractions' && fractionAdditionShown && addFractions));
   };
   const tasks = new Map(bundle.tasks.map(task => [task.id, task]));
@@ -273,6 +307,7 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     const teaching = [slide.presenterNotes.explanation, ...slide.blocks.map(block => block.text)];
     if (task?.support === 'guided') teaching.push(...task.hints, task.solution);
     for (const text of teaching) {
+      if (needsInstruction.has('percentages') && showsPercentageAddition(text)) percentageAdditionShown = true;
       if (needsInstruction.has('fractions') && showsFractionAddition(text)) fractionAdditionShown = true;
       for (const concept of demonstratedConcepts(text)) needsInstruction.delete(concept);
     }

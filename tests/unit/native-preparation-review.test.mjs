@@ -204,6 +204,27 @@ test('a title alone cannot establish a second lesson goal',async()=>{
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
 });
 
+test('scope notes and unrelated percentage operations cannot satisfy teaching requirements',async()=>{
+ for(const scenario of ['scope note','successive discounts']){
+  const job=scenario==='scope note'
+   ? booking({request:'לתרגל אחוזים ושברים',priorKnowledge:'knows addition but struggles with fractions'})
+   : booking({request:'אחוזים',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'});
+  const d=dependencies(),candidate=await d.deps.generate(job),deck=candidate.bundle;
+  if(scenario==='scope note'){
+   deck.slides[0].blocks[0].text+=' Fractions are outside the scope of this lesson.';
+  }else{
+   deck.slides[0].blocks[0].text='10% + 5% = 15%.';
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt='Calculate the percentages after successive discounts of 20% and 10%.';
+  }
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+ }
+});
+
 test('independent fraction addition requires a demonstrated method for unlike denominators',async()=>{
  for(const [example,valid] of [
   ['To find fractions, add the numerators.',false],

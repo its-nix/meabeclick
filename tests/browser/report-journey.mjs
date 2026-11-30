@@ -109,6 +109,28 @@ async function ownerGateClosed(viewportName, viewport) {
   }
 }
 
+async function manualCoverage(viewport) {
+  const lesson = await nativeLesson();
+  const { context, page } = await openTutor(lesson, viewport);
+  try {
+    await openReport(page, lesson);
+    const skill = page.getByRole('checkbox', { name: `נלמד בשיעור: ${lesson.skill.title}` });
+    assert.ok(await skill.isChecked());
+    await page.getByLabel('חומר השיעור').selectOption('manual');
+    assert.equal(await skill.isChecked(), false);
+    const [response] = await Promise.all([
+      page.waitForResponse(r => isFiling(r.request())),
+      submitButton(page).click(),
+    ]);
+    assert.ok(response.ok(), await response.text());
+    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
+    assert.equal(lesson.db.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE type='covered'").get().n, 0);
+  } finally {
+    await context.close();
+    await lesson.cleanup();
+  }
+}
+
 async function failedThenInterruptedDelivery(viewportName, viewport) {
   const lesson = await nativeLesson({ env: { NATIVE_STUDENT_DELIVERY_ENABLED: 'true' } });
   const { context, page } = await openTutor(lesson, viewport);
@@ -138,6 +160,11 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await page.waitForURL(new RegExp(`/app/report/${bookingId}$`));
 
     const retry = page.getByRole('button', { name: 'ניסיון חוזר למסירה' });
+    const material = materialBoxes(page).first();
+    await material.uncheck();
+    assert.ok(await retry.isDisabled(), 'retry cannot release a material the tutor just unchecked');
+    await material.check();
+    assert.ok(await retry.isEnabled(), 'restoring the saved selection permits retry');
     await Promise.all([
       page.waitForResponse(r => isFiling(r.request()) && r.ok()),
       retry.click(),
@@ -173,6 +200,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
 
 try {
   for (const [name, viewport] of VIEWPORTS) {
+    await manualCoverage(viewport);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);
   }

@@ -50,6 +50,7 @@
   let filedEntries = $derived((data.reportable ? data.filedEntries : []) as FiledEntry[]);
 
   let coveredSkillIds = $state<number[]>(untrack(() => data.reportable ? [...data.coveredSkillIds] : []));
+  let skillOverrides = new Map<number, boolean>();
   let statusChoice = $state<Record<number, SkillStatus | ''>>({});
   // `note` MUST have a real value on the very first render, server-side
   // included, where no $effect ever runs (same reasoning as the plan
@@ -94,6 +95,7 @@
   $effect(() => {
     if (!data.reportable) return;
     coveredSkillIds = [...data.coveredSkillIds];
+    skillOverrides = new Map();
     statusChoice = {};
     note = data.report?.note ?? '';
     resetCoverage(startMode());
@@ -119,6 +121,17 @@
     mode = selected;
     confirmed = false;
     topics = topicsFor(selected);
+  }
+
+  function changeCoverage(selected: CoverageMode) {
+    resetCoverage(selected);
+    if (!data.reportable || data.report) return;
+    const skills = new Set<number>(selected === 'current' ? data.coveredSkillIds : []);
+    for (const [id, checked] of skillOverrides) {
+      if (checked) skills.add(id);
+      else skills.delete(id);
+    }
+    coveredSkillIds = [...skills];
   }
 
   let skillTitle = $derived(new Map([...suggested, ...rest].map(s => [s.id, s.title])));
@@ -152,8 +165,13 @@
   const alreadyDelivered = (id: string) =>
     delivery?.intent?.status === 'applied' && delivery.intent.materialIds.includes(id);
 
+  const deliverySelectionChanged = $derived(!!delivery?.intent && (
+    deliverySelection.length !== delivery.intent.materialIds.length ||
+    deliverySelection.some(id => !delivery?.intent?.materialIds.includes(id))
+  ));
+
   async function retryDelivery() {
-    if (!data.reportable || retrying) return;
+    if (!data.reportable || saving || retrying || deliverySelectionChanged) return;
     retrying = true;
     formError = null;
     try {
@@ -177,13 +195,14 @@
   );
 
   let canSubmit = $derived(
-    !saving &&
+    !saving && !retrying &&
     (!data.reportable || !data.requiresCoverage || !!mode) &&
     (mode !== 'current' || confirmed) &&
     (!mode || topics.every(topic => topic.title.trim() && topic.covered !== '')),
   );
 
   function toggleCovered(id: number) {
+    skillOverrides.set(id, !coveredSkillIds.includes(id));
     coveredSkillIds = coveredSkillIds.includes(id)
       ? coveredSkillIds.filter(selected => selected !== id)
       : [...coveredSkillIds, id];
@@ -297,7 +316,7 @@
       <legend class="section-title">נושאים שנלמדו</legend>
       <label class="field">
         <span>חומר השיעור</span>
-        <select value={mode} onchange={(event) => resetCoverage(event.currentTarget.value as CoverageMode)} disabled={saving}>
+        <select value={mode} onchange={(event) => changeCoverage(event.currentTarget.value as CoverageMode)} disabled={saving}>
           <option value="" disabled={data.requiresCoverage}>{data.requiresCoverage ? 'בחרו חומר לשיעור' : 'דיווח ללא פירוט נושאים'}</option>
           <option value="manual">דיווח נושאים ידני</option>
           {#if pinned}<option value="saved">גרסת המצגת שנשמרה בדיווח</option>{/if}
@@ -528,7 +547,7 @@
       {#each delivery.materials as m (m.materialId)}
         <label class="skill-check">
           <input type="checkbox" checked={deliverySelection.includes(m.materialId)}
-            disabled={saving || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
+            disabled={saving || retrying || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
           <span class="skill-text">
             <span class="skill-title"><bdi>{m.title}</bdi></span>
             <span class="skill-branch">{m.kind === 'homework' ? 'דף עבודה ב־Google Docs' : 'משחקי תרגול באתר'}</span>
@@ -554,7 +573,10 @@
              recorded before the owner enabled delivery can all be run again;
              a retry joins a run in flight and never re-files the report. -->
         {#if intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery.enabled)}
-          <button type="button" class="retry-btn" disabled={retrying || saving} onclick={retryDelivery}>
+          {#if deliverySelectionChanged}
+            <p class="empty">כדי למסור את הבחירה המעודכנת, שמרו את השינויים בדיווח.</p>
+          {/if}
+          <button type="button" class="retry-btn" disabled={retrying || saving || deliverySelectionChanged} onclick={retryDelivery}>
             {retrying ? 'מנסה שוב…' : intent.status === 'failed' ? 'ניסיון חוזר למסירה' : 'מסירה עכשיו'}
           </button>
         {/if}

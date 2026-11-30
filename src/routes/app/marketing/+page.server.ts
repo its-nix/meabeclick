@@ -2,7 +2,7 @@
  * The tutor's "שיווק" report — spec §"Surfaces" → /app/marketing
  * (docs/superpowers/specs/2026-09-24-marketing-funnel-design.md). Tutor
  * only, guarded exactly like src/routes/app/dashboard/+page.server.ts:
- * requireAuth() throws a 302 to /login for anyone without a session — see
+ * requireOwner() throws a 302 to /login for anyone without a session — see
  * that file's own comment for why this is a page route and not apiAuthDenied.
  *
  * Everything the page needs is computed here rather than fetched after
@@ -10,7 +10,7 @@
  * is the whole point of the page, and a spinner in front of it buys nothing.
  */
 import { marketingTrends } from '$server/marketing-trends.ts';
-import { requireAuth } from '$server/auth.ts';
+import { requireOwner } from '$server/auth.ts';
 import { funnel, funnelCompletionTotals, heardFromCounts, distinctVisitors, type FunnelRow } from '$server/marketing.ts';
 import type { PageServerLoad } from './$types';
 
@@ -53,7 +53,7 @@ function sortRows(rows: FunnelRow[]): FunnelRow[] {
 }
 
 export const load: PageServerLoad = async (event) => {
-  requireAuth(event);
+  requireOwner(event);
   event.setHeaders({ 'Cache-Control': 'private, no-store' });
 
   const days = parseDays(event.url.searchParams.get('days'));

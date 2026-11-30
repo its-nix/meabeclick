@@ -74,6 +74,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
     overview: showOverview ? buildOverview(access, todayInIsrael()) : null,
     selected: showOverview ? null : selected?.code ?? null,
     students: access.students.map(s => ({
+      id: s.id,
       code: s.code,
       name: s.name,
       emoji: s.emoji ?? '🎓',

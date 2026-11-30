@@ -18,6 +18,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
+import { inTransaction } from '$server/db.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode } from '$server/entities.ts';
@@ -36,60 +37,68 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
     json({ error: 'אין גישה לדף הזה' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
 
   const tutor = locals.tutor;
-  const access = !locals.tutor && locals.family ? resolveFamilyAccess(locals.family) : null;
-  if (!tutor) {
-    if (!CODE_FORMAT.test(code)) return deny();
-    if (!locals.family) return deny();
-    if (!access) return deny();
-    if (!studentInScope(access, code)) return deny();
+  function target() {
+    const access = !locals.tutor && locals.family ? resolveFamilyAccess(locals.family) : null;
+    if (!tutor) {
+      if (!CODE_FORMAT.test(code)) return deny();
+      if (!locals.family) return deny();
+      if (!access) return deny();
+      if (!studentInScope(access, code)) return deny();
+    }
+
+    const student = CODE_FORMAT.test(code) ? (tutor ? scopedStudent(tutor, code) : getStudentByCode(code)) : null;
+    if (!student) {
+      return tutor ? json({ error: 'לא נמצא' }, { status: 404, headers: { 'Cache-Control': 'no-store' } }) : deny();
+    }
+    return { access, student };
   }
+  const initial = target();
+  if (initial instanceof Response) return initial;
+  const parsed = await readJson(request).catch(() => json({ error: 'invalid JSON' }, { status: 400 }));
+  const result = inTransaction(() => {
+    const current = target();
+    if (current instanceof Response) return current;
+    const { access, student } = current;
+    if (parsed instanceof Response) return parsed;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return json({ error: 'invalid activity' }, { status: 400 });
+    const by: 'teacher' | 'student' = tutor ? 'teacher' : 'student';
+    const body = parsed as Record<string, unknown>;
 
-  const parsed = await readJson(request);
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return json({ error: 'מזהה לא תקין' }, { status: 400 });
 
-  const student = CODE_FORMAT.test(code) ? (tutor ? scopedStudent(tutor, code) : getStudentByCode(code)) : null;
-  if (!student) {
-    return tutor ? json({ error: 'לא נמצא' }, { status: 404, headers: { 'Cache-Control': 'no-store' } }) : deny();
-  }
-  if (parsed instanceof Response) return parsed;
-  const by = tutor ? 'teacher' : 'student';
-  const body = parsed as Record<string, unknown>;
+    /* The id is an integer in the body, so which student owns this row has to
+       be checked rather than inferred from the path — otherwise one child's
+       path submits another child's homework. */
+    const visibleRows = () => accessibleHomework(access, student.id, homeworkForStudent(student.id, tutor ? teacherFilter(tutor) : null));
+    const rows = visibleRows();
+    const row = rows.find(h => h.id === id);
+    if (!row) {
+      return json({ error: 'לא נמצא' }, { status: 404 });
+    }
 
-  const id = Number(body.id);
-  if (!Number.isInteger(id)) return json({ error: 'מזהה לא תקין' }, { status: 400 });
+    /* Reversible: a child who taps it by accident must be able to take it
+       back. A submission is a claim, not a judgement, so undoing one loses
+       nothing. */
+    const nowSubmitted = body.submitted !== false;
+    setHomeworkSubmitted(id, nowSubmitted, by);
 
-  /* The id is an integer in the body, so which student owns this row has to
-     be checked rather than inferred from the path — otherwise one child's
-     path submits another child's homework. */
-  const visibleRows = () => accessibleHomework(access, student.id, homeworkForStudent(student.id, tutor ? teacherFilter(tutor) : null));
-  const rows = visibleRows();
-  const row = rows.find(h => h.id === id);
-  if (!row) {
-    return json({ error: 'לא נמצא' }, { status: 404 });
-  }
-
-  /* Reversible: a child who taps it by accident must be able to take it
-     back. A submission is a claim, not a judgement, so undoing one loses
-     nothing. */
-  const nowSubmitted = body.submitted !== false;
-  setHomeworkSubmitted(id, nowSubmitted, by);
-
-  /* The tutor hears it — once, on the change, and not awaited: a WhatsApp
-     that is slow or down must not hold the child's tap. */
-  noticeHomeworkSubmitted(
-    { studentName: student.name, task: row.task, wasSubmitted: row.submitted, nowSubmitted, by },
-    sendWhatsApp,
-  ).catch(err => console.error('[homework] tutor notice failed:', (err as Error).message));
-
-  /* Progress comes back too, because it is derived from exactly what just
-     changed. Without it the page shows two numbers about the same child
-     that disagree — the open-homework count drops while the progress tile
-     stays where it was — until something forces a reload. */
-  const updated = visibleRows();
-  return json(
-    {
-      homework: updated.map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
-      progress: progressFor(code, updated, tutor),
-    },
-    { headers: { 'Cache-Control': 'no-store' } },
-  );
+    /* Progress comes back too, because it is derived from exactly what just
+       changed. Without it the page shows two numbers about the same child
+       that disagree — the open-homework count drops while the progress tile
+       stays where it was — until something forces a reload. */
+    const updated = visibleRows();
+    const response = json(
+      {
+        homework: updated.map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
+        progress: progressFor(code, updated, tutor),
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+    return { response, notice: { studentName: student.name, task: row.task, wasSubmitted: row.submitted, nowSubmitted, by } };
+  });
+  if (result instanceof Response) return result;
+  noticeHomeworkSubmitted(result.notice, sendWhatsApp)
+    .catch(err => console.error('[homework] tutor notice failed:', (err as Error).message));
+  return result.response;
 };

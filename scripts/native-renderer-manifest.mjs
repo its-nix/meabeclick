@@ -9,7 +9,6 @@ const sources=[
  'src/lib/brand.ts',
  'src/lib/learning/deck/model.ts',
  'src/lib/learning/deck/normal.ts',
- 'src/lib/learning/deck/partition.ts',
  'src/lib/learning/math.ts',
  'src/lib/server/lesson/official-question-assets.json',
  'src/lib/server/lesson/official-questions.ts',

@@ -3,7 +3,7 @@ import{execFileSync}from'node:child_process';
 import{engineBin}from'../lesson/engine.ts';
 import manifest from './authoring-manifest.json' with{type:'json'};
 import{handle}from'../db.ts';
-import{generateVisualLesson,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
+import{generateVisualLesson}from'../lesson/visual-generation.ts';
 import{visualAuthoringRules}from'../../learning/deck/rules.ts';
 import{visualLessonProblems,type VisualLesson}from'../../learning/deck/model.ts';
 import{acceptedFeedbackRules}from'../learning-feedback/store.ts';
@@ -80,18 +80,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   ],
   readiness:brief.priorKnowledge
  };
- const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
- const proposal=await generate({context,sourceIds:[],model,onRejected:({attempt,diagnostic})=>{
-  rejections.push({attempt,diagnostic});
-  const now=new Date().toISOString();
-  const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
-  const saved=handle().prepare(`UPDATE native_lesson_jobs
-   SET snapshot=json_set(snapshot,'$.authoringDiagnostics',json(?)),updated_at=?
-   WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL
-   AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`)
-   .run(JSON.stringify(diagnostics),now,job.id,job.attempts,now);
-  if(!saved.changes)throw Error('paused');
- }});
+ const proposal=await generate({context,sourceIds:[],model});
  // Keep the full response schema, but only take replacements at trusted parent slide IDs.
  const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;
  if(visualLessonProblems(bundle,{durationMin:context.durationMin}).length)throw Error('native_authoring_invalid');

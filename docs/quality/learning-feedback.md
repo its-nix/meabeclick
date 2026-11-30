@@ -284,7 +284,3 @@ Evidence: `tests/unit/native-preparation-review.test.mjs` uses an isolated synth
 booking, stubbed creator and reviewer, and checks the full bundle received at
 the second review. This local check does not establish teaching quality or native
 Google conversion behavior.
-
-### Fraction diagrams in generated lessons
-
-A synthetic elementary lesson described a shaded strip but showed only repeated square characters after a review requested a diagram. The author can now specify the relative cell widths and the number of shaded cells in a partition bar. The player, native slides and homework render the same geometry. Use equal widths for fraction examples and unequal widths only when illustrating why equal parts matter. Compare the original and repaired slides at desktop and mobile widths, including the order of both fractions and the comparison sign. The native export regression in `tests/unit/native-learning-bundle.test.mjs` also checks the question diagram reaches the homework document.

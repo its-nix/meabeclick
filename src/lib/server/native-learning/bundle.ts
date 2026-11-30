@@ -16,9 +16,8 @@ import {DECK_PALETTE,BRAND_LOGO_SRC} from '../../brand.ts';
 import {captureNativeSlide,writeNativeEvidence,type NativeCapture} from './review-evidence.ts';
 import {nativeReviewNames} from './names.ts';
 import {nativeMotionPlan,renderNativeMotion,type NativeMotionPlan} from './motion.ts';
-import {partitionVisual} from '../../learning/deck/partition.ts';
 import {normalVisual} from '../../learning/deck/normal.ts';
-import {publicVisualLesson,visualLessonProblems,type VisualLesson,type DeckModel,type NormalModel} from '../../learning/deck/model.ts';
+import {publicVisualLesson,visualLessonProblems,type VisualLesson,type NormalModel} from '../../learning/deck/model.ts';
 import {officialQuestion,officialQuestionAsset,sourceCaption} from '../lesson/official-questions.ts';
 import {centralDriveApi,centralFileUrl,DOC,SLIDES,type CentralAccess,type CentralFile} from '../central-drive/api.ts';
 
@@ -84,7 +83,7 @@ function notesText(text:string){
 }
 function nativeSpeakerNotes(bundle:VisualLesson,sceneIndex:number,stage:number,reveal:number,modelStage:number,total:number,motion:NativeMotionPlan|null=null){
  const scene=bundle.slides[sceneIndex],n=scene.presenterNotes,last=stage===total-1;
- const visible=scene.blocks.filter(b=>b.reveal<=reveal).flatMap(b=>b.model?[b.model.mode==='partition'?partitionVisual(b.model).caption:normalVisual(b.model,modelStage,'notes').caption]:b.type==='source'?['השאלה הרשמית המקורית']:b.text?[b.text]:[]);
+ const visible=scene.blocks.filter(b=>b.reveal<=reveal).flatMap(b=>b.model?[normalVisual(b.model,modelStage,'notes').caption]:b.type==='source'?['השאלה הרשמית המקורית']:b.text?[b.text]:[]);
  const task=bundle.tasks.find(t=>t.id===scene.taskId);
  const sections=[scene.title,`סצנה ${sceneIndex+1} · צעד ${stage+1} מתוך ${total}`,`זמן לסצנה כולה: ${n.minutes} דקות — לא לכל צעד.`,
   `מה רואים כעת: ${motion?motion.caption:task?[task.givens,task.prompt].join(' '):visible.join(' | ')||scene.prompt}`,
@@ -121,42 +120,19 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
    else slide.addText(part.value,{x:part.x,y:part.y,w:part.w,h:part.h,fontFace:'Heebo',fontSize:part.fontSize,color:colour('text'),rtlMode:true,align:'right',valign:'middle',wrap:false,margin:0});
   }
  }
- async function addChoices(slide:PptxGenJS.Slide,options:string[]){
-  const expressions=options.map(option=>chunks(option.trim()));
-  if(!expressions.every(parts=>parts.length===1&&parts[0].math)){
-   await addText(slide,options.join('\n'),9,4,3,2.4,21);
-   return;
-  }
-  // A math-only choice is an independent answer, including when the whole expression is one narrow fraction.
-  const rowHeight=2.85/options.length;
-  for(const [index,parts] of expressions.entries()){
-   const top=3.88+index*rowHeight;
-   const bytes=await formula(parts[0].value);
-   const height=Math.min(rowHeight*.76, .8);
-   const image=pptxgenImageContain(bytes,9.0,top+(rowHeight-height)/2,2.65,height);
-   slide.addImage({data:data(bytes),...image,x:11.65-image.w,altText:notesText(options[index])});
-   slide.addText(['א','ב','ג','ד'][index],{x:11.78,y:top,w:.48,h:rowHeight,fontFace:'Heebo',fontSize:19,bold:true,color:colour('brand'),align:'center',valign:'middle',margin:0,rtlMode:true});
-  }
- }
  function pptxgenImageContain(bytes:Buffer,x:number,y:number,w:number,h:number){const iw=bytes.readUInt32BE(16),ih=bytes.readUInt32BE(20),scale=Math.min(w/iw,h/ih);return {x:x+(w-iw*scale)/2,y:y+(h-ih*scale)/2,w:iw*scale,h:ih*scale};}
- async function model(slide:PptxGenJS.Slide,m:DeckModel,stage:number,x:number,y:number,w:number,h:number,comparison:DeckModel[]=[]){
-  if(m.mode==='partition'){
-   const {svg,caption}=partitionVisual(m),bytes=await png(svg);
-   slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,x,y,w,h),altText:caption});
-   return;
-  }
-  const v=normalVisual(m,stage,'native',{},comparison.filter((v):v is NormalModel=>v.mode!=='partition'));slide.addImage({data:data(await png(v.svg)),x,y,w,h:h-.65});await addText(slide,v.caption,x,y+h-.6,w,.25,13);if(v.formula){const bytes=await formula(v.formula);slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,x,y+h-.3,w,.3)});}}
+ async function model(slide:PptxGenJS.Slide,m:NormalModel,stage:number,x:number,y:number,w:number,h:number,comparison:NormalModel[]=[]){const v=normalVisual(m,stage,'native',{},comparison);slide.addImage({data:data(await png(v.svg)),x,y,w,h:h-.65});await addText(slide,v.caption,x,y+h-.6,w,.25,13);if(v.formula){const bytes=await formula(v.formula);slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,x,y+h-.3,w,.3)});}}
  const slideMap:Array<{sceneId:string;title:string;firstSlide:number;lastSlide:number}>=[];const speakerNotes:string[]=[],motionSlides:NativeMotionSlide[]=[];const seenMotion=new Set<string>();let slideCount=0;
  for(const [sceneIndex,original]of publicVisualLesson(bundle).slides.entries()){
   const firstSlide=slideCount+1;
-  const maxReveal=Math.max(0,...original.blocks.map(b=>b.reveal));const states=Math.max(1,...original.blocks.map(b=>b.model&&b.model.mode!=='partition'?b.model.states.length:1));
+  const maxReveal=Math.max(0,...original.blocks.map(b=>b.reveal));const states=Math.max(1,...original.blocks.map(b=>b.model?.states.length??1));
   const candidate=nativeMotionPlan(original),motionKey=candidate?JSON.stringify(candidate):'';const motionPlan=candidate&&!seenMotion.has(motionKey)?candidate:null;if(motionPlan)seenMotion.add(motionKey);
   const sourceBlock=original.blocks.find(b=>b.type==='source'&&b.sourceId),readingPanels=sourceBlock?officialQuestion(sourceBlock.sourceId!)?.nativeReadingPanels:undefined;
   const staticBuilds=Math.max(maxReveal+states,readingPanels?.length??0),totalBuilds=staticBuilds+(motionPlan?1:0);
   // Each authored build is a separate editable slide, preserving learner-paced progressive disclosure.
   for(let stage=0;stage<totalBuilds;stage++){
    const motion=stage===staticBuilds?motionPlan:null;
-   const reveal=Math.min(stage,maxReveal),modelStage=Math.max(0,stage-maxReveal);const slide=pptx.addSlide();slideCount++;if(options.evidenceDirectory)captures.push(captureNativeSlide(slide,slideCount,original.id,original.taskId));slide.background={color:colour('bg')};
+   const reveal=Math.min(stage,maxReveal),modelStage=Math.max(0,stage-maxReveal);const slide=pptx.addSlide();slideCount++;if(options.evidenceDirectory)captures.push(captureNativeSlide(slide,slideCount));slide.background={color:colour('bg')};
    const notes=nativeSpeakerNotes(bundle,sceneIndex,stage,reveal,modelStage,totalBuilds,motion);slide.addNotes(notes);speakerNotes.push(notes);
    slide.addText(motion?'הדגמה בתנועה':original.kicker,{x:.6,y:.3,w:12.1,h:.25,fontSize:13,color:colour('brand'),rtlMode:true,align:'right'});
    await addText(slide,motion?(motion.kind==='spread'?'הפיזור משתנה; המרכז נשאר קבוע':'כשהתחום מתרחב, השטח המסומן גדל'):original.title,.6,.75,12.1,.65,30);await addText(slide,motion?motion.prompt:original.prompt,.6,1.5,12.1,.7,20);
@@ -176,7 +152,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
     slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,.7,2.85,11.9,3.5)});
     slide.addText(caption.label,{x:.7,y:6.55,w:11.9,h:.27,fontSize:11,color:colour('muted'),rtlMode:true,align:'right',hyperlink:{url:caption.url}});continue;
    }
-   if(original.taskId){const t=publicVisualLesson(bundle).tasks.find(t=>t.id===original.taskId)!;await addText(slide,t.givens,.7,2.4,11.9,.65,21);await addText(slide,t.prompt,.7,3.1,11.9,.7,24);if(t.model)await model(slide,t.model,0,.8,4,8,2.7);if(t.check?.options.length)await addChoices(slide,t.check.options);continue;}
+   if(original.taskId){const t=publicVisualLesson(bundle).tasks.find(t=>t.id===original.taskId)!;await addText(slide,t.givens,.7,2.4,11.9,.65,21);await addText(slide,t.prompt,.7,3.1,11.9,.7,24);if(t.model)await model(slide,t.model,0,.8,4,8,2.7);if(t.check?.options.length)await addText(slide,t.check.options.join('\n'),9,4,3,2.4,21);continue;}
    const blocks=original.blocks.filter(b=>b.reveal<=reveal);const models=original.blocks.filter(b=>b.model),hasVisual=models.length>0||original.blocks.some(b=>b.type==='source');
    const texts=original.blocks.filter(b=>b.type!=='model'&&b.type!=='source');
    const two=models.length>1;const split=hasVisual&&texts.length>0;
@@ -192,8 +168,8 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
  const publicBundle=publicVisualLesson(bundle);
  const homeworkText=[title,`תרגול לבית · ${bundle.homeworkMinutes} דקות`,...publicBundle.homework.flatMap((t,i)=>[`${i+1}. ${t.title}`,t.givens,t.prompt,...(t.check?.options??[])])].join('\n');
  async function document(text:string,homework=false){const paragraphs:Paragraph[]=[new Paragraph({children:[new ImageRun({data:logo,type:'png',transformation:{width:48,height:36}})],bidirectional:true})];
-  const content:Array<string|DeckModel>=homework?[title,`תרגול לבית · ${bundle.homeworkMinutes} דקות`,...publicBundle.homework.flatMap((t,i)=>[`${i+1}. ${t.title}`,t.givens,t.prompt,...(t.check?.options??[]),...(t.model?[t.model]:[]),'מקום לדרך הפתרון:','________________________________________','________________________________________'])]:text.split('\n');
-  for(const [i,line]of content.entries()){if(typeof line!=='string'){const diagram=line.mode==='partition'?partitionVisual(line):normalVisual(line,0,'homework');const bytes=await png(diagram.svg);paragraphs.push(new Paragraph({children:[new ImageRun({data:bytes,type:'png',transformation:{width:540,height:line.mode==='partition'?114:240},altText:{name:'diagram',title:'',description:diagram.caption}})],bidirectional:true,keepNext:true}));continue;}const runs:Array<TextRun|ImageRun>=[];for(const part of chunks(line)){if(part.math){const bytes=await formula(part.value),meta=await sharp(bytes).metadata(),height=/\\frac|\\begin/.test(part.value)?26:18;runs.push(new ImageRun({data:bytes,type:'png',transformation:{width:Math.min(500,height*(meta.width??1200)/(meta.height??180)),height},altText:{title:part.value,description:'נוסחה מתמטית',name:'math'}}));}else runs.push(new TextRun({text:part.value,font:'Heebo',size:24,rightToLeft:true}));}paragraphs.push(new Paragraph({children:runs,bidirectional:true,heading:i===0?HeadingLevel.TITLE:/^\d+\./.test(line)?HeadingLevel.HEADING_2:undefined,keepNext:i===0||/^\d+\./.test(line)||homework&&!line.startsWith('____'),spacing:{after:120,line:480,lineRule:LineRuleType.AT_LEAST}}));}
+  const content:Array<string|NormalModel>=homework?[title,`תרגול לבית · ${bundle.homeworkMinutes} דקות`,...publicBundle.homework.flatMap((t,i)=>[`${i+1}. ${t.title}`,t.givens,t.prompt,...(t.check?.options??[]),...(t.model?[t.model]:[]),'מקום לדרך הפתרון:','________________________________________','________________________________________'])]:text.split('\n');
+  for(const [i,line]of content.entries()){if(typeof line!=='string'){const bytes=await png(normalVisual(line,0,'homework').svg);paragraphs.push(new Paragraph({children:[new ImageRun({data:bytes,type:'png',transformation:{width:540,height:240}})],bidirectional:true,keepNext:true}));continue;}const runs:Array<TextRun|ImageRun>=[];for(const part of chunks(line)){if(part.math){const bytes=await formula(part.value),meta=await sharp(bytes).metadata(),height=/\\frac|\\begin/.test(part.value)?26:18;runs.push(new ImageRun({data:bytes,type:'png',transformation:{width:Math.min(500,height*(meta.width??1200)/(meta.height??180)),height},altText:{title:part.value,description:'נוסחה מתמטית',name:'math'}}));}else runs.push(new TextRun({text:part.value,font:'Heebo',size:24,rightToLeft:true}));}paragraphs.push(new Paragraph({children:runs,bidirectional:true,heading:i===0?HeadingLevel.TITLE:/^\d+\./.test(line)?HeadingLevel.HEADING_2:undefined,keepNext:i===0||/^\d+\./.test(line)||homework&&!line.startsWith('____'),spacing:{after:120,line:480,lineRule:LineRuleType.AT_LEAST}}));}
   for(const a of activities)paragraphs.push(new Paragraph({children:[new ExternalHyperlink({link:a.url,children:[new TextRun({text:a.title,style:'Hyperlink',rightToLeft:true})]})],bidirectional:true}));
   return Packer.toBuffer(new Document({sections:[{properties:{},children:paragraphs}]}));
  }

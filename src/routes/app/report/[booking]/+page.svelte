@@ -129,21 +129,25 @@
 
   function changeCoverage(selected: CoverageMode) {
     if (!data.reportable) return;
-    if (data.report) {
-      correctionDrafts.set(mode, { topics, skills: coveredSkillIds });
-      const draft = correctionDrafts.get(selected);
-      mode = selected;
-      confirmed = false;
-      topics = draft?.topics ?? topicsFor(selected);
-      coveredSkillIds = draft?.skills ?? [...data.coveredSkillIds];
-      if (!draft && selected === 'current') {
-        const mapped = Object.values(data.objectiveSkills).filter((id): id is number => id !== null);
-        coveredSkillIds = [...new Set([...coveredSkillIds, ...mapped])];
-      }
+    if (data.report) correctionDrafts.set(mode, { topics, skills: coveredSkillIds });
+    const draft = correctionDrafts.get(selected);
+    resetCoverage(selected);
+    if (draft) {
+      topics = draft.topics;
+      coveredSkillIds = draft.skills;
       return;
     }
-    resetCoverage(selected);
-    const skills = new Set<number>(selected === 'current' ? data.coveredSkillIds : []);
+    const skills = new Set<number>(data.report ? data.coveredSkillIds : []);
+    // Separate the filed deck's taught objectives from independent checklist selections.
+    if (priorCoverage?.source === 'native' && selected !== 'saved') {
+      for (const topic of priorCoverage.topics) {
+        const id = topic.objectiveId && data.savedObjectiveSkills[topic.objectiveId];
+        if (topic.covered && typeof id === 'number') skills.delete(id);
+      }
+    }
+    if (selected === 'current') {
+      for (const id of Object.values(data.objectiveSkills)) if (typeof id === 'number') skills.add(id);
+    }
     for (const [id, checked] of skillOverrides) {
       if (checked) skills.add(id);
       else skills.delete(id);

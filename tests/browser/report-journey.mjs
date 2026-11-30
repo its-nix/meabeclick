@@ -110,18 +110,24 @@ async function ownerGateClosed(viewportName, viewport) {
   }
 }
 
-async function correctSavedDeck(viewport) {
+async function correctSavedDeck(viewport, correctionMode) {
   const lesson = await nativeLesson();
   const { context, page } = await openTutor(lesson, viewport);
   const { db, skill, jobId, planId } = lesson;
   try {
+    const [nextSkill, independent] = db.prepare(`SELECT min(id) AS id, title FROM plan_nodes WHERE plan_id=? AND kind='skill'
+      AND title<>? GROUP BY title HAVING count(*)=1 ORDER BY min(id) LIMIT 2`).all(planId, skill.title);
     await openReport(page, lesson);
+    const independentBox = page.getByRole('checkbox', { name: `נלמד בשיעור: ${independent.title}`, exact: true });
+    if (!await independentBox.count()) {
+      await page.getByRole('button', {name:/חפשו יכולת אחרת/}).click();
+      await page.getByPlaceholder('חיפוש יכולת…').fill(independent.title);
+    }
+    await independentBox.check();
     await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
     await submitButton(page).click();
     await page.waitForURL(/\/app\/plan\//);
 
-    const nextSkill = db.prepare(`SELECT title FROM plan_nodes WHERE plan_id=? AND kind='skill'
-      AND title<>? GROUP BY title HAVING count(*)=1 ORDER BY min(id) LIMIT 1`).get(planId, skill.title);
     const row = db.prepare('SELECT snapshot, bundle FROM native_lesson_jobs WHERE id=?').get(jobId);
     const snapshot = JSON.parse(row.snapshot);
     const receipt = JSON.parse(row.bundle);
@@ -138,26 +144,31 @@ async function correctSavedDeck(viewport) {
     const mapped = page.locator('.coverage-topic').first().locator('.mapped-skill');
     await source.selectOption('current');
     assert.ok((await mapped.innerText()).includes(nextSkill.title));
-    await source.selectOption('saved');
-    assert.ok((await mapped.innerText()).includes(skill.title));
+    if (correctionMode === 'saved') {
+      await source.selectOption('saved');
+      assert.ok((await mapped.innerText()).includes(skill.title));
+    }
     const taught = page.locator('.coverage-topic').first().locator('select');
     const covered = page.getByRole('checkbox', { name: `נלמד בשיעור: ${skill.title}` });
     await taught.selectOption('false');
-    assert.equal(await covered.isChecked(), false);
     await source.selectOption('manual');
-    await source.selectOption('saved');
-    assert.equal(await taught.inputValue(), 'false', 'returning to the saved deck preserves the correction');
+    await source.selectOption(correctionMode);
+    assert.equal(await taught.inputValue(), 'false', 'returning to the selected deck preserves the correction');
+    if (correctionMode === 'current') await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
     assert.equal(await covered.isChecked(), false);
     const [response] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
       page.getByRole('button', { name: 'תיקון הדיווח' }).click(),
     ]);
     assert.ok(response.ok(), await response.text());
-    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
+    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, [independent.id]);
     assert.equal(response.request().postDataJSON().coverage.topics[0].covered, false);
     const filed = await response.json();
-    const original = filed.tree.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === skill.id);
-    assert.equal(original.coveredAt, null);
+    const skills = filed.tree.flatMap(t => t.branches.flatMap(b => b.skills));
+    assert.equal(skills.find(s => s.id === skill.id).coveredAt, null);
+    assert.equal(skills.find(s => s.id === nextSkill.id).coveredAt, null);
+    assert.ok(skills.find(s => s.id === independent.id).coveredAt);
+    assert.equal(response.request().postDataJSON().coverage.selection, correctionMode);
   } finally {
     await context.close();
     await lesson.cleanup();
@@ -255,7 +266,8 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
 
 try {
   for (const [name, viewport] of VIEWPORTS) {
-    await correctSavedDeck(viewport);
+    await correctSavedDeck(viewport, 'saved');
+    await correctSavedDeck(viewport, 'current');
     await manualCoverage(viewport);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);

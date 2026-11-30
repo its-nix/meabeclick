@@ -1,3 +1,4 @@
+import { BOOKING_ASSIGNED_TEACHER } from './booking-scope.ts';
 /**
  * Payments, replacing the hand-maintained Markdown table that the old
  * pricing module (since deleted) parsed.
@@ -52,11 +53,17 @@ export function addManualPayment(
   charge: Omit<Parameters<typeof addPayment>[0], 'status'>,
   status: 'owed' | 'paid',
   details: Pick<ConfirmInput, 'method' | 'note'>,
-): { id: number; reused: boolean } | { error: 'booking_not_found' | 'booking_charge_exists' } {
+  teacherId: number | null = null,
+): { id: number; reused: boolean } | { error: 'booking_not_found' | 'booking_charge_exists' | 'outside_scope' } {
   return inTransaction(() => {
     const db = handle();
     const now = Date.now();
     const bookingId = charge.bookingId ?? null;
+    if (teacherId !== null && !db.prepare(`
+      SELECT 1 FROM (SELECT ? AS booking_id, ? AS student_id) p WHERE ${PAYMENT_TEACHER_SCOPE}
+    `).get({ teacherId }, bookingId, charge.studentId)) {
+      return { error: 'outside_scope' };
+    }
     const duplicate = db.prepare(`
       SELECT id FROM payments
       WHERE student_id = ? AND booking_id IS ? AND date = ? AND kind = ? AND amount_agorot = ?
@@ -147,7 +154,7 @@ export function paymentById(id: number): LedgerPaymentRow | null {
   return (handle().prepare(`SELECT * FROM payments WHERE id = ?`).get(id) as LedgerPaymentRow | undefined) ?? null;
 }
 
-export function paymentsExist(ids: number[]): boolean {
+export function paymentsExist(ids: number[], teacherId: number | null = null): boolean {
   if (!ids.length) return false;
   // Compared against the DISTINCT count, not ids.length: a duplicate id
   // (e.g. a caller that didn't de-dupe) must not fail this check when every
@@ -155,8 +162,8 @@ export function paymentsExist(ids: number[]): boolean {
   const distinct = new Set(ids);
   const placeholders = ids.map(() => '?').join(',');
   const row = handle().prepare(
-    `SELECT COUNT(*) AS n FROM payments WHERE id IN (${placeholders})`
-  ).get(...ids) as { n: number };
+    `SELECT COUNT(*) AS n FROM payments p WHERE id IN (${placeholders}) AND ${PAYMENT_TEACHER_SCOPE}`
+  ).get({ teacherId }, ...ids) as { n: number };
   return row.n === distinct.size;
 }
 
@@ -169,13 +176,23 @@ export function paymentsForAccount(accountId: number): PaymentRow[] {
   ).all(accountId) as PaymentRow[];
 }
 
+const PAYMENT_TEACHER_SCOPE = `(:teacherId IS NULL OR (
+  EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id=:teacherId)
+  AND (EXISTS (
+    SELECT 1 FROM bookings_v2 b WHERE b.id=p.booking_id AND b.student_id=p.student_id
+      AND ${BOOKING_ASSIGNED_TEACHER}=:teacherId
+  ) OR (p.booking_id IS NULL AND NOT EXISTS (
+    SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id IS NOT :teacherId
+  )))
+))`;
+
 /** One child's charges, newest first. Scoped to the student rather than the
  *  account so a parent viewing one child does not see a sibling's lessons
  *  itemised under their name. */
-export function chargesForStudent(studentId: number): PaymentRow[] {
+export function chargesForStudent(studentId: number, teacherId: number | null = null): PaymentRow[] {
   return handle().prepare(
-    `SELECT ${PORTAL_COLUMNS} FROM payments WHERE student_id = ? ORDER BY date DESC, id DESC`
-  ).all(studentId) as PaymentRow[];
+    `SELECT ${PORTAL_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE} ORDER BY date DESC, id DESC`
+  ).all({ teacherId }, studentId) as PaymentRow[];
 }
 
 export type AccountBalance = {
@@ -236,10 +253,10 @@ export function balanceForAccount(accountId: number, asOf: string): AccountBalan
  * the per-child cards and the family total cannot be computed two different
  * ways and disagree.
  */
-export function balanceForStudent(studentId: number, asOf: string): AccountBalance {
+export function balanceForStudent(studentId: number, asOf: string, teacherId: number | null = null): AccountBalance {
   const row = handle().prepare(
-    `SELECT ${BALANCE_COLUMNS} FROM payments WHERE student_id = ?`
-  ).get(asOf, asOf, studentId) as BalanceRow;
+    `SELECT ${BALANCE_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE}`
+  ).get({ teacherId }, asOf, asOf, studentId) as BalanceRow;
   return toBalance(row);
 }
 

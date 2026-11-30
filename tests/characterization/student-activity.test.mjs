@@ -88,20 +88,16 @@ test('the card lists the student\'s actual lessons', async () => {
     const a = await book(baseUrl);
     const cookie = await login(baseUrl);
 
-    /* Generation is off in the harness, so write the row the way generation
-       does — into the LEGACY `lessons` table, carrying the booked time.
-       That is the point of the test: this list used to be read from
-       lessons_v2, which nothing writes, so it was empty for every student
-       while finished lessons sat in the other table. An empty list is
-       indistinguishable from "no lessons yet", which is why it went
-       unnoticed. */
+    // Seed a generated lesson and its recorded assignment to the booked learner.
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
-    const booking = db.prepare('SELECT start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    const booking = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
     db.prepare(`INSERT INTO lessons (slug, student, subject, level, topic, title, at, lesson_at, status)
                 VALUES (?,?,?,?,?,?,?,?,?)`)
       .run('demo-lesson', 'יובל כהן', 'מתמטיקה', 'כיתה ט', 'שברים', 'חזרה על שברים',
            new Date().toISOString(), booking.start, 'ready');
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('demo-lesson', booking.student_id, booking.id);
     db.close();
 
     const view = await (await activity(baseUrl, a.portal.code, cookie)).json();
@@ -126,11 +122,13 @@ test('a lesson is attributed by booking, never by the student\'s name', async ()
 
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
-    const bookingB = db.prepare('SELECT start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    const bookingB = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
     db.prepare(`INSERT INTO lessons (slug, student, subject, level, topic, title, at, lesson_at, status)
                 VALUES (?,?,?,?,?,?,?,?,?)`)
       .run('belongs-to-b', 'יובל כהן', 'מתמטיקה', 'כיתה ט', 'שברים', 'של ב בלבד',
            new Date().toISOString(), bookingB.start, 'ready');
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('belongs-to-b', bookingB.student_id, bookingB.id);
     db.close();
 
     const viewA = await (await activity(baseUrl, a.portal.code, cookie)).json();

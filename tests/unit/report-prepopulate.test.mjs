@@ -35,8 +35,10 @@ test('quick assessment uses the existing statuses and never records independent 
 
 test('the form never preselects an assessment; only coverage is prepopulated',()=>{
  const page=readFileSync('src/routes/app/report/[booking]/+page.svelte','utf8');
- assert.match(page,/QUICK_ASSESSMENT/);
- assert.match(page,/onclick=\{[^}]*quick\(/,'a quick assessment is a click');
+ assert.match(page,/bind:value=\{statusChoice\[s.id\]\}/);
+ const quick=readFileSync('src/routes/app/report/[booking]/QuickAssessment.svelte','utf8');
+ assert.match(quick,/QUICK_ASSESSMENT/);
+ assert.match(quick,/onclick=\{[^}]*quick\(/,'a quick assessment is a click');
  assert.doesNotMatch(page,/statusChoice\s*=\s*\{[^}]+\}/,'statusChoice starts empty');
  const server=readFileSync('src/routes/app/report/[booking]/+page.server.ts','utf8');
  assert.match(server,/objectiveSkillMap/);

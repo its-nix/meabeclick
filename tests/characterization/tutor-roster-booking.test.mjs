@@ -175,3 +175,26 @@ test('a tutor cannot mint either family credential for a shared learner', async 
     assert.equal((await f.request(f.owner,'POST','/api/students/scope-none/link',{scope})).status,200);
   }
 });
+
+test('a booking cannot switch to a namesake when the requested email moves during calendar I/O', async t => {
+  const f = await fixture(t), a = f.students['scope-a'], b = f.students['scope-none'];
+  f.db.prepare('UPDATE students_v2 SET name=? WHERE id=?').run(a.name,b.id);
+  f.db.prepare('UPDATE enrollments SET teacher_id=2 WHERE student_id=?').run(b.id);
+  const {createServer} = await import('node:http');
+  const feed = createServer((req,res) => {
+    f.db.prepare('UPDATE accounts SET email=NULL WHERE id=?').run(a.account_id);
+    f.db.prepare("UPDATE accounts SET email='shared@example.test' WHERE id=?").run(b.account_id);
+    f.db.prepare('UPDATE enrollments SET teacher_id=3 WHERE student_id=?').run(a.id);
+    res.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n');
+  });
+  await new Promise(resolve => feed.listen(0,'127.0.0.1',resolve));
+  t.after(() => { feed.closeAllConnections(); return new Promise(resolve => feed.close(resolve)); });
+  f.db.prepare('UPDATE teachers SET busy_ics=? WHERE id=2').run('http://127.0.0.1:'+feed.address().port+'/swap.ics');
+  const counts = () => ['bookings_v2','payments'].map(table => f.db.prepare('SELECT count(*) AS n FROM '+table).get().n);
+  const before = counts();
+  const res = await f.request(f.tutor,'POST','/api/book',{name:a.name,email:'shared@example.test',level:'כיתה ח',phone:'0501234567',
+    start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45,weeks:3});
+  assert.equal(res.status,404);
+  assert.equal(f.db.prepare("SELECT id FROM accounts WHERE email='shared@example.test'").get().id,b.account_id);
+  assert.deepEqual(counts(),before);
+});

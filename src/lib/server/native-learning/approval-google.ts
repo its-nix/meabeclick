@@ -1,3 +1,4 @@
+import { reportApprovalSheet } from './delivery.ts';
 import {createHash} from 'node:crypto';
 import {updateMaterialStatuses} from './material-status-sheet.ts';
 import {workspaceTables,workspaceHeader,type WorkspaceCell} from '../../learning/workspace.ts';
@@ -33,7 +34,6 @@ export function googleGamesDrive(api:GoogleApi):GamesDrive {
  }};
 }
 
-const columnName=(n:number)=>{let s='';for(let i=n+1;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;};
 const roles=['Students','Lessons','Materials','Assignments'] as const;
 
 /** The Native * tabs written by appendNativeDraftRecords, presented under the workspace tab names. */
@@ -82,16 +82,7 @@ export function googleApprovalSheet(api:GoogleApi,indexId:string):ApprovalSheet 
     const key=label.match(/\[([a-z][a-z0-9_]+)\]$/)?.[1]??label;
     if(key!==cell.key)fail('column_not_writable');
    }
-   if(cells.some(c=>c.key==='site_status')){
-    const statuses=cells.map(c=>{
-     if(c.table!=='Materials'||c.key!=='site_status'||!c.materialId)throw Error('column_not_writable');
-     return {...c,materialId:c.materialId};
-    });
-    await updateMaterialStatuses(api,base,snapshot.grids.Materials,statuses);
-    return;
-   }
-   const data=cells.map(c=>({range:`'Native ${c.table}'!${columnName(c.column)}${c.row+1}`,values:[[c.value]]}));
-   await api.json(`${base}/values:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})});
+   await updateMaterialStatuses(api,base,snapshot.grids.Materials,cells);
   },
  };
 }
@@ -141,13 +132,13 @@ export async function syncNativeProgress(sheet:ProgressSheet){
 export type ApprovalContext={api:GoogleApi;indexId:string;homeworkApi?:HomeworkShareApi};
 let running:Promise<unknown>|null=null;
 /** One pass of the approval sync over the live central Drive; single-flight. Returns null when no native workspace is connected,
- * or when a pass is already running — unless `wait` is set: then it waits for that pass and runs a fresh one, so cells written
- * just now (lesson delivery) are read by a pass that started after the write. */
+ * or when a pass is already running — unless `wait` is set: then it waits for that pass and runs a fresh one, so a new report authorization
+ * is reconciled by a pass that starts after it commits. */
 export async function runNativeGameApprovals(deps?:{api?:()=>Promise<ApprovalContext|null>;wait?:boolean}) {
  while(running){if(!deps?.wait)return null;await running.catch(()=>{});}
  const job=(async()=>{
   const ctx=await(deps?.api??nativeApprovalContext)();if(!ctx)return null;
-  const sheet=googleApprovalSheet(ctx.api,ctx.indexId),games=await syncNativeGameApprovals({sheet,drive:googleGamesDrive(ctx.api)});
+  const sheet=reportApprovalSheet(googleApprovalSheet(ctx.api,ctx.indexId),ctx.indexId),games=await syncNativeGameApprovals({sheet,drive:googleGamesDrive(ctx.api)});
   const homework=ctx.homeworkApi?await syncHomeworkShares({sheet,api:ctx.homeworkApi}):null;
   const progress=await syncNativeProgress(googleProgressSheet(ctx.api,ctx.indexId)).catch(e=>({appended:0,error:String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error'}));
   return {...games,homework,progress};

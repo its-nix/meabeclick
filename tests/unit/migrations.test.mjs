@@ -483,3 +483,27 @@ test('054 rolls back on duplicate live charges without rewriting the ledger', as
   assert.equal(versions(db).includes(54), false);
   assert.deepEqual(db.prepare(`SELECT * FROM payments ORDER BY id`).all(), before);
 });
+
+test('059 assigns ownership to the lowest active teacher', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version < 59));
+    db.exec('UPDATE teachers SET active = 0 WHERE id = 1');
+    migrate(db);
+    assert.deepEqual(db.prepare("SELECT id FROM teachers WHERE role = 'owner'").all().map(row => row.id), [2]);
+  } finally { db.close(); }
+});
+
+test('059 bootstraps a password-only owner when every teacher is inactive', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version < 59));
+    db.exec('UPDATE teachers SET active=0');
+    const inactive = db.prepare('SELECT id FROM teachers ORDER BY id').all();
+    migrate(db);
+    migrate(db);
+    assert.deepEqual(db.prepare('SELECT id FROM teachers WHERE active=0 ORDER BY id').all(), inactive);
+    assert.deepEqual(db.prepare('SELECT role, email FROM teachers WHERE active=1').all().map(r => ({ ...r })),
+      [{ role: 'owner', email: null }]);
+  } finally { db.close(); }
+});

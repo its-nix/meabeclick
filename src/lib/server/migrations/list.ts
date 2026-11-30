@@ -57,7 +57,11 @@ import { sql as sql055 } from './055_booking_intake.ts';
 import { sql as sql056 } from './056_booking_schedule.ts';
 import { sql as sql057 } from './057_lesson_delivery.ts';
 import { sql as sql058 } from './058_native_homework_row.ts';
+import { sql as sql059 } from './059_teacher_identity.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
+import { sql as sql063 } from './063_homework_history.ts';
+import { sql as sql064 } from './064_homework_portal_authority.ts';
+import { sql as sql065 } from './065_report_material_authorizations.ts';
 
 export interface Migration {
   version: number;
@@ -134,5 +138,9 @@ export const MIGRATIONS: Migration[] = [
   { version: 56, name: '056_booking_schedule', sql: sql056 },
   { version: 57, name: '057_lesson_delivery', sql: sql057 },
   { version: 58, name: '058_native_homework_row', sql: sql058 },
+  { version: 59, name: '059_teacher_identity', sql: sql059 },
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
+  { version: 63, name: '063_homework_history', sql: sql063 },
+  { version: 64, name: '064_homework_portal_authority', sql: sql064 },
+  { version: 65, name: '065_report_material_authorizations', sql: sql065 },
 ];

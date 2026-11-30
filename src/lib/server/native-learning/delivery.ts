@@ -4,11 +4,9 @@
  *
  * The report transaction records a delivery intent here
  * (which of the lesson's EXISTING student-audience materials to release), then
- * deliverLesson writes exactly the approval cells the Sheet rules require —
- * Materials review_status/publication_status/release_id and Assignments status
- * — at one Sheet revision, and runs the same approval pass the timer runs
- * (runNativeGameApprovals), so games are copied and the homework Doc is shared
- * by the code that always did it. Nothing here grants access by itself.
+ * deliverLesson binds each material and assignment to its receipt and workspace in SQLite.
+ * Each reconciliation projects that decision onto an in-memory snapshot. Human Sheet
+ * approvals remain authoritative and the site never writes their cells.
  *
  * Owner gate: PRODUCT.md keeps automatic student release blocked until the
  * owner enables it. With NATIVE_STUDENT_DELIVERY_ENABLED off the intent is
@@ -16,16 +14,18 @@
  *
  * Delivery never touches the saved report: it runs after the report's own
  * transaction, and a failure is recorded here for a retry. Re-running is
- * idempotent — cells already holding their value are not written, the
- * approval pass skips an unchanged release, and homework grants are keyed.
+ * idempotent: authorizations are unique by workspace and material, and the
+ * existing reconcilers deduplicate game copies and homework grants.
  */
 import {createHash} from 'node:crypto';
-import {handle} from '../db.ts';
+import {handle,inTransaction} from '../db.ts';
 import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
 import {getNativeLessonJob} from './jobs.ts';
 import {nativeReviewNames} from './names.ts';
+import {exportGamesFile,gamesFileText} from './games-file.ts';
+import type {VisualLesson} from '../../learning/deck/model.ts';
 import {approvedRelease} from './games.ts';
-import {driveFileId,assertWritableCells,type ApprovalSheet,type SheetCell} from './approval-sync.ts';
+import {driveFileId,type ApprovalSheet} from './approval-sync.ts';
 import {ReportConflict} from '../reports/coverage.ts';
 import {nativeReportBundle} from '../reports/native-source.ts';
 import {bookingForReport,type BookingRow} from '../reports/store.ts';
@@ -52,7 +52,7 @@ export interface LessonDelivery {
  status:DeliveryStatus;lastError:string|null;attempts:number;createdAt:string;updatedAt:string;appliedAt:string|null;
 }
 /** What a delivery pass needs from Google; tests pass a double. */
-export interface DeliveryContext {sheet:ApprovalSheet;sync:()=>Promise<unknown>}
+export interface DeliveryContext {workspace:string;sheet:ApprovalSheet;sync:()=>Promise<unknown>}
 export interface DeliveryDeps {enabled?:()=>boolean;context?:()=>Promise<DeliveryContext|null>;force?:boolean}
 
 export class DeliverySelectionError extends Error {override name='DeliverySelectionError';constructor(){super('delivery_selection');}}
@@ -63,7 +63,7 @@ export const studentDeliveryEnabled=()=>process.env.NATIVE_STUDENT_DELIVERY_ENAB
 const HEX64=/^[a-f0-9]{64}$/;
 const now=()=>new Date().toISOString();
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,200)||'error';
-const fail=(code:string):never=>{throw new Error(code);};
+function fail(code:string):never{throw new Error(code);}
 
 /**
  * The lesson's student-audience materials, by the stable ids the worker registered (register.ts): the question-only
@@ -167,52 +167,97 @@ function table(grids:Record<string,WorkspaceCell[][]>,name:'Materials'|'Assignme
  };
 }
 
-/**
- * The cells that release the chosen materials, checked against the same rules the approval pass and homework
- * sharing apply (so a write never "succeeds" without delivering): audience student, the registered kind/provider,
- * not a demo, this student and lesson, a content fingerprint (the homework's must equal the receipt's source hash),
- * and nothing the tutor retired or cancelled. A release id the tutor already set is kept.
- */
-export function deliveryCells(grids:Record<string,WorkspaceCell[][]>,input:{booking:BookingRow;delivery:LessonDelivery}):SheetCell[] {
- const bundle=nativeReportBundle(input.booking);
- if(!bundle || receiptRelease(input.booking.id,bundle.jobId,bundle.binding)!==input.delivery.releaseId)fail('lesson_unavailable');
+type Grids=Record<string,WorkspaceCell[][]>;
+
+/** Resolve both identities on THIS snapshot. The signature deliberately excludes row/column positions. */
+function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:DeliverableMaterial) {
+ const bundle=nativeReportBundle(booking);
+ if(!bundle || receiptRelease(booking.id,bundle.jobId,bundle.binding)!==releaseId)throw Error('lesson_unavailable');
  const M=table(grids,'Materials','material_id'),A=table(grids,'Assignments','assignment_id');
- const student=`student-${input.booking.student_id}`,lesson=`booking-${input.booking.id}`,prefix=`native-${bundle!.jobId}`;
- const cells:SheetCell[]=[];
- const set=(t:'Materials'|'Assignments',T:typeof M,row:number,key:string,value:string)=>{
-  if(T.get(row,key)!==value)cells.push({table:t,row,column:T.col(key),key,value});
- };
- for(const m of input.delivery.materials){
-  const expected=m.kind==='homework'
-   ?{id:`${prefix}-homework`,kind:'homework',provider:'google_docs',assignment:`${prefix}-homework-assignment`}
-   :{id:`${prefix}-games-file`,kind:'game',provider:'google_drive',assignment:`${prefix}-games-assignment`};
-  if(m.materialId!==expected.id)fail(`material_unknown: ${m.materialId}`);
-  const row=M.row(m.materialId);
-  if(row===null)fail(`material_missing: ${m.materialId}`);
-  const r=row!;
-  if(M.get(r,'audience')!=='student')fail(`material_not_student: ${m.materialId}`);
-  if(M.get(r,'kind')!==expected.kind||M.get(r,'provider')!==expected.provider||M.get(r,'is_demo').toLowerCase()!=='false'||
-     M.get(r,'student_id')!==student)fail(`material_mismatch: ${m.materialId}`);
-  const url=M.get(r,'url');
-  // The same exact-id reading homework-share applies, so a look-alike id cannot be approved and then silently skipped.
-  const docId=url.match(/^https:\/\/docs\.google\.com\/document\/d\/([\w-]{10,200})(?:\/edit)?(?:[?#].*)?$/)?.[1];
-  if(m.kind==='homework'?docId!==bundle!.homeworkId:!driveFileId(url))fail(`material_mismatch: ${m.materialId}`);
-  const fingerprint=M.get(r,'content_sha256');
-  if(!HEX64.test(fingerprint)||(m.kind==='homework'&&fingerprint!==bundle!.sourceHash))fail(`material_fingerprint: ${m.materialId}`);
-  if(M.get(r,'review_status')==='retired'||M.get(r,'publication_status')==='retired')fail(`material_retired: ${m.materialId}`);
-  const a=A.row(expected.assignment);
-  if(a===null)fail(`assignment_missing: ${m.materialId}`);
-  if(A.get(a!,'material_id')!==m.materialId||A.get(a!,'student_id')!==student||A.get(a!,'lesson_id')!==lesson||
-     A.get(a!,'is_demo').toLowerCase()!=='false')fail(`assignment_mismatch: ${m.materialId}`);
-  const status=A.get(a!,'status');
-  if(status==='cancelled')fail(`assignment_cancelled: ${m.materialId}`);
-  set('Materials',M,r,'review_status','approved');
-  set('Materials',M,r,'publication_status','published');
-  if(!M.get(r,'release_id'))set('Materials',M,r,'release_id',input.delivery.releaseId);
-  if(!['assigned','submitted','reviewed'].includes(status))set('Assignments',A,a!,'status','assigned');
+ const student=`student-${booking.student_id}`,lesson=`booking-${booking.id}`,prefix=`native-${bundle.jobId}`;
+ const expected=m.kind==='homework'
+  ?{id:`${prefix}-homework`,kind:'homework',provider:'google_docs',assignment:`${prefix}-homework-assignment`}
+  :{id:`${prefix}-games-file`,kind:'game',provider:'google_drive',assignment:`${prefix}-games-assignment`};
+ if(m.materialId!==expected.id)fail(`material_unknown: ${m.materialId}`);
+ const r=M.row(m.materialId);
+ if(r===null)fail(`material_missing: ${m.materialId}`);
+ if(M.get(r,'audience')!=='student')fail(`material_not_student: ${m.materialId}`);
+ if(M.get(r,'kind')!==expected.kind||M.get(r,'provider')!==expected.provider||M.get(r,'is_demo').toLowerCase()!=='false'||
+    M.get(r,'student_id')!==student)fail(`material_mismatch: ${m.materialId}`);
+ const url=M.get(r,'url');
+ // The same exact-id reading homework-share applies, so a look-alike id cannot be approved and then silently skipped.
+ const docId=url.match(/^https:\/\/docs\.google\.com\/document\/d\/([\w-]{10,200})(?:\/edit)?(?:[?#].*)?$/)?.[1];
+ if(m.kind==='homework'?docId!==bundle.homeworkId:!driveFileId(url))fail(`material_mismatch: ${m.materialId}`);
+ const fingerprint=M.get(r,'content_sha256');
+ if(!HEX64.test(fingerprint)||(m.kind==='homework'&&fingerprint!==bundle.sourceHash))fail(`material_fingerprint: ${m.materialId}`);
+ if(M.get(r,'review_status')==='retired'||M.get(r,'publication_status')==='retired')fail(`material_retired: ${m.materialId}`);
+ const a=A.row(expected.assignment);
+ if(a===null)fail(`assignment_missing: ${m.materialId}`);
+ if(A.get(a,'material_id')!==m.materialId||A.get(a,'student_id')!==student||A.get(a,'lesson_id')!==lesson||
+    A.get(a,'is_demo').toLowerCase()!=='false')fail(`assignment_mismatch: ${m.materialId}`);
+ const status=A.get(a,'status');
+ if(status==='cancelled')fail(`assignment_cancelled: ${m.materialId}`);
+ if(!['draft','assigned','submitted','reviewed'].includes(status) ||
+    !['draft','review','approved'].includes(M.get(r,'review_status')) ||
+    !['draft','published'].includes(M.get(r,'publication_status')))fail(`invalid_decision: ${m.materialId}`);
+ if(grids.Assignments.slice(1).some((row,i)=>i+1!==a && String(row[A.col('material_id')]??'').trim()===m.materialId))
+  fail(`assignment_mismatch: ${m.materialId}`);
+ if(m.kind==='games'){
+  const {authored}=getNativeLessonJob(booking.id)!.snapshot as {authored?:{bundle:VisualLesson}};
+  if(!authored || createHash('sha256').update(gamesFileText(exportGamesFile(authored.bundle,lesson))).digest('hex')!==fingerprint)
+   fail(`material_fingerprint: ${m.materialId}`);
  }
- assertWritableCells(cells);
- return cells;
+ const sheetRelease=M.get(r,'release_id');
+ const signature=createHash('sha256').update(JSON.stringify([bundle.binding,student,lesson,m.materialId,expected.assignment,
+  m.kind==='homework'?docId:driveFileId(url),fingerprint,M.get(r,'review_status'),M.get(r,'publication_status'),sheetRelease,status])).digest('hex');
+ return {signature,apply(){
+  grids.Materials[r][M.col('review_status')]='approved';
+  grids.Materials[r][M.col('publication_status')]='published';
+  grids.Materials[r][M.col('release_id')]=sheetRelease||releaseId;
+  if(!['assigned','submitted','reviewed'].includes(status))grids.Assignments[a][A.col('status')]='assigned';
+ }};
+}
+
+function authorizeReport(workspace:string,grids:Grids,booking:BookingRow,delivery:LessonDelivery) {
+ inTransaction(()=>{
+  const current=lessonDelivery(booking.id);
+  if(!current || current.releaseId!==delivery.releaseId || JSON.stringify(current.materials)!==JSON.stringify(delivery.materials))throw Error('delivery_changed');
+  const insert=handle().prepare(`INSERT INTO report_material_authorizations(workspace,material_id,booking_id,receipt_release,signature)
+   VALUES(?,?,?,?,?) ON CONFLICT(workspace,material_id) DO UPDATE SET
+   receipt_release=excluded.receipt_release,signature=excluded.signature,revoked=0
+   WHERE booking_id=excluded.booking_id AND receipt_release<>excluded.receipt_release`);
+  for(const material of delivery.materials){
+   const target=reportTarget(grids,booking,delivery.releaseId,material);
+   insert.run(workspace,material.materialId,booking.id,delivery.releaseId,target.signature);
+  }
+ });
+}
+
+/** The timer and explicit retries use the same view. After a tutor changes an authorization
+ * field, only the manual Sheet decision applies. A return to draft cannot revive an observed withdrawal. */
+export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):ApprovalSheet {
+ return {update:(cells,revision)=>sheet.update(cells,revision),async read(){
+  const snapshot=await sheet.read();
+  const grants=handle().prepare('SELECT * FROM report_material_authorizations WHERE workspace=? AND revoked=0').all(workspace);
+  if(!grants.length)return snapshot;
+  const grids=structuredClone(snapshot.grids);
+  for(const grant of grants){
+   const booking=bookingForReport(Number(grant.booking_id)),id=String(grant.material_id);
+   if(!booking || booking.status!=='confirmed')continue;
+   try{
+    const material=deliverableMaterials(booking).find(m=>m.materialId===id);
+    if(!material)continue;
+    const target=reportTarget(grids,booking,String(grant.receipt_release),material);
+    if(target.signature===grant.signature){target.apply();continue;}
+   }catch(error){
+    // A missing/unreadable snapshot cannot grant access. An explicit withdrawal is durable.
+    if(!/^(material_retired|assignment_cancelled):/.test(String((error as Error).message)))continue;
+   }
+   handle().prepare('UPDATE report_material_authorizations SET revoked=1 WHERE workspace=? AND material_id=? AND signature=?')
+    .run(workspace,id,grant.signature);
+  }
+  return {...snapshot,grids};
+ }};
 }
 
 /** Whether the approval pass actually released each material, from the site's own records. */
@@ -225,7 +270,8 @@ function undelivered(delivery:LessonDelivery,result:unknown,grids:Record<string,
    const release=approvedRelease(m.materialId),row=materials.row(m.materialId);
    if(row!==null && release && !r?.error && !r?.rejections?.some(x=>x.materialId===m.materialId) &&
       release.releaseId===(materials.get(row,'release_id')||delivery.releaseId) &&
-      release.contentSha256===materials.get(row,'content_sha256'))continue;
+      release.contentSha256===materials.get(row,'content_sha256') && release.bookingId===booking.id &&
+      release.studentId===booking.student_id && release.fileId===driveFileId(materials.get(row,'url')))continue;
    out.push(`${m.materialId}: ${r?.rejections?.find(x=>x.materialId===m.materialId)?.code??r?.error??'games_not_approved'}`);
   }else{
    const ready=handle().prepare('SELECT ready FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?').get(m.materialId,booking.student_id,nativeReportBundle(booking)?.homeworkId??'');
@@ -240,7 +286,7 @@ async function liveContext():Promise<DeliveryContext|null> {
  const {nativeApprovalContext,googleApprovalSheet,runNativeGameApprovals}=await import('./approval-google.ts');
  const ctx=await nativeApprovalContext();
  if(!ctx)return null;
- return {sheet:googleApprovalSheet(ctx.api,ctx.indexId),sync:()=>runNativeGameApprovals({api:async()=>ctx,wait:true})};
+ return {workspace:ctx.indexId,sheet:googleApprovalSheet(ctx.api,ctx.indexId),sync:()=>runNativeGameApprovals({api:async()=>ctx,wait:true})};
 }
 
 const inFlight=new Map<number,Promise<LessonDelivery|null>>();
@@ -266,9 +312,12 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={}):Promise<Les
    if(!booking||booking.status!=='confirmed')fail('lesson_unavailable');
    const ctx=await(deps.context??liveContext)();
    if(!ctx)fail('workspace_unavailable');
-   const {revision,grids}=await ctx!.sheet.read();
-   const cells=deliveryCells(grids,{booking:booking!,delivery});
-   if(cells.length)await ctx!.sheet.update(cells,revision);
+   const {grids}=await ctx!.sheet.read();
+   if(!(deps.enabled??studentDeliveryEnabled)()){
+    setStatus(bookingId,'disabled',null);
+    return lessonDelivery(bookingId);
+   }
+   authorizeReport(ctx!.workspace,grids,booking!,delivery);
    const result=await ctx!.sync();
    const missing=undelivered(delivery,result,grids,booking!);
    setStatus(bookingId,missing.length?'failed':'applied',missing.length?missing.join('; ').slice(0,500):null);
@@ -281,8 +330,15 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={}):Promise<Les
  return run.finally(()=>inFlight.delete(bookingId));
 }
 
-/** Titles of native homework Docs that reached the student, for the family's "lesson reported" email. */
-export function deliveredHomeworkTitles(bookingId:number):string[] {
- const d=lessonDelivery(bookingId);
- return d?.status==='applied'?d.materials.filter(m=>m.kind==='homework').map(m=>m.title):[];
+/** Optional wording for the exact homework row bound to this reported receipt. Visibility is decided by the caller. */
+export function reportHomeworkTitle(bookingId:number):{id:number;title:string}|null {
+ const booking=bookingForReport(bookingId),delivery=lessonDelivery(bookingId);
+ if(!booking || !delivery)return null;
+ const bundle=nativeReportBundle(booking);
+ if(!bundle || receiptRelease(bookingId,bundle.jobId,bundle.binding)!==delivery.releaseId)return null;
+ const material=delivery.materials.find(m=>m.kind==='homework' && m.materialId===`native-${bundle.jobId}-homework`);
+ if(!material)return null;
+ const row=handle().prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
+  .get(material.materialId,booking.student_id,bundle.homeworkId);
+ return row?.homework_id ? {id:Number(row.homework_id),title:material.title} : null;
 }

@@ -116,10 +116,8 @@ test('sync copies on approval, reports rejection, and withdraws on revoke or can
  await S.syncNativeGameApprovals({sheet:sheetDouble(snapshotFor(b),true),drive:d});assert.equal(G.approvedGamesForStudent(student.id,b).length,2);
  r=await S.syncNativeGameApprovals({sheet:sheetDouble(snapshotFor(b,{assignment:'cancelled'})),drive:d});assert.equal(r.withdrawn.length,1);assert.deepEqual(G.approvedGamesForStudent(student.id,b),[]);
 });
-test('only the site column and the delivery approval columns are writable',()=>{
- const ok=[{table:'Materials',row:1,column:5,key:'review_status',value:'approved'},{table:'Materials',row:1,column:6,key:'publication_status',value:'published'},
-  {table:'Materials',row:1,column:11,key:'release_id',value:'rel'},{table:'Materials',row:1,column:14,key:'site_status',value:'approved'},
-  {table:'Assignments',row:2,column:5,key:'status',value:'assigned'}];
+test('only material-keyed site status is writable',()=>{
+ const ok=[{table:'Materials',materialId:'native-1',row:1,column:14,key:'site_status',value:'approved'}];
  S.assertWritableCells(ok);
  for(const bad of [{table:'Materials',row:1,column:4,key:'url',value:'https://evil.example'},{table:'Materials',row:1,column:7,key:'audience',value:'student'},
   {table:'Materials',row:1,column:12,key:'content_sha256',value:'0'.repeat(64)},{table:'Assignments',row:1,column:3,key:'material_id',value:'x'},

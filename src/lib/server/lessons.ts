@@ -6,7 +6,7 @@
  * empty. They describe the same event, and keeping them apart is what
  * produced two sources of truth (the lessons table and portal/<code>.json).
  */
-import { handle } from './db.ts';
+import { handle, inTransaction } from './db.ts';
 
 export type LessonRow = {
   id: number; student_id: number; enrollment_id: number | null;
@@ -151,7 +151,23 @@ export function gradeHomework(
 }
 
 export function deleteHomework(id: number): void {
-  handle().prepare(`DELETE FROM homework WHERE id = ?`).run(id);
+  inTransaction(() => {
+    const db = handle();
+    db.prepare(`INSERT OR IGNORE INTO deleted_written_homework(student_id, task)
+      SELECT student_id, task FROM homework WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM native_homework_documents WHERE homework_id = homework.id)
+      AND NOT EXISTS (SELECT 1 FROM native_homework_delivery WHERE homework_id = homework.id)`).run(id);
+    db.prepare('DELETE FROM homework WHERE id = ?').run(id);
+  });
+}
+
+export function usesLegacyHomeworkFile(studentId: number): boolean {
+  return !handle().prepare('SELECT 1 FROM homework_portal_authority WHERE student_id=?').get(studentId);
+}
+
+export function deletedWrittenTasks(studentId: number): string[] {
+  return handle().prepare('SELECT task FROM deleted_written_homework WHERE student_id=?').all(studentId)
+    .map(row => String(row.task).trim());
 }
 
 /**

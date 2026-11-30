@@ -152,8 +152,8 @@
             },
             {
               "key": "geo.measure12.time",
-              "title": "מדידות זמן: קריאת שעון בשעות שלמות ובחצאי שעות, חישוב משך זמן ולוח שנה",
-              "gloss": "measuring time: reading the clock in whole and half hours, durations and the calendar",
+              "title": "קריאת שעון וחישוב משך זמן בשעות שלמות, בחצאי שעות וברבעי שעות",
+              "gloss": "reading clocks and calculating durations in whole, half and quarter hours",
               "requires": [
                 "num.addsub12.to20"
               ]

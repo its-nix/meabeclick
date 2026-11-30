@@ -9,7 +9,7 @@
     "35371",
     "35372"
   ],
-  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; verified 2026-11-29 against Ministry of Education pop.education.gov.il/tchumey_daat/matmatika/chativa-elyona/teaching-mathematics/new-curriculum/ and meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf (questionnaires 35173 internal / 35172 external g10 25%, 35371 g11 35%, 35372 g12 40%; no calculus)",
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; verified 2026-11-29 against Ministry of Education pop.education.gov.il/tchumey_daat/matmatika/chativa-elyona/teaching-mathematics/new-curriculum/ and meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf (questionnaires 35173 internal / 35172 external g10 25%, 35371 g11 35%, 35372 g12 40%; no calculus); https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/geometry-merhav-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
   "reviewed": null,
   "grades": [
     "כיתה י",
@@ -113,8 +113,8 @@
             },
             {
               "key": "models.quad.word",
-              "title": "יישום מודל ריבועי בבעיות חברה, מדע וכלכלה (מציאת קיצון ללא נגזרת)",
-              "gloss": "applying quadratic models to science and financial problems (vertex extrema without calculus)",
+              "title": "יישום מודל ריבועי בבעיות חברה, מדע וכלכלה (מציאת ערך קיצון בעזרת קודקוד הפרבולה)",
+              "gloss": "applying quadratic models to science and financial problems (finding extrema using the vertex)",
               "requires": [
                 "models.quad.parabola"
               ]
@@ -177,10 +177,18 @@
             },
             {
               "key": "stats.normal.zscore",
-              "title": "ציון תקן (z): השוואה בין אוכלוסיות ומציאת ערך, ממוצע או סטיית תקן",
-              "gloss": "z-scores: comparing populations and solving for a value, mean or standard deviation",
+              "title": "חישוב ציון תקן ופירושו כמספר סטיות התקן מעל הממוצע או מתחתיו",
+              "gloss": "calculate a z-score and interpret it as the number of standard deviations above or below the mean",
               "requires": [
                 "stats.normal.curve"
+              ]
+            },
+            {
+              "key": "stats.normal.compare",
+              "title": "השוואה בין אוכלוסיות בעזרת ציוני תקן ומציאת ערך, ממוצע או סטיית תקן",
+              "gloss": "compare populations using z-scores and solve for a value, mean or standard deviation",
+              "requires": [
+                "stats.normal.zscore"
               ]
             }
           ]
@@ -278,7 +286,7 @@
             },
             {
               "key": "geo.plane.tiling",
-              "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני",
+              "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני (כיתה י׳, מחוץ לחומר לשאלון 35371 בתשפ״ז)",
               "gloss": "tiling: covering a surface with shapes or tiles, area and tile counts in context",
               "requires": [
                 "geo.plane.area"

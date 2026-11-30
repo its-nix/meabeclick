@@ -106,7 +106,7 @@ test('math-3u contains no calculus skills, has requires edges and no cycles', ()
   }
   // Titles and glosses too: a skill keyed "models.*" but titled "נגזרת" would
   // still put calculus in front of a 3-unit student (the programme has none).
-  const calculus = /derivative|integral|differentiat|נגזרת|נגזרות|אינטגרל|גזירה|חשבון דיפרנציאלי/i;
+  const calculus = /calculus|derivative|integral|differentiat|נגזרת|נגזרות|אינטגרל|גזירה|חשבון דיפרנציאלי/i;
   for (const skill of skillsOf(three)) {
     for (const text of [skill.key, skill.title, skill.gloss ?? '']) {
       assert.ok(!calculus.test(text), `math-3u skill ${skill.key} denotes calculus: ${text}`);
@@ -135,10 +135,10 @@ test('math-3u carries the required 3-unit curriculum skills', () => {
   ]) assert.ok(keys.has(key), `math-3u is missing required skill ${key}`);
   const text = (key) => { const s = skillsOf(three).find(x => x.key === key); return `${s.title} ${s.gloss}`; };
   assert.match(text('geo.plane.routes'), /מהירות/);
-  assert.match(text('geo.plane.tiling'), /ריצוף/);
+  assert.match(text('geo.plane.tiling'), /ריצופים/);
   assert.match(text('stats.descriptive.graphs'), /גרפים/);
   assert.match(text('geo.solid3d.sphere'), /כדור/);
-  assert.match(text('geo.solid3d.curved'), /לא ישרה/);
+  assert.match(text('geo.solid3d.curved'), /מקצועותיה הצדדיים מאונך לבסיס/);
   // Basic ratio must not be gated behind percentage change.
   assert.ok(!skillsOf(three).find(s => s.key === 'models.data.ratio').requires.includes('models.data.percent'));
 });
@@ -153,6 +153,12 @@ test('elementary grade-appropriate placement and gating', () => {
   for (const key of ['geo.measure12.length', 'geo.measure12.perimeter', 'geo.measure12.volume', 'geo.measure12.time']) {
     assert.ok(k12.has(key), `math-1-2 is missing ${key}`);
   }
+  const title = (id, key) => skillsOf(templateById(id)).find(s => s.key === key).title;
+  assert.match(title('math-1-2', 'num.addsub12.to100'), /100.*במאונך/);
+  assert.match(title('math-1-2', 'geo.measure12.time'), /רבעי שעות/);
+  assert.match(title('math-3-4', 'num.ops34.divrules'), /התחלקות.*סוגריים/);
+  assert.match(title('math-3-4', 'frac.intro34.addsub'), /מעורבים.*מכנים שווים או קרובים/);
+  assert.match(title('math-3-4', 'frac.intro34.wholetimes'), /חיבור חוזר/);
   const bars = skillsOf(templateById('math-3-4')).find(s => s.key === 'data.charts34.bars');
   assert.deepEqual(bars.requires ?? [], []);
   const to20 = skillsOf(templateById('math-1-2')).find(s => s.key === 'num.addsub12.to20');

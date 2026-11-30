@@ -4,6 +4,7 @@ import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'native-worker-')),'db.sqlite');
+process.env.NATIVE_PREP_HORIZON_HOURS=String(24*365*30); // fixtures book years ahead
 const E=await import('../../src/lib/server/entities.ts');
 const {handle}=await import('../../src/lib/server/db.ts');
 const J=await import('../../src/lib/server/native-learning/jobs.ts');
@@ -224,6 +225,17 @@ test('sealed file registration revalidates privacy, location and ownership befor
  for(const [mutation,reason] of [[{permissions:[{type:'anyone'}]},'privacy'],[{permissions:undefined},'privacy'],[{owners:[{emailAddress:'other@example.test'}]},'ownership'],[{trashed:true},'conflict'],[{parents:['elsewhere']},'conflict'],[{appProperties:{meaCentralScope:'foreign'}},'conflict']]){change=mutation;await assert.rejects(run(),new RegExp(reason));}
  change={};api.privateFolder=async()=>{throw Error('conflict');};await assert.rejects(run(),/conflict/);
 });
+test('the worker prepares only lessons inside the preparation horizon and leaves later occurrences queued',async t=>{
+ process.env.NATIVE_PREP_HORIZON_HOURS='72';t.after(()=>{process.env.NATIVE_PREP_HORIZON_HOURS=String(24*365*30);});
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2027-01-01T08:00:00.000Z')});
+ const account=E.createAccount({name:'Synthetic',credential:'worker-horizon'}),student=E.createStudent({code:'worker-horizon',name:'Horizon',accountId:account.id,credential:'worker-horizon'});
+ const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'כיתה ט',teacherId:null});
+ const ids=['2027-01-02T10:00:00.000Z','2027-01-09T10:00:00.000Z'].map(start=>{const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start,end:new Date(Date.parse(start)+90*60000).toISOString(),durationMin:90});J.enqueueNativeLesson({bookingId,studentId:student.id});C.bindNativePreparation({bookingId,studentId:student.id,...PREPARATION});return bookingId;});
+ let calls=0;const worker=controller({generate:async()=>{calls++;return{bundle:{},version:'d'.repeat(64),sources:[]};}});worker.queue();await worker.settled();
+ assert.equal(J.getNativeLessonJob(ids[0]).state,'review');
+ assert.equal(J.getNativeLessonJob(ids[1]).state,'queued');assert.equal(J.getNativeLessonJob(ids[1]).attempts,0);assert.equal(calls,1);
+});
+
 
 test('worker schedules quota retries before the lesson and bounds unknown-reset retries',async t=>{
  const now=Date.UTC(2027,0,1);

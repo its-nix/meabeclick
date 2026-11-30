@@ -14,7 +14,7 @@
   };
   type FlatNode = Node & { depth: number; hasChildren: boolean };
 
-  let { student, topics = [], filter = 'all', returnTo = '/app/dashboard', onstatus, onattachfoundation }: { student: Student; topics?: CurriculumTopic[]; filter?: FilterKind; returnTo?: string; onstatus?: (nodeId: number, status: string) => void | Promise<void>; onattachfoundation?: (nodeId: number, refs: string[]) => void | Promise<void> } = $props();
+  let { student, topics = [], filter = 'all', returnTo = '/app/dashboard', saving = false, onstatus, onattachfoundation }: { student: Student; topics?: CurriculumTopic[]; filter?: FilterKind; returnTo?: string; saving?: boolean; onstatus?: (nodeId: number, status: string) => void | Promise<void>; onattachfoundation?: (nodeId: number, refs: string[]) => void | Promise<void> } = $props();
   let expanded = $state<string[]>([]);
   let collapsed = $state<string[]>([]);
   let filterContext = '';
@@ -193,11 +193,11 @@
           </button>
           {#if node.kind === 'goal' && onstatus}
             <div class="status-editor-wrap">
-              <button class="status-edit" aria-label={`עדכון סטטוס עבור ${node.title}`} aria-expanded={editingStatus === node.id} onclick={(e) => { e.stopPropagation(); editingStatus = editingStatus === node.id ? null : node.id; }}>עדכון</button>
+              <button disabled={saving} class="status-edit" aria-label={`עדכון סטטוס עבור ${node.title}`} aria-expanded={editingStatus === node.id} onclick={(e) => { e.stopPropagation(); editingStatus = editingStatus === node.id ? null : node.id; }}>עדכון</button>
               {#if editingStatus === node.id}
                 <div class="status-editor" role="group" aria-label={`סטטוס עבור ${node.title}`}>
                   {#each statusOptions as [value, label]}
-                    <button class:active={node.sourceStatus === value} onclick={(e) => updateStatus(node, value, e)}>{label}</button>
+                    <button disabled={saving} class:active={node.sourceStatus === value} onclick={(e) => updateStatus(node, value, e)}>{label}</button>
                   {/each}
                 </div>
               {/if}
@@ -205,11 +205,11 @@
           {/if}
           {#if node.kind === 'goal' && onattachfoundation && node.foundations?.length}
             <div class="status-editor-wrap">
-              <button class="status-edit" aria-label={`הוספת יכולת קדם לחיזוק עבור ${node.title}`} aria-expanded={addingFoundation === node.id} onclick={(e) => { e.stopPropagation(); addingFoundation = addingFoundation === node.id ? null : node.id; }}>הוספת יכולת קדם לחיזוק</button>
+              <button disabled={saving} class="status-edit" aria-label={`הוספת יכולת קדם לחיזוק עבור ${node.title}`} aria-expanded={addingFoundation === node.id} onclick={(e) => { e.stopPropagation(); addingFoundation = addingFoundation === node.id ? null : node.id; }}>הוספת יכולת קדם לחיזוק</button>
               {#if addingFoundation === node.id}
                 <div class="status-editor" role="group" aria-label={`יכולות קדם עבור ${node.title}`}>
                   {#each node.foundations as f (f.ref)}
-                    <button onclick={(e) => attachFoundation(node, f.ref, e)}>{f.title}{f.grade ? ` · ${f.grade}` : ''}</button>
+                    <button disabled={saving} onclick={(e) => attachFoundation(node, f.ref, e)}>{f.title}{f.grade ? ` · ${f.grade}` : ''}</button>
                   {/each}
                 </div>
               {/if}

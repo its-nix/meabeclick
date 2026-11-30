@@ -220,6 +220,7 @@
   async function handleSave(input: { status: SkillStatus; evidence: Evidence | null; note: string | null }) {
     if (selectedId == null) return;
     const nodeId = selectedId;
+    if (saving) return;
     saving = true;
     sheetError = null;
     try {
@@ -239,6 +240,7 @@
   }
 
   async function handleAttachFoundation(nodeId: number, refs: string[]) {
+    if (saving) return;
     saving = true;
     pageError = null;
     try {
@@ -253,6 +255,7 @@
 
   async function handleTreeStatus(nodeId: number, status: string) {
     if (!STATUSES.includes(status as SkillStatus)) return;
+    if (saving) return;
     saving = true;
     pageError = null;
     try {
@@ -269,6 +272,7 @@
    *  structure menu in PlanTree — one write path, one place that decides
    *  what "never optimistic" means for a visibility change. */
   async function writeVisibility(nodeId: number, v: Visibility, onError: (message: string) => void) {
+    if (saving) return;
     saving = true;
     try {
       const result = await postEvent({ type: 'visibility', nodeId, visibility: v });
@@ -281,6 +285,7 @@
   }
 
   async function writeMove(nodeId: number, direction: 'up' | 'down', onError: (message: string) => void) {
+    if (saving) return;
     saving = true;
     try {
       const result = await postEvent({ type: 'move', nodeId, direction });
@@ -339,6 +344,7 @@
   async function saveGoal() {
     const goal = goalDraft.trim();
     if (!goal) { pageError = 'צריך מטרה'; return; }
+    if (saving) return;
     saving = true;
     pageError = null;
     try {
@@ -451,6 +457,7 @@
       </div>
 
     <LearningPlanTree
+      {saving}
       {filter}
       returnTo={page.url.pathname + page.url.search}
       student={{ id: data.student.code, name: data.student.name, subject: data.current?.subject ?? 'תכנית אישית', goals: planRow.goal, level: '', progress: 0 }}

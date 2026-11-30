@@ -6,7 +6,7 @@
  * empty. They describe the same event, and keeping them apart is what
  * produced two sources of truth (the lessons table and portal/<code>.json).
  */
-import { handle } from './db.ts';
+import { handle, inTransaction } from './db.ts';
 
 export type LessonRow = {
   id: number; student_id: number; enrollment_id: number | null;
@@ -88,15 +88,17 @@ export function addHomework(h: {
    *  millisecond ticked mid-batch; with a shared stamp, ties fall back to
    *  the order the tasks were written in (homeworkForStudent's id ASC). */
   assignedAt?: string;
+  /** The lesson (booking) this homework belongs to, when the caller knows it. */
+  bookingId?: number | null;
 }): number {
   /* No submission and no grade: a task starts life as neither finished nor
      judged, which is the only honest state for work nobody has done yet. */
   const info = handle().prepare(`
-    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(h.lessonId ?? null, h.studentId, h.task,
          h.assignedAt ?? new Date().toISOString(), h.dueAt ?? null,
-         h.nodeId ?? null, h.answer ?? null);
+         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null);
   return Number(info.lastInsertRowid);
 }
 
@@ -149,7 +151,23 @@ export function gradeHomework(
 }
 
 export function deleteHomework(id: number): void {
-  handle().prepare(`DELETE FROM homework WHERE id = ?`).run(id);
+  inTransaction(() => {
+    const db = handle();
+    db.prepare(`INSERT OR IGNORE INTO deleted_written_homework(student_id, task)
+      SELECT student_id, task FROM homework WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM native_homework_documents WHERE homework_id = homework.id)
+      AND NOT EXISTS (SELECT 1 FROM native_homework_delivery WHERE homework_id = homework.id)`).run(id);
+    db.prepare('DELETE FROM homework WHERE id = ?').run(id);
+  });
+}
+
+export function usesLegacyHomeworkFile(studentId: number): boolean {
+  return !handle().prepare('SELECT 1 FROM homework_portal_authority WHERE student_id=?').get(studentId);
+}
+
+export function deletedWrittenTasks(studentId: number): string[] {
+  return handle().prepare('SELECT task FROM deleted_written_homework WHERE student_id=?').all(studentId)
+    .map(row => String(row.task).trim());
 }
 
 /**

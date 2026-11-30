@@ -485,7 +485,11 @@ test('family portal and submission return counts for accessible work and retain 
  assert.deepEqual([update.progress.done,update.progress.total],[1,1]);
  f.approve();await f.sync();
  const restored=await read(student);
- assert.equal(restored.homework.some(h=>h.task==='legacy'),false);
+ assert.equal(restored.homework.some(h=>h.task==='legacy'),true);
  assert.equal(restored.homework.find(h=>h.id===row.id).grade,'ok');
  assert.deepEqual([restored.progress.done,restored.progress.total],[2,2]);
+ f.assignment.status='cancelled';await f.sync();
+ assert.deepEqual((await read(student)).homework.map(h=>h.task),['legacy','Written']);
+ const migrated=L.addHomework({studentId:f.student.id,task:'legacy'});
+ assert.deepEqual((await read(student)).homework.filter(h=>h.task==='legacy').map(h=>h.id),[migrated]);
 });

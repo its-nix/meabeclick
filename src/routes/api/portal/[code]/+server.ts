@@ -111,7 +111,11 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     const visible = student ? accessibleHomework(access, student.id, rows) : [];
     if (student && rows.length) {
       const nativeIds = new Set(nativeHomeworkIds(student.id));
-      const legacy = rows.every(row => nativeIds.has(row.id)) && Array.isArray(data.homework) ? data.homework : [];
+      // The historical backfill matched written assignments by student and trimmed task text.
+      const written = new Set(rows.filter(row => !nativeIds.has(row.id)).map(row => row.task.trim()));
+      const legacy = Array.isArray(data.homework)
+        ? data.homework.filter((entry: { task?: string } | null) => !written.has(String(entry?.task ?? '').trim()))
+        : [];
       data.homework = legacy.concat(visible.map(h => ({
         id: h.id,
         task: h.task,

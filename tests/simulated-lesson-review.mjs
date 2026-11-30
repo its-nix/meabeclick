@@ -92,6 +92,15 @@ export async function simulatedGoogle(t) {
         (sheet.rows ??= []).push(...appendCells.rows);
       }
     }
+    if (url.pathname.endsWith(':batchUpdate') && tab('Native Status Events')) {
+      const byId=new Map(tab('Native Status Events').rows.map(r=>r.values.map(c=>c.userEnteredValue.stringValue)));
+      const materials=tab('Native Materials'),keys=materials.rows[0].values.map(c=>c.userEnteredValue.stringValue);
+      const id=keys.findIndex(h=>h.endsWith('[material_id]')),site=keys.findIndex(h=>h.endsWith('[site_status]'));
+      for(const row of materials.rows.slice(1)){
+        assert.ok(row.values[site].userEnteredValue.formulaValue);
+        row.values[site].userEnteredValue.stringValue=byId.get(row.values[id].userEnteredValue.stringValue)??'';
+      }
+    }
     for (const f of google.files.values()) {
       if (f.permissions?.length === 1 && f.permissions[0].type === 'user' && Object.keys(f.permissions[0]).length === 1) f.permissions = [owner];
       f.version ??= '1';
@@ -167,6 +176,8 @@ export async function simulatedGoogle(t) {
         await until(() => {
           const db = new DatabaseSync(dbPath, { readOnly: true });
           try {
+            // The application commits delivery in a separate process while this probe reads.
+            db.exec('PRAGMA busy_timeout=5000');
             const row = db.prepare('SELECT ready FROM native_homework_delivery WHERE doc_id=?').get(doc.id);
             return Boolean(row?.ready) === (expected === 'approved');
           } finally { db.close(); }

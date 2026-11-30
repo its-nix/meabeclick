@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {updateMaterialStatuses} from './material-status-sheet.ts';
 import {workspaceTables,workspaceHeader,type WorkspaceCell} from '../../learning/workspace.ts';
 import {syncNativeGameApprovals,type ApprovalSheet} from './approval-sync.ts';
 import type {GamesDrive} from './games.ts';
@@ -32,7 +34,6 @@ export function googleGamesDrive(api:GoogleApi):GamesDrive {
 }
 
 const roles=['Students','Lessons','Materials','Assignments'] as const;
-const columnName=(n:number)=>{let s='';for(let i=n+1;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;};
 
 /** The Native * tabs written by appendNativeDraftRecords, presented under the workspace tab names. */
 export function googleApprovalSheet(api:GoogleApi,indexId:string):ApprovalSheet {
@@ -46,8 +47,7 @@ export function googleApprovalSheet(api:GoogleApi,indexId:string):ApprovalSheet 
   if(!revision)fail('google_response');
   return revision;
  };
- return {
-  async read(){
+ async function read(){
    const revision=await version();
    const meta=await api.json(`${base}?fields=sheets(properties(title))`);
    if(!Array.isArray(meta.sheets))fail('google_response');
@@ -67,13 +67,15 @@ export function googleApprovalSheet(api:GoogleApi,indexId:string):ApprovalSheet 
     }
    }
    if(await version()!==revision)fail('conflict');
-   return {revision,grids};
-  },
+   const contentHash=createHash('sha256').update(JSON.stringify([grids.Materials,grids.Assignments])).digest('hex');
+   return {revision:`${revision}:${contentHash}`,grids};
+ }
+ return {read,
   async update(cells,revision){
    if(!cells.length)return;
-   if(await version()!==revision)fail('conflict');
-   const data=cells.map(c=>{if(c.table!=='Materials')fail('conflict');return{range:`'Native Materials'!${columnName(c.column)}${c.row+1}`,values:[[c.value]]};});
-   await api.json(`${base}/values:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})});
+   const snapshot=await read();
+   if(snapshot.revision!==revision)fail('conflict');
+   await updateMaterialStatuses(api,base,snapshot.grids.Materials,cells);
   },
  };
 }

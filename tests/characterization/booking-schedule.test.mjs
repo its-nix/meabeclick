@@ -301,6 +301,20 @@ test('an overlapping move excludes only the original Google calendar occurrence'
   assert.deepEqual(await moveBooking(second), { ok: true, bookingId, start: second.newStart, teacherId: teacher.id });
 });
 
+test('move rejects a requested instant between milliseconds without changing the booking', async () => {
+  const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student, actor } = family('fractional-request');
+  const tutor = bookableTutor('Tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  const move = newStart => moveBooking({ bookingId, accountId: account.id, actor, newStart });
+  for (const start of ['2099-03-22T08:00:00.0004Z', '2099-03-22T10:15:00.1230001+02:00']) {
+    assert.deepEqual(await move(start), { ok: false, reason: 'not-allowed' });
+    assert.equal(db.prepare('SELECT start FROM bookings_v2 WHERE id=?').get(bookingId).start, hour.start);
+  }
+  assert.deepEqual(await move('2099-03-22T10:00:00.0000+02:00'),
+    { ok: true, bookingId, start: hour.start, teacherId: tutor.id });
+});
+
 test('moving a fractional stored start to the millisecond updates the booking', async () => {
   const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { account, student, actor } = family('fractional-move');

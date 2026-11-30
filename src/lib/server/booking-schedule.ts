@@ -241,7 +241,9 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   if (denied) return { ok: false, reason: denied };
   const { bookingId, accountId } = input;
   const start = new Date(startMs).toISOString();
-  if (bookingInstant(original.start) === bookingInstant(start)) return { ok: true, bookingId, start, teacherId: original.teacherId };
+  const requestedInstant = bookingInstant(input.newStart);
+  if (requestedInstant !== bookingInstant(start)) return { ok: false, reason: 'not-allowed' };
+  if (bookingInstant(original.start) === requestedInstant) return { ok: true, bookingId, start, teacherId: original.teacherId };
   const end = new Date(endMs).toISOString();
 
   const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);

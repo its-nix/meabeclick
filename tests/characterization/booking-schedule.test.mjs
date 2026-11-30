@@ -95,8 +95,9 @@ test('historical SQLite timestamp separators block both tutor and learner overla
   const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
   const update = db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?');
   const slot = ['2099-03-22T09:00:00Z', '2099-03-22T09:45:00Z'];
-  for (const separator of ['  ', 'TT', ' T T ']) {
-    update.run('2099-03-23' + separator + '08:45:00Z', id);
+  for (const end of ['2099-03-23  08:45:00Z', '2099-03-23TT08:45:00Z', '2099-03-23 T T 08:45:00Z',
+    '2099-03-23T08:45:00 Z', '2099-03-23T08:45:00.1234  +02:00']) {
+    update.run(end, id);
     assert.equal(slotTakenFor(tutor.id, ...slot), true);
     assert.equal(learnerSlotTaken(student.id, ...slot), true);
   }
@@ -369,6 +370,23 @@ test('an overlapping move excludes only the original Google calendar occurrence'
   assert.deepEqual(await moveBooking(input), { ok: true, bookingId, start: input.newStart, teacherId: teacher.id });
   const second = { ...input, newStart: '2099-03-22T08:15:00.000Z' };
   assert.deepEqual(await moveBooking(second), { ok: true, bookingId, start: second.newStart, teacherId: teacher.id });
+});
+
+test('consecutive moves exclude only the linked instance in a recurring feed', async t => {
+  const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student, actor } = family('recurring-calendar');
+  const tutor = bookableTutor('Tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET calendar_event_id=? WHERE id=?').run('recurring123', bookingId);
+  db.prepare('UPDATE teachers SET busy_ics=? WHERE id=?').run('https://calendar.example.test/recurring', tutor.id);
+  t.mock.method(globalThis, 'fetch', async () => new Response(['BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:recurring123@google.com', 'DTSTART:20990322T080000Z', 'DTEND:20990322T084500Z',
+    'RRULE:FREQ=DAILY;COUNT=2', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')));
+  const move = newStart => moveBooking({ bookingId, accountId: account.id, actor, newStart });
+  for (const start of ['2099-03-22T08:30:00.000Z', '2099-03-22T08:15:00.000Z']) {
+    assert.deepEqual(await move(start), { ok: true, bookingId, start, teacherId: tutor.id });
+  }
+  assert.deepEqual(await move('2099-03-23T08:15:00.000Z'), { ok: false, reason: 'slot-taken' });
 });
 
 test('move rejects a requested instant between milliseconds without changing the booking', async () => {

@@ -16,7 +16,7 @@ const MS_DAY = 86400000;
 
 export type BusyInterval = { start: string; end: string };
 
-export type CalendarOccurrence = BusyInterval & { eventId: string };
+export type CalendarOccurrence = { eventId: string; start: string };
 
 interface IcalEvent {
   uid?: string;
@@ -36,13 +36,13 @@ interface IcalEvent {
 const isAllDay = (ev: IcalEvent): boolean =>
   ev.datetype === 'date' || (!!ev.start && !ev.start.dateOnly === false && ev.datetype === 'date');
 
-function occurrencesInRange(ev: IcalEvent, from: Date, to: Date): { start: Date; end: Date }[] {
-  const out: { start: Date; end: Date }[] = [];
+function occurrencesInRange(ev: IcalEvent, from: Date, to: Date): { start: Date; end: Date; recurrenceId?: Date }[] {
+  const out: { start: Date; end: Date; recurrenceId?: Date }[] = [];
   const durationMs = (ev.end?.getTime?.() ?? 0) - (ev.start?.getTime?.() ?? 0);
 
   if (!ev.rrule) {
     if (ev.start && ev.end && ev.end > from && ev.start < to) {
-      out.push({ start: ev.start, end: ev.end });
+      out.push({ start: ev.start, end: ev.end, recurrenceId: ev.recurrenceid });
     }
     return out;
   }
@@ -59,7 +59,7 @@ function occurrencesInRange(ev: IcalEvent, from: Date, to: Date): { start: Date;
     if (override) {
       if (override.status === 'CANCELLED') continue;
       if (override.end > from && override.start < to) {
-        out.push({ start: override.start, end: override.end });
+        out.push({ start: override.start, end: override.end, recurrenceId: override.recurrenceid ?? date });
       }
       continue;
     }
@@ -90,10 +90,10 @@ export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, e
   const from = new Date(timeMin), to = new Date(timeMax);
   const busy: BusyInterval[] = [];
   const seen = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
-  const push = (start: Date, end: Date, uid?: string) => {
+  const push = (start: Date, end: Date, uid?: string, recurrenceId?: Date) => {
     // Filter before deduplication: another event may occupy exactly the same interval.
     if (except && uid === except.eventId + '@google.com'
-      && +start === Date.parse(except.start) && +end === Date.parse(except.end)) return;
+      && +(recurrenceId ?? start) === Date.parse(except.start)) return;
     if (!(end > from && start < to)) return;
     const key = `${start.toISOString()}|${end.toISOString()}`;
     if (seen.has(key)) return;
@@ -109,11 +109,11 @@ export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, e
     if (except && ev.uid === except.eventId + '@google.com'
       && !ev.rrule && !ev.recurrenceid && !Object.keys(ev.recurrences ?? {}).length) continue;
 
-    for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end, ev.uid);
+    for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end, ev.uid, o.recurrenceId);
 
     for (const inst of Object.values(ev.recurrences || {})) {
       if (skip(inst) || !inst.start || !inst.end) continue;
-      push(inst.start, inst.end, inst.uid ?? ev.uid);
+      push(inst.start, inst.end, inst.uid ?? ev.uid, inst.recurrenceid);
     }
   }
   return busy;

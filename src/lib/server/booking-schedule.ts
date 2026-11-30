@@ -169,6 +169,7 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
 type BookingAction = { bookingId: number; accountId: number; actor: FamilyIdentity };
 type ScopedBooking = Pick<UpcomingRow, 'studentId' | 'start' | 'end' | 'status' | 'teacherId' | 'durationMin'> & {
   calendarEventId: string | null;
+  occurrenceStart: string;
   isSelf: number;
   subject: string | null;
 };
@@ -176,7 +177,7 @@ type ScopedBooking = Pick<UpcomingRow, 'studentId' | 'start' | 'end' | 'status' 
 function scopedBooking({ bookingId, accountId }: BookingAction): ScopedBooking | undefined {
   return handle().prepare(`
     SELECT s.id AS studentId, a.is_self AS isSelf, b.start, b."end", b.status,
-      b.calendar_event_id AS calendarEventId, b.teacher_id AS teacherId, b.duration AS durationMin, e.subject
+      COALESCE(b.calendar_occurrence_start, b.start) AS occurrenceStart, b.calendar_event_id AS calendarEventId, b.teacher_id AS teacherId, b.duration AS durationMin, e.subject
     FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id
     LEFT JOIN enrollments e ON e.id = b.enrollment_id AND e.student_id = s.id
@@ -186,7 +187,7 @@ function scopedBooking({ bookingId, accountId }: BookingAction): ScopedBooking |
 
 function calendarOccurrence(booking: ScopedBooking) {
   return booking.calendarEventId
-    ? { eventId: booking.calendarEventId, start: booking.start, end: booking.end }
+    ? { eventId: booking.calendarEventId, start: bookingIso(booking.occurrenceStart) ?? booking.occurrenceStart }
     : undefined;
 }
 

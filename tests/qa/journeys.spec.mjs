@@ -292,6 +292,10 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
   await expect(parent.locator('.pay-sum-card.pending .psc-amount')).toHaveText('₪0');
   await expect(parent.locator('.pay-sum-card.paid .psc-amount')).toHaveText('₪120');
   await qa.evidence(parent, 'parent-paid');
+  const paid = qa.row("SELECT id FROM payments WHERE student_id=? AND amount_agorot=12000 AND status='paid'", qa.learner.studentId);
+  const receipt = await parent.goto('/app/receipt/' + paid.id);
+  expect(receipt.status()).toBe(200);
+  await expect(parent.getByRole('heading', { name: 'אישור תשלום' })).toBeVisible();
   const webhook = await qa.request('/api/payments/webhook', { cookie: '', method: 'POST', json: {} });
   expect(webhook.status).toBe(404);
 });

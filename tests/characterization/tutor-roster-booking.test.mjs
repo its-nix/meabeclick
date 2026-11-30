@@ -120,3 +120,27 @@ test('business-wide endpoints and connection actions require an owner', async t 
     assert.equal(response.status, 403);
   }
 });
+
+test('reassignment during the busy-calendar read refuses every week before writing', async t => {
+  const f = await fixture(t);
+  const { createServer } = await import('node:http');
+  const student = f.students['scope-a'];
+  let reads = 0;
+  const feed = createServer((req,res) => {
+    reads++;
+    f.db.prepare('UPDATE enrollments SET teacher_id=3 WHERE student_id=?').run(student.id);
+    res.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n');
+  });
+  await new Promise(resolve => feed.listen(0,'127.0.0.1',resolve));
+  t.after(() => { feed.closeAllConnections(); return new Promise(resolve => feed.close(resolve)); });
+  f.db.prepare('UPDATE teachers SET busy_ics=? WHERE id=2').run('http://127.0.0.1:' + feed.address().port + '/changed.ics');
+  const counts = () => ['bookings_v2','payments','pending_bookings','booking_hold_slots'].map(table =>
+    f.db.prepare('SELECT count(*) AS n FROM ' + table).get().n);
+  const before = counts();
+  const response = await f.request(f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
+    level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45,weeks:3});
+  assert.ok(reads > 0);
+  assert.equal(response.status,404);
+  assert.deepEqual(counts(),before);
+  assert.equal(f.db.prepare('SELECT teacher_id FROM enrollments WHERE student_id=?').get(student.id).teacher_id,3);
+});

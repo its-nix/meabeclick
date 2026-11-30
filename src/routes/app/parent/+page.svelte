@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
+  import LessonLocation from '$lib/components/family/LessonLocation.svelte';
+  import UpcomingLessons from '$lib/components/family/UpcomingLessons.svelte';
+  import type { LessonPlace } from '$lib/lesson-mode.ts';
   import ConnectGoogle from '$lib/components/ConnectGoogle.svelte';
   import Icon from '$lib/icons/Icon.svelte';
   import BrandMark from '$lib/components/BrandMark.svelte';
@@ -36,6 +39,7 @@
   import { homeworkState, HOMEWORK_STATE_LABEL, type FamilyHomework } from '$lib/family-homework.ts';
   import { GRADE_LABEL } from '$lib/homework-grade.ts';
   import type { FamilyLesson } from '$lib/family-lesson.ts';
+  import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import { PAYBOX_LINK, TUTOR_PHONE } from '$lib/contact.ts';
@@ -84,7 +88,7 @@
     name: string; emoji?: string; subject?: string; level?: string; tutor?: string;
     style?: string; progress?: ProgressFacts; progressNote?: string; balance?: Balance | null;
     charges?: Charge[];
-    nextLesson?: { date?: string; time?: string; type?: string } | null;
+    nextLesson?: { date?: string; time?: string; type?: string; place?: LessonPlace } | null;
     lessons?: FamilyLesson[];
     homework?: FamilyHomework[];
   }
@@ -331,49 +335,54 @@
       {#each overview.children as kid (kid.code)}
         <!-- One card per child, each carrying enough state that a parent
              can see who needs attention without opening anything. -->
-        <a class="kid-card" href="/app/parent?s={encodeURIComponent(kid.code)}">
-          <div class="kid-top">
-            <span class="kid-emoji">{kid.emoji}</span>
-            <div>
-              <div class="kid-name">{kid.name}</div>
-              <div class="kid-meta">{[kid.subject, kid.level].filter(Boolean).join(' · ')}</div>
+        <div>
+          <a class="kid-card" href="/app/parent?s={encodeURIComponent(kid.code)}">
+            <div class="kid-top">
+              <span class="kid-emoji">{kid.emoji}</span>
+              <div>
+                <div class="kid-name">{kid.name}</div>
+                <div class="kid-meta">{[kid.subject, kid.level].filter(Boolean).join(' · ')}</div>
+              </div>
             </div>
-          </div>
 
-          <div class="kid-rows">
-            <div class="kid-row">
-              <span>השיעור הבא</span>
-              <b>{kid.nextLesson ? `${formatDateHe(kid.nextLesson.date)}${kid.nextLesson.time ? ' · ' + kid.nextLesson.time : ''}` : 'טרם נקבע'}</b>
+            <div class="kid-rows">
+              <div class="kid-row">
+                <span>השיעור הבא</span>
+                <b>{kid.nextLesson ? `${formatDateHe(kid.nextLesson.date)}${kid.nextLesson.time ? ' · ' + kid.nextLesson.time : ''}` : 'טרם נקבע'}</b>
+              </div>
+              <div class="kid-row">
+                <span>שיעורי בית פתוחים</span>
+                <b class:coral={kid.openHomework > 0}>{kid.openHomework}</b>
+              </div>
+              <!-- What this child's money actually needs saying. "לתשלום ₪0"
+                   is true for a lesson that has not happened yet and tells a
+                   parent nothing; the booked commitment does. -->
+              {#if kid.dueAgorot > 0}
+                <div class="kid-row">
+                  <span>לתשלום</span>
+                  <b class="coral">{formatAgorot(kid.dueAgorot)}</b>
+                </div>
+              {:else if kid.upcomingAgorot > 0}
+                <div class="kid-row">
+                  <span>מתוכנן</span>
+                  <b>{formatAgorot(kid.upcomingAgorot)}</b>
+                </div>
+              {:else}
+                <div class="kid-row">
+                  <span>לתשלום</span>
+                  <b>{formatAgorot(0)}</b>
+                </div>
+              {/if}
             </div>
-            <div class="kid-row">
-              <span>שיעורי בית פתוחים</span>
-              <b class:coral={kid.openHomework > 0}>{kid.openHomework}</b>
-            </div>
-            <!-- What this child's money actually needs saying. "לתשלום ₪0"
-                 is true for a lesson that has not happened yet and tells a
-                 parent nothing; the booked commitment does. -->
-            {#if kid.dueAgorot > 0}
-              <div class="kid-row">
-                <span>לתשלום</span>
-                <b class="coral">{formatAgorot(kid.dueAgorot)}</b>
-              </div>
-            {:else if kid.upcomingAgorot > 0}
-              <div class="kid-row">
-                <span>מתוכנן</span>
-                <b>{formatAgorot(kid.upcomingAgorot)}</b>
-              </div>
-            {:else}
-              <div class="kid-row">
-                <span>לתשלום</span>
-                <b>{formatAgorot(0)}</b>
-              </div>
-            {/if}
-          </div>
 
-          <span class="kid-open">פתיחת הלוח ←</span>
-        </a>
+            <span class="kid-open">פתיחת הלוח ←</span>
+          </a>
+          <LessonLocation place={kid.nextLesson?.place} />
+        </div>
       {/each}
     </div>
+
+    <UpcomingLessons children={data.students} groupByChild onChanged={invalidateAll} contactHref={`https://wa.me/${TUTOR_PHONE}`} />
 
     <details class="family-finances"><summary>תשלומי המשפחה</summary>
     <div class="stats-bar">
@@ -522,6 +531,7 @@
           <div>
             <div class="nl-date">{formatDateHe(CURRENT.nextLesson.date)}</div>
             <div class="nl-meta">{CURRENT.nextLesson.time ? 'שעה ' + CURRENT.nextLesson.time : ''} {CURRENT.nextLesson.type ? '· ' + CURRENT.nextLesson.type : ''}</div>
+            <LessonLocation place={CURRENT.nextLesson.place} />
             <!-- The one way to reach the tutor about THIS lesson — prefilled,
                  so the message says which child and which date. -->
             <a class="nl-contact" href={`https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent(`היי, לגבי השיעור של ${CURRENT.name} ב-${formatDateHe(CURRENT.nextLesson.date)}`)}`} target="_blank" rel="noopener">שאלה, שינוי או ביטול <span aria-hidden="true">←</span></a>
@@ -531,6 +541,15 @@
         <div class="no-upcoming">עדיין לא נקבע שיעור. אפשר לבחור מועד כשמתאים לכם.</div>
       {/if}
     </SectionCard>
+
+    <UpcomingLessons studentId={data.students.find(s => s.code === currentId)?.id}
+      hidden={parentView !== 'home'} contactHref={`https://wa.me/${TUTOR_PHONE}`}
+      onChanged={async () => {
+        const code = currentId;
+        if (!code) return;
+        const updated = await fetchPortal(code);
+        if (updated && currentId === code) CURRENT = toDashboardShape(updated);
+      }} />
 
     <ProgressSection progress={CURRENT.progress} audience="parent" hidden={parentView === 'payments'} />
 

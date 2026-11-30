@@ -76,14 +76,16 @@ test('a stored booking extending past year 9999 still blocks tutor and learner o
   const { student } = family('historical');
   const teacher = createTeacher({ name: 'Tutor' });
   const bookingId = reserveBooking({ studentId: student.id, teacherId: teacher.id, ...hour });
-  db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?')
-    .run('9999-12-30T08:00:00Z', '+010000-01-01T00:30:00Z', bookingId);
-  const start = '9999-12-30T09:00:00Z', end = '9999-12-30T09:45:00Z';
-  assert.equal(slotTakenFor(teacher.id, start, end), true);
-  assert.equal(learnerSlotTaken(student.id, start, end), true);
-  assert.equal(readBookingsFor(teacher.id, start, end).length, 1);
-  assert.equal(reserveBooking({ studentId: student.id, teacherId: teacher.id, start, end }), null);
-  assert.equal(slotTakenFor(teacher.id, hour.start, hour.end), false);
+  for (const storedEnd of ['+010000-01-01T00:30:00Z', '9999-12-31T23:30:00-02:00']) {
+    db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?')
+      .run('9999-12-30T08:00:00Z', storedEnd, bookingId);
+    const start = '9999-12-30T09:00:00Z', end = '9999-12-30T09:45:00Z';
+    assert.equal(slotTakenFor(teacher.id, start, end), true);
+    assert.equal(learnerSlotTaken(student.id, start, end), true);
+    assert.equal(readBookingsFor(teacher.id, start, end).length, 1);
+    assert.equal(reserveBooking({ studentId: student.id, teacherId: teacher.id, start, end }), null);
+    assert.equal(slotTakenFor(teacher.id, hour.start, hour.end), false);
+  }
 });
 
 test('a live hold midway through a series leaves zero occurrences', async () => {

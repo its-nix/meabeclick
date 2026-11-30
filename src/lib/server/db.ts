@@ -72,9 +72,9 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 // running them there would leave every test on an unmigrated database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
-  // Historical bookings can have ISO expanded years outside SQLite's julianday range.
+  // An expanded year or UTC offset can place a historical ISO timestamp outside SQLite's range.
   handle.function('legacy_iso_julian_day', { deterministic: true }, value => {
-    if (typeof value !== 'string' || !/^[+-]\d{6}-/.test(value)) return null;
+    if (typeof value !== 'string' || !/^(?:\d{4}|[+-]\d{6})-/.test(value)) return null;
     const ms = Date.parse(value);
     return Number.isFinite(ms) ? ms / 86_400_000 + 2_440_587.5 : null;
   });

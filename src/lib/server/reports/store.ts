@@ -109,7 +109,13 @@ export function bookingForReport(bookingId: number, teacherId: number | null = n
 
 export function planForReport(booking: BookingRow, teacherId: number | null = null) {
   const enrollment = enrollmentsForStudent(booking.student_id).find(e => e.id === booking.enrollment_id);
-  if (!enrollment || (teacherId !== null && (enrollment.teacher_id ?? booking.teacher_id) !== teacherId)) return null;
+  if (!enrollment) return null;
+  if (teacherId !== null) {
+    // The booking tutor files the lesson. Plan entries also require authority over the enrollment.
+    const bookingTeacher = booking.teacher_id ?? enrollment.teacher_id;
+    if (bookingTeacher !== teacherId) return null;
+    if (enrollment.teacher_id !== null && enrollment.teacher_id !== teacherId) return null;
+  }
   const plan = planForEnrollment(enrollment.id);
   return plan?.student_id === booking.student_id ? plan : null;
 }

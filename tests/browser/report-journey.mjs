@@ -110,6 +110,33 @@ async function ownerGateClosed(viewportName, viewport) {
   }
 }
 
+async function rejectRemappedObjective(viewport) {
+  const lesson = await nativeLesson();
+  const { context, page } = await openTutor(lesson, viewport);
+  const { db, bookingId, skill, planId } = lesson;
+  try {
+    await openReport(page, lesson);
+    await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    const replacement = db.prepare("SELECT id FROM plan_nodes WHERE plan_id=? AND kind='skill' AND id<>? AND visibility<>'hidden' LIMIT 1").get(planId, skill.id);
+    db.prepare('UPDATE plan_nodes SET title=? WHERE id=?').run(skill.title + ' (מעודכן)', skill.id);
+    db.prepare('UPDATE plan_nodes SET title=? WHERE id=?').run(skill.title, replacement.id);
+    const response = page.waitForResponse(res => isFiling(res.request()));
+    await submitButton(page).click();
+    assert.equal((await response).status(), 409);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports WHERE booking_id=?').get(bookingId).n, 0);
+
+    await openReport(page, lesson);
+    await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    await submitButton(page).click();
+    await page.waitForURL(/\/app\/plan\//);
+    const filed = db.prepare('SELECT teaching_coverage FROM lesson_report_notes JOIN lesson_reports ON lesson_reports.id=report_id WHERE booking_id=?').get(bookingId);
+    assert.equal(JSON.parse(filed.teaching_coverage).coverage.objectiveSkills.planned, replacement.id);
+  } finally {
+    await context.close();
+    await lesson.cleanup();
+  }
+}
+
 async function correctSavedDeck(viewport, correctionMode, legacy = false) {
   const lesson = await nativeLesson();
   const { context, page } = await openTutor(lesson, viewport);
@@ -340,6 +367,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
 
 try {
   for (const [name, viewport] of VIEWPORTS) {
+    await rejectRemappedObjective(viewport);
     await correctSavedDeck(viewport, 'saved');
     await correctSavedDeck(viewport, 'current');
     await correctSavedDeck(viewport, 'saved', true);

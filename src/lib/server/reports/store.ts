@@ -10,6 +10,7 @@
  * a lesson marked reported without the events it claims to have produced is
  * a record that lies.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
@@ -216,10 +217,17 @@ export function fileReport(input: {
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
     const plan = skillIds.size || explicitSkills !== undefined || coverage?.source === 'native' ? planForReport(booking, input.teacherId) : null;
     if (coverage?.source === 'native') {
-      // Old saved filings never recorded this association. A current title cannot recover it.
-      coverage.objectiveSkills = usingSavedBundle && priorCoverage?.source === 'native'
-        ? priorCoverage.objectiveSkills
-        : (plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {});
+      if (usingSavedBundle && priorCoverage?.source === 'native') {
+        coverage.objectiveSkills = priorCoverage.objectiveSkills;
+      } else {
+        const { expectedObjectiveSkills } = coverageInput(input.coverage);
+        // Older clients did not attest a mapping. Preserve their explicit skill checklist.
+        if (expectedObjectiveSkills !== undefined) {
+          const mapping = plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {};
+          if (!isDeepStrictEqual(expectedObjectiveSkills, mapping)) throw new ReportConflict();
+          coverage.objectiveSkills = mapping;
+        }
+      }
     }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
     if (existing && (skillIds.size || explicitSkills !== undefined) &&

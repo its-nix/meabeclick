@@ -272,6 +272,7 @@
           expectedFiling: data.expectedFiling,
           coverage: mode === 'manual' ? { source: 'manual', topics } : mode ? {
             source: 'native', selection: mode, token: mode === 'saved' ? pinned?.token : nativeSource?.token,
+            expectedObjectiveSkills: mode === 'current' ? data.objectiveSkills : undefined,
             confirmed, topics,
           } : undefined,
           note: note.trim() ? note.trim() : null,

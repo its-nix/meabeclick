@@ -8,10 +8,10 @@ import {DECK_PALETTE} from '../../brand.ts';
 import type {ReviewImage} from './validation.ts';
 
 interface Draw {kind:'text'|'image';value:string;options:Record<string,any>}
-export interface NativeCapture {number:number;draws:Draw[]}
+export interface NativeCapture {number:number;sceneId:string;taskId:string|null;draws:Draw[]}
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-export function captureNativeSlide(slide:PptxGenJS.Slide,number:number):NativeCapture{
- const capture:NativeCapture={number,draws:[]};
+export function captureNativeSlide(slide:PptxGenJS.Slide,number:number,sceneId:string,taskId:string|null):NativeCapture{
+ const capture:NativeCapture={number,sceneId,taskId,draws:[]};
  const text=slide.addText.bind(slide),image=slide.addImage.bind(slide);
  slide.addText=((value:any,options:any)=>{capture.draws.push({kind:'text',value:typeof value==='string'?value:value.map((p:any)=>p.text).join(''),options:{...options}});return text(value,options);}) as typeof slide.addText;
  slide.addImage=((options:any)=>{if(typeof options.data!=='string')throw Error('native_review_image');capture.draws.push({kind:'image',value:options.data,options:{...options}});return image(options);}) as typeof slide.addImage;
@@ -40,7 +40,7 @@ export async function writeNativeEvidence(captures:NativeCapture[],directory:str
  for(let offset=0;offset<captures.length;offset+=6){
   const group=captures.slice(offset,offset+6),layers=[];
   for(const [i,capture]of group.entries())layers.push({input:await preview(capture),left:(i%2)*1280,top:Math.floor(i/2)*750+30});
-  const label=group.map((c,i)=>`<text x="${(i%2)*1280+20}" y="${Math.floor(i/2)*750+24}" font-size="20">Native slide ${c.number} · static preview</text>`).join('');
+  const label=group.map((c,i)=>`<text x="${(i%2)*1280+20}" y="${Math.floor(i/2)*750+24}" font-size="20">Native page ${c.number} · scene ${esc(c.sceneId)}${c.taskId?` · task ${esc(c.taskId)}`:''} · static preview</text>`).join('');
   const bytes=await sharp({create:{width:2560,height:Math.ceil(group.length/2)*750,channels:3,background:'#dfe6ec'}}).composite([...layers,{input:Buffer.from(`<svg width="2560" height="${Math.ceil(group.length/2)*750}">${label}</svg>`),left:0,top:0}]).png().toBuffer();
   const name=`native-${String(offset+1).padStart(3,'0')}-${String(offset+group.length).padStart(3,'0')}.png`,file=path.join(directory,name);
   await writeFile(file,bytes,{mode:0o600});images.push({name,path:file,sha256:createHash('sha256').update(bytes).digest('hex')});

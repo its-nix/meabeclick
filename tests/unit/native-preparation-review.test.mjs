@@ -218,14 +218,21 @@ test('a fully covered goal cannot pass with an explicit unsupported prerequisite
 });
 
 test('naming a missing prerequisite cannot authorize independent practice on any lesson surface',async t=>{
- for(const surface of ['slide','unlinked task','homework','game']) await t.test(surface,async()=>{
+ for(const surface of ['slide','standalone slide prompt','incomplete mean procedure','unlinked task','homework','game']) await t.test(surface,async()=>{
   const job=booking({request:'אחוזים',priorKnowledge:'אינו מבין ממוצע'});
   const d=dependencies(),candidate=await d.deps.generate(job);
   const deck=candidate.bundle;
   deck.slides[0].blocks[0].text='ממוצע';
   deck.slides[0].presenterNotes.explanation='ממוצע';
   const prompt='חשבו את הממוצע.';
-  if(surface==='slide') {
+  if(surface==='standalone slide prompt') {
+   assert.equal(deck.slides[0].taskId,null);
+   deck.slides[0].prompt='חשבו את הממוצע בעצמכם.';
+  } else if(surface==='incomplete mean procedure') {
+   deck.slides[0].blocks[0].text='כדי למצוא ממוצע מחברים את הערכים.';
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt=prompt;
+  } else if(surface==='slide') {
    deck.slides[1].taskId=deck.tasks[0].id;
    deck.tasks[0].prompt=prompt;
   } else if(surface==='unlinked task') {

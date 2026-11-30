@@ -194,8 +194,21 @@ function demonstratedConcepts(text: string): Set<string> {
   const shown = new Set<string>();
   for (const passage of text.split(/[!?\n]/u)) {
     const calculation = /\d[^.!?=]{0,80}[+*/÷×−-][^.!?=]{0,80}=\s*\d|\d\s*\\?%?\s*=\s*\d[^.!?=]{0,40}[+*/÷×−-]\s*\d/u.test(passage);
-    const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?)(?:,?\s+)(?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+\S+/iu.exec(passage);
-    if (method) for (const term of terms(method[1])) if (term.concept) shown.add(term.label);
+    const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?),?\s+((?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+.+)/iu.exec(passage);
+    if (method) {
+      for (const term of terms(method[1])) {
+        if (!term.concept) continue;
+        if (term.label === 'mean') {
+          // Summing is only the numerator. Require the method to divide that sum
+          // by the number of observations in the same explanation.
+          const steps = method[2];
+          const hebrew = /^,?\s*(?:מחברים|סוכמים) את (?:כל )?(?:הערכים|המספרים|התצפיות|הנתונים) ומחלקים (?:את (?:הסכום|התוצאה) )?ב(?:מספרם|מספר (?:הערכים|המספרים|התצפיות|הנתונים))(?:[\s.,;:]|$)/u;
+          const english = /^,?\s*(?:add|sum) (?:up )?(?:all )?(?:the )?(?:values|numbers|observations) and divide (?:the (?:sum|result) |it )?by (?:their (?:number|count)|the (?:number|count) of (?:values|numbers|observations))\b/iu;
+          if (!hebrew.test(steps) && !english.test(steps)) continue;
+        }
+        shown.add(term.label);
+      }
+    }
     if (calculation) {
       // A numeric percentage identity demonstrates combining percentages
       // even when the authored equation uses % rather than the word.
@@ -225,7 +238,10 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
   for (const slide of bundle.slides) {
     const task = slide.taskId ? tasks.get(slide.taskId) : undefined;
     if (task) linked.add(task.id);
-    if (task?.support === 'independent' || /(?:ללא|בלי) (?:הסבר|עזרה)|without (?:explanation|help)/iu.test(slide.prompt)) {
+    // Slides can contain exercises even when there is no linked task. Distinguish
+    // questions and directions to the learner from declarative teaching examples.
+    const requestsWork = /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(slide.prompt);
+    if (task?.support === 'independent' || requestsWork) {
       const prompts = [slide.prompt, task?.prompt ?? ''];
       if (prompts.some(usesMissing)) return false;
     }

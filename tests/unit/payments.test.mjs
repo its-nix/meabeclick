@@ -253,3 +253,37 @@ test('balanceForStudent excludes a voided charge', () => {
   assert.equal(b.owedAgorot, 0);
   assert.equal(b.paidAgorot, 0);
 });
+
+test('releasing a booking never voids a paid charge and audits what it voids', async () => {
+  const { confirmPayment } = await import('../../src/lib/server/payments/confirmation.ts');
+  const acc = E.createAccount({ name: 'משפחת שולם', credential: 'p' });
+  const kid = E.createStudent({ code: 'paid-release', name: 'שולם', accountId: acc.id, credential: 'p' });
+  const slot = (d) => E.reserveBooking({
+    studentId: kid.id, start: `2026-10-0${d}T10:00:00.000Z`, end: `2026-10-0${d}T11:30:00.000Z`, durationMin: 90,
+  });
+  const processorBooking = slot(1), manualBooking = slot(2), owedBooking = slot(3);
+  const charge = (bookingId, d) => P.addPayment({
+    accountId: acc.id, studentId: kid.id, bookingId,
+    date: `2026-10-0${d}`, kind: 'double', amountAgorot: 21500, status: 'owed',
+  });
+  const processorCharge = charge(processorBooking, 1);
+  const manualCharge = charge(manualBooking, 2);
+  const owedCharge = charge(owedBooking, 3);
+  confirmPayment({ chargeId: processorCharge, source: 'processor', reference: 'ref-release-1', amountAgorot: 21500 });
+  confirmPayment({ chargeId: manualCharge, source: 'manual', amountAgorot: 21500 });
+
+  const events = (id) => DB.handle().prepare(
+    `SELECT from_status, to_status, source FROM payment_events WHERE payment_id = ? ORDER BY id`).all(id);
+  const before = (id) => P.paymentById(id);
+  for (const [bookingId, id] of [[processorBooking, processorCharge], [manualBooking, manualCharge]]) {
+    const snapshot = before(id);
+    const eventCount = events(id).length;
+    assert.deepEqual(P.voidChargeForBooking(bookingId), { voided: [], paidSkipped: [id] });
+    assert.deepEqual(P.paymentById(id), snapshot, 'a paid charge must stay paid and unchanged');
+    assert.equal(events(id).length, eventCount, 'skipping a paid charge writes no event');
+  }
+
+  assert.deepEqual(P.voidChargeForBooking(owedBooking), { voided: [owedCharge], paidSkipped: [] });
+  assert.equal(P.paymentById(owedCharge).status, 'void');
+  assert.deepEqual(events(owedCharge).map(e => ({ ...e })), [{ from_status: 'owed', to_status: 'void', source: 'system' }]);
+});

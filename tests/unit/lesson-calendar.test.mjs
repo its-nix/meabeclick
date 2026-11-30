@@ -113,11 +113,13 @@ test('no service account configured: a result, not a crash', async () => {
     { ok: false, reason: 'no-service-account' });
 });
 
-test('an event already gone from the calendar is not-found; other Google refusals are failed with the reason', async () => {
-  for (const status of [404, 410]) {
-    const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status, body: 'Gone' }]);
-    assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', g.fetchImpl), { ok: false, reason: 'not-found' });
-  }
+test('DELETE accepts already deleted but preserves the link when calendar access is unknown', async () => {
+  const gone = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 410, body: 'Resource has been deleted' }]);
+  assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', gone.fetchImpl), { ok: true });
+  const hidden = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 404, body: 'Not Found' },
+    { status: 403, body: 'Forbidden' }]);
+  assert.deepEqual(await cancelLessonEvent(SA, CAL, 'evt42', hidden.fetchImpl),
+    { ok: false, reason: 'failed', detail: 'Calendar error 404: Not Found' });
   const g = fakeGoogle([{ status: 200, body: { access_token: 'tok' } }, { status: 403, body: 'Forbidden' }]);
   const r = await updateLessonEvent(SA, CAL, 'evt42', { start: '2026-10-01T10:00:00.000Z', durationMin: 60 }, g.fetchImpl);
   assert.equal(r.ok, false);

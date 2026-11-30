@@ -114,3 +114,20 @@ test('a sealed exact publication retains its original bound pass across renderer
 test('repair-child review context remains stable when a registration retry reuses its cached pass',async()=>{const job=booking(),d=dependencies();let n=0;d.deps.review=async input=>report(input,n++===0?'revise':'pass');const first=await prepareReviewedNativeLesson(job,d.deps);const restarted=retry(job);const cached=await prepareReviewedNativeLesson(restarted,d.deps);assert.equal(cached.version,first.version);assert.equal(n,2);assert.equal(d.counts().authored,2);assert.equal(d.counts().rendered,2);});
 
 test('deterministic player failures retain safe target diagnostics without claiming an agent review',async()=>{const job=booking(),d=dependencies();d.deps.render=async()=>{throw Object.assign(Error('private renderer detail'),{kind:'native_player_layout',meta:{taskId:'question-one',state:'initial',viewport:390}});};await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/private renderer detail/);const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;assert.equal(snapshot.validation,undefined);assert.equal(snapshot.validationDiagnostics.kind,'native_player_layout');assert.equal(snapshot.validationDiagnostics.target,'question-one');assert.equal(snapshot.validationDiagnostics.checkedBy,'deterministic-renderer');assert.doesNotMatch(JSON.stringify(snapshot.validationDiagnostics),/private renderer/);});
+
+test('authoring records both rejected outputs on the active lease and excludes raw provider data',async()=>{
+ const job=booking();
+ await assert.rejects(authorNativeLesson(job,async({onRejected})=>{
+  for(const attempt of [1,2])await onRejected({attempt,diagnostic:{kind:'invalid_json'},issues:['private parse error'],response:'private response'});
+  throw Error('bad-output');
+ },()=>({model:'fixture',cliVersion:'fixture'})),/bad-output/);
+ const diagnostic=J.getNativeLessonJob(job.bookingId).snapshot.authoringDiagnostics;
+ assert.deepEqual(diagnostic,{jobAttempt:job.attempts,phase:'initial',rejections:[1,2].map(attempt=>({attempt,diagnostic:{kind:'invalid_json'}}))});
+ const stale=booking();
+ await assert.rejects(authorNativeLesson(stale,async({onRejected})=>{
+  handle().prepare("UPDATE native_lesson_jobs SET lease_until='2000-01-01' WHERE id=?").run(stale.id);
+  await onRejected({attempt:1,diagnostic:{kind:'empty_output'},issues:[],response:''});
+  assert.fail('expired lease accepted a diagnostic');
+ },()=>({model:'fixture',cliVersion:'fixture'})),/paused/);
+ assert.equal(J.getNativeLessonJob(stale.bookingId).snapshot.authoringDiagnostics,undefined);
+});

@@ -1,7 +1,7 @@
 // One tutor confirmation: the report is saved, then the lesson's existing
-// student-audience materials are approved in the Sheet and delivered by the
+// student-audience materials are authorized by identity and delivered by the
 // same approval sync the timer runs. These pin the owner gate (flag off →
-// nothing visible), single Sheet writes, idempotent retry, and that a failed
+// nothing visible), read/write races, idempotent retry, and that a failed
 // delivery never takes the saved report with it.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,12 +30,13 @@ const FID='gamesFileAAAA1',DOC='homeworkDocAAAA',SLIDES='tutorSlidesAAAA',FOLDER
 let serial=0;
 
 /** A finished lesson with a native draft in review and its Sheet rows, exactly as the worker registers them. */
-function lesson(){
+function lesson(suffix=''){
+ const doc=DOC+suffix, fid=FID+suffix;
  serial++;
  const account=E.createAccount({name:'Parent',credential:'d'});
  const student=E.createStudent({code:`delivery-${serial}`,name:'Learner',accountId:account.id,credential:'d'});
- const day=String(serial).padStart(2,'0');
- const bookingId=E.reserveBooking({studentId:student.id,start:`2026-03-${day}T10:00:00.000Z`,end:`2026-03-${day}T11:30:00.000Z`,durationMin:90});
+
+ const bookingId=E.reserveBooking({studentId:student.id,start:new Date(Date.UTC(2026,2,serial,10)).toISOString(),end:new Date(Date.UTC(2026,2,serial,11,30)).toISOString(),durationMin:90});
  const job=J.enqueueNativeLesson({bookingId,studentId:student.id});
  const booking=handle().prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
  const bundle=visualDeckFixture();
@@ -43,19 +44,20 @@ function lesson(){
  const version=sha(JSON.stringify(bundle));
  const receipt={version:1,state:'draft',sourceHash:'a'.repeat(64),reviewFolderId:FOLDER,
   slides:{id:SLIDES,url:`https://docs.google.com/presentation/d/${SLIDES}/edit`,mimeType:'x'},notesLocation:'slides',
-  homework:{id:DOC,url:`https://docs.google.com/document/d/${DOC}/edit`,mimeType:'x'},activities:[],
+  homework:{id:doc,url:`https://docs.google.com/document/d/${doc}/edit`,mimeType:'x'},activities:[],
   provenance:{kind:'k',bundleVersion:version,sourceIds:[]}};
  const snapshot={...job.snapshot,authored:{version,bundle}};
  handle().prepare("UPDATE native_lesson_jobs SET state='review',snapshot=?,bundle=? WHERE id=?").run(JSON.stringify(snapshot),JSON.stringify(receipt),job.id);
  const text=G.gamesFileText(G.exportGamesFile(bundle,`booking-${bookingId}`));
- const records=R.nativeDraftRecords(J.getNativeLessonJob(bookingId),receipt,'Learner',undefined,{id:FID,url:`https://drive.google.com/file/d/${FID}/view`,sha256:sha(text)});
+ const records=R.nativeDraftRecords(J.getNativeLessonJob(bookingId),receipt,'Learner',undefined,{id:fid,url:`https://drive.google.com/file/d/${fid}/view`,sha256:sha(text)});
  const sheet=sheetDouble(records);
- const drive={read:async id=>{if(id!==FID)throw Error('missing');return {revisionId:'rev1',text};}};
+ const drive={read:async id=>{if(id!==fid)throw Error('missing');return {revisionId:'rev1',text};}};
  const hw=homeworkApi();
- const sync=async()=>({...await S.syncNativeGameApprovals({sheet,drive}),homework:await H.syncHomeworkShares({sheet,api:hw})});
+ const workspace='fixture-'+bookingId, effective=D.reportApprovalSheet(sheet,workspace);
+ const sync=async()=>({...await S.syncNativeGameApprovals({sheet:effective,drive}),homework:await H.syncHomeworkShares({sheet:effective,api:hw})});
  let contextCalls=0;
- const context=async()=>{contextCalls++;return {sheet,sync};};
- return {student,account,booking,bookingId,job,receipt,records,sheet,hw,context,get contextCalls(){return contextCalls;},prefix:`native-${job.id}`};
+ const context=async()=>{contextCalls++;return {workspace,sheet,sync};};
+ return {student,account,booking,bookingId,job,receipt,records,sheet,hw,drive,sync,context,get contextCalls(){return contextCalls;},prefix:`native-${job.id}`};
 }
 
 function sheetDouble(records){
@@ -64,12 +66,19 @@ function sheetDouble(records){
   const cols=name==='Materials'?[...columns,...W.workspaceSiteColumns.Materials]:columns;
   grids[name]=[cols.map(W.workspaceHeader),...(records[name]??[]).map(r=>cols.map(c=>r[c.key]??''))];
  }
- const sheet={grids,revision:'rev-1',writes:[],failUpdate:null,
-  read:async()=>({revision:sheet.revision,grids:structuredClone(sheet.grids)}),
+ const sheet={grids,revision:'rev-1',writes:[],
+  read:async()=>{
+   if(sheet.failRead){sheet.failRead=false;throw Error('conflict');}
+   const result={revision:sheet.revision,grids:structuredClone(sheet.grids)};
+   sheet.afterRead?.();return result;
+  },
   update:async(cells,revision)=>{
-   if(sheet.failUpdate){const e=sheet.failUpdate;sheet.failUpdate=null;throw Error(e);}
    if(revision!==sheet.revision)throw Error('conflict');
-   for(const c of cells){sheet.writes.push(c);sheet.grids[c.table][c.row][c.column]=c.value;}
+   for(const c of cells){
+    S.assertWritableCells([c]);
+    sheet.writes.push(c);
+    setCell(sheet,c.table,c.materialId,c.key,c.value);
+   }
    sheet.revision=`rev-${Number(sheet.revision.slice(4))+1}`;
   }};
  return sheet;
@@ -114,7 +123,7 @@ test('flag off: the report saves, the intent is recorded as disabled and nothing
  assert.ok(Store.reportForBooking(f.bookingId));
 });
 
-test('flag on: one confirmation writes exactly the approval cells once, delivers, and a retry is idempotent',async()=>{
+test('flag on: one confirmation authorizes only the selected identities, delivers, and a retry is idempotent',async()=>{
  const f=lesson();
  const reportId=fileManual(f.bookingId);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
@@ -122,16 +131,10 @@ test('flag on: one confirmation writes exactly the approval cells once, delivers
  assert.equal(out.status,'applied',out.lastError);
  const release=out.releaseId;
  assert.match(release,/^report-/);
- const delivery=f.sheet.writes.filter(w=>w.key!=='site_status');
- assert.deepEqual(delivery.map(w=>`${w.table}.${w.key}=${w.value}`).sort(),[
-  'Assignments.status=assigned','Assignments.status=assigned',
-  'Materials.publication_status=published','Materials.publication_status=published',
-  `Materials.release_id=${release}`,`Materials.release_id=${release}`,
-  'Materials.review_status=approved','Materials.review_status=approved',
- ]);
+ assert.deepEqual(f.sheet.writes.filter(w=>w.key!=='site_status'),[]);
  for(const id of [`${f.prefix}-homework`,`${f.prefix}-games-file`]){
-  assert.equal(cell(f.sheet,'Materials',id,'review_status'),'approved');
-  assert.equal(cell(f.sheet,'Materials',id,'publication_status'),'published');
+  assert.equal(cell(f.sheet,'Materials',id,'review_status'),'review');
+  assert.equal(cell(f.sheet,'Materials',id,'publication_status'),'draft');
  }
  assert.equal(cell(f.sheet,'Materials',`${f.prefix}-slides`,'review_status'),'review','the tutor deck is never touched');
  assert.deepEqual(visible(f),{games:2,homework:1});
@@ -150,7 +153,7 @@ test('a failed delivery keeps the saved report and a retry completes it',async()
  const f=lesson();
  const reportId=fileManual(f.bookingId);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
- f.sheet.failUpdate='conflict';
+ f.sheet.failRead=true;
  const failed=await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
  assert.equal(failed.status,'failed');
  assert.match(failed.lastError,/conflict/);
@@ -216,6 +219,7 @@ test('tutor notes, speaker notes and solution keys never reach a student payload
 
 test('the family email names the delivered native homework once delivery applied',async()=>{
  const f=lesson();
+ handle().prepare('UPDATE accounts SET is_self=1 WHERE id=?').run(f.account.id);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
  await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
  handle().prepare('UPDATE accounts SET email=? WHERE id=?').run('family@example.test',f.account.id);
@@ -285,4 +289,109 @@ test('concurrent retries share a run and a new selection cannot overwrite its ou
  assert.equal(results[0].status,'applied');
  assert.equal(results[0].attempts,1);
  assert.deepEqual(visible(f),{games:0,homework:1});
+});
+
+test('row movement after each final Sheet read cannot redirect a report confirmation',async()=>{
+ const chosen=lesson('Chosen'),other=lesson('Other');
+ for(const table of ['Students','Lessons','Materials','Assignments']){
+  chosen.sheet.grids[table].push(...structuredClone(other.sheet.grids[table].slice(1)));
+ }
+ const select=suffix=>chosen.prefix+'-'+suffix;
+ D.recordDeliveryIntent({bookingId:chosen.bookingId,reportId:fileManual(chosen.bookingId),materialIds:[select('games-file'),select('homework')]});
+ let reads=0;
+ chosen.sheet.afterRead=()=>{
+  // read() has already cloned the response. Change which identities occupy the
+  // positions it returned, including on the last read before reconciliation/grant.
+  for(const table of ['Materials','Assignments']){
+   const rows=chosen.sheet.grids[table];
+   rows.splice(1,rows.length-1,...rows.slice(1).reverse());
+  }
+  reads++;
+ };
+ const delivered=await D.deliverLesson(chosen.bookingId,{enabled:()=>true,context:chosen.context});
+ assert.equal(delivered.status,'applied',delivered.lastError);
+ assert.ok(reads>=3,'reorder occurs at initial binding and again at the actual game and homework reads');
+ assert.deepEqual(visible(chosen),{games:2,homework:1});
+ assert.deepEqual(visible(other),{games:0,homework:0});
+ for(const f of [chosen,other]){
+  for(const suffix of ['games-file','homework'])assert.equal(cell(chosen.sheet,'Materials',f.prefix+'-'+suffix,'review_status'),'review');
+  for(const suffix of ['games-assignment','homework-assignment'])assert.equal(cell(chosen.sheet,'Assignments',f.prefix+'-'+suffix,'status'),'draft');
+ }
+ assert.ok(chosen.sheet.writes.every(w=>w.key==='site_status'&&w.materialId.startsWith(chosen.prefix+'-')));
+});
+
+async function familyTasks(f){
+ handle().prepare('UPDATE accounts SET email=? WHERE id=?').run(`receiver-${f.account.id}@example.test`,f.account.id);
+ let tasks;
+ assert.equal(await N.emailFamilyAfterReport(f.bookingId,{send:async email=>{tasks=email.tasks;return true;}}),'sent');
+ return tasks;
+}
+function familyGoogleAccess(f){
+ const insert=handle().prepare('INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES(?,?,?,?,?)');
+ for(const [kind,id] of [['student',f.student.id],['account',f.account.id]]){
+  insert.run('fixture-'+kind+id,kind,id,kind+id+'@example.test',new Date().toISOString());
+ }
+}
+test('a family notice includes directly Sheet-approved homework without a report delivery title',async()=>{
+ const f=lesson();familyGoogleAccess(f);
+ const id=f.prefix+'-homework';
+ setCell(f.sheet,'Materials',id,'review_status','approved');setCell(f.sheet,'Materials',id,'publication_status','published');
+ setCell(f.sheet,'Materials',id,'release_id','manual');setCell(f.sheet,'Materials',id,'title','Manual worksheet');
+ setCell(f.sheet,'Assignments',id+'-assignment','status','assigned');
+ await f.sync();
+ assert.deepEqual(await familyTasks(f),['Manual worksheet']);
+});
+test('a family notice names the accessible homework when games in the same report fail',async()=>{
+ const f=lesson();familyGoogleAccess(f);
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[f.prefix+'-games-file',f.prefix+'-homework']});
+ f.drive.read=async()=>{throw Error('games temporarily unavailable');};
+ const delivery=await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
+ assert.equal(delivery.status,'failed');assert.deepEqual(visible(f),{games:0,homework:1});
+ assert.deepEqual(await familyTasks(f),[delivery.materials.find(m=>m.kind==='homework').title]);
+});
+test('withdrawal hides the homework from a family notice despite its historical applied receipt',async()=>{
+ const f=lesson();familyGoogleAccess(f);
+ const id=f.prefix+'-homework';
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[id]});
+ assert.equal((await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context})).status,'applied');
+ assert.deepEqual(visible(f),{games:0,homework:1});
+ setCell(f.sheet,'Assignments',id+'-assignment','status','cancelled');await f.sync();
+ setCell(f.sheet,'Assignments',id+'-assignment','status','draft');await f.sync();
+ assert.deepEqual(visible(f),{games:0,homework:0});
+ assert.equal(D.lessonDelivery(f.bookingId).status,'applied');
+ assert.deepEqual(await familyTasks(f),[]);
+});
+
+test('a grant cannot follow an assignment rebound to another learner after the confirmation read',async()=>{
+ const f=lesson(),other=lesson('Replacement'),id=f.prefix+'-homework';
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[id]});
+ f.sheet.afterRead=()=>{
+  delete f.sheet.afterRead;
+  setCell(f.sheet,'Assignments',id+'-assignment','student_id','student-'+other.student.id);
+  setCell(f.sheet,'Assignments',id+'-assignment','lesson_id','booking-'+other.bookingId);
+ };
+ const result=await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
+ assert.equal(result.status,'failed');assert.equal(f.hw.created,0);
+ assert.deepEqual(visible(f),{games:0,homework:0});assert.deepEqual(visible(other),{games:0,homework:0});
+});
+
+test('titles from a previous receipt cannot rename currently accessible homework',async()=>{
+ const f=lesson();familyGoogleAccess(f);
+ const id=f.prefix+'-homework';
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[id]});
+ assert.equal((await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context})).status,'applied');
+ handle().prepare('UPDATE lesson_deliveries SET release_id=? WHERE booking_id=?').run('stale-report',f.bookingId);
+ const row=handle().prepare('SELECT h.task FROM homework h JOIN native_homework_delivery d ON d.homework_id=h.id WHERE d.material_id=?').get(id);
+ assert.notEqual(row.task,D.lessonDelivery(f.bookingId).materials[0].title);
+ assert.deepEqual(await familyTasks(f),[row.task]);
+});
+
+test('the owner gate is checked again after the Sheet read before persisting authorization',async()=>{
+ const f=lesson();let enabled=true;
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[f.prefix+'-homework']});
+ f.sheet.afterRead=()=>{enabled=false;};
+ const result=await D.deliverLesson(f.bookingId,{enabled:()=>enabled,context:f.context});
+ assert.equal(result.status,'disabled');
+ assert.equal(handle().prepare('SELECT count(*) n FROM report_material_authorizations WHERE booking_id=?').get(f.bookingId).n,0);
+ assert.deepEqual(visible(f),{games:0,homework:0});
 });

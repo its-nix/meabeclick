@@ -13,8 +13,9 @@ import { homeworkForStudent } from './lessons.ts';
 import { issueAccountCredential } from './access-credentials.ts';
 import { claimReminder, finishReminder } from './reminders.ts';
 import { sendLessonReportedEmail } from './email.ts';
-import { nativeHomeworkIds } from './native-learning/homework-share.ts';
-import { deliveredHomeworkTitles } from './native-learning/delivery.ts';
+import { resolveFamilyAccess } from './family.ts';
+import { accessibleHomework } from './native-learning/homework-share.ts';
+import { reportHomeworkTitle } from './native-learning/delivery.ts';
 
 /**
  * A child handed work in. Only on the change to "handed in", and only when
@@ -56,14 +57,11 @@ export async function emailFamilyAfterReport(
     return 'no-email';
   }
 
-  // homeworkForStudent's default hides held rows: only what the family sees.
-  // Native homework Docs are named only once the report's delivery applied —
-  // an undelivered (or owner-gated) Doc is not something the family can open.
-  const native = new Set(nativeHomeworkIds(booking.student_id));
-  const tasks = [
-    ...homeworkForStudent(booking.student_id).filter(h => h.booking_id === bookingId && !native.has(h.id)).map(h => h.task),
-    ...deliveredHomeworkTitles(bookingId),
-  ];
+  const access = resolveFamilyAccess({kind:'account',id:account.id});
+  const rows = homeworkForStudent(booking.student_id).filter(h => h.booking_id === bookingId);
+  const display = reportHomeworkTitle(bookingId);
+  const tasks = access ? accessibleHomework(access,booking.student_id,rows)
+    .map(h => display?.id === h.id ? display.title : h.task) : [];
   try {
     const ok = await send({ to: account.email, studentName: student.name, lessonStart: booking.start,
       tasks, link: issueAccountCredential(account.id, { type: 'system' }).link });

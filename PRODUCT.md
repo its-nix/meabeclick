@@ -86,6 +86,14 @@ Every draft stays private to the tutor.
 This is a review workflow, not a general adaptive engine: automatic student
 release remains blocked until actual owner teaching review and approval.
 
+With `NATIVE_STUDENT_DELIVERY_ENABLED=true`, confirming a report can release the
+selected homework and games. SQLite records authorization for the exact workspace,
+lesson receipt, material and assignment. The Sheet’s editable approval cells keep
+their values. Tutors can still approve materials manually in Sheets. To withdraw
+report-authorized practice, retire its material or cancel its assignment and allow
+the next sync to reconcile access. Family report emails list homework visible to
+the receiving account when the notice is prepared.
+
 **Where lesson material lives (Lior, 2026-11-16).** Presentations are Google
 Slides and written homework is a Google Docs worksheet; Drive is the source of
 truth, and we prefer the tools Google already provides over building our own. Homework is a Google Doc shared with the student's (or parent's) Google account, linking to Drive files for tables or figures; link sharing is only a fallback for a student without an account. There is one practice-game system, the Drive-native one: game *types*

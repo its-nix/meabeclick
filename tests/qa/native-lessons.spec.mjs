@@ -163,8 +163,9 @@ test('native-lessons: a forwardable homework URL is rendered for the student onl
     VALUES (?,?,'review','{}',?,datetime('now'),datetime('now'))
     ON CONFLICT(booking_id) DO UPDATE SET state='review',bundle=excluded.bundle RETURNING id`)
    .get(booking.id,studentId,JSON.stringify({homework:{id}}));
-  db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,resource_key,ready,access_mode)
-    VALUES (?,?,?,?,1,'link')`).run(`native-${job.id}-homework`,studentId,id,resource);
+  const homework=db.prepare(`INSERT INTO homework(student_id,task,assigned_at) VALUES (?,?,datetime('now')) RETURNING id`).get(studentId,'מטלה מסונתזת');
+  db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,resource_key,ready,access_mode,homework_id)
+    VALUES (?,?,?,?,1,'link',?)`).run(`native-${job.id}-homework`,studentId,id,resource,homework.id);
  });
  const path=`/app/student?s=${encodeURIComponent(code)}&v=hw`;
  const student=await qa.page('student');await student.goto(path);

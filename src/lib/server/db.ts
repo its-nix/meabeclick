@@ -222,19 +222,6 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_bookings_start ON bookings(start);
 
-  -- A booking whose calendar write failed (broken Service Account) used to
-  -- fail completely or fail silently — the booking is still saved and the
-  -- tutor emailed either way, but this is what lets the dashboard show her
-  -- an unmissable banner instead of relying on her reading every email.
-  CREATE TABLE IF NOT EXISTS calendar_failures (
-    id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    name     TEXT NOT NULL,
-    start    TEXT NOT NULL,
-    message  TEXT,
-    at       TEXT NOT NULL,
-    resolved INTEGER NOT NULL DEFAULT 0
-  );
-
   -- One row per student: the code that appears in their link, plus the two
   -- access codes. Lives on the server so any device can check them — the old
   -- parent PINs sat in one browser's localStorage and worked nowhere else.
@@ -306,19 +293,19 @@ function safeArr(s: unknown): unknown[] { try { const a = JSON.parse(s as string
 
 
 /** Records that a booking's calendar write failed, for the dashboard to
- *  surface — see the calendar_failures table comment for why this exists. */
-export function flagCalendarFailure(booking: { name: string; start: string }, message: unknown): void {
+ *  surface — see migration 059 for the table definition. */
+export function flagCalendarFailure(booking: { name: string; start: string }, message: unknown, teacherId: number | null = null): void {
   db.prepare(`
-    INSERT INTO calendar_failures (name, start, message, at)
-    VALUES (?, ?, ?, ?)
-  `).run(booking.name, booking.start, String(message ?? '').slice(0, 300), new Date().toISOString());
+    INSERT INTO calendar_failures (name, start, message, at, teacher_id)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(booking.name, booking.start, String(message ?? '').slice(0, 300), new Date().toISOString(), teacherId);
 }
 
-export function listUnresolvedCalendarFailures(): CalendarFailureRow[] {
+export function listUnresolvedCalendarFailures(teacherId: number | null = null): CalendarFailureRow[] {
   return db.prepare(`
     SELECT id, name, start, message, at FROM calendar_failures
-    WHERE resolved = 0 ORDER BY at DESC
-  `).all() as CalendarFailureRow[];
+    WHERE resolved = 0 AND (? IS NULL OR teacher_id = ?) ORDER BY at DESC
+  `).all(teacherId, teacherId) as CalendarFailureRow[];
 }
 
 export function resolveCalendarFailure(id: number | bigint): boolean {

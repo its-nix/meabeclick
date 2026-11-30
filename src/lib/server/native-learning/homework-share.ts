@@ -2,13 +2,16 @@ import {decodeWorkspaceRows} from '../../learning/workspace.ts';
 import {handle} from '../db.ts';
 import {parentGoogleEmail,studentGoogleEmail} from '../google-login.ts';
 import type {FamilyAccess} from '../family.ts';
+import {countableHomework} from '../../learning/native-homework.ts';
+import {addHomework} from '../lessons.ts';
+import {resolveSkillNode} from './results.ts';
 import type {ApprovalSheet} from './approval-sync.ts';
 
 const LINK='*';
 const idPattern=/^[\w-]{10,200}$/;
 type Role='reader'|'writer';
 export type HomeworkGrant={role:Role|null;permissionId:string|null};
-type Target={materialId:string;studentId:number;docId:string;reviewFolderId:string;releaseId:string};
+type Target={materialId:string;studentId:number;bookingId:number;title:string;docId:string;reviewFolderId:string;releaseId:string};
 export interface HomeworkShareApi {
  place(target:Target):Promise<string>;
  restrictSharing(docId:string,parentId:string,grants:ReadonlyMap<string,Role>,prior:ReadonlyMap<string,HomeworkGrant>):Promise<void>;
@@ -49,9 +52,62 @@ function eligibleHomework(grids:Awaited<ReturnType<ApprovalSheet['read']>>['grid
   if(!live)continue;
   if(seen.has(docId)){for(const [key,t] of targets)if(t.docId===docId)targets.delete(key);continue;}
   seen.add(docId);
-  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),reviewFolderId:receipt.reviewFolderId,releaseId:m.release_id});
+  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),bookingId:Number(job.booking_id),title:String(m.title??'').trim().slice(0,200)||'שיעורי בית',reviewFolderId:receipt.reviewFolderId,releaseId:m.release_id});
  }
  return {targets,problems:[...materials.problems,...assignments.problems]};
+}
+
+/** Verify the booking still belongs to this learner and agrees with the authored lesson. */
+function bookingEnrollment(target:Target):number|null {
+ const row=handle().prepare(`SELECT e.id FROM bookings_v2 b
+  JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id
+  JOIN native_lesson_jobs j ON j.booking_id=b.id AND j.student_id=b.student_id
+  WHERE b.id=? AND b.student_id=? AND (json_extract(j.snapshot,'$.enrollmentId') IS NULL
+   OR json_extract(j.snapshot,'$.enrollmentId')=e.id)`).get(target.bookingId,target.studentId);
+ return row ? Number(row.id) : null;
+}
+
+/** The one plan skill this Doc practises, or null. Only when every homework task of the authored lesson names the same objective, and the plan resolves it to exactly one visible skill — otherwise unknown stays unknown. */
+function homeworkSkillNode(target:Target):number|null {
+ const row=handle().prepare("SELECT json_extract(snapshot,'$.authored.bundle') AS bundle FROM native_lesson_jobs WHERE booking_id=? AND student_id=?").get(target.bookingId,target.studentId);
+ try{
+  const bundle=JSON.parse(String(row?.bundle)) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
+  const ids=new Set((bundle.homework??[]).map(t=>String(t?.objectiveId??'')));
+  if(ids.size!==1)return null;
+  const [objectiveId]=ids;
+  if(!objectiveId)return null;
+  const title=bundle.objectives?.find(o=>o?.id===objectiveId)?.title;
+  const node=resolveSkillNode(target.studentId,target.bookingId,objectiveId,typeof title==='string'?title:undefined,{enrollmentId:bookingEnrollment(target)});
+  return node===null?null:Number(node);
+ }catch{return null;}// an unreadable or missing authored lesson resolves to no skill
+}
+
+/** Makes the Doc visible and makes its homework row (once), in ONE transaction: a crash can never leave a Doc a child can open without the row that lets them hand it in.
+ * The delivery row remembers the homework row, so every later pass (and a withdraw-then-reapprove) finds it and does nothing. */
+function publishHomework(target:Target,resourceKey:string|null) {
+ const db=handle();
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  const delivery=db.prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
+   .get(target.materialId,target.studentId,target.docId);
+  if(!delivery)throw Error('homework_delivery_changed');
+  const previous=db.prepare('SELECT homework_id FROM native_homework_documents WHERE student_id=? AND material_id=? AND doc_id=?')
+   .get(target.studentId,target.materialId,target.docId);
+  const homeworkId=previous?.homework_id??delivery.homework_id??addHomework({
+   studentId:target.studentId,task:target.title,bookingId:target.bookingId,nodeId:homeworkSkillNode(target),
+  });
+  if(!previous)db.prepare('INSERT INTO native_homework_documents(student_id,material_id,doc_id,homework_id) VALUES (?,?,?,?)')
+   .run(target.studentId,target.materialId,target.docId,homeworkId);
+  db.prepare(`UPDATE native_homework_delivery SET homework_id=?,resource_key=?,
+   ready=EXISTS(SELECT 1 FROM homework WHERE id=? AND student_id=?)
+   WHERE material_id=?`).run(homeworkId,resourceKey,homeworkId,target.studentId,target.materialId);
+  db.exec('COMMIT');
+ }catch(e){db.exec('ROLLBACK');throw e;}
+}
+
+/** Homework rows that stand for a native Doc: the student page shows these through the Doc card, not as written tasks. */
+export function nativeHomeworkIds(studentId:number):number[] {
+ return handle().prepare('SELECT homework_id FROM native_homework_documents WHERE student_id=? UNION SELECT homework_id FROM native_homework_delivery WHERE student_id=? AND homework_id IS NOT NULL ORDER BY homework_id').all(studentId,studentId).map(r=>Number(r.homework_id));
 }
 
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error';
@@ -79,10 +135,11 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
  const bind=db.prepare(`UPDATE native_homework_grants SET permission_id=? WHERE material_id=? AND doc_id=? AND grantee=?`);
  const forget=db.prepare(`DELETE FROM native_homework_grants WHERE material_id=? AND doc_id=? AND grantee=?`);
  const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) VALUES (?,?,?,0,?)
-   ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
-    AND native_homework_delivery.access_mode=excluded.access_mode THEN native_homework_delivery.ready ELSE 0 END,
+   ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,
+   homework_id=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id AND native_homework_delivery.student_id=excluded.student_id THEN native_homework_delivery.homework_id END,
+   ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
+    AND native_homework_delivery.student_id=excluded.student_id AND native_homework_delivery.access_mode=excluded.access_mode THEN native_homework_delivery.ready ELSE 0 END,
    access_mode=excluded.access_mode`);
- const ready=db.prepare('UPDATE native_homework_delivery SET ready=1,resource_key=? WHERE material_id=?');
  const hide=db.prepare('UPDATE native_homework_delivery SET ready=0 WHERE material_id=?');
  const grantRows=db.prepare('SELECT grantee,role,permission_id FROM native_homework_grants WHERE material_id=? AND doc_id=?');
  const decodeGrant=(row:Record<string,unknown>):HomeworkGrant=>({
@@ -93,7 +150,7 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
   if(!desired.has(String(old.material_id)))hide.run(old.material_id);
  }
  async function revoke(id:string,doc:string,grantee:string,grant:HomeworkGrant){
-  if(!registeredDoc(id,doc))throw Error('unverified_homework_grant');
+  if(!registeredDoc(id,doc)&&!db.prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND doc_id=?').get(id,doc))throw Error('unverified_homework_grant');
   if(await input.api.revoke(doc,grantee,grant))out.revoked++;
   forget.run(id,doc,grantee);
  }
@@ -134,7 +191,7 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    const current=currentJob(Number(/^native-(\d+)-homework$/.exec(id)?.[1]));
    if(grantAttempted||recoveringGrant)await checkCurrent();
    else if(current?.state!=='review'||JSON.stringify([...(wanted(target.studentId)??[])])!==JSON.stringify([...grants]))throw Error('homework_approval_changed');
-   ready.run(key,id);
+   publishHomework(target,key);
   }catch(e){
    hide.run(id);out.failed++;out.problems.push(`${id}: ${safeCode(e)}`);
    // Even if Drive lost its response, stop an obsolete grant from surviving the failed publication pass.
@@ -158,21 +215,33 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
 export function studentHomeworkLinks(access:FamilyAccess,studentId:number) {
  if(!access.students.some(student=>student.id===studentId))return [];
  const parentPreview=access.identity.kind!=='student'&&!access.isSelf;
+ const studentEmail=studentGoogleEmail(studentId)?.toLowerCase()??null;
  const parentEmail=parentPreview?parentGoogleEmail(studentId)?.toLowerCase():null;
  if(parentPreview&&!parentEmail)return [];
- return handle().prepare(`SELECT d.doc_id,d.access_mode,d.resource_key FROM native_homework_delivery d
+ return handle().prepare(`SELECT d.doc_id,d.access_mode,d.resource_key,d.homework_id FROM native_homework_delivery d
+  JOIN homework h ON h.id=d.homework_id AND h.student_id=d.student_id
   JOIN native_lesson_jobs j ON d.material_id='native-'||j.id||'-homework' AND j.student_id=d.student_id
   JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
   WHERE d.student_id=? AND d.ready=1 AND b.status='confirmed' AND j.state='review' AND json_extract(j.bundle,'$.homework.id')=d.doc_id
+  AND ((? IS NULL AND d.access_mode='link') OR (d.access_mode='named' AND EXISTS (
+    SELECT 1 FROM native_homework_grants g WHERE g.material_id=d.material_id AND g.doc_id=d.doc_id
+    AND g.grantee=? AND g.role='writer' AND g.permission_id IS NOT NULL)))
   AND (?=0 OR (d.access_mode='named' AND EXISTS (
     SELECT 1 FROM native_homework_grants g WHERE g.material_id=d.material_id AND g.doc_id=d.doc_id
     AND g.grantee=? AND g.role='reader' AND g.permission_id IS NOT NULL
-  ))) ORDER BY j.id DESC`).all(studentId,Number(parentPreview),parentEmail??null)
-  .filter(r=>idPattern.test(String(r.doc_id))&&(r.access_mode==='named')===Boolean(studentGoogleEmail(studentId)))
+  ))) ORDER BY j.id DESC`).all(studentId,studentEmail,studentEmail,Number(parentPreview),parentEmail??null)
+  .filter(r=>idPattern.test(String(r.doc_id)))
   .map(r=>{
    const forwardable=r.access_mode==='link';
    const url=new URL(`https://docs.google.com/document/d/${r.doc_id}/${parentPreview?'view':'edit'}`);
    if(forwardable&&typeof r.resource_key==='string')url.searchParams.set('resourcekey',r.resource_key);
-   return {url:url.href,forwardable};
+   return {url:url.href,forwardable,homeworkId:r.homework_id==null?null:Number(r.homework_id)};
   });
+}
+
+/** Use the same delivery decision for family homework lists, submissions and progress. */
+export function accessibleHomework<T extends {id:number|null}>(access:FamilyAccess|null,studentId:number,rows:T[]):T[] {
+ if(!access)return rows; // The tutor can manage retained records.
+ return countableHomework(rows,new Set(nativeHomeworkIds(studentId)),
+  new Set(studentHomeworkLinks(access,studentId).map(link=>link.homeworkId)));
 }

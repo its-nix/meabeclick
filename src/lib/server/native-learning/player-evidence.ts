@@ -27,7 +27,7 @@ export function studentEvidencePlan(bundle:VisualLesson):StudentEvidenceTarget[]
  for(const task of bundle.homework)targets.push({task,surface:'homework',states:states(task)});
  for(const game of bundle.games){if(!Array.isArray(game.rounds)||game.rounds.length>12)fail('native_player_input');game.rounds.forEach((task,roundIndex)=>targets.push({task,surface:'game',gameId:game.id,roundIndex,states:states(task,roundIndex>0)}));}
  if(!targets.length||new Set(targets.map(t=>t.task.id)).size!==targets.length||targets.some(t=>!/^[-a-z0-9]{1,80}$/.test(t.task.id)))fail('native_player_input');
- const kinds=new Set(bundle.slides.flatMap(s=>s.blocks.flatMap(b=>b.model&&b.model.interactive!=='none'?[b.model.interactive]:[])));
+ const kinds=new Set(bundle.slides.flatMap(s=>s.blocks.flatMap(b=>b.model&&b.model.mode!=='partition'&&b.model.interactive!=='none'?[b.model.interactive]:[])));
  if(targets.reduce((n,t)=>n+t.states.length,0)*VIEWPORTS.length+kinds.size*2*VIEWPORTS.length+bundle.games.length*VIEWPORTS.length>MAX_FRAMES)fail('native_player_evidence_limit');
  return targets;
 }
@@ -65,7 +65,7 @@ async function initialSafety(page:Page,article:Locator,task:DeckTask){
  if(await page.locator('.teacher-answer,.notes-card').count()||await article.locator('[data-task-feedback]').innerText()||await article.locator('[data-live-param]').count())fail('native_player_privacy');
  if(await article.locator('[data-number]').count()&&await article.locator('[data-number]').inputValue()!==''||await article.locator('[data-choice][aria-pressed="true"]').count())fail('native_player_privacy');
  if(await article.locator('[data-region]').count()&&(await article.locator('[data-region]').evaluateAll(es=>es.some(e=>(e as HTMLSelectElement).value!==''))))fail('native_player_privacy');
- if(task.model&&(task.model.showProbability||task.model.interactive!=='none'))fail('native_player_privacy');
+ if(task.model&&task.model.mode!=='partition'&&(task.model.showProbability||task.model.interactive!=='none'))fail('native_player_privacy');
  await healthy(page,article);
 }
 async function input(page:Page,article:Locator,task:DeckTask,correct:boolean,pointer=false){
@@ -136,8 +136,8 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
      }
      if(target.surface==='game'){const game=bundle.games.find(g=>g.id===target.gameId)!;if(target.roundIndex===game.rounds.length-1){await page.locator('[data-round]:not([hidden]) [data-next-round]').click();if(!(await page.locator('[data-game-done]').innerText()).includes('סיימתם'))fail('native_player_controls');await capture(page,page.locator('main'),`game ${game.id}`,'completed',target.surface,viewport.width);}}
     }
-    const live=new Map<string,{slideId:string;modelIndex:number}>();for(const slide of bundle.slides){let modelIndex=0;for(const block of slide.blocks){if(block.model){if(block.model.interactive!=='none'&&!live.has(block.model.interactive))live.set(block.model.interactive,{slideId:slide.id,modelIndex});modelIndex++;}}}
-    for(const[kind,item]of live){await page.goto(`${ORIGIN}${PLAYER}?view=lesson&slide=${item.slideId}`,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);const slide=bundle.slides.find(s=>s.id===item.slideId)!;const max=Math.max(0,...slide.blocks.map(b=>b.reveal+(b.model?.states.length??1)-1));for(let i=0;i<max;i++)await page.locator('[data-next]').click();const active=page.locator('[data-slide]:visible'),model=active.locator('[data-model]').nth(item.modelIndex),control=model.locator('[data-live-param]').first();await control.waitFor({state:'visible'});await capture(page,model,`interaction ${kind}`,'initial','exploration',viewport.width);const old=await model.locator('svg').evaluate(e=>e.outerHTML);await control.evaluate(e=>{const input=e as HTMLInputElement;input.value=input.value===input.max?input.min:input.max;input.dispatchEvent(new Event('input',{bubbles:true}));});if(await model.locator('svg').evaluate(e=>e.outerHTML)===old)fail('native_player_controls');await capture(page,model,`interaction ${kind}`,'changed','exploration',viewport.width);}
+    const live=new Map<string,{slideId:string;modelIndex:number}>();for(const slide of bundle.slides){let modelIndex=0;for(const block of slide.blocks){if(block.model&&block.model.mode!=='partition'){if(block.model.interactive!=='none'&&!live.has(block.model.interactive))live.set(block.model.interactive,{slideId:slide.id,modelIndex});modelIndex++;}}}
+    for(const[kind,item]of live){await page.goto(`${ORIGIN}${PLAYER}?view=lesson&slide=${item.slideId}`,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);const slide=bundle.slides.find(s=>s.id===item.slideId)!;const max=Math.max(0,...slide.blocks.map(b=>b.reveal+(b.model&&b.model.mode!=='partition'?b.model.states.length:1)-1));for(let i=0;i<max;i++)await page.locator('[data-next]').click();const active=page.locator('[data-slide]:visible'),model=active.locator('[data-model]').nth(item.modelIndex),control=model.locator('[data-live-param]').first();await control.waitFor({state:'visible'});await capture(page,model,`interaction ${kind}`,'initial','exploration',viewport.width);const old=await model.locator('svg').evaluate(e=>e.outerHTML);await control.evaluate(e=>{const input=e as HTMLInputElement;input.value=input.value===input.max?input.min:input.max;input.dispatchEvent(new Event('input',{bubbles:true}));});if(await model.locator('svg').evaluate(e=>e.outerHTML)===old)fail('native_player_controls');await capture(page,model,`interaction ${kind}`,'changed','exploration',viewport.width);}
     if(runtimeErrors.length)fail('native_player_runtime');
    }finally{await context.close();}
   }

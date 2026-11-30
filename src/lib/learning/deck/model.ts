@@ -7,8 +7,10 @@ export const GAME_MIN_ROUNDS=10,GAME_MAX_ROUNDS=12,GAME_LEVELS=3;
 export const DECK_LAYOUTS=['cover','visual','split','compare','source','working','challenge','recap'] as const;
 export interface NormalState {mean:number;sd:number;lowerZ:number|null;upperZ:number|null;pointZ:number|null;hideZ:number|null}
 export interface NormalModel {mode:'population'|'curve'|'spread'|'bands'|'cumulative'|'axis'|'position';interactive:'none'|'spread'|'region'|'position';showProbability:boolean;states:NormalState[]}
-export interface DeckBlock {type:'copy'|'equation'|'model'|'source'|'callout';text:string;model:NormalModel|null;sourceId:string|null;reveal:number}
-export interface DeckTask {id:string;title:string;prompt:string;givens:string;objectiveId:string;support:'guided'|'independent';grading:'checked'|'tutor-review';model:NormalModel|null;check:{kind:'number'|'choice'|'region';answer:number|number[];options:string[]}|null;hints:string[];solution:string;success:string;retry:string;difficulty:number|null}
+export interface PartitionModel {mode:'partition';parts:number[];shaded:number}
+export type DeckModel = NormalModel | PartitionModel;
+export interface DeckBlock {type:'copy'|'equation'|'model'|'source'|'callout';text:string;model:DeckModel|null;sourceId:string|null;reveal:number}
+export interface DeckTask {id:string;title:string;prompt:string;givens:string;objectiveId:string;support:'guided'|'independent';grading:'checked'|'tutor-review';model:DeckModel|null;check:{kind:'number'|'choice'|'region';answer:number|number[];options:string[]}|null;hints:string[];solution:string;success:string;retry:string;difficulty:number|null}
 export interface DeckSlide {id:string;title:string;kicker:string;prompt:string;objectiveId:string;layout:typeof DECK_LAYOUTS[number];blocks:DeckBlock[];taskId:string|null;presenterNotes:PresenterNotes}
 export interface VisualLesson {version:1;ruleVersion:string;title:string;subtitle:string;durationMin:number;homeworkMinutes:number;objectives:{id:string;title:string}[];agenda:{title:string;minutes:number;slideId:string}[];slides:DeckSlide[];tasks:DeckTask[];homework:DeckTask[];games:{id:string;title:string;intro:string;kind:'region'|'axis'|'quiz';rounds:DeckTask[]}[];sourceSolutions:{questionId:string;part:string;slideId:string;answer:string}[]}
 /** Game rounds only: 10-12 rounds, an integer difficulty 1-3 on each, and at least two levels so difficulty can actually move. */
@@ -30,6 +32,12 @@ type Need=(v:unknown,msg:string)=>void;
 function taskCheckers(errors:string[],need:Need,list:(v:unknown,max:number,min?:number)=>any[],goals:Set<string>,taskIds:Set<string>){
  const model=(m:unknown)=>{
   if(!object(m)){errors.push('מודל מתמטי לא תקין');return;}
+  if(m.mode==='partition'){
+   const weights=m.parts;
+   need(Array.isArray(weights)&&weights.length>=2&&weights.length<=16&&weights.every((n:unknown)=>typeof n==='number'&&Number.isInteger(n)&&n>=1&&n<=16),'סרט שברים דורש 2–16 חלקים במשקלים שלמים וחיוביים');
+   need(Array.isArray(weights)&&Number.isInteger(m.shaded)&&m.shaded>=0&&m.shaded<=weights.length,'מספר החלקים הצבועים אינו תקין');
+   return;
+  }
   need(['population','curve','spread','bands','cumulative','axis','position'].includes(m.mode)&&['none','spread','region','position'].includes(m.interactive)&&typeof m.showProbability==='boolean','מצב המחשה לא נתמך');
   need(m.interactive==='none'||Array.isArray(m.states)&&m.states.length===1,'חקירה חופשית דורשת מצב יחיד עם הסבר שמתעדכן');
   for(const s of list(m.states,5)){
@@ -48,16 +56,16 @@ function taskCheckers(errors:string[],need:Need,list:(v:unknown,max:number,min?:
   need(text(t.title,140)&&text(t.prompt,900)&&text(t.givens,1000)&&goals.has(t.objectiveId)&&['guided','independent'].includes(t.support),'נתוני משימה חסרים');
   need(['checked','tutor-review'].includes(t.grading)&&text(t.solution,1800)&&text(t.success,350)&&text(t.retry,350),'משוב משימה לא תקין');
   need(Array.isArray(t.hints)&&t.hints.length>=1&&t.hints.length<=3&&t.hints.every((h:unknown)=>text(h,450)),'חסרים רמזים מדורגים');
-  if(t.model!==null){model(t.model);need(t.model?.showProbability===false&&t.model?.interactive==='none'&&t.model?.states?.length===1,'מודל שאלה אינו יכול לחשוף תשובה או לאפשר פתרון חופשי');}
+  if(t.model!==null){model(t.model);if(t.model?.mode!=='partition')need(t.model?.showProbability===false&&t.model?.interactive==='none'&&t.model?.states?.length===1,'מודל שאלה אינו יכול לחשוף תשובה או לאפשר פתרון חופשי');}
   const c=t.check;
   if(t.grading==='tutor-review'){need(c===null,'נימוק פתוח נבדק בידי מורה');return;}
   if(!object(c)){errors.push('חסרה בדיקת משימה');return;}
   need(Array.isArray(c.options)&&c.options.every((v:unknown)=>text(v,220)),'אפשרויות משימה לא תקינות');
   if(c.kind==='number')need(finite(c.answer),'מפתח מספרי לא תקין');
   else if(c.kind==='choice')need(Number.isInteger(c.answer)&&c.options?.length>=2&&c.options.length<=4&&c.answer>=0&&c.answer<c.options.length,'מפתח בחירה לא תקין');
-  else if(c.kind==='region')need(t.model&&Array.isArray(c.answer)&&c.answer.length===2&&c.answer.every(regionZ)&&c.answer[0]<c.answer[1],'מפתח תחום אינו ניתן לבחירה בבקרים');
+  else if(c.kind==='region')need(t.model&&t.model.mode!=='partition'&&Array.isArray(c.answer)&&c.answer.length===2&&c.answer.every(regionZ)&&c.answer[0]<c.answer[1],'מפתח תחום אינו ניתן לבחירה בבקרים');
   else errors.push('סוג בדיקה לא נתמך');
-  if(object(t.model)&&Array.isArray(t.model.states)&&object(t.model.states[0])&&object(c)){
+  if(object(t.model)&&t.model.mode!=='partition'&&Array.isArray(t.model.states)&&object(t.model.states[0])&&object(c)){
    const s=t.model.states[0];
    if(c.kind==='number'){
     need(c.answer!==s.mean,'שאלת ממוצע לא ידוע דורשת מודל ריק כדי לא לחשוף את הממוצע');
@@ -91,6 +99,7 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
    if(!object(b)){errors.push('תוכן שקף לא תקין');continue;}
    need(['copy','equation','model','source','callout'].includes(b.type)&&text(b.text,600,true)&&Number.isInteger(b.reveal)&&b.reveal>=0&&b.reveal<=4,'בלוק מצגת לא תקין');
    if(b.type==='model')model(b.model);
+   else if(b.model?.mode==='partition')errors.push('סרט שברים דורש בלוק המחשה');
    if(b.type==='equation'){try{mathFormula(b.text);}catch{errors.push('נוסחת שקף לא תקינה');}}
    if(b.type==='source'){need(id(b.sourceId)&&Object.hasOwn(options.sourceAnswers??{},b.sourceId),'מקור שקף לא מאומת');sourceIds.add(b.sourceId);}
   }
@@ -129,7 +138,11 @@ export function gradeDeckTask(task:DeckTask,input:unknown):boolean{
 
 /** Public data is rebuilt, including nested models; arbitrary generated properties never cross this boundary. */
 export function publicVisualLesson(p:VisualLesson){
- const model=(m:NormalModel|null)=>m?{mode:m.mode,interactive:m.interactive,showProbability:m.showProbability,states:m.states.map(s=>({mean:s.mean,sd:s.sd,lowerZ:s.lowerZ,upperZ:s.upperZ,pointZ:s.pointZ,hideZ:s.hideZ}))}:null;
+ const model=(m:DeckModel|null):DeckModel|null=>{
+  if(!m)return null;
+  if(m.mode==='partition')return {mode:'partition',parts:[...m.parts],shaded:m.shaded};
+  return {mode:m.mode,interactive:m.interactive,showProbability:m.showProbability,states:m.states.map(s=>({mean:s.mean,sd:s.sd,lowerZ:s.lowerZ,upperZ:s.upperZ,pointZ:s.pointZ,hideZ:s.hideZ}))};
+ };
  const task=(t:DeckTask)=>({id:t.id,title:t.title,prompt:t.prompt,givens:t.givens,objectiveId:t.objectiveId,support:t.support,grading:t.grading,model:model(t.model),check:t.check?{kind:t.check.kind,options:[...t.check.options]}:null,difficulty:t.difficulty??null});
  return {version:p.version,ruleVersion:p.ruleVersion,title:p.title,subtitle:p.subtitle,durationMin:p.durationMin,homeworkMinutes:p.homeworkMinutes,objectives:p.objectives.map(o=>({id:o.id,title:o.title})),agenda:p.agenda.map(a=>({title:a.title,minutes:a.minutes,slideId:a.slideId})),slides:p.slides.map(s=>({id:s.id,title:s.title,kicker:s.kicker,prompt:s.prompt,objectiveId:s.objectiveId,layout:s.layout,taskId:s.taskId,blocks:s.blocks.map(b=>({type:b.type,text:b.text,model:model(b.model),sourceId:b.sourceId,reveal:b.reveal}))})),tasks:p.tasks.map(task),homework:p.homework.map(task),games:p.games.map(g=>({id:g.id,title:g.title,intro:g.intro,kind:g.kind,rounds:g.rounds.map(task)}))};
 }

@@ -12,7 +12,8 @@ export function nativeMotionPlan(scene:Pick<DeckSlide,'layout'|'taskId'|'blocks'
  if(scene.taskId||!['visual','split','working'].includes(scene.layout)||scene.blocks.some(b=>b.type==='source'))return null;
  const models=scene.blocks.filter(b=>b.model);
  if(models.length!==1||models[0].type!=='model')return null;
- const model=structuredClone(models[0].model!),base=model.states[0];
+ const model=structuredClone(models[0].model!);if(model.mode==='partition')return null;
+ const base=model.states[0];
  if(model.states.length!==1||!base||!Number.isFinite(base.mean)||Math.abs(base.mean)>10000||!Number.isFinite(base.sd)||base.sd<.1||base.sd>100||base.pointZ!==null||base.hideZ!==null)return null;
  const spread=model.mode==='spread'&&model.interactive==='spread'&&!model.showProbability&&base.lowerZ===null&&base.upperZ===null;
  const area=model.mode==='bands'&&model.interactive==='region'&&model.showProbability&&base.upperZ!==null&&[.5,1,1.5,2].includes(base.upperZ)&&base.lowerZ===-base.upperZ;

@@ -1,15 +1,18 @@
 import {deckRootCss,BRAND_LOGO_SRC} from '../brand.ts';
 import {mathText,mathFormula,escapeHtml as esc} from '../learning/math.ts';
+import {partitionVisual} from '../learning/deck/partition.ts';
 import {normalVisual} from '../learning/deck/normal.ts';
-import {publicVisualLesson,type VisualLesson,type DeckBlock,type DeckTask,type NormalModel} from '../learning/deck/model.ts';
+import {publicVisualLesson,type VisualLesson,type DeckBlock,type DeckTask,type DeckModel,type NormalModel} from '../learning/deck/model.ts';
 import {visualDeckStyles} from '../learning/deck/styles.ts';
 import {officialQuestion,officialQuestionAsset,sourceCaption} from './lesson/official-questions.ts';
 import {mountVisualDeck} from '../learning/deck/runtime.ts';
 import {writeLearningText} from '../learning/runtime.ts';
 
 export interface DeckRenderOptions {view:'lesson'|'presenter'|'homework'|'game';gameId?:string;baseUrl:string;version?:string;activitiesOnly?:boolean;actionUrl?:string;/** The signed-in student's own game page: minimal chrome, no tutor links or review wording. */studentPlayer?:boolean;/** The public landing-page sample: same player chrome, links home instead of to the student's games. */publicSample?:boolean}
-const modelMarkup=(m:NormalModel,scope:string,comparison:NormalModel[]=[])=>{const v=normalVisual(m,0,scope,{},comparison);return `<div class="model" data-model="${esc(JSON.stringify(m))}" data-model-scope="${esc(scope)}" data-model-comparison="${esc(JSON.stringify(comparison))}"><div class="model-visual">${v.svg}</div><div class="model-formula math-scroll">${mathFormula(v.formula)}</div><p class="model-caption">${esc(v.caption)}</p>${['bands','cumulative'].includes(m.mode)?'<div class="model-legend"><span>מהמרכז לקצה, בכל צד · קירוב בית־ספרי</span><div dir="ltr">19% · 15% · 9% · 5% · 1.5% · 0.5%</div></div>':''}</div>`;};
-function blockMarkup(b:DeckBlock,scope:string,comparison:NormalModel[]=[]):string{
+const modelMarkup=(m:DeckModel,scope:string,comparison:DeckModel[]=[])=>{
+ if(m.mode==='partition')return `<div class="model"><div class="model-visual">${partitionVisual(m).svg}</div></div>`;
+ const v=normalVisual(m,0,scope,{},comparison.filter((v):v is NormalModel=>v.mode!=='partition'));return `<div class="model" data-model="${esc(JSON.stringify(m))}" data-model-scope="${esc(scope)}" data-model-comparison="${esc(JSON.stringify(comparison))}"><div class="model-visual">${v.svg}</div><div class="model-formula math-scroll">${mathFormula(v.formula)}</div><p class="model-caption">${esc(v.caption)}</p>${['bands','cumulative'].includes(m.mode)?'<div class="model-legend"><span>מהמרכז לקצה, בכל צד · קירוב בית־ספרי</span><div dir="ltr">19% · 15% · 9% · 5% · 1.5% · 0.5%</div></div>':''}</div>`;};
+function blockMarkup(b:DeckBlock,scope:string,comparison:DeckModel[]=[]):string{
  let body='';
  if(b.type==='model'&&b.model)body=(b.text?`<p class="model-label">${mathText(b.text)}</p>`:'')+modelMarkup(b.model,scope,comparison);
  else if(b.type==='equation')body=`<div class="math-scroll">${mathFormula(b.text)}</div>`;
@@ -35,7 +38,7 @@ function taskMarkup(task:ReturnType<typeof publicVisualLesson>['tasks'][number],
  const bounds=Array.from({length:11},(_,i)=>-.5*5+i*.5);
  const select=(name:string)=>`<label>${name==='lower'?'מתחילים ב־':'מסיימים ב־'} <select data-region="${name}" aria-label="${name==='lower'?'גבול תחתון':'גבול עליון'}"><option value="">בחרו</option><option value="-4">−∞</option>${bounds.map(z=>`<option value="${z}">${z} s</option>`).join('')}<option value="4">∞</option></select></label>`;
  const input=task.grading==='tutor-review'?'<textarea aria-label="הנימוק שלי" placeholder="כתבו כאן…"></textarea>':check?.kind==='region'?`${select('lower')}${select('upper')}${game?'':'<p class="region-input-hint">אפשר לבחור גם שתי נקודות על הגרף. הגבולות מוצגים ביחידות של סטיית תקן מהממוצע.</p>'}`:check?.kind==='number'?'<input data-number inputmode="decimal" dir="ltr" aria-label="התשובה שלי" placeholder="1/2 או 0.5">':options;
- const checked=task.grading==='checked',model=task.model?`<div${check?.kind==='region'?' data-region-model':''}>${modelMarkup({...task.model,states:task.model.states.map(s=>check?.kind==='region'?{...s,lowerZ:null,upperZ:null}:s)},scope)}</div>`:'';
+ const checked=task.grading==='checked',model=task.model?`<div${check?.kind==='region'?' data-region-model':''}>${modelMarkup(task.model.mode==='partition'?task.model:{...task.model,states:task.model.states.map(s=>check?.kind==='region'?{...s,lowerZ:null,upperZ:null}:s)},scope)}</div>`:'';
  const head=`<h2${game?' tabindex="-1"':''}>${esc(task.title)}</h2><p class="task-givens">${mathText(task.givens)}</p><p class="task-prompt">${mathText(task.prompt)}</p>`;
  if(game){
   const last=game.index===game.total-1;

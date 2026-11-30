@@ -1,11 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { json } from '@sveltejs/kit';
 import { cancelBooking, listUpcomingForAccount, moveBooking } from '$server/booking-schedule.ts';
 import { bookingCancelledEmails, bookingMovedEmails, sendBookingMessages } from '$server/booking-messages.ts';
 import { bookingEvent } from '$server/booking-event.ts';
-import { flagCalendarFailure, handle } from '$server/db.ts';
+import { bookingInstant, flagCalendarFailure, handle } from '$server/db.ts';
 import { lessonTeacher } from '$server/entities.ts';
 import { shell } from '$server/email.ts';
-import { cancelLessonEvent, createLessonEvent, serviceAccount, updateLessonEvent, type LessonEventResult } from '$server/lesson-calendar.ts';
+import { CalendarInsertError, cancelLessonEvent, createLessonEvent, serviceAccount, updateLessonEvent, type LessonEventResult } from '$server/lesson-calendar.ts';
 import { lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
@@ -57,13 +58,16 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         await afterChange(bookingId, 'cancellation delivery', () =>
           notifyCancellation(before, access.account.email, outcome.paidChargeIdsNeedingReview));
       }
+      if (!outcome.ok && outcome.reason === 'already-cancelled' && before?.eventId) {
+        await afterChange(bookingId, 'calendar cancellation retry', () => removeCalendarEvent(before));
+      }
       return json(outcome, { status: outcomeStatus(outcome), headers });
     }
 
     const outcome = await moveBooking({ ...input, newStart: start! });
-    if (outcome.ok && before && Date.parse(before.start) !== Date.parse(outcome.start)) {
+    if (outcome.ok && before) {
       await afterChange(bookingId, 'move delivery', () =>
-        notifyMove(before, access.account, outcome.start, outcome.teacherId));
+        notifyMove(before, access.account, outcome.start, outcome.teacherId, bookingInstant(before.start) !== bookingInstant(outcome.start)));
     }
     return json(outcome, { status: outcomeStatus(outcome), headers });
   });
@@ -79,13 +83,13 @@ function outcomeStatus(outcome: { ok: true } | { ok: false; reason: string }): n
 type ChangeLesson = {
   id: number; name: string; subject: string | null; level: string | null;
   start: string; end: string; durationMin: number | null; teacherId: number | null;
-  mode: LessonMode | null; eventId: string | null; request: string | null;
+  mode: LessonMode | null; eventId: string | null; calendarId: string | null; createPending: number; request: string | null;
 };
 
 function lessonForChange(id: number, accountId: number): ChangeLesson | undefined {
   return handle().prepare(`
     SELECT b.id, s.name, b.start, b."end", b.duration AS durationMin, b.mode,
-      b.calendar_event_id AS eventId, b.teacher_id AS teacherId, e.subject, e.level,
+      b.calendar_event_id AS eventId, b.event_calendar_id AS calendarId, b.event_create_pending AS createPending, b.teacher_id AS teacherId, e.subject, e.level,
       (SELECT text FROM lesson_requests WHERE booking_id = b.id ORDER BY id LIMIT 1) AS request
     FROM bookings_v2 b JOIN students_v2 s ON b.student_id = s.id
     LEFT JOIN enrollments e ON e.id = b.enrollment_id
@@ -109,7 +113,7 @@ function reportCalendarResult(booking: ChangeLesson, result: LessonEventResult) 
     console.error(`[bookings] calendar change failed for booking ${booking.id}: ${detail}`);
     if (result.reason !== 'no-event-id') {
       try {
-        flagCalendarFailure(booking, detail);
+        flagCalendarFailure(booking, detail, booking.teacherId);
       } catch (err) {
         console.error(`[bookings] could not flag calendar failure for booking ${booking.id}:`, err);
       }
@@ -125,14 +129,23 @@ async function afterChange(bookingId: number, operation: string, work: () => Pro
   }
 }
 
+async function removeCalendarEvent(booking: ChangeLesson) {
+  if (!booking.eventId) return;
+  const result = await cancelLessonEvent(serviceAccount(), booking.calendarId ?? '', booking.eventId);
+  if (result.ok) {
+    handle().prepare(`UPDATE bookings_v2 SET calendar_event_id = NULL, event_calendar_id = NULL,
+      event_create_pending = 0 WHERE id = ? AND calendar_event_id = ? AND event_calendar_id IS ?`)
+      .run(booking.id, booking.eventId, booking.calendarId);
+  } else {
+    reportCalendarResult(booking, result);
+  }
+}
+
 async function notifyCancellation(booking: ChangeLesson, email: string | null, paidIds: number[]) {
   const teacher = lessonTeacher(booking.teacherId);
   const lesson = snapshot(booking, teacher);
   await Promise.all([
-    afterChange(booking.id, 'calendar cancellation', async () => {
-      const result = await cancelLessonEvent(serviceAccount(), teacher?.calendar_id ?? '', booking.eventId);
-      reportCalendarResult(booking, result);
-    }),
+    afterChange(booking.id, 'calendar cancellation', () => removeCalendarEvent(booking)),
     afterChange(booking.id, 'cancellation email', async () => {
       const messages = bookingCancelledEmails({
         booking: lesson, tutor: lesson.tutor, student: { name: booking.name }, family: { email },
@@ -147,40 +160,72 @@ async function notifyCancellation(booking: ChangeLesson, email: string | null, p
 
 async function notifyMove(
   booking: ChangeLesson, account: { email: string | null; phone: string | null },
-  start: string, teacherId: number | null,
+  start: string, teacherId: number | null, changed: boolean,
 ) {
   const oldTeacher = lessonTeacher(booking.teacherId);
   const teacher = lessonTeacher(teacherId);
   const before = snapshot(booking, oldTeacher);
   const after = snapshot(booking, teacher, start);
   await Promise.all([
-    afterChange(booking.id, 'calendar move', async () => {
-      const sa = serviceAccount();
-      if (booking.teacherId === teacherId) {
-        const result = await updateLessonEvent(sa, teacher?.calendar_id ?? '', booking.eventId, after);
-        reportCalendarResult(booking, result);
-        return;
-      }
-
-      const deleted = await cancelLessonEvent(sa, oldTeacher?.calendar_id ?? '', booking.eventId);
-      reportCalendarResult(booking, deleted);
-      const setEventId = handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ? WHERE id = ?');
-      setEventId.run(null, booking.id);
-      try {
-        if (!sa || !teacher?.calendar_id) throw new Error('new tutor calendar unavailable');
-        const end = new Date(Date.parse(start) + after.durationMin * 60_000).toISOString();
-        const event = bookingEvent({
-          ...after, end, name: booking.name, request: booking.request ?? '', level: booking.level ?? '',
-          phone: account.phone ?? '', email: account.email,
-        }, after.place);
-        setEventId.run(await createLessonEvent(sa, teacher.calendar_id, event), booking.id);
-      } catch (err) {
-        flagCalendarFailure({ ...booking, start }, (err as Error).message);
-        throw err;
-      }
-    }),
-    afterChange(booking.id, 'move email', () => sendBookingMessages(bookingMovedEmails({
+    afterChange(booking.id, 'calendar move', () =>
+      syncMovedEvent(booking, account, after, teacher?.calendar_id, teacherId)),
+    changed && afterChange(booking.id, 'move email', () => sendBookingMessages(bookingMovedEmails({
       before, after, student: { name: booking.name }, family: { email: account.email },
     }))),
   ]);
+}
+
+async function syncMovedEvent(
+  booking: ChangeLesson, account: { email: string | null; phone: string | null },
+  after: ReturnType<typeof snapshot>, target: string | null | undefined, teacherId: number | null,
+) {
+  // A legacy unlinked lesson may already have an unidentifiable event.
+  if (!booking.eventId) return;
+  const start = after.start;
+  const sa = serviceAccount();
+  try {
+    if (!target || !sa) throw new Error('lesson calendar unavailable');
+    let id = booking.eventId;
+    const transferring = booking.calendarId !== target;
+    if (transferring) {
+      const deleted = await cancelLessonEvent(sa, booking.calendarId ?? '', id);
+      if (!deleted.ok) {
+        reportCalendarResult(booking, deleted);
+        return;
+      }
+      // Save the replacement address before POST. A lost acknowledgement
+      // or process restart can only retry the same Google event id.
+      id = randomUUID().replaceAll('-', '');
+      const claimed = handle().prepare(`UPDATE bookings_v2 SET calendar_event_id = ?, event_calendar_id = ?,
+        event_create_pending = 1 WHERE id = ? AND calendar_event_id = ? AND event_calendar_id IS ?
+        AND status = 'confirmed'`).run(id, target, booking.id, booking.eventId, booking.calendarId);
+      if (!claimed.changes) return;
+    }
+    const end = new Date(Date.parse(start) + after.durationMin * 60_000).toISOString();
+    const event = bookingEvent({
+      ...after, end, name: booking.name, request: booking.request ?? '', level: booking.level ?? '',
+      phone: account.phone ?? '', email: account.email,
+    }, after.place);
+    if (transferring || booking.createPending) {
+      try {
+        await createLessonEvent(sa, target, { ...event, id });
+        handle().prepare('UPDATE bookings_v2 SET event_create_pending = 0 WHERE id = ? AND calendar_event_id = ?').run(booking.id, id);
+        return;
+      } catch (err) {
+        if (!(err instanceof CalendarInsertError && err.status === 409)) throw err;
+        // An earlier POST may have succeeded before its response was lost.
+      }
+    }
+    const patch = booking.createPending || booking.teacherId !== teacherId
+      ? { ...after, summary: event.summary, description: event.description, location: event.location ?? '' }
+      : after;
+    const result = await updateLessonEvent(sa, target, id, patch);
+    if (result.ok && booking.createPending) {
+      handle().prepare('UPDATE bookings_v2 SET event_create_pending = 0 WHERE id = ? AND calendar_event_id = ?').run(booking.id, id);
+    }
+    reportCalendarResult(booking, result);
+  } catch (err) {
+    flagCalendarFailure({ ...booking, start }, (err as Error).message, teacherId);
+    throw err;
+  }
 }

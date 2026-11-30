@@ -172,9 +172,74 @@ test('move to a different tutor replaces the event in the new calendar', async t
   assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-1')));
   assert.match(calendar().at(-1).url, /other-calendar%40example.test\/events$/);
   const current = db.prepare('SELECT calendar_event_id FROM bookings_v2 WHERE id = ?').get(bookingId);
-  assert.equal(current.calendar_event_id, 'fake-event-3');
+  assert.equal(current.calendar_event_id, JSON.parse(calendar().at(-1).body).id);
   assert.ok(mail().some(m => /הועבר אליך/.test(m.subject)), 'teacher ids distinguish tutors sharing a name and mailbox');
 });
+
+for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
+  test(`cross-calendar move preserves family state and event identity: ${recovery}`, async t => {
+    const { db, book, post, calendar, mail } = await fixture(t, true, {
+      FAKE_BOOKING_DELETE_FAILURES: recovery === 'cancel' ? '2' : '1',
+      FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE: recovery === 'retry move' ? '1' : '',
+    });
+    db.exec("UPDATE teachers SET calendar_id='other-calendar@example.test', busy_ics='http://127.0.0.1:1/other.ics' WHERE id=2");
+    const cookie = session(await book());
+    const original = db.prepare('SELECT id, calendar_event_id, event_calendar_id FROM bookings_v2').get();
+    const bookingId = original.id;
+    const source = calendar()[0].url + '/' + original.calendar_event_id;
+    assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+    db.exec(`UPDATE enrollments SET teacher_id=2 WHERE student_id=(SELECT student_id FROM bookings_v2 WHERE id=1);
+      UPDATE teachers SET calendar_id='reconfigured@example.test' WHERE id=1`);
+    if (recovery === 'legacy unlinked') db.prepare('UPDATE bookings_v2 SET calendar_event_id=NULL, event_calendar_id=NULL WHERE id=?').run(bookingId);
+    const move = () => post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+    const cancel = () => post('bookings', { action: 'cancel', bookingId }, cookie);
+    const row = () => db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
+    const calls = calendar().length;
+    assert.equal((await move()).status, 200);
+    assert.equal(row().teacher_id, 2);
+    assert.equal(row().start, new Date(second.start).toISOString());
+    if (recovery === 'legacy unlinked') {
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().length, calls);
+      return;
+    }
+    assert.deepEqual(calendar().slice(calls).map(r => [r.method, r.url]), [['DELETE', source]]);
+    assert.equal(row().calendar_event_id, original.calendar_event_id);
+    assert.equal(row().event_calendar_id, original.event_calendar_id);
+    assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+    const notices = mail().length;
+    if (recovery === 'cancel') {
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().at(-1).url, source);
+      assert.equal(calendar().at(-1).method, 'DELETE');
+      assert.equal(row().calendar_event_id, original.calendar_event_id, 'failed cancellation also retains its link');
+      assert.equal(row().status, 'cancelled');
+      const cancellationNotices = mail().length;
+      assert.equal((await cancel()).status, 409, 'preserves the already-cancelled family outcome');
+      assert.equal(calendar().at(-1).url, source);
+      assert.equal(row().calendar_event_id, null);
+      assert.equal(mail().length, cancellationNotices);
+    } else {
+      assert.equal((await move()).status, 200);
+      const replacement = row().calendar_event_id;
+      assert.match(replacement, /^[a-f0-9]{32}$/);
+      assert.equal(row().event_create_pending, 1);
+      assert.equal((await move()).status, 200);
+      assert.equal(row().event_create_pending, 0);
+      assert.equal(row().calendar_event_id, replacement);
+      const writes = calendar().slice(calls + 1);
+      assert.deepEqual(writes.map(r => r.method), ['DELETE', 'POST', 'POST', 'PATCH']);
+      assert.equal(writes[0].url, source);
+      for (const request of writes.slice(1, 3)) {
+        assert.match(request.url, /other-calendar%40example.test\/events$/);
+        assert.equal(JSON.parse(request.body).id, replacement);
+      }
+      assert.equal(mail().length, notices, 'calendar retries never repeat family or tutor mail');
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().at(-1).url, writes[1].url + '/' + replacement);
+    }
+  });
+}
 
 test('a weekly hold discloses its scope after inbox proof and concurrent confirmations book it once', async t => {
   const { db, book, post, mail, calendar } = await fixture(t, true);

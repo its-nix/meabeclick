@@ -229,7 +229,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
         const created = await createLessonEvent(sa, tutor.calendar_id, event);
         eventId ??= created;
         if (id !== null) {
-          handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ? WHERE id = ?').run(created, id);
+          handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ?, event_calendar_id = ? WHERE id = ?').run(created, tutor.calendar_id, id);
         }
       } catch (err) {
         inCalendar = false;

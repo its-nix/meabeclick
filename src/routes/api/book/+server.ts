@@ -1,7 +1,8 @@
+import { currentTutor, type TutorIdentity } from '$server/auth.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
-import { reserveBooking, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
-import { heldCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
+import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
@@ -233,7 +234,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
         }
       } catch (err) {
         inCalendar = false;
-        flagBookingFailure({ name, start: occurrence.start }, (err as Error).message);
+        flagBookingFailure({ name, start: occurrence.start }, (err as Error).message, tutor.id);
       }
     }
 
@@ -242,7 +243,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
     }) : null;
     const [emailed, familyEmailed] = await Promise.all([
       sendBookingEmail({ ...booking, occurrences: occurrences.map(({ start }) => ({ start })) }, inCalendar, forEmail).catch(err => {
-        flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`);
+        flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`, tutor.id);
         return false;
       }),
       familyMessage && forEmail
@@ -264,10 +265,10 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
   return { fallback, deliver };
 }
 
-function flagBookingFailure(booking: { name: string; start: string }, message: string) {
+function flagBookingFailure(booking: { name: string; start: string }, message: string, teacherId: number) {
   console.error('[book]', message);
   try {
-    flagCalendarFailure(booking, message);
+    flagCalendarFailure(booking, message, teacherId);
   } catch (err) {
     console.error('[book] flagCalendarFailure failed:', err);
   }
@@ -286,7 +287,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      booking that names none is a maths booking. One that names another
      is still recorded as it says. */
   const body = { ...(parsed as BookBody) };
-  if (!String(body.subject ?? '').trim()) body.subject = SUBJECT;
+  body.subject = String(body.subject ?? '').trim() || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account
@@ -348,12 +349,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      they answer. docs/superpowers/specs/2026-09-28-confirm-known-email-booking-design.md */
   const signedInAs = locals.family?.kind === 'account' ? locals.family.id : null;
   const known = findAccountByEmail(body.email);
-  if (known && known.id !== signedInAs && !locals.authenticated) {
+  if (known && known.id !== signedInAs && !locals.tutor) {
     return holdForConfirmation(body, known, { attribution, heardFrom, heardFromDetail });
   }
 
   return completeBooking(body, {
-    cookies, sessionAccountId: signedInAs, byTutor: !!locals.authenticated, attribution, heardFrom, heardFromDetail,
+    cookies, sessionAccountId: signedInAs, tutor: locals.tutor, byTutor: !!locals.tutor, attribution, heardFrom, heardFromDetail,
   });
 };
 
@@ -375,6 +376,7 @@ interface CompleteCtx {
   sessionAccountId: number | null;
   /** The tutor booking for a family: not a step in anyone's funnel. */
   byTutor: boolean;
+  tutor?: TutorIdentity | null;
   intake?: ValidIntake;
   attribution: Attribution | null;
   heardFrom: string | null;
@@ -382,8 +384,24 @@ interface CompleteCtx {
   hold?: { id: number; teacherId: number | null };
 }
 
+function bookingTarget(body: ConfirmedBookBody) {
+  const account = findAccountByEmail(body.email);
+  const student = account && findStudentInAccountByName(account.id, body.name);
+  return { account, student };
+}
+
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
-function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'hold'> = {}): Candidates {
+function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}, target = bookingTarget(body)): Candidates {
+  const scoped = ctx.tutor;
+  if (scoped && !currentTutor(scoped)) throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
+  if (scoped?.role === 'tutor') {
+    const { student } = target;
+    const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === body.subject);
+    if (enrollment?.teacher_id !== scoped.teacherId) {
+      throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
+    }
+    return { tutors: availabilityCandidates({ tutorId: scoped.teacherId }), returning: false, familyTutorId: null };
+  }
   return ctx.hold?.teacherId != null ? heldCandidates(ctx.hold.teacherId) : bookingCandidates(body);
 }
 
@@ -504,8 +522,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   const { hold, cookies, attribution, heardFrom, heardFromDetail } = ctx;
   const weeks = body.weeks ?? 1;
   const slots = weeklyOccurrences(body.start, body.durationMin, weeks);
+  const initialTarget = bookingTarget(body);
   let candidates: Candidates;
-  try { candidates = candidatesFor(body, ctx); } catch (err) {
+  try { candidates = candidatesFor(body, ctx, initialTarget); } catch (err) {
     if (err instanceof BookingRejected) return json(err.outcome.body, { status: err.outcome.status });
     throw err;
   }
@@ -521,16 +540,22 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   let reservation: Reservation;
   try {
     ({ prepared, reservation } = inTransaction(() => {
+      // Calendar I/O can outlive the assignment. Resolve the current subject
+      // and teacher again inside the reservation transaction, before any write.
+      const target = bookingTarget(body);
+      if (target.account?.id !== account?.id || (ctx.tutor && target.student?.id !== initialTarget.student?.id)) {
+        throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
+      }
+      const currentCandidates = candidatesFor(body, ctx, target);
       if (hold && !claimPending(hold.id)) throw new BookingRejected(expiredHold);
 
       // The claim, assignment, bookings and ledger writes run without an
       // await so another request cannot take the held hour between them.
-      const student = account && findStudentInAccountByName(account.id, body.name);
-      candidates = candidatesFor(body, ctx);
-      const assigned = assignSeries(candidates, slots, calendar, student?.id ?? null);
+      const { student } = target;
+      const assigned = assignSeries(currentCandidates, slots, calendar, student?.id ?? null);
       const tutor = assigned.tutor;
       if (!tutor) {
-        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(candidates, assigned));
+        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(currentCandidates, assigned));
       }
 
       const intake = ctx.intake ?? parseBookingIntake(body, student?.id ?? null);
@@ -538,7 +563,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       // The chosen booking grade is also the grade fallback for older clients.
       intake.value.grade ??= body.level;
 
-      const bookingSource = heardFrom ?? (account && familyAcquisitionSource(account.id)) ?? 'unknown';
+      const bookingSource = heardFrom ?? (target.account && familyAcquisitionSource(target.account.id)) ?? 'unknown';
       const common = {
         start: body.start,
         durationMin: body.durationMin,
@@ -587,7 +612,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     try {
       write();
     } catch (err) {
-      flagBookingFailure({ name: body.name, start: body.start }, `portal page not written: ${(err as Error).message}`);
+      flagBookingFailure({ name: body.name, start: body.start }, `portal page not written: ${(err as Error).message}`, reservation.tutor.id);
     }
   }
 

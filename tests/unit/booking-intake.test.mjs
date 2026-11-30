@@ -479,3 +479,13 @@ test('clearing the exam discards an invalid date and note without discarding oth
   assert.ok(parsed.errors.upcomingExamDate);
   assert.ok(parsed.errors.upcomingExamNote);
 });
+
+test('first intake persists Bagrut units validated against the booking grade', () => {
+  const student = makeStudent('intake-booking-grade');
+  const parsed = I.parseIntakeForm({ bagrutUnits: 4 }, { grade: 'כיתה יא' });
+  assert.equal(parsed.ok, true);
+  I.saveLearnerIntake(student.id, parsed.value);
+  const stored = I.getLearnerIntake(student.id);
+  assert.equal(stored.bagrutUnits, 4);
+  assert.equal(stored.grade, 'כיתה יא');
+});

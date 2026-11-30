@@ -237,6 +237,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
     if (!isBagrutGrade(effectiveGrade)) {
       errors.bagrutUnits = 'יחידות בגרות רלוונטיות רק לכיתות י–יב';
     } else {
+      value.grade = effectiveGrade;
       value.bagrutUnits = parsedUnits;
     }
   }

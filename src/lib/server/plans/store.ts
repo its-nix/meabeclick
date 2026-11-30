@@ -409,6 +409,11 @@ export function attachFoundationSkills(
 
   db.exec('BEGIN');
   try {
+    const hidden = db.prepare("SELECT key FROM plan_nodes WHERE plan_id = ? AND visibility = 'hidden'")
+      .all(planId) as { key: string }[];
+    if (hidden.some(node => isFoundationContainerKey(node.key) || unique.includes(node.key))) {
+      throw new Error('cannot attach a hidden foundation');
+    }
     const findNode = db.prepare(`SELECT id FROM plan_nodes WHERE plan_id = ? AND key = ?`);
     const insertNode = db.prepare(
       `INSERT INTO plan_nodes (plan_id, key, parent_id, kind, title, position) VALUES (?, ?, ?, ?, ?, ?)`

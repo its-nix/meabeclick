@@ -213,7 +213,8 @@ export function buildTree(
     requiredBy.set(skill_id, [...(requiredBy.get(skill_id) ?? []), requires_id]);
   }
 
-  const idByKey = new Map(nodes.map(n => [n.key, n.id]));
+  const nodeByKey = new Map(nodes.map(n => [n.key, n]));
+  const hiddenFoundationContainer = nodes.some(n => isFoundationContainerKey(n.key) && n.visibility === 'hidden');
   const templateSkills = new Map<string, { skill: PlanTemplate['topics'][number]['branches'][number]['skills'][number]; template: PlanTemplate }>();
   for (const template of foundations?.templates ?? []) {
     for (const topic of template.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
@@ -222,7 +223,7 @@ export function buildTree(
   }
   /** Foundation nodes are keyed "<template>:<key>"; the plan's own are bare. */
   const foundationsFor = (node: NodeRow, own: SkillStatus): FoundationSuggestion[] => {
-    if (!foundations || !STRUGGLING.includes(own)) return [];
+    if (!foundations || hiddenFoundationContainer || !STRUGGLING.includes(own)) return [];
     const ref = node.key.includes(':') ? node.key : `${foundations.planTemplateId}:${node.key}`;
     const target = templateSkills.get(ref);
     if (!target) return [];
@@ -233,8 +234,8 @@ export function buildTree(
       if (!found || !isEarlierFoundation(found.template, target.template)) continue;
       // Already in the plan is not enough: offer it again unless THIS skill
       // already requires it, so one foundation can serve a second target.
-      const existing = idByKey.get(wanted);
-      if (existing !== undefined && (requiredBy.get(node.id) ?? []).includes(existing)) continue;
+      const existing = nodeByKey.get(wanted);
+      if (existing && (existing.visibility === 'hidden' || (requiredBy.get(node.id) ?? []).includes(existing.id))) continue;
       out.push({
         ref: wanted, title: found.skill.title, templateId: found.template.id,
         grade: found.template.grades?.join(' / ') ?? null,
@@ -250,6 +251,9 @@ export function buildTree(
       // A hidden prerequisite is one the tutor has taken out of this student's
       // plan; it cannot go on blocking what is still in it.
       if (!required || required.visibility === 'hidden') continue;
+      const branch = required.parent_id === null ? undefined : byId.get(required.parent_id);
+      const topic = branch?.parent_id == null ? undefined : byId.get(branch.parent_id);
+      if (branch?.visibility === 'hidden' || topic?.visibility === 'hidden') continue;
       if (!SATISFIED.includes(status.get(requiredId) ?? 'not_checked')) blockedBy.push(required.title);
     }
     const own = status.get(node.id) ?? 'not_checked';

@@ -363,6 +363,28 @@ test('an existing foundation is still offered to a second target that does not r
   assert.deepEqual(find(planId, 'calc.use').foundationSuggestions.map(x => x.ref), ['g9:geo.similar']);
 });
 
+test('hidden foundation skills and containers stay out of attachment until restored', () => {
+  const { planId } = freshPlan();
+  const first = nodeId(planId, 'calc.diff'), second = nodeId(planId, 'calc.use');
+  const ref = 'g9:alg.factor', other = 'g9:geo.similar';
+  const attach = (id, refs) => S.attachFoundationSkills(planId, id, refs, 'teacher', { templates: catalog });
+  const [foundation] = attach(first, [ref]);
+  S.addStatusEvent(planId, second, 'needs_review');
+  for (const key of [ref, S.FOUNDATION_BRANCH_KEY, S.FOUNDATION_TOPIC_KEY]) {
+    const hidden = nodeId(planId, key);
+    S.setVisibility(planId, hidden, 'hidden');
+    const before = S.planData(planId);
+    const offered = find(planId, 'calc.use').foundationSuggestions ?? [];
+    assert.deepEqual(offered.map(s => s.ref), key === ref ? [other] : []);
+    assert.equal(find(planId, 'calc.diff').blocked, false);
+    assert.throws(() => attach(second, [other, ref]), /hidden/);
+    assert.deepEqual(S.planData(planId), before);
+    S.setVisibility(planId, hidden, 'active');
+  }
+  assert.deepEqual(find(planId, 'calc.use').foundationSuggestions.map(s => s.ref), [other, ref]);
+  assert.equal(attach(second, [ref])[0].nodeId, foundation.nodeId);
+});
+
 test('covered, game evidence and suggestions never move a foundation to independent', () => {
   const { planId } = freshPlan();
   const [f] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.factor'], 'teacher', { templates: catalog });

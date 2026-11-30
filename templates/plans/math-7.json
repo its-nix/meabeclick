@@ -1,6 +1,6 @@
 {
   "id": "math-7",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "חטיבת ביניים — כיתה ז",
   "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md#5-middle-school-foundations-brief",
@@ -117,6 +117,28 @@
               "gloss": "equivalent expressions (identities)",
               "requires": [
                 "alg.expr.like"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "alg.eq",
+          "title": "משוואות ממעלה ראשונה",
+          "skills": [
+            {
+              "key": "alg.eq.linear",
+              "title": "משוואה ממעלה ראשונה: משמעות הפתרון ופתרון משוואות",
+              "gloss": "first-degree linear equations: meaning of a solution and solving linear equations",
+              "requires": [
+                "alg.expr.identity"
+              ]
+            },
+            {
+              "key": "alg.eq.special",
+              "title": "משוואות מיוחדות ופתרון שאלות פשוטות בהקשר בעזרת משוואה ממעלה ראשונה",
+              "gloss": "special linear equations (identities, no solution) and simple contextual problems",
+              "requires": [
+                "alg.eq.linear"
               ]
             }
           ]

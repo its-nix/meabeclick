@@ -140,7 +140,7 @@ export function recordTutorReviewOutcome(input: { resultId: number; outcome: str
 export function nativeResultsForStudent(studentId: number, teacherId: number | null = null): NativeResult[] {
  return handle().prepare(`SELECT r.* FROM native_results r
   LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id
-  WHERE r.student_id=? AND ${BOOKING_TEACHER_SCOPE} ORDER BY r.at, r.id`).all(studentId, teacherId, teacherId).map(decode);
+  WHERE r.student_id=? AND (r.booking_id IS NULL OR b.id IS NOT NULL) AND ${BOOKING_TEACHER_SCOPE} ORDER BY r.at, r.id`).all(studentId, teacherId, teacherId).map(decode);
 }
 
 /* ---- Progress tab ---- */

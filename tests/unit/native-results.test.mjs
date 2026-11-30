@@ -47,6 +47,19 @@ test('the server resolves the plan skill from the approved round; unmatched obje
  assert.throws(() => rec(c, 'r1', 'bogus'), /outcome/);
 });
 
+test('a published lesson resolves the game objective title from its authored snapshot', () => {
+ const c = setup();
+ const target = c.nodes.find(n => n.title === 'כלל המנה');
+ const db = handle();
+ const { enrollment_id } = db.prepare('SELECT enrollment_id FROM plans WHERE student_id=?').get(c.student.id);
+ const authored = { bundle: { objectives: [{ id: 'o1', title: target.title }] } };
+ db.prepare(`UPDATE native_lesson_jobs SET bundle=?, snapshot=json_set(snapshot,
+  '$.authored',json(?),'$.enrollmentId',?) WHERE booking_id=?`)
+  .run(JSON.stringify({ version: 1, state: 'draft' }), JSON.stringify(authored), enrollment_id, c.bookingId);
+ assert.equal(rec(c, 'r1').skillNodeId, String(target.id));
+ assert.equal(rec(c, 'r4').skillNodeId, null);
+});
+
 test('the difficulty played is copied from the approved round; a missing or out-of-range level stores null', () => {
  const c = setup();
  assert.equal(rec(c, 'r1').difficulty, 2);

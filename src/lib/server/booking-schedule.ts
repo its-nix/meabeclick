@@ -5,7 +5,7 @@ import { SUBJECT } from '../subjects.ts';
 import { minutesOf } from '../teaching-hours.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, SeriesRequest, UpcomingBooking } from './booking-contracts.ts';
 import type { BusyInterval } from './calendar.ts';
-import { handle, inTransaction } from './db.ts';
+import { bookingInstant, handle, inTransaction } from './db.ts';
 import {
   accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
 } from './entities.ts';
@@ -241,7 +241,7 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   if (denied) return { ok: false, reason: denied };
   const { bookingId, accountId } = input;
   const start = new Date(startMs).toISOString();
-  if (Date.parse(original.start) === startMs) return { ok: true, bookingId, start, teacherId: original.teacherId };
+  if (bookingInstant(original.start) === bookingInstant(start)) return { ok: true, bookingId, start, teacherId: original.teacherId };
   const end = new Date(endMs).toISOString();
 
   const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);

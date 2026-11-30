@@ -301,6 +301,17 @@ test('an overlapping move excludes only the original Google calendar occurrence'
   assert.deepEqual(await moveBooking(second), { ok: true, bookingId, start: second.newStart, teacherId: teacher.id });
 });
 
+test('moving a fractional stored start to the millisecond updates the booking', async () => {
+  const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student, actor } = family('fractional-move');
+  const tutor = bookableTutor('Tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run('2099-03-22T08:00:00.0004Z', bookingId);
+  assert.deepEqual(await moveBooking({ bookingId, accountId: account.id, actor, newStart: hour.start }),
+    { ok: true, bookingId, start: hour.start, teacherId: tutor.id });
+  assert.equal(db.prepare('SELECT start FROM bookings_v2 WHERE id=?').get(bookingId).start, hour.start);
+});
+
 test('move falls back to the continuity tutor and preserves the review draft', async () => {
   const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { enqueueNativeLesson, getNativeLessonJob } = await import('../../src/lib/server/native-learning/jobs.ts');

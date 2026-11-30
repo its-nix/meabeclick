@@ -16,7 +16,8 @@
  * skipped-no-match rather than a crash.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { canAccessStudent } from '$server/tutor-scope.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { importLocalStudentProfiles, type LocalProfileEntry } from '$server/student-import.ts';
 import type { RequestHandler } from './$types';
@@ -62,5 +63,10 @@ export const POST: RequestHandler = async (event) => {
     .map(coerceEntry)
     .filter((e): e is LocalProfileEntry => e !== null);
 
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  if (tutor.role === 'tutor' && entries.some(entry => !canAccessStudent(tutor, entry.code))) {
+    return json({ error: 'student not found' }, { status: 404 });
+  }
   return json({ results: importLocalStudentProfiles(entries) });
 };

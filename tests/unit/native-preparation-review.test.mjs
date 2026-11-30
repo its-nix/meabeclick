@@ -16,7 +16,7 @@ import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
 import*as F from'../../src/lib/server/learning-feedback/store.ts';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let serial=0;
-function booking(){serial++;const account=E.createAccount({name:'Synthetic',credential:'review-account-'+serial}),student=E.createStudent({code:'review-'+serial,name:'Private synthetic name',accountId:account.id,credential:'review-'+serial}),enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'3 יחידות',teacherId:null});const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(Date.UTC(2028,10,serial,10)).toISOString(),end:new Date(Date.UTC(2028,10,serial,11,30)).toISOString(),durationMin:90});J.enqueueNativeLesson({bookingId,studentId:student.id});bindNativePreparation({bookingId,studentId:student.id,request:'להבין את השטח והאחוזים',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'});return J.claimNativeLessonJob({bookingId});}
+function booking({request='להבין את השטח והאחוזים',priorKnowledge='מבין ממוצע ומתקשה באחוזים'}={}){serial++;const account=E.createAccount({name:'Synthetic',credential:'review-account-'+serial}),student=E.createStudent({code:'review-'+serial,name:'Private synthetic name',accountId:account.id,credential:'review-'+serial}),enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'3 יחידות',teacherId:null});const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(Date.UTC(2028,10,serial,10)).toISOString(),end:new Date(Date.UTC(2028,10,serial,11,30)).toISOString(),durationMin:90});J.enqueueNativeLesson({bookingId,studentId:student.id});bindNativePreparation({bookingId,studentId:student.id,request,priorKnowledge});return J.claimNativeLessonJob({bookingId});}
 const fields=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'];
 function report(input,status='pass'){return{version:1,status,model:input.model,provider:'openai',session:'fresh',contentHash:hash(JSON.stringify(input.bundle)),rulesHash:hash(nativeReviewRules()),evidenceHash:hash('rendered-evidence'),findings:status==='pass'?[]:[{severity:'major',target:'lesson',issue:'המעבר לאחוזים אינו מוסבר.',requestedChange:'הוסיפו דוגמה פתורה לפני התרגול.'}],checks:Object.fromEntries(fields.map(k=>[k,status==='pass'])),reviewedImages:input.images.map(i=>i.name)};}
 function dependencies(overrides={}){let authored=0,reviewed=0,rendered=0;const dirs=[];const deps={generate:(job,feedback)=>authorNativeLesson(job,async input=>{authored++;assert.doesNotMatch(JSON.stringify(input.context),/Private synthetic name/);const bundle=structuredClone(visualDeckFixture());if(feedback)bundle.title+=' · מתוקן';return bundle;},()=>({model:'same-model',cliVersion:'fixture'}),feedback),render:async(_bundle,dir)=>{rendered++;dirs.push(dir);const path=join(dir,'slide.png');const bytes=Buffer.from('synthetic rendered evidence');await writeFile(path,bytes);return[{name:'slide.png',path,sha256:hash(bytes)}];},review:async input=>{reviewed++;return report(input);},...overrides};return{deps,dirs,counts:()=>({authored,reviewed,rendered})};}
@@ -116,7 +116,7 @@ test('repair-child review context remains stable when a registration retry reuse
 
 test('deterministic player failures retain safe target diagnostics without claiming an agent review',async()=>{const job=booking(),d=dependencies();d.deps.render=async()=>{throw Object.assign(Error('private renderer detail'),{kind:'native_player_layout',meta:{taskId:'question-one',state:'initial',viewport:390}});};await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/private renderer detail/);const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;assert.equal(snapshot.validation,undefined);assert.equal(snapshot.validationDiagnostics.kind,'native_player_layout');assert.equal(snapshot.validationDiagnostics.target,'question-one');assert.equal(snapshot.validationDiagnostics.checkedBy,'deterministic-renderer');assert.doesNotMatch(JSON.stringify(snapshot.validationDiagnostics),/private renderer/);});
 
-test('only allowlisted booking context reaches the serialized independent prompt',async()=>{
+test('historical repair quotes stay out of the serialized independent prompt after a preparation claim',async()=>{
  const job=booking(),d=dependencies();
  await d.deps.generate(job);
  const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;
@@ -126,9 +126,10 @@ test('only allowlisted booking context reaches the serialized independent prompt
   bookingRequest:{text:'PRIVATE_BOOKING'},reports:[{lessonAt:'PRIVATE_DATE'}],profileGoals:{text:'PRIVATE_PROFILE'},
   futureField:{value:'PRIVATE_FUTURE'}
  });
+ const privateQuote='My family asked that this detail stay between us.';
  snapshot.reviewRepair={parentVersion:hash('private parent'),count:1,findings:[
   {severity:'PRIVATE_SEVERITY',target:'PRIVATE_TARGET',issue:'PRIVATE_ISSUE',requestedChange:'PRIVATE_CHANGE',extra:'PRIVATE_EXTRA'},
-  {severity:'major',target:'slide-2',issue:'PRIVATE_REPORT',requestedChange:'PRIVATE_FAMILY'}
+  {severity:'major',target:'slide-2',issue:privateQuote,requestedChange:'Teach using this quote: '+privateQuote}
  ]};
  snapshot.reviewParentValidation={contentHash:snapshot.reviewRepair.parentVersion,checks:{mathCorrect:'PRIVATE_CHECK',teachingClear:false}};
  snapshot.authoringPolicy={hash:'PRIVATE_HASH',guidance:['PRIVATE_POLICY']};
@@ -146,6 +147,7 @@ test('only allowlisted booking context reaches the serialized independent prompt
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
    failedChecks:['teachingClear']});
   assert.deepEqual(data.feedback,[{section:'lesson'},{section:'slides',position:2}]);
+  assert.ok(!prompt.includes(privateQuote));
   assert.doesNotMatch(prompt,/PRIVATE_|8473001|https?:\/\/|familyReported|Private synthetic name|acceptedGuidance/);
   calls++;
   const {status,findings,checks,reviewedImages}=report(input);
@@ -158,10 +160,13 @@ test('only allowlisted booking context reaches the serialized independent prompt
 });
 
 test('a candidate covering only one of two confirmed goals cannot pass, even after a reviewer pass',async()=>{
- const job=booking(),d=dependencies();
+ const job=booking({
+  request:'לתרגל אחוזים ושברים',
+  priorKnowledge:'knows addition but struggles with fractions',
+ });
+ const d=dependencies();
+ // Review the candidate against the tutor context bound before the evidence refresh at claim.
  await d.deps.generate(job); // The candidate teaches percentages but leaves out fractions.
- handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.request',?,
-  '$.brief.priorKnowledge',?) WHERE id=?`).run('לתרגל אחוזים ושברים','knows addition but struggles with fractions',job.id);
  let inspected=false;
  d.deps.review=async input=>{
   assert.deepEqual(input.context.alignment.goal.clauses,[{action:'practice',concept:'percentages'},{action:'practice',concept:'fractions'}]);

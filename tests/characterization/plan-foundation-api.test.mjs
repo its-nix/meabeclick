@@ -1,6 +1,9 @@
 // attach_foundation through the real endpoint, against the shipped templates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { startServer, login } from './harness.mjs';
 
 const skillsOf = (tree) => tree.flatMap(t => t.branches).flatMap(b => b.skills);
@@ -85,5 +88,38 @@ test('attach_foundation refuses bad input with a 400, never a 500', async () => 
     const topic = tree[0];
     assert.equal((await post(baseUrl, planId, cookie, { type: 'attach_foundation', nodeId: topic.id, refs: ['math-7:alg.expr.like'] })).status, 400);
     assert.equal((await post(baseUrl, planId, cookie, { type: 'attach_foundation', nodeId: 99999, refs: ['math-7:alg.expr.like'] })).status, 404);
+  } finally { await stop(); }
+});
+
+test('foundation attachments respect the subject and grade of the target skill', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'foundation-catalog-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await symlink(resolve('build'), join(cwd, 'build'));
+  const catalog = join(cwd, 'templates/plans');
+  await cp('templates/plans', catalog, { recursive: true });
+  const earlier = JSON.parse(await readFile(join(catalog, 'math-7.json'), 'utf8'));
+  await writeFile(join(catalog, 'science-7.json'), JSON.stringify({ ...earlier, id: 'science-7', subject: 'מדעים' }));
+  const { baseUrl, stop } = await startServer({ cwd });
+  try {
+    const cookie = await login(baseUrl);
+    const { planId, tree } = await grade9Plan(baseUrl, cookie);
+    const attach = (nodeId, refs) => post(baseUrl, planId, cookie, { type: 'attach_foundation', nodeId, refs });
+    const target = skillsOf(tree)[0];
+    const math8 = JSON.parse(await readFile(join(catalog, 'math-8.json'), 'utf8'));
+    const ref = 'math-8:' + math8.topics[0].branches[0].skills[0].key;
+    assert.equal((await attach(target.id, [ref, 'science-7:alg.expr.like'])).status, 400);
+    const result = await attach(target.id, [ref]);
+    assert.equal(result.status, 200);
+    const copied = skillsOf((await result.json()).tree).find(s => s.key === ref);
+    const senior = JSON.parse(await readFile(join(catalog, 'math-4u.json'), 'utf8'));
+    const later = senior.id + ':' + senior.topics[0].branches[0].skills[0].key;
+    assert.equal((await attach(copied.id, [later])).status, 400);
+    assert.equal((await attach(copied.id, ['science-7:alg.expr.like'])).status, 400);
+    const earlierRef = 'math-7:alg.expr.like';
+    const otherAttachment = await attach(target.id, [earlierRef]);
+    assert.equal(otherAttachment.status, 200);
+    const grade7Node = skillsOf((await otherAttachment.json()).tree).find(s => s.key === earlierRef);
+    assert.equal((await attach(grade7Node.id, [ref])).status, 400);
+    assert.equal((await attach(copied.id, [earlierRef])).status, 200);
   } finally { await stop(); }
 });

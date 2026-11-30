@@ -60,6 +60,28 @@ export interface PlanTemplate {
   topics: TemplateTopic[];
 }
 
+const gradeNames = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט', 'י', 'יא', 'יב'];
+
+function gradeBounds(template: PlanTemplate): [number, number] | null {
+  if (!template.grades?.length) return null;
+  let low = Infinity, high = -Infinity;
+  for (const label of template.grades) {
+    const parts = /^כיתה\s+([א-ת]+)(?:\s*[-–]\s*([א-ת]+))?$/.exec(label.trim());
+    if (!parts) return null;
+    const start = gradeNames.indexOf(parts[1]), end = gradeNames.indexOf(parts[2] ?? parts[1]);
+    if (start < 0 || end < start) return null;
+    low = Math.min(low, start);
+    high = Math.max(high, end);
+  }
+  return [low, high];
+}
+
+export function isEarlierFoundation(source: PlanTemplate, target: PlanTemplate): boolean {
+  if (source.subject !== target.subject) return false;
+  const from = gradeBounds(source), to = gradeBounds(target);
+  return !!from && !!to && from[1] < to[0];
+}
+
 const TEMPLATE_DIR = join(process.cwd(), 'templates', 'plans');
 
 function isObject(v: unknown): v is Record<string, unknown> {

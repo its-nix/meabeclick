@@ -11,7 +11,7 @@
 import { handle } from '../db.ts';
 import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';
-import { loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
+import { isEarlierFoundation, loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
 import type { FoundationContext } from './view.ts';
 
 export type PlanRow = {
@@ -399,6 +399,12 @@ export function attachFoundationSkills(
     if (existing && dependsOn(existing.id, targetNodeId)) {
       throw new Error(`attaching ${ref} to node ${targetNodeId} would make a prerequisite cycle`);
     }
+  }
+
+  const targetTemplateId = parseFoundationRef(target.key)?.templateId ?? plan.template_id;
+  const targetTemplate = templates.find(t => t.id === targetTemplateId);
+  if (!targetTemplate || resolved.some(({ template }) => !isEarlierFoundation(template, targetTemplate))) {
+    throw new Error('foundation must be from an earlier grade in the same subject');
   }
 
   db.exec('BEGIN');

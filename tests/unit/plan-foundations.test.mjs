@@ -266,11 +266,13 @@ test('refuses an attachment that would make a prerequisite cycle', () => {
 test('a copied earlier-grade ordering edge that would close a cycle rolls everything back', () => {
   const { planId } = freshPlan();
   const [a] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.expand'], 'teacher', { templates: catalog });
+  const target = nodeId(planId, 'calc.use');
+  // A legacy edge points back into the current-grade template.
+  handle().prepare('INSERT INTO plan_prereqs (skill_id, requires_id) VALUES (?, ?)').run(a.nodeId, target);
   const before = S.planData(planId);
-  // Attaching factor to expand adds expand → factor; factor's own grade-9
-  // ordering (factor requires expand) would add factor → expand.
+  // The copied factor → expand prerequisite would close the loop through target.
   assert.throws(
-    () => S.attachFoundationSkills(planId, a.nodeId, ['g9:alg.factor'], 'teacher', { templates: catalog }),
+    () => S.attachFoundationSkills(planId, target, ['g9:alg.factor'], 'teacher', { templates: catalog }),
     /cycle/,
   );
   assert.deepEqual(S.planData(planId), before, 'no partial writes: node, edges and events all rolled back');
@@ -279,9 +281,12 @@ test('a copied earlier-grade ordering edge that would close a cycle rolls everyt
 test('a cycle on a later ref in the same call rolls back the earlier refs too', () => {
   const { planId } = freshPlan();
   const [a] = S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.expand'], 'teacher', { templates: catalog });
+  const target = nodeId(planId, 'calc.use');
+  // A legacy edge points back into the current-grade template.
+  handle().prepare('INSERT INTO plan_prereqs (skill_id, requires_id) VALUES (?, ?)').run(a.nodeId, target);
   const before = S.planData(planId);
   assert.throws(
-    () => S.attachFoundationSkills(planId, a.nodeId, ['g9:geo.similar', 'g9:alg.factor'], 'teacher', { templates: catalog }),
+    () => S.attachFoundationSkills(planId, target, ['g9:geo.similar', 'g9:alg.factor'], 'teacher', { templates: catalog }),
     /cycle/,
   );
   assert.deepEqual(S.planData(planId), before);

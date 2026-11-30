@@ -1164,7 +1164,7 @@
   {/if}
   <CentralDriveCard initial={pageData.centralDrive} compact/>
   <details class="workspace-settings"><summary><span>מורים</span> ויומנים</summary>
-  <TutorsCard tutors={pageData.tutors} googleReady={pageData.googleReady}
+  <TutorsCard role="owner" tutors={pageData.tutors} googleReady={pageData.googleReady}
     onsaved={(t) => { tutors = tutors.map(x => (x.id === t.id ? { ...x, ...t } : x)); }} />
   </details>
   {:else}

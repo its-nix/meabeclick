@@ -60,7 +60,8 @@ if (!dev) {
 const { PERMISSIONS_POLICY } = await import('$server/document-policy.ts');
 
 export const handle: Handle = async ({ event, resolve }) => {
-  event.locals.authenticated = validToken(event.cookies.get(COOKIE_NAME) ?? null);
+  event.locals.tutor = validToken(event.cookies.get(COOKIE_NAME) ?? null);
+  event.locals.authenticated = event.locals.tutor !== null;
   event.locals.family = readFamilySession(event.cookies);
   const response = await resolve(event);
   // Every response, pages and API alike. The Content-Security-Policy is

@@ -1,5 +1,6 @@
 // tests/characterization/auth.test.mjs
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
 
@@ -16,8 +17,8 @@ test('rejects a wrong password with 401 and the Hebrew message', async () => {
   } finally { await stop(); }
 });
 
-test('issues an HttpOnly session cookie on correct password', async () => {
-  const { baseUrl, stop } = await startServer();
+test('password login issues an HttpOnly session for the bootstrapped owner', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/api/login`, {
       method: 'POST',
@@ -29,6 +30,13 @@ test('issues an HttpOnly session cookie on correct password', async () => {
     assert.ok(cookie, 'expected a maab_session cookie');
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Lax/);
+    const [teacherId, expires] = cookie.split(';')[0].split('=')[1].split('.');
+    assert.equal(Number(teacherId), 1);
+    assert.ok(Number(expires) > Date.now());
+    const db = new DatabaseSync(dbPath);
+    try {
+      assert.deepEqual(db.prepare("SELECT id FROM teachers WHERE role = 'owner'").all().map(row => row.id), [1]);
+    } finally { db.close(); }
   } finally { await stop(); }
 });
 

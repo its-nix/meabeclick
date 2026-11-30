@@ -32,6 +32,7 @@
   interface SkillT {
     id: number; key: string; title: string; visibility: Visibility;
     status: SkillStatus; changed: boolean; blocked: boolean; blockedBy: string[]; recommended: boolean;
+    foundationSuggestions?: { ref: string; title: string; templateId: string; grade: string | null }[];
   }
   interface ProgressT { total: number; completed: number; mastered: number; percent: number }
   interface BranchT { id: number; key: string; title: string; visibility: Visibility; counts: Record<string, number>; progress: ProgressT; skills: SkillT[] }
@@ -219,6 +220,7 @@
   async function handleSave(input: { status: SkillStatus; evidence: Evidence | null; note: string | null }) {
     if (selectedId == null) return;
     const nodeId = selectedId;
+    if (saving) return;
     saving = true;
     sheetError = null;
     try {
@@ -237,8 +239,23 @@
     }
   }
 
+  async function handleAttachFoundation(nodeId: number, refs: string[]) {
+    if (saving) return;
+    saving = true;
+    pageError = null;
+    try {
+      const result = await postEvent({ type: 'attach_foundation', nodeId, refs });
+      if (result) { planRow = result.plan; tree = result.tree; events = result.events; }
+    } catch (err) {
+      pageError = (err as Error).message;
+    } finally {
+      saving = false;
+    }
+  }
+
   async function handleTreeStatus(nodeId: number, status: string) {
     if (!STATUSES.includes(status as SkillStatus)) return;
+    if (saving) return;
     saving = true;
     pageError = null;
     try {
@@ -255,6 +272,7 @@
    *  structure menu in PlanTree — one write path, one place that decides
    *  what "never optimistic" means for a visibility change. */
   async function writeVisibility(nodeId: number, v: Visibility, onError: (message: string) => void) {
+    if (saving) return;
     saving = true;
     try {
       const result = await postEvent({ type: 'visibility', nodeId, visibility: v });
@@ -267,6 +285,7 @@
   }
 
   async function writeMove(nodeId: number, direction: 'up' | 'down', onError: (message: string) => void) {
+    if (saving) return;
     saving = true;
     try {
       const result = await postEvent({ type: 'move', nodeId, direction });
@@ -325,6 +344,7 @@
   async function saveGoal() {
     const goal = goalDraft.trim();
     if (!goal) { pageError = 'צריך מטרה'; return; }
+    if (saving) return;
     saving = true;
     pageError = null;
     try {
@@ -437,11 +457,13 @@
       </div>
 
     <LearningPlanTree
+      {saving}
       {filter}
       returnTo={page.url.pathname + page.url.search}
       student={{ id: data.student.code, name: data.student.name, subject: data.current?.subject ?? 'תכנית אישית', goals: planRow.goal, level: '', progress: 0 }}
       topics={tree}
       onstatus={handleTreeStatus}
+      onattachfoundation={handleAttachFoundation}
     />
 
     <!-- Kept server-rendered but visually removed while older smoke tests and

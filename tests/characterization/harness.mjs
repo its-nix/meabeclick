@@ -83,7 +83,7 @@ const FAKE_GOOGLE = fileURLToPath(new URL('./fake-google.mjs', import.meta.url))
  *  `fakeGoogle`: the server gets a made-up service-account key and loads
  *  fake-google.mjs, which answers Google's sign-in and calendar writes and
  *  records them; `googleRequests()` returns what it recorded. */
-export async function startServer({ env = {}, ports = [], fakeGoogle = false } = {}) {
+export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false } = {}) {
   for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt++) {
     const port    = ports[attempt - 1] ?? await getFreePort();
     const dataDir = await mkdtemp(join(tmpdir(), 'meabeclick-test-'));
@@ -151,7 +151,7 @@ export async function startServer({ env = {}, ports = [], fakeGoogle = false } =
     // run first; a missing build/index.js surfaces as a boot error below
     // (MODULE_NOT_FOUND in stderr), not a silent hang.
     const args = fakeGoogle ? ['--import', FAKE_GOOGLE, 'build/index.js'] : ['build/index.js'];
-    const child = spawn('node', args, { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('node', args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
 
     let stderr = '';
     child.stderr.on('data', c => { stderr += c; });

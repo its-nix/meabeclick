@@ -21,7 +21,10 @@
               "key": "alg.expr.distrib",
               "title": "חוק הפילוג המורחב",
               "gloss": "the extended distributive law",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-7:alg.expr.like"
+              ]
             },
             {
               "key": "alg.expr.shortmul",
@@ -43,7 +46,11 @@
               "key": "alg.expr.powers",
               "title": "חוקי חזקות וחוקי שורשים",
               "gloss": "laws of exponents and of roots",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-7:num.powers.natural",
+                "math-7:num.powers.sqrt"
+              ]
             }
           ]
         },
@@ -79,7 +86,10 @@
               "key": "alg.eq.system",
               "title": "מערכת משוואות",
               "gloss": "systems of equations",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-8:alg.eq.system"
+              ]
             },
             {
               "key": "alg.eq.word",
@@ -107,6 +117,9 @@
               "gloss": "the quadratic function: y=ax², shifts, vertex and factored forms, sketching",
               "requires": [
                 "alg.eq.quadfactor"
+              ],
+              "foundationRequires": [
+                "math-8:alg.func.linear"
               ]
             },
             {
@@ -161,6 +174,9 @@
               "gloss": "the 30-60-90 triangle and the median to the hypotenuse",
               "requires": [
                 "geo.tri.sides"
+              ],
+              "foundationRequires": [
+                "math-8:geo.tri.pyth"
               ]
             },
             {

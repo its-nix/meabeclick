@@ -1,4 +1,7 @@
 /**
+ * GET /api/availability?bookingId=<id> returns move options for an occurrence
+ * owned by the signed-in payer, using its stored learner, subject and duration.
+ *
  * GET /api/availability?duration=45|90|135[&tutor=<id>]
  *
  * The free lesson slots of the coming week: the union of each candidate
@@ -14,6 +17,8 @@
  * Which tutor a slot belongs to is never in the answer.
  */
 import { json } from '@sveltejs/kit';
+import { moveAvailability } from '$server/booking-schedule.ts';
+import { resolveFamilyAccess } from '$server/family.ts';
 import { fetchTutorBusy } from '$server/calendar.ts';
 import { readBookingsFor } from '$server/entities.ts';
 import { availabilityCandidates } from '$server/tutor-candidates.ts';
@@ -31,14 +36,27 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     'Cache-Control': 'no-store, max-age=0',
   };
 
-  const durationMin = parseInt(url.searchParams.get('duration') ?? '', 10);
-  if (!VALID_DURATIONS.includes(durationMin)) {
-    return json({ error: 'duration חייב להיות 45, 90 או 135' }, { status: 400, headers });
-  }
-
-  const asked = Number(url.searchParams.get('tutor'));
-
   try {
+    if (url.searchParams.has('bookingId')) {
+      const access = locals.family && resolveFamilyAccess(locals.family);
+      if (!access) return json({ error: 'unauthorized' }, { status: 401, headers });
+      if (!access.canSeeParentView && !access.isSelf) return json({ error: 'forbidden' }, { status: 403, headers });
+      const bookingId = Number(url.searchParams.get('bookingId'));
+      if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
+        return json({ error: 'invalid bookingId' }, { status: 400, headers });
+      }
+      const result = await moveAvailability({ bookingId, accountId: access.account.id, actor: access.identity });
+      if (result.ok) return json({ slots: result.slots }, { headers });
+      const status = result.reason === 'not-found' ? 404 : result.reason === 'not-allowed' ? 403 : 409;
+      return json({ error: result.reason }, { status, headers });
+    }
+
+    const durationMin = parseInt(url.searchParams.get('duration') ?? '', 10);
+    if (!VALID_DURATIONS.includes(durationMin)) {
+      return json({ error: 'duration חייב להיות 45, 90 או 135' }, { status: 400, headers });
+    }
+
+    const asked = Number(url.searchParams.get('tutor'));
     const tutors = availabilityCandidates({
       tutorId: Number.isInteger(asked) && asked > 0 ? asked : null,
       accountId: locals.family?.kind === 'account' ? locals.family.id : null,

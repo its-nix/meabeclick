@@ -1,3 +1,5 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
+export { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 import type { TutorIdentity } from './auth.ts';
 import { handle } from './db.ts';
 import { enrollmentsForStudent, getStudentByCode, roster, studentsForAccount } from './entities.ts';
@@ -39,12 +41,6 @@ export function canAccessAccount(tutor: TutorIdentity, accountId: number): boole
   const students = studentsForAccount(accountId);
   return students.length > 0 && students.every(s => canAccessStudent(tutor, s.id));
 }
-
-/** Predicate for bookings_v2 aliased as b. Bind the authenticated teacher filter twice.
- * Historical rows without a teacher may use only their own learner's linked enrollment. */
-export const BOOKING_TEACHER_SCOPE = `(? IS NULL OR COALESCE(b.teacher_id, (
-  SELECT e.teacher_id FROM enrollments e WHERE e.id = b.enrollment_id AND e.student_id = b.student_id
-)) = ?)`;
 
 export function canAccessBooking(tutor: TutorIdentity, bookingId: number): boolean {
   if (!Number.isSafeInteger(bookingId) || bookingId < 1) return false;

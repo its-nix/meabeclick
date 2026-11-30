@@ -12,7 +12,10 @@ import { normalizeEmail } from './email-address.ts';
 
 export { normalizeEmail } from './email-address.ts';
 
+export type TeacherRole = 'owner' | 'tutor';
+
 export type TeacherRow = {
+  email: string | null; role: TeacherRole;
   id: number; name: string; phone: string | null; active: number;
   /** The teacher's fixed Google Meet room (migration 027), or null. */
   meet_url: string | null;
@@ -45,6 +48,14 @@ export function getTeacher(id: number): TeacherRow | null {
   return (handle().prepare(`SELECT * FROM teachers WHERE id = ?`).get(id) as TeacherRow) ?? null;
 }
 
+export function teacherByEmail(email: string): TeacherRow | null {
+  return (handle().prepare('SELECT * FROM teachers WHERE email = ?').get(normalizeEmail(email)) as TeacherRow) ?? null;
+}
+
+export function ownerTeacher(): TeacherRow | null {
+  return (handle().prepare("SELECT * FROM teachers WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1").get() as TeacherRow) ?? null;
+}
+
 export function listTeachers(): TeacherRow[] {
   return handle().prepare(`SELECT * FROM teachers ORDER BY id`).all() as TeacherRow[];
 }
@@ -56,9 +67,7 @@ export function lessonTeacher(teacherId: number | null | undefined): TeacherRow 
   return (teacherId != null ? getTeacher(teacherId) : null) ?? defaultTeacher();
 }
 
-/** The tutor everything is attributed to until per-teacher auth exists.
- *  Lowest id rather than "the only one" so seeding a second teacher for a
- *  future change cannot silently repoint existing behaviour. */
+/** Default assignment for legacy records and settings. */
 export function defaultTeacher(): TeacherRow | null {
   return (handle().prepare(
     `SELECT * FROM teachers WHERE active = 1 ORDER BY id LIMIT 1`
@@ -335,7 +344,7 @@ export type RosterRow = StudentRow & {
   enrollments: { id: number; subject: string; teacherId: number | null }[];
 };
 
-export function roster(): RosterRow[] {
+export function roster(teacherId: number | null = null): RosterRow[] {
   const rows = handle().prepare(`
     SELECT s.*,
            a.name  AS account_name,
@@ -347,8 +356,11 @@ export function roster(): RosterRow[] {
               FROM enrollments e WHERE e.student_id = s.id) AS enrollments_json
     FROM students_v2 s
     JOIN accounts a ON a.id = s.account_id
+    WHERE (? IS NULL OR EXISTS (
+      SELECT 1 FROM enrollments e WHERE e.student_id = s.id AND e.teacher_id = ?
+    ))
     ORDER BY s.created_at DESC
-  `).all() as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
+  `).all(teacherId, teacherId) as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
   return rows.map(({ enrollments_json, ...r }) => ({
     ...r,
     enrollments: (JSON.parse(enrollments_json) as RosterRow['enrollments']).sort((a, b) => a.id - b.id),

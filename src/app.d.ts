@@ -1,10 +1,13 @@
 import type { FamilyIdentity } from '$server/family-auth.ts';
 
+import type { TutorIdentity } from '$server/auth.ts';
+
 declare global {
   namespace App {
     interface Locals {
       /** True when a valid tutor session cookie was presented. */
       authenticated: boolean;
+      tutor: TutorIdentity | null;
       /**
        * The account or student a valid family cookie names, or null.
        *

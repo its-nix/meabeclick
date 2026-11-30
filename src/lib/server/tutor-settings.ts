@@ -50,6 +50,7 @@ export function missingForBookings(t: TeacherRow): MissingSetting[] {
 export const takesBookings = (t: TeacherRow): boolean => !!t.active && missingForBookings(t).length === 0;
 
 export interface TutorSettingsPatch {
+  email?: string | null;
   calendarId?: string | null;
   /** Replaces every address; [] clears them. */
   busyIcs?: string[];
@@ -61,6 +62,7 @@ export interface TutorSettingsPatch {
 export function updateTutorSettings(id: number, p: TutorSettingsPatch): TeacherRow | null {
   const sets: string[] = [];
   const params: (string | null)[] = [];
+  if (p.email !== undefined) { sets.push('email = ?'); params.push(p.email); }
   if (p.calendarId !== undefined) { sets.push('calendar_id = ?'); params.push(p.calendarId?.trim() || null); }
   if (p.busyIcs !== undefined) { sets.push('busy_ics = ?'); params.push(p.busyIcs.length ? p.busyIcs.join('\n') : null); }
   if (p.teachingHours !== undefined) { sets.push('teaching_hours = ?'); params.push(p.teachingHours ? JSON.stringify(p.teachingHours) : null); }
@@ -73,7 +75,7 @@ export function updateTutorSettings(id: number, p: TutorSettingsPatch): TeacherR
 export function tutorCardView(t: TeacherRow) {
   return {
     id: t.id, name: t.name, phone: t.phone, meetUrl: t.meet_url, account: t.meet_account,
-    calendarId: t.calendar_id,
+    calendarId: t.calendar_id, email: t.email,
     busyCount: busyAddresses(t).length,
     teachingHours: teachingHours(t),
     missing: missingForBookings(t),

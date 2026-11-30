@@ -1175,7 +1175,7 @@
         {#if pane === 2}
           <button class="btn-back" onclick={() => { pane = 1; submitError = ''; if (sheetBodyEl) sheetBodyEl.scrollTop = 0; }} disabled={submitting}>→ חזרה</button>
         {/if}
-        <button class="btn-primary" onclick={onPrimary} disabled={submitting || (pane === 2 && previewLoading)}>{primaryLabel}</button>
+        <button class="btn-primary" onclick={onPrimary} disabled={submitting}>{primaryLabel}</button>
       </div>
       <p class="sheet-note">אחרי השליחה יוצג מצב ההזמנה והשלב הבא. אם יידרש אישור בדוא״ל, יש להשלים אותו לפני שהמועד מאושר.</p>
       <!-- Notice at the moment of contracting, which is the one place it

@@ -146,7 +146,11 @@ test('a failed held-series confirmation rolls back every week and a retry books 
     run(dbPath, 'DROP TRIGGER fail_second_series_charge');
     const retry = await confirm(baseUrl, token);
     assert.equal(retry.status, 200, await retry.clone().text());
-    assert.equal((await retry.json()).occurrences.length, 3);
+    const receipt = await retry.json();
+    assert.equal(receipt.occurrences.length, 3);
+    const replay = await confirm(baseUrl, token);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), receipt);
     assert.equal(bookingCount(dbPath), 4);
     assert.equal(rows(dbPath, 'SELECT COUNT(*) AS n FROM payments')[0].n, 4);
     assert.deepEqual(tutorsOf(dbPath, 'dana@example.com'), [NIKOL, NIKOL, NIKOL, NIKOL]);

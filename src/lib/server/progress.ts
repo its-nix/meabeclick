@@ -41,7 +41,7 @@ export type { ProgressFacts } from '../progress-facts.ts';
 const pct = (done: number, total: number): number =>
   total > 0 ? Math.round((done / total) * 100) : 0;
 
-export function progressFor(code: string): ProgressFacts {
+export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submitted:boolean; graded:boolean}>): ProgressFacts {
   const student = getStudentByCode(code);
   const note = student?.progress_note?.trim() || null;
   if (!student) return { kind: 'none', done: 0, total: 0, percent: 0, note: null, seen: null };
@@ -77,7 +77,7 @@ export function progressFor(code: string): ProgressFacts {
   /* Homework handed in. Effort rather than understanding, and labelled as
      such by the caller — but it is a real number that moves when the child
      does something, which the hand-typed one never was. */
-  const homework = homeworkForStudent(student.id);
+  const homework = visibleHomework ?? homeworkForStudent(student.id);
   if (homework.length) {
     const done = homework.filter(h => h.submitted || h.graded).length;
     return { kind: 'homework', done, total: homework.length, percent: pct(done, homework.length), note, seen };

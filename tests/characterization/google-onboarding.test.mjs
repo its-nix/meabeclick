@@ -153,16 +153,47 @@ test('OAuth requires the initiating browser, correct nonce, issuer, audience, ex
   } finally { await s.stop(); }
 });
 
-test('only explicitly allowed Google accounts receive a tutor session', async () => {
+test('Google tutor sessions require an allowed email assigned to a teacher', async () => {
   const s = await googleTestServer();
   try {
     const denied = await finishGoogle(s, await beginGoogle(s, { intent: 'tutor' }), { email: 'outsider@gmail.com' });
     assert.equal(denied.headers.get('location'), '/login?authError=tutor');
     assert.equal(cookieOf(denied, 'maab_session'), undefined);
+    const unknown = await finishGoogle(s, await beginGoogle(s, { intent: 'tutor' }), { email: 'tutor@gmail.com' });
+    assert.equal(unknown.headers.get('location'), '/login?authError=tutor');
+    assert.equal(cookieOf(unknown, 'maab_session'), undefined);
+
+    const owner = await login(s.baseUrl);
+    const edit = await fetch(s.baseUrl + '/api/teachers/2', {
+      method: 'PATCH', headers: { Cookie: owner, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: ' Tutor@gmail.com ' }),
+    });
+    assert.equal(edit.status, 200);
+    assert.equal((await edit.json()).tutor.email, 'tutor@gmail.com');
     const allowed = await finishGoogle(s, await beginGoogle(s, { intent: 'tutor', next: '/app/library' }), { email: 'tutor@gmail.com' });
-    assert.equal(allowed.headers.get('location'), '/app/library');
-    assert.ok(cookieOf(allowed, 'maab_session'));
+    assert.equal(allowed.headers.get('location'), '/login?authError=tutor');
+    assert.equal(cookieOf(allowed, 'maab_session'), undefined);
     assert.equal(cookieOf(allowed, 'maab_family'), undefined);
+  } finally { await s.stop(); }
+});
+
+test('an allowlisted owner signs in with Google and opens the protected dashboard', async () => {
+  const s = await googleTestServer();
+  try {
+    const passwordSession = await login(s.baseUrl);
+    const [owner] = dbRead(s, "SELECT id FROM teachers WHERE role='owner' AND active=1");
+    const edit = await fetch(s.baseUrl + '/api/teachers/' + owner.id, {
+      method: 'PATCH', headers: { Cookie: passwordSession, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'tutor@gmail.com' }),
+    });
+    assert.equal(edit.status, 200);
+    const flow = await beginGoogle(s, { intent: 'tutor', next: '/app/dashboard' });
+    const result = await finishGoogle(s, flow, { email: 'tutor@gmail.com' });
+    assert.equal(result.headers.get('location'), '/app/dashboard');
+    const cookie = cookieOf(result, 'maab_session');
+    assert.ok(cookie);
+    const dashboard = await fetch(s.baseUrl + '/app/dashboard', { headers: { Cookie: cookie }, redirect: 'manual' });
+    assert.equal(dashboard.status, 200);
   } finally { await s.stop(); }
 });
 

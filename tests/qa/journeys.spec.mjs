@@ -56,6 +56,8 @@ test('public-booking: plan keyboard navigation and availability failure recovery
   await expect(page.locator('.slot').first()).toBeVisible();
   await page.locator('.slot').first().click();
   await expect(page.locator('#inp-name')).toBeVisible();
+  const preview = await qa.request('/api/booking-preview', { method: 'POST', cookie: '', json: { weeks: 13 } });
+  expect(preview.status).toBe(400);
   await qa.evidence(page, 'booking-details');
   for (const path of ['/privacy', '/terms']) {
     expect((await page.goto(path, { waitUntil: 'networkidle' })).status()).toBe(200);

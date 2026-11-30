@@ -8,6 +8,7 @@
 // it: the app makes its ordinary calls to Google, and this stands in front.
 import { appendFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import { SignJWT, exportJWK } from 'jose';
 import {fakeLearningGoogle} from './fake-learning-google.mjs';
 const loginKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -46,8 +47,15 @@ globalThis.fetch = async (input, init = {}) => {
     return answer(200, { access_token: 'fake-token', expires_in: 3600, token_type: 'Bearer' });
   }
   if (init.method === 'POST' && /^\/calendar\/v3\/calendars\/[^/]+\/events$/.test(url.pathname)) {
-    events += 1;
-    return answer(200, { id: `fake-event-${events}` });
+    const id = `fake-event-${++events}`;
+    if (process.env.FAKE_BOOKING_CALENDAR_DELAY_MS) {
+      await setTimeout(Number(process.env.FAKE_BOOKING_CALENDAR_DELAY_MS));
+    }
+    return answer(200, { id });
+  }
+  if (/^\/calendar\/v3\/calendars\/[^/]+\/events\/fake-event-\d+$/.test(url.pathname)) {
+    if (init.method === 'DELETE') return new Response(null, { status: 204 });
+    if (init.method === 'PATCH') return answer(200, { id: url.pathname.split('/').at(-1) });
   }
   return answer(404, { error: 'not faked' });
 };

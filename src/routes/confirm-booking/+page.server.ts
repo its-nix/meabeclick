@@ -6,7 +6,9 @@
  * /api/book. See pending-bookings.ts.
  */
 import { verifyPendingToken } from '$server/family-auth.ts';
-import { pendingById } from '$server/pending-bookings.ts';
+import { planFor } from '$lib/plans.ts';
+import { getTeacher } from '$server/entities.ts';
+import { confirmedOutcome, pendingById } from '$server/pending-bookings.ts';
 import type { PageServerLoad } from './$types';
 
 const when = (iso: string): string => new Intl.DateTimeFormat('he-IL', {
@@ -14,10 +16,18 @@ const when = (iso: string): string => new Intl.DateTimeFormat('he-IL', {
   hour: '2-digit', minute: '2-digit', hour12: false,
 }).format(new Date(iso));
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = ({ url, setHeaders }) => {
+  setHeaders({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
   const token = url.searchParams.get('t') ?? '';
   const id = verifyPendingToken(token);
-  const held = id === null ? null : pendingById(id);
+  if (id === null) return { valid: false as const };
+  const receipt = confirmedOutcome(id);
+  if (receipt) return {
+    valid: false as const, token,
+    confirmed: receipt.outcome.status === 200,
+    error: typeof receipt.outcome.body.error === 'string' ? receipt.outcome.body.error : undefined,
+  };
+  const held = pendingById(id);
   if (!held) return { valid: false as const };
   return {
     valid: true as const,
@@ -25,5 +35,8 @@ export const load: PageServerLoad = ({ url }) => {
     studentName: String(held.body.name ?? ''),
     subject: String(held.body.subject ?? ''),
     when: when(held.body.start),
+    weeks: typeof held.body.weeks === 'number' ? held.body.weeks : 1,
+    price: planFor(held.body.durationMin)?.shekels ?? null,
+    tutorName: held.teacherId === null ? null : getTeacher(held.teacherId)?.name ?? null,
   };
 };

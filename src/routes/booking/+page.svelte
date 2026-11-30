@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import BookingIntake from '$lib/components/BookingIntake.svelte';
+  import type { AssignmentPreview } from '$server/booking-contracts.ts';
   import GoogleSignIn from '$lib/components/GoogleSignIn.svelte';
   import Icon from '$lib/icons/Icon.svelte';
   import BrandMark from '$lib/components/BrandMark.svelte';
@@ -42,6 +44,7 @@
      choice. A card now only changes the selection; continueWithPlan is
      what moves on. */
   let selectedPlan = $state<Plan | null>(PLANS.find((p) => p.recommended) ?? null);
+  let weeks = $state(1);
   let selectedSlot = $state<Slot | null>(null);
 
   /* 'unconfirmed' is a degraded read, not an error: the times shown came
@@ -167,6 +170,8 @@
     openerEl = event.currentTarget as HTMLElement;
     pane = 1;
     errors = {};
+    intakeErrors = {};
+    submitError = '';
 
     /* A known family's contact details come from their account. They stay
        editable — an address or a number can change — but they are not
@@ -246,7 +251,7 @@
   function saveGoogleDraft() {
     try {
       sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({
-        at: Date.now(), plan: selectedPlan?.minutes, slot: selectedSlot, step, pane,
+        at: Date.now(), plan: selectedPlan?.minutes, weeks, slot: selectedSlot, step, pane,
         isSelf, name, level, phone, email, request, mode, heardFrom, heardDetail,
       }));
     } catch { /* A blocked storage API must not block sign-in. */ }
@@ -262,6 +267,7 @@
       const draft = JSON.parse(saved);
       if (typeof draft.at !== 'number' || Date.now() - draft.at > 30 * 60 * 1000) return;
       selectedPlan = PLANS.find(p => p.minutes === draft.plan) ?? selectedPlan;
+      if (Number.isInteger(draft.weeks) && draft.weeks >= 1 && draft.weeks <= 12) weeks = draft.weeks;
       isSelf = data.known ? data.isSelf : typeof draft.isSelf === 'boolean' ? draft.isSelf : null;
       name = String(draft.name ?? '').slice(0,100); level = String(draft.level ?? '').slice(0,60);
       phone = String(draft.phone ?? '').slice(0,30); email = data.email ?? String(draft.email ?? '').slice(0,254);
@@ -300,7 +306,7 @@
     // Carry what the child actually learns rather than making a parent
     // re-choose it from a dropdown they already answered once.
     name = kid.name;
-    level = kid.level;
+    level = kid.intake?.grade ?? kid.level;
     isSelf = data.isSelf;
     errors = {};
   }
@@ -343,6 +349,65 @@
 
   type FieldName = 'isSelf' | 'name' | 'level' | 'email' | 'phone' | 'mode';
   let errors = $state<Partial<Record<FieldName, string>>>({});
+
+  const sameAccount = $derived(data.known && email.trim().toLowerCase() === data.email?.toLowerCase());
+  const selectedStudent = $derived(sameAccount
+    ? data.students.find(s => s.name === name.trim().replace(/\s+/g, ' '))
+    : undefined);
+  const savedIntake = $derived(selectedStudent?.intake ?? null);
+  let intakeForm = $state<HTMLFormElement>();
+  let intakeErrors = $state<Record<string, string>>({});
+  let assignment = $state<AssignmentPreview | null>(null);
+  let previewLoading = $state(false);
+
+  $effect(() => {
+    if (!sheetOpen || pane !== 2 || !selectedSlot || !selectedPlan) return;
+    const controller = new AbortController();
+    assignment = null;
+    previewLoading = true;
+    void fetch('/api/booking-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        start: selectedSlot.start, durationMin: selectedPlan.minutes, mode, weeks,
+        studentCode: selectedStudent?.code, publicOnly: !sameAccount,
+      }),
+    }).then(async response => {
+      const result = response.ok ? await response.json() : null;
+      if (!controller.signal.aborted) assignment = result?.assignment ?? null;
+    }).catch(() => {
+      // Checkout rechecks the slot even when the preview request fails.
+    }).finally(() => {
+      if (!controller.signal.aborted) previewLoading = false;
+    });
+    return () => controller.abort();
+  });
+
+  function intakeChanges() {
+    if (!intakeForm) return {};
+    const fields = new FormData(intakeForm);
+    const saved = {
+      intake_grade: savedIntake?.grade,
+      intake_bagrut_units: savedIntake?.bagrutUnits,
+      intake_school_topics: savedIntake?.schoolTopics,
+      intake_difficulties: savedIntake?.difficulties,
+      intake_goals: savedIntake?.goals,
+      intake_upcoming_exam_date: savedIntake?.upcomingExamDate,
+      intake_upcoming_exam_note: savedIntake?.upcomingExamNote,
+      intake_material_links: savedIntake?.materialLinks.join('\n'),
+    };
+    // A saved textarea exists in FormData only when the family opened it for editing.
+    for (const [field, key] of [['intake_school_topics', 'schoolTopics'], ['intake_difficulties', 'difficulties'], ['intake_goals', 'goals']] as const) {
+      if (saved[field] && fields.has(field) && !String(fields.get(field)).trim()) fields.append('intake_clear', key);
+    }
+    for (const [field, value] of Object.entries(saved)) {
+      if (fields.get(field) === String(value ?? '')) fields.delete(field);
+    }
+    const clear = fields.getAll('intake_clear');
+    fields.delete('intake_clear');
+    return { ...Object.fromEntries(fields), ...(clear.length ? { intake_clear: clear } : {}) };
+  }
 
   const learnerLabel = $derived(isSelf ? 'השם שלך' : 'שם התלמיד/ה');
 
@@ -397,7 +462,7 @@
 
   function focusFirstError() {
     requestAnimationFrame(() => {
-      const field = sheetEl?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      const field = focusables().find(el => el.getAttribute('aria-invalid') === 'true');
       /* A choice between cards has no field to focus. Its message may sit
          below the fold of the sheet, so it is scrolled to instead. */
       if (field) field.focus();
@@ -455,9 +520,11 @@
     linkEmailed = !isPending && !portal && emailedLink;
 
     successRows = [
-      ['📅', 'מועד', `${dateLabel} · ${timeLabel}`],
+      ['📅', weeks > 1 ? 'מועד ראשון' : 'מועד', `${dateLabel} · ${timeLabel}`],
       ['⏱️', 'שיעור', `${plan.name} · ${plan.minutes} דקות`],
-      ['💳', 'מחיר', formatPrice(plan.shekels)],
+      ['💳', 'מחיר', weeks > 1
+        ? `${formatPrice(plan.shekels)} לשיעור · ${formatPrice(plan.shekels * weeks)} ל-${weeks} שיעורים`
+        : formatPrice(plan.shekels)],
       ['📍', 'איפה', mode === 'in_person'
         ? `${MODE_LABEL.in_person} · ${OFFICE_ADDRESS}`
         : `${MODE_LABEL.online} · Google Meet`],
@@ -487,8 +554,10 @@
 
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submitBooking() {
+    const intake = intakeChanges();
     submitting = true;
     submitError = '';
+    intakeErrors = {};
     submitFailed = false;
     track('booking_submitted');
     const includeSource = askSource;
@@ -509,7 +578,7 @@
           start: selectedSlot!.start,
           end: selectedSlot!.end,
           durationMin: selectedPlan!.minutes,
-          mode,
+          mode, weeks, intake,
           ...(attrib ? { attribution: attrib } : {}),
           ...(includeSource ? { heardFrom: heardFrom || 'unknown' } : {}),
           ...(includeSource && heardFrom === 'other' && heardDetail.trim() ? { heardDetail: heardDetail.trim() } : {}),
@@ -520,7 +589,9 @@
 
       if (res.status === 400 && data.error) {
         submitError = data.error;
+        intakeErrors = data.intakeErrors ?? {};
         submitting = false;
+        if (data.intakeErrors) focusFirstError();
         return;
       }
       /* TUTOR_BUSY: everything they typed stays, only the hour changes —
@@ -569,7 +640,7 @@
   const primaryLabel = $derived(
     pane === 1 ? 'המשך'
     : submitting ? '...מזמין'
-    : `אישור הזמנה · ${formatPrice(selectedPlan?.shekels ?? 0)}`
+    : `אישור הזמנה · ${formatPrice((selectedPlan?.shekels ?? 0) * weeks)}`
   );
 </script>
 
@@ -637,6 +708,18 @@
             <div class="dur-desc">{plan.description}</div>
           </button>
         {/each}
+      </div>
+      <div class="frequency">
+        <label for="booking-weeks">תדירות השיעורים</label>
+        <select id="booking-weeks" bind:value={weeks}>
+          <option value={1}>שיעור אחד</option>
+          {#each Array.from({ length: 11 }, (_, i) => i + 2) as count (count)}
+            <option value={count}>{count} שיעורים שבועיים</option>
+          {/each}
+        </select>
+        {#if weeks > 1 && selectedPlan}
+          <p>סה״כ {formatPrice(selectedPlan.shekels * weeks)} · {formatPrice(selectedPlan.shekels)} לכל שיעור, בחיוב נפרד</p>
+        {/if}
       </div>
       {#if selectedPlan}
         <button type="button" class="btn-primary plan-continue" onclick={continueWithPlan}>
@@ -737,7 +820,8 @@
         <h1 id="confirmation-title" tabindex="-1">כמעט סיימנו: אשרו במייל</h1>
         <p class="success-pending-note">
           הכתובת <span dir="ltr">{email.trim()}</span> כבר מוכרת לנו, אז שלחנו אליה מייל עם כפתור אישור.
-          השיעור יירשם אחרי האישור (תוך יממה), ועד אז השעה שמורה לכם.
+          {weeks > 1 ? 'הסדרה תירשם אחרי האישור (תוך יממה). עד אז המועד הראשון שמור לכם.'
+            : 'השיעור יירשם אחרי האישור (תוך יממה), ועד אז השעה שמורה לכם.'}
         </p>
       {:else if pending}
         <h1 id="confirmation-title" tabindex="-1">הבקשה נקלטה</h1>
@@ -745,7 +829,7 @@
           לא הצלחנו להשלים את הרישום אוטומטית — נאשר את המועד ונשלח את הדף האישי.
         </p>
       {:else}
-        <h1 id="confirmation-title" tabindex="-1">{bookedUnconfirmed ? 'הבקשה התקבלה!' : 'השיעור נקבע!'}</h1>
+        <h1 id="confirmation-title" tabindex="-1">{weeks > 1 && !bookedUnconfirmed ? 'השיעורים נקבעו!' : bookedUnconfirmed ? 'הבקשה התקבלה!' : 'השיעור נקבע!'}</h1>
         {#if bookedUnconfirmed}
           <p class="success-pending-note">לא הצלחנו לבדוק את היומן ברגע ההזמנה, אז נאשר את המועד ונעדכן אתכם.</p>
         {/if}
@@ -844,6 +928,18 @@
           <div class="sheet-when">
             {selectedSlot?.dateLabel} · {selectedSlot?.timeLabel} · {selectedPlan?.name}
           </div>
+          {#if pane === 2}
+            <div class="sheet-assignment" role="status">
+              {#if previewLoading}
+                <span>בודקים מי פנוי ללמד…</span>
+              {:else if assignment}
+                <span>{assignment.continuity ? 'המורה הקבוע/ה שלכם' : sameAccount ? 'המורה לשיעור' : 'המורה הצפוי/ה לשיעור'}</span>
+                <b dir="auto">{assignment.teacherName}</b>
+              {:else}
+                <span>השיבוץ ייבדק בשליחת ההזמנה.</span>
+              {/if}
+            </div>
+          {/if}
         </div>
         <button class="sheet-close" onclick={closeSheet} aria-label="סגירה"><Icon name="close" size={16} /></button>
       </div>
@@ -986,7 +1082,8 @@
             </div>
             {#if errors.mode}<p class="field-error">{errors.mode}</p>{/if}
           </fieldset>
-        {:else}
+        {/if}
+        <div hidden={pane !== 2}>
           {#if data.known && !editingContact && email && phone}
             <!-- A returning family's details come from their account. Shown
                  rather than hidden, because a booking confirmation going to
@@ -1049,11 +1146,18 @@
           {/if}
           {/if}
 
+          <form bind:this={intakeForm} onsubmit={(event) => event.preventDefault()}>
+            <BookingIntake intake={savedIntake} grade={level} errors={intakeErrors} disabled={submitting} />
+          </form>
+
           <div class="recap">
             <div class="recap-row"><span>{selectedPlan?.name} · {selectedPlan?.minutes} דקות</span><b>{formatPrice(selectedPlan?.shekels ?? 0)}</b></div>
-            <div class="recap-row"><span>{selectedSlot?.dateLabel}</span><b>{selectedSlot?.timeLabel}</b></div>
+            <div class="recap-row"><span>{weeks > 1 ? 'מועד ראשון · ' : ''}{selectedSlot?.dateLabel}</span><b>{selectedSlot?.timeLabel}</b></div>
+            {#if weeks > 1 && selectedPlan}
+              <div class="recap-row"><span>{weeks} שיעורים שבועיים בחיוב נפרד</span><b>{formatPrice(selectedPlan.shekels * weeks)}</b></div>
+            {/if}
           </div>
-        {/if}
+        </div>
 
         <!-- Announced rather than merely shown: a submit failure that only
              changes pixels is invisible to a screen reader. -->
@@ -1071,7 +1175,7 @@
         {#if pane === 2}
           <button class="btn-back" onclick={() => { pane = 1; submitError = ''; if (sheetBodyEl) sheetBodyEl.scrollTop = 0; }} disabled={submitting}>→ חזרה</button>
         {/if}
-        <button class="btn-primary" onclick={onPrimary} disabled={submitting}>{primaryLabel}</button>
+        <button class="btn-primary" onclick={onPrimary} disabled={submitting || (pane === 2 && previewLoading)}>{primaryLabel}</button>
       </div>
       <p class="sheet-note">אחרי השליחה יוצג מצב ההזמנה והשלב הבא. אם יידרש אישור בדוא״ל, יש להשלים אותו לפני שהמועד מאושר.</p>
       <!-- Notice at the moment of contracting, which is the one place it
@@ -1092,6 +1196,21 @@
 <style>
   .booking-google { margin-bottom:20px; }
   .booking-google p { color:var(--text-muted);font-size:.85rem;line-height:1.6;margin-top:8px; }
+  .frequency {
+    display: grid;
+    gap: 0.4rem;
+    margin-block: 1rem;
+  }
+  .frequency select {
+    min-height: 48px;
+    padding-inline: 0.8rem;
+    border: 1.5px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font: inherit;
+  }
+  .frequency p { margin: 0; font-size: 0.9rem; }
   .slot-notice { border: 1.5px solid var(--border-strong); border-radius: 12px; padding: 10px 14px; margin: 10px 0; font-size: .9rem; line-height: 1.5; }
   /* ── header ─────────────────────────────────── */
   header {
@@ -1388,6 +1507,7 @@
   }
   .sheet-head h2 { font-size: 1.2rem; color: var(--text-primary); }
   .sheet-when { font-size: 0.85rem; color: var(--accent); font-weight: 700; margin-top: 0.25rem; }
+  .sheet-assignment { font-size: 0.85rem; margin-block-start: 0.3rem; }
   .sheet-close {
     flex: 0 0 auto;
     width: 44px; height: 44px;

@@ -422,3 +422,41 @@ test('timer after restart cannot consume persisted report grants with the owner 
  await f.sync();
  assert.deepEqual(visible(f),{games:2,homework:0});
 });
+
+test('correcting a failed delivery cancels pending grants and preserves individually delivered materials', async t => {
+ for (const partial of [false,true]) await t.test(partial?'homework already delivered':'nothing delivered',async()=>{
+  const f=lesson(), reportId=fileManual(f.bookingId);
+  const save=materialIds=>D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds});
+  const homework=f.prefix+'-homework', games=f.prefix+'-games-file';
+  save([homework,games]);
+  const failed=await D.deliverLesson(f.bookingId,{context:async()=>({
+   ...await f.context(),sync:async()=>{
+    if(partial) await H.syncHomeworkShares({sheet:D.reportApprovalSheet(f.sheet,'fixture-'+f.bookingId),api:f.hw});
+    throw Error('interrupted');
+   },
+  })});
+  assert.equal(failed.status,'failed');
+  assert.deepEqual(visible(f),{games:0,homework:Number(partial)});
+  save([]);
+  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
+  await f.sync();
+  assert.deepEqual(visible(f),{games:0,homework:Number(partial)});
+  save([games]);
+  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
+  assert.deepEqual(visible(f),{games:2,homework:Number(partial)});
+ });
+});
+
+test('a correction during a scheduled games download fences the pending publication',async()=>{
+ const f=lesson(),reportId=fileManual(f.bookingId),id=f.prefix+'-games-file';
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[id]});
+ await D.deliverLesson(f.bookingId,{context:async()=>({...await f.context(),sync:async()=>{throw Error('interrupted');}})});
+ const read=f.drive.read;
+ f.drive.read=async fileId=>{
+  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[]});
+  return read(fileId);
+ };
+ const result=await f.sync();
+ assert.deepEqual(result.rejections,[{materialId:id,code:'delivery_changed'}]);
+ assert.equal(visible(f).games,0);
+});

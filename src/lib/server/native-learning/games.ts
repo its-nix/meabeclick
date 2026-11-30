@@ -25,7 +25,7 @@ function parseGamesFile(text:string,lessonRef:string):GamesFile {
 
 /** Called by the Sheet sync when a game Material is approved and published; never by a button. Fails closed:
  * on any invalid file nothing is written and any previously approved copy stays as it was. */
-export async function approveNativeLesson(input:{bookingId:number;sheetRevision:string;materialId:string;releaseId:string;fileId:string;expectedSha256?:string;studentId?:number;drive:GamesDrive}):Promise<ApprovedGame[]> {
+export async function approveNativeLesson(input:{bookingId:number;sheetRevision:string;materialId:string;releaseId:string;fileId:string;expectedSha256?:string;studentId?:number;drive:GamesDrive;beforePublish?:()=>void}):Promise<ApprovedGame[]> {
  const job=handle().prepare('SELECT student_id,state FROM native_lesson_jobs WHERE booking_id=?').get(input.bookingId);
  if(!job||job.state==='cancelled')throw new Error('games_no_lesson');
  if(input.studentId!==undefined&&Number(job.student_id)!==input.studentId)throw new Error('games_student_mismatch');
@@ -37,6 +37,7 @@ export async function approveNativeLesson(input:{bookingId:number;sheetRevision:
  const parsed=parseGamesFile(file.text,`booking-${input.bookingId}`);
  const now=new Date().toISOString(),studentId=Number(job.student_id);
  return inTransaction(()=>{
+  input.beforePublish?.();
   const db=handle();
   db.prepare('DELETE FROM native_games WHERE material_id=?').run(input.materialId);
   const insert=db.prepare(`INSERT INTO native_games (material_id,release_id,student_id,booking_id,game_id,kind,content_json,source_file_id,source_revision,content_sha256,approved_at)

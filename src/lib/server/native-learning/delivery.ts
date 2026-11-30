@@ -133,13 +133,25 @@ export function recordDeliveryIntent(input:{bookingId:number;reportId:number|nul
   handle().prepare('UPDATE lesson_deliveries SET report_id=COALESCE(?,report_id),updated_at=? WHERE booking_id=?').run(input.reportId,at,booking.id);
   return lessonDelivery(booking.id);
  }
- const status:DeliveryStatus=studentDeliveryEnabled()?'pending':'disabled';
- handle().prepare(`INSERT INTO lesson_deliveries (booking_id,report_id,materials,release_id,status,last_error,attempts,created_at,updated_at)
-  VALUES (?,?,?,?,?,NULL,0,?,?)
-  ON CONFLICT(booking_id) DO UPDATE SET report_id=COALESCE(excluded.report_id,report_id),materials=excluded.materials,release_id=excluded.release_id,applied_at=NULL,
-   status=excluded.status,last_error=NULL,updated_at=excluded.updated_at`)
-  .run(booking.id,input.reportId,JSON.stringify(materials),releaseId,status,at,at);
- return lessonDelivery(booking.id);
+ return inTransaction(()=>{
+  // Keep an existing delivery visible, including a successful item from a partially
+  // failed batch. Remove unused grants so a later selection needs fresh authorization.
+  handle().prepare(`DELETE FROM report_material_authorizations AS a
+   WHERE booking_id=? AND revoked=0
+     AND material_id NOT IN (SELECT value FROM json_each(?))
+     AND NOT EXISTS (SELECT 1 FROM native_homework_delivery h
+       WHERE h.material_id=a.material_id AND h.student_id=? AND h.doc_id=? AND h.ready=1)
+     AND NOT EXISTS (SELECT 1 FROM native_games g
+       WHERE g.material_id=a.material_id AND g.student_id=? AND g.booking_id=a.booking_id)`)
+   .run(booking.id,JSON.stringify(materials.map(m=>m.materialId)),booking.student_id,bundle.homeworkId,booking.student_id);
+  const status:DeliveryStatus=studentDeliveryEnabled()?'pending':'disabled';
+  handle().prepare(`INSERT INTO lesson_deliveries (booking_id,report_id,materials,release_id,status,last_error,attempts,created_at,updated_at)
+   VALUES (?,?,?,?,?,NULL,0,?,?)
+   ON CONFLICT(booking_id) DO UPDATE SET report_id=COALESCE(excluded.report_id,report_id),materials=excluded.materials,release_id=excluded.release_id,applied_at=NULL,
+    status=excluded.status,last_error=NULL,updated_at=excluded.updated_at`)
+   .run(booking.id,input.reportId,JSON.stringify(materials),releaseId,status,at,at);
+  return lessonDelivery(booking.id);
+ });
 }
 
 function setStatus(bookingId:number,status:DeliveryStatus,error:string|null,attempt=false){
@@ -210,7 +222,13 @@ function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:Delivera
  const sheetRelease=M.get(r,'release_id');
  const signature=createHash('sha256').update(JSON.stringify([bundle.binding,student,lesson,m.materialId,expected.assignment,
   m.kind==='homework'?docId:driveFileId(url),fingerprint,M.get(r,'review_status'),M.get(r,'publication_status'),sheetRelease,status])).digest('hex');
- return {signature,apply(){
+ return {signature,delivered(){
+  if(m.kind==='homework')return !!handle().prepare('SELECT 1 FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=? AND ready=1')
+   .get(m.materialId,booking.student_id,docId!);
+  const approved=approvedRelease(m.materialId);
+  return approved?.bookingId===booking.id && approved.studentId===booking.student_id &&
+   approved.contentSha256===fingerprint && approved.fileId===driveFileId(url) && approved.releaseId===(sheetRelease||releaseId);
+ },apply(){
   grids.Materials[r][M.col('review_status')]='approved';
   grids.Materials[r][M.col('publication_status')]='published';
   grids.Materials[r][M.col('release_id')]=sheetRelease||releaseId;
@@ -241,6 +259,7 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
   const grants=handle().prepare('SELECT * FROM report_material_authorizations WHERE workspace=? AND revoked=0').all(workspace);
   if(!grants.length)return snapshot;
   const grids=structuredClone(snapshot.grids);
+  const gameChecks=new Map<string,()=>void>();
   for(const grant of grants){
    const booking=bookingForReport(Number(grant.booking_id)),id=String(grant.material_id);
    if(!booking || booking.status!=='confirmed')continue;
@@ -249,7 +268,16 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
     if(!material)continue;
     const target=reportTarget(grids,booking,String(grant.receipt_release),material);
     if(target.signature===grant.signature){
-     if(studentDeliveryEnabled())target.apply();
+     const intent=lessonDelivery(booking.id);
+     const selected=intent?.releaseId===grant.receipt_release && intent.materials.some(m=>m.materialId===id);
+     if(studentDeliveryEnabled() && (selected || target.delivered())){
+      target.apply();
+      if(material.kind==='games')gameChecks.set(id,()=>{
+       const active=handle().prepare(`SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=?
+        AND receipt_release=? AND signature=? AND revoked=0`).get(workspace,id,grant.receipt_release,grant.signature);
+       if(!studentDeliveryEnabled() || !active)throw Error('delivery_changed');
+      });
+     }
      continue;
     }
    }catch(error){
@@ -259,7 +287,7 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
    handle().prepare('UPDATE report_material_authorizations SET revoked=1 WHERE workspace=? AND material_id=? AND signature=?')
     .run(workspace,id,grant.signature);
   }
-  return {...snapshot,grids};
+  return {...snapshot,grids,beforeGamePublish:(id:string)=>gameChecks.get(id)?.()};
  }};
 }
 

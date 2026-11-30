@@ -8,8 +8,13 @@ export function assertWritableCells(cells:readonly SheetCell[]):void {
  }
 }
 /** The Sheet seam. Real Google lives behind it; tests use a double. */
+interface ApprovalSnapshot {
+ revision:string;
+ grids:Record<string,WorkspaceCell[][]>;
+ beforeGamePublish?:(materialId:string)=>void;
+}
 export interface ApprovalSheet {
- read():Promise<{revision:string;grids:Record<string,WorkspaceCell[][]>}>;
+ read():Promise<ApprovalSnapshot>;
  /** Only app-owned status events keyed by material identity can be written. */
  update(cells:SheetCell[],revision:string):Promise<void>;
 }
@@ -22,8 +27,8 @@ const numeric=(value:unknown,prefix:string)=>{const m=String(value??'').match(ne
 /** Only Materials and Assignments are read, row by row: a row that cannot be read is skipped and reported (it earns no tick, so its access is withdrawn), and unrelated tabs or tutor-added columns cannot block the pass.
  * Game materials the tutor has approved and published, released to a student through a live assignment.
  * The Sheet rules (published requires approved + release_id + fingerprint; release requires published) are applied per row here, so a row that breaks them simply earns no tick and its access is withdrawn. */
-export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:string;ticks:ReleaseTick[];problems:string[]}> {
- const {revision,grids}=await sheet.read(),ticks:ReleaseTick[]=[];
+export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:string;ticks:ReleaseTick[];problems:string[];beforeGamePublish?:ApprovalSnapshot['beforeGamePublish']}> {
+ const {revision,grids,beforeGamePublish}=await sheet.read(),ticks:ReleaseTick[]=[];
  const materials=decodeWorkspaceRows(grids,'Materials'),assignments=decodeWorkspaceRows(grids,'Assignments'),snapshot={Materials:materials.rows,Assignments:assignments.rows},problems=[...materials.problems,...assignments.problems];
  for(const m of snapshot.Materials){
   if(m.kind!=='game'||!m.release_id||!/^[a-f0-9]{64}$/.test(String(m.content_sha256))||m.review_status!=='approved'||m.publication_status!=='published'||m.audience!=='student'||m.is_demo===true)continue;
@@ -33,7 +38,7 @@ export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:st
   if(assignments.some(a=>a.student_id!==m.student_id))continue;
   ticks.push({materialId:String(m.material_id),studentId,bookingId,releaseId:String(m.release_id),fileId,contentSha256:String(m.content_sha256)});
  }
- return {revision,ticks,problems};
+ return {revision,ticks,problems,...(beforeGamePublish ? {beforeGamePublish} : {})};
 }
 
 /** Writes only the site_status column of Materials rows it names. Tutor-owned cells are never touched. */
@@ -69,7 +74,7 @@ export async function syncNativeGameApprovals(input:{sheet:ApprovalSheet;drive:G
   if(current&&current.releaseId===t.releaseId&&current.contentSha256===t.contentSha256 &&
      current.bookingId===t.bookingId && current.studentId===t.studentId && current.fileId===t.fileId){status.push({materialId:t.materialId,status:'approved'});continue;}
   try{
-   await approveNativeLesson({bookingId:t.bookingId,studentId:t.studentId,sheetRevision:revision,materialId:t.materialId,releaseId:t.releaseId,fileId:t.fileId,expectedSha256:t.contentSha256,drive:input.drive});
+   await approveNativeLesson({bookingId:t.bookingId,studentId:t.studentId,sheetRevision:revision,materialId:t.materialId,releaseId:t.releaseId,fileId:t.fileId,expectedSha256:t.contentSha256,drive:input.drive,beforePublish:()=>read.beforeGamePublish?.(t.materialId)});
    status.push({materialId:t.materialId,status:'approved'});
   }catch(e){status.push({materialId:t.materialId,status:'rejected',code:safeCode(e)});}
  }

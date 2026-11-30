@@ -96,7 +96,7 @@ test('historical SQLite timestamp separators block both tutor and learner overla
   const update = db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?');
   const slot = ['2099-03-22T09:00:00Z', '2099-03-22T09:45:00Z'];
   for (const end of ['2099-03-23  08:45:00Z', '2099-03-23TT08:45:00Z', '2099-03-23 T T 08:45:00Z',
-    '2099-03-23T08:45:00 Z', '2099-03-23T08:45:00.1234  +02:00']) {
+    '2099-03-23\t08:45:00Z', '2099-03-23\n08:45:00Z', '2099-03-23T08:45:00 Z', '2099-03-23T08:45:00.1234  +02:00']) {
     update.run(end, id);
     assert.equal(slotTakenFor(tutor.id, ...slot), true);
     assert.equal(learnerSlotTaken(student.id, ...slot), true);
@@ -403,11 +403,30 @@ test('move rejects a requested instant between milliseconds without changing the
     { ok: true, bookingId, start: hour.start, teacherId: tutor.id });
 });
 
+test('a legacy duration must fit whole milliseconds before a move can use an adjacent slot', async () => {
+  const { listUpcomingForAccount, moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student, actor } = family('legacy-duration');
+  const teacherId = bookableTutor('Tutor').id;
+  const bookingId = reserveBooking({ studentId: student.id, teacherId, ...hour });
+  reserveBooking({ studentId: student.id, teacherId, start: '2099-03-22T09:45:00Z', end: '2099-03-22T10:30:00Z' });
+  const start = '2099-03-22T08:00:00.0004Z';
+  const end = '2099-03-22T08:45:00.0008Z';
+  const update = db.prepare('UPDATE bookings_v2 SET duration=NULL, start=?, "end"=? WHERE id=?');
+  update.run(start, end, bookingId);
+  const move = () => moveBooking({ bookingId, accountId: account.id, actor, newStart: '2099-03-22T09:00:00Z' });
+  assert.deepEqual(await move(), { ok: false, reason: 'not-allowed' });
+  assert.equal(listUpcomingForAccount(account.id)[0].canMove, false);
+  assert.deepEqual({ ...db.prepare('SELECT start, "end" FROM bookings_v2 WHERE id=?').get(bookingId) }, { start, end });
+  update.run(start, '2099-03-22T08:45:00.000400Z', bookingId);
+  assert.equal((await move()).ok, true);
+  assert.equal(db.prepare('SELECT "end" FROM bookings_v2 WHERE id=?').get(bookingId).end, '2099-03-22T09:45:00.000Z');
+});
+
 test('moving a fractional stored start to the millisecond updates the booking', async () => {
   const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { account, student, actor } = family('fractional-move');
   const tutor = bookableTutor('Tutor');
-  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, durationMin: 45, ...hour });
   db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run('2099-03-22T08:00:00.0004Z', bookingId);
   assert.deepEqual(await moveBooking({ bookingId, accountId: account.id, actor, newStart: hour.start }),
     { ok: true, bookingId, start: hour.start, teacherId: tutor.id });

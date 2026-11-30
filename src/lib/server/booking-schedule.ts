@@ -5,7 +5,7 @@ import { SUBJECT } from '../subjects.ts';
 import { minutesOf } from '../teaching-hours.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, SeriesRequest, UpcomingBooking } from './booking-contracts.ts';
 import type { BusyInterval } from './calendar.ts';
-import { bookingInstant, bookingIso, handle, inTransaction } from './db.ts';
+import { bookingInstant, bookingInterval, bookingIso, handle, inTransaction } from './db.ts';
 import {
   accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
 } from './entities.ts';
@@ -142,8 +142,11 @@ type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'durationMin' | 'canCancel' | 
   end: string;
 };
 
-const durationOf = (booking: Pick<UpcomingRow, 'durationMin' | 'start' | 'end'>) =>
-  booking.durationMin ?? (Date.parse(bookingIso(booking.end) ?? '') - Date.parse(bookingIso(booking.start) ?? '')) / MINUTE_MS;
+function durationOf(booking: Pick<UpcomingRow, 'durationMin' | 'start' | 'end'>) {
+  if (booking.durationMin === null) return bookingInterval(booking.start, booking.end);
+  const ms = booking.durationMin * MINUTE_MS;
+  return { ms, wholeMilliseconds: Number.isSafeInteger(ms) };
+}
 
 export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
   const now = new Date();
@@ -156,14 +159,17 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
       AND booking_instant(b.start) > booking_instant(?)
     ORDER BY booking_instant(b.start), b.id
   `).all(accountId, now.toISOString()) as UpcomingRow[];
-  return rows.map(({ end, ...booking }) => ({
-    ...booking,
-    start: bookingIso(booking.start)!,
-    durationMin: durationOf({ ...booking, end }),
-    mode: booking.mode === 'in_person' ? 'in-person' : 'online',
-    canCancel: cancellationPolicy(booking, now).allowed,
-    canMove: booking.status === 'confirmed',
-  }));
+  return rows.map(({ end, ...booking }) => {
+    const duration = durationOf({ ...booking, end });
+    return {
+      ...booking,
+      start: bookingIso(booking.start)!,
+      durationMin: duration.ms / MINUTE_MS,
+      mode: booking.mode === 'in_person' ? 'in-person' : 'online',
+      canCancel: cancellationPolicy(booking, now).allowed,
+      canMove: booking.status === 'confirmed' && duration.wholeMilliseconds && duration.ms > 0,
+    };
+  });
 }
 
 type BookingAction = { bookingId: number; accountId: number; actor: FamilyIdentity };
@@ -247,9 +253,9 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   const original = scopedBooking(input);
   if (!original) return { ok: false, reason: 'not-found' };
   const startMs = exactStartMs(input.newStart);
-  const durationMin = durationOf(original);
-  const endMs = startMs + durationMin * MINUTE_MS;
-  if (!(durationMin > 0) || !calendarWindowFits(startMs, endMs)) return { ok: false, reason: 'not-allowed' };
+  const duration = durationOf(original);
+  const endMs = startMs + duration.ms;
+  if (!duration.wholeMilliseconds || !calendarWindowFits(startMs, endMs)) return { ok: false, reason: 'not-allowed' };
   const denied = moveDenial(original, input, startMs);
   if (denied) return { ok: false, reason: denied };
   const { bookingId, accountId } = input;

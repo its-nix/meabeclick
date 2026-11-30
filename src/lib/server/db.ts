@@ -67,7 +67,7 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 
 function parseBookingInstant(value: unknown) {
   if (typeof value !== 'string') return null;
-  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T ]+(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?\s*(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
+  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T\x09-\x0d ]+(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?\s*(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
   if (!iso) return null;
   const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
   const ms = Date.parse(date + 'T' + time + zone);
@@ -79,6 +79,18 @@ export function bookingIso(value: string): string | null {
   const instant = parseBookingInstant(value);
   if (!instant) return null;
   return new Date(instant.ms).toISOString().replace('.000Z', '.' + instant.fraction.padEnd(3, '0') + 'Z');
+}
+
+export function bookingInterval(start: string, end: string) {
+  const first = parseBookingInstant(start), last = parseBookingInstant(end);
+  if (!first || !last) return { ms: NaN, wholeMilliseconds: false };
+  const firstTail = first.fraction.slice(3), lastTail = last.fraction.slice(3);
+  const integerMs = last.ms - first.ms
+    + Number(last.fraction.slice(0, 3).padEnd(3, '0')) - Number(first.fraction.slice(0, 3).padEnd(3, '0'));
+  // Compare the digits before conversion: even a difference too small for
+  // Number to display prevents storing an exact millisecond end after a move.
+  const remainder = Number('0.' + lastTail) - Number('0.' + firstTail);
+  return { ms: integerMs + remainder, wholeMilliseconds: firstTail === lastTail && Number.isSafeInteger(integerMs) };
 }
 
 // Sort by UTC second, then by the original fractional digits.

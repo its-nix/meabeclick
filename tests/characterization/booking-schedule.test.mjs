@@ -95,7 +95,7 @@ test('historical SQLite timestamp separators block both tutor and learner overla
   const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
   const update = db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?');
   const slot = ['2099-03-22T09:00:00Z', '2099-03-22T09:45:00Z'];
-  for (const end of ['2099-03-23  08:45:00Z', '2099-03-23TT08:45:00Z', '2099-03-23 T T 08:45:00Z',
+  for (const end of ['2099-03-2308:45:00Z', '2099-03-23  08:45:00Z', '2099-03-23TT08:45:00Z', '2099-03-23 T T 08:45:00Z',
     '2099-03-23\t08:45:00Z', '2099-03-23\n08:45:00Z', '2099-03-23T08:45:00 Z', '2099-03-23T08:45:00.1234  +02:00']) {
     update.run(end, id);
     assert.equal(slotTakenFor(tutor.id, ...slot), true);

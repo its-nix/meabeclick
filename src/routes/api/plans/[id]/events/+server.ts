@@ -7,6 +7,7 @@
  * missing plan — the caller has no business learning which one it was.
  */
 import { json } from '@sveltejs/kit';
+import { teacherFilter, scopedEnrollments } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, EVIDENCES, VISIBILITIES, type Evidence, type SkillStatus, type Visibility } from '$lib/plan-status.ts';
@@ -23,10 +24,11 @@ export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
 
-  const plan = planById(Number(event.params.id));
-  if (!plan) return json(NOT_FOUND, { status: 404 });
-
   const parsed = await readJson(event.request);
+  const plan = planById(Number(event.params.id));
+  if (!plan || !scopedEnrollments(event.locals.tutor!, plan.student_id).some(e => e.id === plan.enrollment_id)) {
+    return json(NOT_FOUND, { status: 404 });
+  }
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
   const type = String(body.type ?? '');
@@ -132,7 +134,7 @@ export const POST: RequestHandler = async (event) => {
   const fresh = planData(plan.id);
   return json({
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(plan.student_id), foundationContext(plan.template_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(plan.student_id, undefined, teacherFilter(event.locals.tutor!)), foundationContext(plan.template_id)),
     // The skill sheet's history list needs the raw log — task 7 review
     // (finding 1): the page used to fabricate a client-side event with a
     // browser-clock timestamp because this endpoint didn't return one. Same

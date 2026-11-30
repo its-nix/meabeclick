@@ -7,6 +7,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
+import { teacherFilter } from '$server/tutor-scope.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
 import { nativeReportSource } from '$server/reports/native-source.ts';
@@ -28,7 +29,8 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const booking = bookingForReport(Number(body.bookingId));
+  const teacherId = teacherFilter(event.locals.tutor!);
+  const booking = bookingForReport(Number(body.bookingId), teacherId);
   if (!booking) return json(NOT_FOUND, { status: 404 });
   if (booking.status !== 'confirmed') return json({ error: 'השיעור בוטל' }, { status: 400 });
   // booking.end keeps the client's original offset (e.g. +03:00), not
@@ -43,7 +45,7 @@ export const POST: RequestHandler = async (event) => {
   const note = body.note == null ? null : String(body.note);
   if (note !== null && note.length > MAX_NOTE) return json({ error: 'ההערה ארוכה מדי' }, { status: 400 });
 
-  const plan = planForReport(booking);
+  const plan = planForReport(booking, teacherId);
 
   const raw = Array.isArray(body.entries) ? body.entries : [];
   const coveredSkillIds = body.coveredSkillIds;
@@ -83,7 +85,7 @@ export const POST: RequestHandler = async (event) => {
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
-    fileReport({ bookingId: booking.id, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
+    fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative });
   } catch (err) {
     if (err instanceof ReportConflict) {
@@ -104,7 +106,7 @@ export const POST: RequestHandler = async (event) => {
   return json({
     report,
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id, undefined, teacherId)),
     events: fresh.events,
   });
 };

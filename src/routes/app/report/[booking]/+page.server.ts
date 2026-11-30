@@ -8,6 +8,7 @@
  */
 import { error } from '@sveltejs/kit';
 import { requireAuth } from '$server/auth.ts';
+import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
 import { bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
 import { planData, lastLessonAt } from '$server/plans/store.ts';
@@ -22,9 +23,9 @@ import type { PageServerLoad } from './$types';
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
 export const load: PageServerLoad = async (event) => {
-  requireAuth(event);
+  const teacherId = teacherFilter(requireAuth(event));
 
-  const booking = bookingForReport(Number(event.params.booking));
+  const booking = bookingForReport(Number(event.params.booking), teacherId);
   if (!booking) error(404, 'לא נמצא');
 
   const student = getStudentById(booking.student_id);
@@ -60,7 +61,7 @@ export const load: PageServerLoad = async (event) => {
     };
   }
 
-  const plan = planForReport(booking);
+  const plan = planForReport(booking, teacherId);
   const report = reportForBooking(booking.id);
   if (report && report.student_id !== student.id) error(404, 'לא נמצא');
 
@@ -74,7 +75,7 @@ export const load: PageServerLoad = async (event) => {
   let filedEntries: { title: string; status: SkillStatus }[] = [];
   if (plan) {
     const { nodes, prereqs, events } = planData(plan.id);
-    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id));
+    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherId));
     if (report) {
       const titleById = new Map(nodes.map(n => [n.id, n.title]));
       filedEntries = events
@@ -119,6 +120,7 @@ export const load: PageServerLoad = async (event) => {
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,
+    canOpenEnrollmentPlan: teacherId === null || enrollment?.teacher_id === teacherId,
     report,
     expectedFiling,
     coverageHistory: history,

@@ -3,6 +3,8 @@
 // what a malformed one does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { tutorCookie } from './tutor-scope-fixture.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -347,10 +349,16 @@ test('manual coverage re-filing rejects stale forms and keeps coverage tutor-onl
   } finally { await stop(); }
 });
 
-test('filing a native report rechecks the displayed Drive version and preserves the filed version', async () => {
+test('filing a native report rechecks the displayed Drive version and preserves the filed version', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'report-drive-'));
   const workspacePath = join(dir, 'workspace.json');
-  const slidesPath = join(dir, 'slides.json');
+  let slides, onSlidesRead;
+  const slidesServer = createServer((_request, response) => {
+    onSlidesRead?.();
+    response.end(JSON.stringify(slides));
+  });
+  await new Promise(resolve => slidesServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => slidesServer.close(resolve)));
   const workspace = { version: 1, ownerEmail: 'owner@example.test', projectFolderId: 'project12345',
     learningFolderId: 'learning12345', spreadsheetId: 'spreadsheet12345', templatesFolderId: 'templates12345',
     libraryFolderId: 'library12345', studentsFolderId: 'students12345', reviewFolderId: 'review12345',
@@ -360,7 +368,7 @@ test('filing a native report rechecks the displayed Drive version and preserves 
   const { baseUrl, dbPath, stop } = await startServer({ fakeGoogle: true, env: {
     LEARNING_GOOGLE_CLIENT_ID: 'synthetic-learning-client', LEARNING_GOOGLE_CLIENT_SECRET: 'synthetic-learning-secret',
     LEARNING_GOOGLE_WORKSPACE_FILE: workspacePath, LEARNING_GOOGLE_TOKEN_KEY: 'ab'.repeat(32),
-    FAKE_REPORT_SLIDES_FILE: slidesPath,
+    FAKE_REPORT_SLIDES_PORT: String(slidesServer.address().port),
   } });
   try {
     const { bookingId, cookie, booked, skill } = await pastLesson(baseUrl, dbPath);
@@ -396,7 +404,7 @@ test('filing a native report rechecks the displayed Drive version and preserves 
         mimeType: 'application/vnd.google-apps.presentation', parents: [receipt.reviewFolderId],
         owners: [{ emailAddress: workspace.ownerEmail }], permissions: [{ type: 'user' }], trashed: false,
         appProperties: { meaCentralScope: sha(['meabeclick-central-v1', workspace.ownerEmail, workspace.learningFolderId]) } };
-      const setVersion = version => writeFile(slidesPath, JSON.stringify({ ...meta, version }));
+      const setVersion = version => { slides = { ...meta, version }; };
       const pagePath = baseUrl + '/app/report/' + bookingId;
       const url = baseUrl + '/api/reports';
       const body = { bookingId, expectedFiling: 0, entries: [], coveredSkillIds: [skill.id], coverage: {
@@ -442,6 +450,26 @@ test('filing a native report rechecks the displayed Drive version and preserves 
         .map(row => JSON.parse(row.teaching_coverage).coverage.bundle.slides.version), ['6', '6']);
       const familyView = await fetch(baseUrl + '/app/parent', { headers: { Cookie: family } });
       assert.doesNotMatch(await familyView.text(), /PRIVATE-PIN-COMMENT|report-synthetic-slides/);
+
+      // Transfer the enrollment while the API is waiting for Drive metadata.
+      // The booking remains with the reporting tutor, who may still file a note.
+      db.prepare('UPDATE bookings_v2 SET teacher_id=2 WHERE id=?').run(bookingId);
+      db.prepare('UPDATE enrollments SET teacher_id=2 WHERE id=?').run(booking.enrollment_id);
+      let transferred = false;
+      onSlidesRead = () => {
+        db.prepare('UPDATE enrollments SET teacher_id=1 WHERE id=?').run(booking.enrollment_id);
+        transferred = true;
+      };
+      const latest = db.prepare('SELECT max(id) AS id FROM lesson_report_notes WHERE report_id=?').get(first.report_id);
+      const noteOnly = await post(url, {
+        ...body, expectedFiling: latest.id, note: 'Lesson completed', coveredSkillIds: undefined,
+        coverage: { ...body.coverage, token: sha([binding, '7']) },
+      }, tutorCookie(2));
+      assert.ok(transferred);
+      assert.equal(noteOnly.status, 200);
+      const response = await noteOnly.json();
+      assert.equal(response.report.note, 'Lesson completed');
+      assert.deepEqual([response.plan, response.tree, response.events], [null, [], []]);
     } finally { db.close(); }
   } finally {
     await stop();

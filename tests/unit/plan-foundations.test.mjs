@@ -156,6 +156,25 @@ test('foundation suggestions use the subject and grade of the target skill', () 
   assert.deepEqual(target.foundationSuggestions.map(s => s.ref), ['g8:x']);
 });
 
+test('foundation container keys cannot become suggestions or prerequisite edges', () => {
+  const earlier = template('foundations', 'כיתה ז', ['topic', 'branch', 'valid'].map(key => skill(key, key)));
+  const refs = ['foundations:valid', 'foundations:topic', 'foundations:branch'];
+  const later = template('later', 'כיתה ט', [skill('target', 'Target', { foundationRequires: refs })]);
+  const templates = [later, earlier];
+  const { planId } = freshPlan(later);
+  const target = nodeId(planId, 'target');
+  S.addStatusEvent(planId, target, 'needs_review');
+  const before = S.planData(planId);
+  for (const ref of refs.slice(1)) {
+    assert.throws(() => S.attachFoundationSkills(planId, target, [refs[0], ref], 'teacher', { templates }), /reserved/);
+    assert.deepEqual(S.planData(planId), before);
+  }
+  const view = V.buildTree(before.nodes, before.prereqs, before.events, null, { planTemplateId: 'later', templates });
+  assert.deepEqual(skillsOf(view)[0].foundationSuggestions.map(s => s.ref), [refs[0]]);
+  const [added] = S.attachFoundationSkills(planId, target, [refs[0]], 'teacher', { templates });
+  assert.equal(S.nodeInPlan(planId, added.nodeId).kind, 'skill');
+});
+
 test('a struggling skill is offered its foundations; others are not', () => {
   const { planId } = freshPlan();
   assert.equal(find(planId, 'calc.diff').foundationSuggestions, undefined, 'unassessed → no suggestion');

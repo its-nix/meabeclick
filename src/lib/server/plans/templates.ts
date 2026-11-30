@@ -29,6 +29,13 @@ export interface TemplateSkill {
   foundationRequires?: string[];
 }
 
+export const FOUNDATION_TOPIC_KEY = 'foundations:topic';
+export const FOUNDATION_BRANCH_KEY = 'foundations:branch';
+
+export function isFoundationContainerKey(key: string): boolean {
+  return key === FOUNDATION_TOPIC_KEY || key === FOUNDATION_BRANCH_KEY;
+}
+
 /** Splits "<templateId>:<skillKey>" at the first colon; null when malformed. */
 export function parseFoundationRef(ref: unknown): { templateId: string; skillKey: string } | null {
   if (typeof ref !== 'string') return null;
@@ -238,6 +245,8 @@ function catalogIssues(templates: PlanTemplate[]): CatalogIssue[] {
         const parsed = parseFoundationRef(ref);
         if (!parsed) {
           issues.push({ message: `${from}: foundationRequires ${String(ref)} is malformed`, templateIds: [t.id] });
+        } else if (isFoundationContainerKey(ref)) {
+          issues.push({ message: `${from}: foundationRequires ${ref} is a reserved container key`, templateIds: [t.id] });
         } else if (!ids.has(parsed.templateId)) {
           issues.push({ message: `${from}: foundationRequires ${ref}, but there is no template ${parsed.templateId}`, templateIds: [t.id] });
         } else if (!graph.has(ref)) {

@@ -7,7 +7,7 @@
  * acts on and they must not be buried in a Svelte component or an SQL string.
  */
 import { SATISFIED, STATUSES, type Evidence, type SkillStatus, type Visibility } from '../../plan-status.ts';
-import { isEarlierFoundation, type PlanTemplate } from './templates.ts';
+import { isEarlierFoundation, isFoundationContainerKey, type PlanTemplate } from './templates.ts';
 
 export type NodeRow = {
   id: number;
@@ -228,6 +228,7 @@ export function buildTree(
     if (!target) return [];
     const out: FoundationSuggestion[] = [];
     for (const wanted of new Set(target.skill.foundationRequires)) {
+      if (isFoundationContainerKey(wanted)) continue;
       const found = templateSkills.get(wanted);
       if (!found || !isEarlierFoundation(found.template, target.template)) continue;
       // Already in the plan is not enough: offer it again unless THIS skill

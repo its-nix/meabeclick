@@ -11,7 +11,7 @@
 import { handle } from '../db.ts';
 import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';
-import { isEarlierFoundation, loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
+import { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY, isFoundationContainerKey, isEarlierFoundation, loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
 import type { FoundationContext } from './view.ts';
 
 export type PlanRow = {
@@ -303,8 +303,7 @@ export function foundationContext(planTemplateId: string): FoundationContext {
   return { planTemplateId, templates: loadTemplates() };
 }
 
-export const FOUNDATION_TOPIC_KEY = 'foundations:topic';
-export const FOUNDATION_BRANCH_KEY = 'foundations:branch';
+export { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY };
 export const FOUNDATION_TOPIC_TITLE = 'יסודות וחיזוק';
 const FOUNDATION_BRANCH_TITLE = 'יכולות קדם מכיתות קודמות';
 
@@ -382,6 +381,7 @@ export function attachFoundationSkills(
   if (!unique.length) throw new Error('no foundation skills named');
 
   const resolved = unique.map(ref => {
+    if (isFoundationContainerKey(ref)) throw new Error(`foundation skill ${ref} uses a reserved container key`);
     const parsed = parseFoundationRef(ref);
     const template = parsed ? templates.find(t => t.id === parsed.templateId) : undefined;
     const skill = template?.topics.flatMap(t => t.branches.flatMap(b => b.skills))

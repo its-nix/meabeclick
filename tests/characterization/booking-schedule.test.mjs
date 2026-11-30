@@ -53,6 +53,24 @@ test('one learner cannot reserve overlapping bookings with different tutors', ()
     start: hour.end, end: '2099-03-22T09:30:00.000Z' }));
 });
 
+test('tutor and learner reservations reject intervals outside SQLite calendar years', async () => {
+  const { slotTaken, slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
+  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
+  const { student } = family('year-limit');
+  const teacherId = createTeacher({ name: 'Tutor' }).id;
+  const start = '9999-12-31T23:45:00.000Z';
+  const end = '+010000-01-01T00:30:00.000Z';
+  assert.equal(slotTaken(start, end), true);
+  assert.equal(slotTakenFor(teacherId, start, end), true);
+  assert.equal(learnerSlotTaken(student.id, start, end), true);
+  assert.equal(reserveBooking({ studentId: student.id, teacherId, start, end }), null);
+  for (const [first, weeks] of [[start, 1], ['9999-12-25T08:00:00Z', 2]]) {
+    assert.throws(() => reserveSeries({ studentId: student.id, teacherId, start: first, durationMin: 45, weeks }, []),
+      /invalid lesson interval/);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
+});
+
 test('a live hold midway through a series leaves zero occurrences', async () => {
   const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
   const { holdBooking } = await import('../../src/lib/server/pending-bookings.ts');

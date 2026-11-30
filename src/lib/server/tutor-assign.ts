@@ -16,9 +16,11 @@ import { pickTutor, type TutorDay } from './tutor-slots.ts';
 
 /** A day either side of the lesson: enough for any buffer or break. */
 const MARGIN_MS = 24 * 3600 * 1000;
+const FIRST_CALENDAR_MS = Date.parse('0000-01-01T00:00:00Z');
+const LAST_CALENDAR_MS = Date.parse('9999-12-31T23:59:59.999Z');
 export function calendarWindowFits(startMs: number, endMs: number): boolean {
-  return Number.isFinite(new Date(startMs - MARGIN_MS).getTime())
-    && Number.isFinite(new Date(endMs + MARGIN_MS).getTime());
+  return startMs - MARGIN_MS >= FIRST_CALENDAR_MS
+    && endMs + MARGIN_MS <= LAST_CALENDAR_MS && startMs < endMs;
 }
 
 const around = (start: string, end: string) => ({

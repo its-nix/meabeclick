@@ -71,7 +71,8 @@ export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[
   const { weeks, durationMin, teacherId } = input;
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new RangeError('weeks must be 1..12');
   const first = new Date(input.start);
-  if (!Number.isFinite(+first) || !planFor(durationMin)) {
+  const lastEndMs = +first + (weeks - 1) * 7 * DAY_MS + durationMin * MINUTE_MS;
+  if (!calendarWindowFits(+first, lastEndMs) || !planFor(durationMin)) {
     throw new RangeError('invalid lesson interval');
   }
   const tutor = getTeacher(teacherId);

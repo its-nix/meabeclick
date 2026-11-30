@@ -387,12 +387,18 @@ const OVERLAP_SOURCE = `
 // when one side is a canonical UTC timestamp from the scheduling module.
 const OVERLAPS = `julianday(finish) > julianday(?) AND julianday(start) < julianday(?)`;
 
+// Invalid operands make SQLite overlap predicates NULL, even on an empty roster.
+function validBookingInterval(start: string, end: string): boolean {
+  return handle().prepare('SELECT julianday(?) < julianday(?) AS valid').get(start, end)?.valid === 1;
+}
+
 /** Whether any confirmed booking overlaps [start, end).
  *
  *  Split out of reserveBooking so the CHECK can run even when there is no
  *  student to insert a row for: an enrolment failure must not turn into a
  *  double-booked hour just because the write half is impossible. */
 export function slotTaken(start: string, end: string): boolean {
+  if (!validBookingInterval(start, end)) return true;
   return !!handle().prepare(`
     SELECT 1 FROM (${OVERLAP_SOURCE})
     WHERE status = 'confirmed' AND ${OVERLAPS}
@@ -404,6 +410,7 @@ export function slotTaken(start: string, end: string): boolean {
  *  tutor's hour (migration 029). The check /api/book makes, inside its
  *  no-await block, for the tutor it has just chosen. */
 export function slotTakenFor(teacherId: number, start: string, end: string): boolean {
+  if (!validBookingInterval(start, end)) return true;
   return !!handle().prepare(`
     SELECT 1 FROM (${OVERLAP_SOURCE})
     WHERE status = 'confirmed' AND teacher_id = ? AND ${OVERLAPS}
@@ -413,6 +420,7 @@ export function slotTakenFor(teacherId: number, start: string, end: string): boo
 
 /** Confirmed lessons belong to the learner regardless of their tutor. */
 export function learnerSlotTaken(studentId: number, start: string, end: string, exceptBookingId?: number): boolean {
+  if (!validBookingInterval(start, end)) return true;
   return !!handle().prepare(`
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?

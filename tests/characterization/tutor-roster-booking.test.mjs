@@ -165,3 +165,13 @@ test('ledger reads, manual charges and batch mutations use the shared learner’
     assert.equal((await f.request(f.tutor,method,path,{ids:[mine],status:'paid'})).status,200);
   }
 });
+
+test('a tutor cannot mint either family credential for a shared learner', async t => {
+  const f = await fixture(t), s = f.students['scope-none'];
+  f.db.prepare('UPDATE enrollments SET teacher_id=2 WHERE student_id=?').run(s.id);
+  f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,'English',3)").run(s.id);
+  for (const scope of ['account','student']) {
+    await assertHidden(f,'POST','/api/students/scope-none/link',{scope},'/api/students/missing/link');
+    assert.equal((await f.request(f.owner,'POST','/api/students/scope-none/link',{scope})).status,200);
+  }
+});

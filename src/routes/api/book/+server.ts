@@ -1,7 +1,7 @@
-import type { TutorIdentity } from '$server/auth.ts';
+import { currentTutor, type TutorIdentity } from '$server/auth.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
-import { getTeacher, reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
@@ -387,12 +387,7 @@ interface CompleteCtx {
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
 function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}): Candidates {
   const scoped = ctx.tutor;
-  if (scoped) {
-    const principal = getTeacher(scoped.teacherId);
-    if (!principal?.active || principal.role !== scoped.role) {
-      throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
-    }
-  }
+  if (scoped && !currentTutor(scoped)) throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
   if (scoped?.role === 'tutor') {
     const account = findAccountByEmail(body.email);
     const student = account && findStudentInAccountByName(account.id, body.name);

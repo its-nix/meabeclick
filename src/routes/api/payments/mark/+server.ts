@@ -7,6 +7,7 @@
  * tell which rows moved.
  */
 import { json } from '@sveltejs/kit';
+import { paymentBatchIds } from '$server/payments/batch.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { setPaymentStatus, paymentsExist, paymentById } from '$server/payments.ts';
@@ -22,15 +23,10 @@ export const POST: RequestHandler = async (event) => {
 
   const parsed = await readJson(event.request);
   if (parsed instanceof Response) return parsed;
-  const body = parsed as { ids?: unknown; status?: unknown };
-
-  const ids = Array.isArray(body.ids) ? body.ids.filter(Number.isInteger) as number[] : [];
+  const body = (parsed ?? {}) as { ids?: unknown; status?: unknown };
+  const ids = paymentBatchIds(body.ids);
+  if (ids instanceof Response) return ids;
   const status = String(body.status ?? '');
-
-  if (!ids.length) return json({ error: 'no payment ids' }, { status: 400 });
-  if (ids.length !== (body.ids as unknown[]).length) {
-    return json({ error: 'every id must be an integer' }, { status: 400 });
-  }
   if (!STATUSES.has(status)) return json({ error: 'unknown status' }, { status: 400 });
   if (!paymentsExist(ids)) return json({ error: 'unknown payment' }, { status: 400 });
 

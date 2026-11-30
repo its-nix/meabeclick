@@ -312,6 +312,11 @@ export function loadTemplates(): PlanTemplate[] {
         console.warn(`WARNING: ${path} is not a valid plan template: ${errors.join('; ')}`);
         continue;
       }
+      // Match templateById's first-file precedence before resolving cross-template hints.
+      if (out.some(template => template.id === parsed.id)) {
+        console.warn(`WARNING: ${path} skipped: duplicate template id ${parsed.id}`);
+        continue;
+      }
       out.push(parsed as PlanTemplate);
     } catch (e) {
       console.warn(`WARNING: ${path} could not be read: ${(e as Error).message}`);

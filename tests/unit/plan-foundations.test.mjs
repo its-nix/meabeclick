@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -66,6 +67,26 @@ test('catalog validation rejects an unknown template and an unknown skill', () =
   assert.equal(errors.length, 2);
   assert.match(errors[0], /no template nope/);
   assert.match(errors[1], /g9:missing, which is not a skill in g9/);
+});
+
+test('the loader uses the first valid file for a duplicate ID before resolving hints', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'duplicate-template-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'templates', 'plans');
+  await mkdir(dir, { recursive: true });
+  const second = template('g9', 'כיתה ט', [skill('second', 'Second file only')]);
+  const target = template('target', 'כיתה יא', [skill('a', 'A', { foundationRequires: ['g9:second'] })]);
+  for (const [index, item] of [g9, second, target, g11].entries()) {
+    await writeFile(join(dir, index + '.json'), JSON.stringify(item));
+  }
+  const module = new URL('../../src/lib/server/plans/templates.ts', import.meta.url);
+  const loaded = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { loadTemplates } from ${JSON.stringify(module.href)}; console.log(JSON.stringify(loadTemplates()));`,
+  ], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  assert.deepEqual(loaded.map(item => item.id), ['g9', 'target', 'g11']);
+  assert.deepEqual(loaded[0], g9);
+  assert.equal(loaded[1].topics[0].branches[0].skills[0].foundationRequires, undefined);
+  assert.deepEqual(loaded[2], g11, 'hints to the retained template still work');
 });
 
 test('catalog validation rejects a cycle that crosses templates', () => {

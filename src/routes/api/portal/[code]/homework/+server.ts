@@ -17,7 +17,7 @@
  * separate guards is what stops a family session ever reaching a judgement.
  */
 import { json } from '@sveltejs/kit';
-import { scopedStudent } from '$server/tutor-scope.ts';
+import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { getStudentByCode } from '$server/entities.ts';
@@ -60,7 +60,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   /* The id is an integer in the body, so which student owns this row has to
      be checked rather than inferred from the path — otherwise one child's
      path submits another child's homework. */
-  const visibleRows = () => accessibleHomework(access, student.id, homeworkForStudent(student.id));
+  const visibleRows = () => accessibleHomework(access, student.id, homeworkForStudent(student.id, tutor ? teacherFilter(tutor) : null));
   const rows = visibleRows();
   const row = rows.find(h => h.id === id);
   if (!row) {

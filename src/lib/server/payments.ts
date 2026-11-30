@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 /**
  * Payments, replacing the hand-maintained Markdown table that the old
  * pricing module (since deleted) parsed.
@@ -169,13 +170,21 @@ export function paymentsForAccount(accountId: number): PaymentRow[] {
   ).all(accountId) as PaymentRow[];
 }
 
+const PAYMENT_TEACHER_SCOPE = `(? IS NULL OR EXISTS (
+  SELECT 1 FROM bookings_v2 b WHERE b.id=p.booking_id AND b.student_id=p.student_id AND ${BOOKING_TEACHER_SCOPE}
+) OR (p.booking_id IS NULL AND EXISTS (
+  SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id=?
+) AND NOT EXISTS (
+  SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id IS NOT ?
+)))`;
+
 /** One child's charges, newest first. Scoped to the student rather than the
  *  account so a parent viewing one child does not see a sibling's lessons
  *  itemised under their name. */
-export function chargesForStudent(studentId: number): PaymentRow[] {
+export function chargesForStudent(studentId: number, teacherId: number | null = null): PaymentRow[] {
   return handle().prepare(
-    `SELECT ${PORTAL_COLUMNS} FROM payments WHERE student_id = ? ORDER BY date DESC, id DESC`
-  ).all(studentId) as PaymentRow[];
+    `SELECT ${PORTAL_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE} ORDER BY date DESC, id DESC`
+  ).all(studentId, teacherId, teacherId, teacherId, teacherId, teacherId) as PaymentRow[];
 }
 
 export type AccountBalance = {
@@ -236,10 +245,10 @@ export function balanceForAccount(accountId: number, asOf: string): AccountBalan
  * the per-child cards and the family total cannot be computed two different
  * ways and disagree.
  */
-export function balanceForStudent(studentId: number, asOf: string): AccountBalance {
+export function balanceForStudent(studentId: number, asOf: string, teacherId: number | null = null): AccountBalance {
   const row = handle().prepare(
-    `SELECT ${BALANCE_COLUMNS} FROM payments WHERE student_id = ?`
-  ).get(asOf, asOf, studentId) as BalanceRow;
+    `SELECT ${BALANCE_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE}`
+  ).get(asOf, asOf, studentId, teacherId, teacherId, teacherId, teacherId, teacherId) as BalanceRow;
   return toBalance(row);
 }
 

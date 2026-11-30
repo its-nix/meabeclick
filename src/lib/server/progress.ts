@@ -25,7 +25,7 @@
  * the fallback, and it is honest about being one: it counts what was handed
  * in, which is effort, not mastery.
  */
-import { scopedEnrollments } from './tutor-scope.ts';
+import { teacherFilter, scopedEnrollments } from './tutor-scope.ts';
 import type { TutorIdentity } from './auth.ts';
 import { getStudentByCode, enrollmentsForStudent } from './entities.ts';
 import { planForEnrollment, planData, lastLessonAt, FOUNDATION_TOPIC_KEY } from './plans/store.ts';
@@ -47,6 +47,7 @@ export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submi
   const student = getStudentByCode(code);
   const note = student?.progress_note?.trim() || null;
   if (!student) return { kind: 'none', done: 0, total: 0, percent: 0, note: null, seen: null };
+  const teacherId = tutor ? teacherFilter(tutor) : null;
   let seen: SkillsSeen | null = null;
 
   /* Skills, when the student has a plan with anything assessed in it.
@@ -58,7 +59,7 @@ export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submi
     const plan = planForEnrollment(enrollment.id);
     if (!plan) continue;
     const { nodes, prereqs, events } = planData(plan.id);
-    const topics = buildTree(nodes, prereqs, events, lastLessonAt(student.id));
+    const topics = buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherId));
     const visible = (ts: typeof topics) => ts.flatMap(t => t.branches).flatMap(b => b.skills)
       .filter(s => s.visibility !== 'hidden');
     /* Earlier-grade remediation attached to the plan is not part of the
@@ -80,7 +81,7 @@ export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submi
   /* Homework handed in. Effort rather than understanding, and labelled as
      such by the caller — but it is a real number that moves when the child
      does something, which the hand-typed one never was. */
-  const homework = visibleHomework ?? homeworkForStudent(student.id);
+  const homework = visibleHomework ?? homeworkForStudent(student.id, teacherId);
   if (homework.length) {
     const done = homework.filter(h => h.submitted || h.graded).length;
     return { kind: 'homework', done, total: homework.length, percent: pct(done, homework.length), note, seen };

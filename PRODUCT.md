@@ -88,7 +88,9 @@ release remains blocked until actual owner teaching review and approval.
 
 With `NATIVE_STUDENT_DELIVERY_ENABLED=true`, confirming a report can release the
 selected homework and games. SQLite records authorization for the exact workspace,
-lesson receipt, material and assignment. The Sheet’s editable approval cells keep
+lesson receipt, material and assignment. Each sync applies these authorizations
+only while the owner flag is enabled. It still processes manual Sheet approvals
+and records withdrawals while the flag is off. The Sheet’s editable approval cells keep
 their values. Tutors can still approve materials manually in Sheets. To withdraw
 report-authorized practice, retire its material or cancel its assignment and allow
 the next sync to reconcile access. Family report emails list homework visible to

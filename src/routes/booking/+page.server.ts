@@ -17,6 +17,7 @@
 import { resolveFamilyAccess } from '$server/family.ts';
 import { readPortalSummary } from '$server/portal-file.ts';
 import { familyAcquisitionSource } from '$server/acquisition-source.ts';
+import { getLearnerIntake } from '$server/booking-intake.ts';
 import { googleEnabled } from '$server/google-login.ts';
 import type { PageServerLoad } from './$types';
 
@@ -49,6 +50,7 @@ export const load: PageServerLoad = ({ locals, setHeaders }) => {
         emoji: s.emoji ?? '🎓',
         subject: summary?.subject ?? '',
         level: summary?.level ?? '',
+        intake: getLearnerIntake(s.id),
       };
     }),
   };

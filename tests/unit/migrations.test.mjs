@@ -46,6 +46,27 @@ test('migrate is idempotent', async () => {
   );
 });
 
+test('a database already at 062 gains the missing manual-payment columns on boot', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 60));
+    const columns = table => db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.ok(!columns('payments').includes('paid_method'));
+    assert.ok(!columns('payment_events').includes('note'));
+
+    migrate(db);
+    for (const field of ['paid_method', 'manual_added_at', 'manual_added_as']) {
+      assert.ok(columns('payments').includes(field), field);
+    }
+    assert.ok(columns('payment_events').includes('note'));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version = 60').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
+});
+
 test('002 backfills a legacy student into an account, student and enrollment', async () => {
   const db = await freshDb();
 
@@ -222,9 +243,13 @@ test('003 preserves existing payment rows exactly', async () => {
   // Column by column, not a spot check: the copy lists its columns
   // positionally, so a mismatched list would shift every value one place
   // left and still leave a plausible-looking row behind.
-  const { claimed_at, claim_note, paid_source, paid_reference, paid_at, ...original } = rows[0];
+  const {
+    claimed_at, claim_note, paid_source, paid_reference, paid_at,
+    paid_method, manual_added_at, manual_added_as, ...original
+  } = rows[0];
   assert.deepEqual([claimed_at, claim_note, paid_source, paid_reference], [null, null, null, null], '051 columns start empty');
   assert.equal(paid_at, null, '054 column starts empty');
+  assert.deepEqual([paid_method, manual_added_at, manual_added_as], [null, null, null], '060 columns start empty');
   assert.deepEqual({ ...original }, { ...before }, 'a value changed across the table rebuild');
   assert.equal(rows[0].id, before.id, 'the id must survive — charges point at it');
   assert.equal(rows[0].amount_agorot, 21500);
@@ -506,4 +531,25 @@ test('059 bootstraps a password-only owner when every teacher is inactive', () =
     assert.deepEqual(db.prepare('SELECT role, email FROM teachers WHERE active=1').all().map(r => ({ ...r })),
       [{ role: 'owner', email: null }]);
   } finally { db.close(); }
+});
+
+test('boot installs weekly holds when 062 is recorded and 061 is missing', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 61));
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_hold_slots'").get(), undefined);
+    const account = db.prepare("INSERT INTO accounts (name, credential, is_self, created_at) VALUES ('Family','x',0,'2026-11-01')").run();
+    const start = '2026-12-07T09:00:00Z', end = '2026-12-07T10:30:00Z';
+    const hold = db.prepare(`INSERT INTO pending_bookings (account_id, body, start, "end", at, expires_at)
+      VALUES (?, '{}', ?, ?, '2026-11-30', '2026-12-01')`).run(account.lastInsertRowid, start, end);
+    migrate(db);
+    assert.equal(db.prepare('SELECT validated_intake FROM pending_bookings WHERE id=?').get(hold.lastInsertRowid).validated_intake, null);
+    const slot = db.prepare('SELECT start, "end" FROM booking_hold_slots WHERE hold_id=?').get(hold.lastInsertRowid);
+    assert.deepEqual({ ...slot }, { start, end });
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version=61').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
 });

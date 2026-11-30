@@ -1,6 +1,7 @@
 <script lang="ts">
   /* The confirmation email's landing page: the held booking, and one button.
      See +page.server.ts for why opening this page confirms nothing. */
+  import { formatPrice } from '$lib/plans.ts';
   import BrandMark from '$lib/components/BrandMark.svelte';
   import type { PageData } from './$types';
 
@@ -9,7 +10,7 @@
   let error = $state('');
 
   async function confirm() {
-    if (!data.valid) return;
+    if (!data.token) return;
     sending = true;
     error = '';
     try {
@@ -40,16 +41,31 @@
 <main class="wrap">
   <div class="brand"><BrandMark height={28} /></div>
   {#if data.valid}
-    <h1>לאשר את השיעור?</h1>
-    <p class="lead">התקבלה בקשה לשיעור עם כתובת המייל שלכם:</p>
+    <h1>{data.weeks > 1 ? 'לאשר את סדרת השיעורים?' : 'לאשר את השיעור?'}</h1>
+    <p class="lead">התקבלה בקשת הזמנה עם כתובת המייל שלכם.</p>
     <dl>
       <dt>תלמיד/ה</dt><dd>{data.studentName}</dd>
-      <dt>מועד</dt><dd>{data.when}</dd>
+      <dt>{data.weeks > 1 ? 'מועד ראשון' : 'מועד'}</dt><dd>{data.when}</dd>
       <dt>מקצוע</dt><dd>{data.subject}</dd>
+      {#if data.tutorName}<dt>מורה</dt><dd><bdi>{data.tutorName}</bdi></dd>{/if}
+      {#if data.weeks > 1}
+        <dt>תדירות</dt><dd>{data.weeks} שיעורים שבועיים</dd>
+        {#if data.price !== null}
+          <dt>מחיר</dt><dd>{formatPrice(data.price * data.weeks)} · {formatPrice(data.price)} בחיוב נפרד לכל שיעור</dd>
+        {/if}
+      {/if}
     </dl>
     <button class="btn" onclick={confirm} disabled={sending}>{sending ? 'מאשרים…' : 'כן, זה אנחנו — לאשר'}</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <p class="note">לא הזמנתם? אין צורך לעשות דבר. בלי אישור שום דבר לא נרשם, והשעה תשתחרר.</p>
+  {:else if data.confirmed}
+    <h1>ההזמנה כבר אושרה</h1>
+    <button class="btn" onclick={confirm} disabled={sending}>{sending ? 'פותחים…' : 'פתיחת הדף האישי'}</button>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {:else if data.error}
+    <h1>לא הצלחנו לאשר את ההזמנה</h1>
+    <p class="lead">{data.error}</p>
+    <a class="btn" href="/booking">לבחירת מועד אחר</a>
   {:else}
     <h1>הקישור לא תקף</h1>
     <p class="lead">ייתכן שעברה יממה מאז הבקשה, או שהשיעור כבר אושר.</p>

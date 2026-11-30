@@ -391,7 +391,8 @@ const OVERLAP_SOURCE = `
   UNION ALL
   -- A booking waiting for its family's confirmation holds the hour until it
   -- expires (migration 021); read as 'confirmed' so both consumers see it.
-  SELECT start, "end" AS finish, 'confirmed' AS status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings
+  SELECT COALESCE(s.start, p.start), COALESCE(s."end", p."end"), 'confirmed', COALESCE(p.teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings p
+   LEFT JOIN booking_hold_slots s ON s.hold_id = p.id
    WHERE status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 `;
 
@@ -437,8 +438,12 @@ export function learnerSlotTaken(studentId: number, start: string, end: string, 
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
       AND booking_instant("end") > booking_instant(?) AND booking_instant(start) < booking_instant(?)
+    UNION ALL
+    SELECT 1 FROM booking_hold_slots s JOIN pending_bookings p ON p.id = s.hold_id
+    WHERE s.student_id = ? AND p.status = 'pending' AND p.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      AND booking_instant(s."end") > booking_instant(?) AND booking_instant(s.start) < booking_instant(?)
     LIMIT 1
-  `).get(studentId, exceptBookingId ?? null, start, end);
+  `).get(studentId, exceptBookingId ?? null, start, end, studentId, start, end);
 }
 
 /**

@@ -6,7 +6,7 @@ import {nativeWorkspace} from '$server/learning-archive.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = (event) => {
-  requireAuth(event);
+  const { role } = requireAuth(event);
   event.setHeaders({ 'Cache-Control': 'private, no-store' });
-  return { nativeWorkspace:nativeWorkspace() };
+  return { isOwner: role === 'owner', nativeWorkspace:nativeWorkspace() };
 };

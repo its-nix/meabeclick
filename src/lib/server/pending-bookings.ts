@@ -5,6 +5,7 @@
  * Holding is what OVERLAP_SOURCE (entities.ts) reads; confirming is one
  * atomic claim, after which /api/book books the stored body the ordinary way.
  */
+import type { ParseIntakeResult } from './booking-intake.ts';
 import { handle } from './db.ts';
 import { mintPendingToken } from './family-auth.ts';
 
@@ -25,6 +26,7 @@ export interface HeldBooking {
   expiresAt: string;
   /** Who the hold is with (migration 029); null only for holds older than it. */
   teacherId: number | null;
+  intake: Extract<ParseIntakeResult, { ok: true }> | null;
 }
 
 /** Holds the hour. The caller has already checked it is free, with no
@@ -45,26 +47,46 @@ export function holdBooking(h: {
   return Number(info.lastInsertRowid);
 }
 
-type Row = { id: number; account_id: number; body: string; expires_at: string; teacher_id: number | null };
+type Row = { validated_intake: string | null; id: number; account_id: number; body: string; expires_at: string; teacher_id: number | null };
 const toHeld = (r: Row): HeldBooking => ({
-  id: r.id, accountId: r.account_id, body: JSON.parse(r.body), expiresAt: r.expires_at, teacherId: r.teacher_id,
+  id: r.id, accountId: r.account_id, body: JSON.parse(r.body), expiresAt: r.expires_at, teacherId: r.teacher_id, intake: r.validated_intake ? JSON.parse(r.validated_intake) : null,
 });
 const LIVE = `status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 /** A hold that can still be confirmed, or null. */
 export function pendingById(id: number): HeldBooking | null {
-  const r = handle().prepare(`SELECT id, account_id, body, expires_at, teacher_id FROM pending_bookings WHERE id = ? AND ${LIVE}`)
+  const r = handle().prepare(`SELECT id, account_id, body, expires_at, teacher_id, validated_intake FROM pending_bookings WHERE id = ? AND ${LIVE}`)
     .get(id) as Row | undefined;
   return r ? toHeld(r) : null;
 }
 
-/** Claims a live hold, once: the second click, a replay or an expired hold
- *  gets null. Claiming releases the hour, for the booking to take. */
+/** Releases a live hold so the reservation can take its hour in the same transaction. */
 export function claimPending(id: number): HeldBooking | null {
   const held = pendingById(id);
   if (!held) return null;
   const changed = handle().prepare(`UPDATE pending_bookings SET status = 'confirmed' WHERE id = ? AND ${LIVE}`).run(id).changes;
   return changed === 1 ? held : null;
+}
+
+export interface ConfirmationOutcome {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+// Keep the receipt with the hold so a retry after restart cannot charge again.
+export function saveConfirmationOutcome(id: number, outcome: ConfirmationOutcome): void {
+  handle().prepare(`
+    UPDATE pending_bookings SET body = json_set(body, '$.confirmationOutcome', json(?))
+    WHERE id = ? AND status = 'confirmed'
+  `).run(JSON.stringify(outcome), id);
+}
+
+export function confirmedOutcome(id: number): { accountId: number; outcome: ConfirmationOutcome } | null {
+  const row = handle().prepare(`
+    SELECT account_id, json_extract(body, '$.confirmationOutcome') AS outcome
+    FROM pending_bookings WHERE id = ? AND status = 'confirmed'
+  `).get(id) as { account_id: number; outcome: string | null } | undefined;
+  return row?.outcome ? { accountId: row.account_id, outcome: JSON.parse(row.outcome) } : null;
 }
 
 /** The link in the confirmation email. */

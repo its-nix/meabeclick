@@ -45,3 +45,18 @@ test('pausing while an expired token renews prevents the pending content write',
   await assert.rejects(write,/paused/);assert.equal(p.files.size,0);
  }finally{Date.now=now;release();}
 });
+
+test('a withdrawn delivery cannot send a Drive permission request after token acquisition',async()=>{
+ const {centralDriveApi}=await import('../../src/lib/server/central-drive/api.ts');
+ const p=provider();
+ let authorized=true;
+ const fetch=async(input,init)=>{
+  const response=await p.fetch(input,init);
+  if(String(input).includes('oauth2.googleapis.com'))authorized=false;
+  return response;
+ };
+ const api=centralDriveApi({access:p.access,fetch,checkpoint:p.checkpoint});
+ await assert.rejects(api.json('https://www.googleapis.com/drive/v3/files/testDoc1234/permissions',
+  {method:'POST'},()=>{if(!authorized)throw Error('delivery_changed');}),/delivery_changed/);
+ assert.equal(p.calls.filter(call=>call.url.includes('/permissions')).length,0);
+});

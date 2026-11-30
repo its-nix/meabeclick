@@ -83,7 +83,7 @@ const FAKE_GOOGLE = fileURLToPath(new URL('./fake-google.mjs', import.meta.url))
  *  `fakeGoogle`: the server gets a made-up service-account key and loads
  *  fake-google.mjs, which answers Google's sign-in and calendar writes and
  *  records them; `googleRequests()` returns what it recorded. */
-export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false } = {}) {
+export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false, fakeMail = false } = {}) {
   for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt++) {
     const port    = ports[attempt - 1] ?? await getFreePort();
     const dataDir = await mkdtemp(join(tmpdir(), 'meabeclick-test-'));
@@ -150,7 +150,19 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     // this module's header comment. Requires `npm run build` to have been
     // run first; a missing build/index.js surfaces as a boot error below
     // (MODULE_NOT_FOUND in stderr), not a silent hang.
-    const args = fakeGoogle ? ['--import', FAKE_GOOGLE, 'build/index.js'] : ['build/index.js'];
+    const mailLog = join(dataDir, 'mail.jsonl');
+    if (fakeMail) {
+      await writeFile(mailLog, '');
+      Object.assign(childEnv, {
+        FAKE_MAIL_LOG: mailLog, GMAIL_USER: 'sender@example.test', GMAIL_APP_PASSWORD: 'fake',
+        BOOKING_EMAIL_TO: 'owner@example.test',
+      });
+    }
+    const args = [
+      ...(fakeGoogle ? ['--import', FAKE_GOOGLE] : []),
+      ...(fakeMail ? ['--import', fileURLToPath(new URL('./fake-booking-mail.mjs', import.meta.url))] : []),
+      'build/index.js',
+    ];
     const child = spawn('node', args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
 
     let stderr = '';
@@ -224,12 +236,12 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     }
 
     const googleRequests = () => readFileSyncLines(googleLog);
-    return { baseUrl, stop: cleanup, dbPath, dataDir, googleRequests };
+    return { baseUrl, stop: cleanup, dbPath, dataDir, googleRequests, mail: () => readFileSyncLines(mailLog) };
   }
   // Unreachable: the loop above always either returns or throws.
 }
 
-/** Logs in and returns the raw Cookie header value for authenticated requests. */
+/** Logs in as the owner and returns the raw Cookie header value. */
 export async function login(baseUrl, password = 'test-password') {
   const r = await fetch(`${baseUrl}/api/login`, {
     method: 'POST',

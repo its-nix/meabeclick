@@ -95,6 +95,9 @@ async function liveContext():Promise<DeliveryContext|null> {
 }
 
 const inFlight=new Map<number,Promise<LessonDelivery|null>>();
+export function activeLessonDelivery(bookingId: number) {
+ return inFlight.get(bookingId);
+}
 /**
  * Runs (or retries) the booking's recorded delivery. Never throws: the outcome is the stored row. A concurrent call for
  * the same booking joins the one in flight. An applied delivery is not re-run unless `force`.

@@ -138,6 +138,30 @@ test('the family email names the delivered native homework once delivery applied
  assert.deepEqual(sent.tasks,[],'an undelivered Doc is not announced');
 });
 
+test('a correction without delivery waits for the original homework before claiming the one family email', async()=>{
+ const f=lesson();
+ handle().prepare('UPDATE accounts SET is_self=1,email=? WHERE id=?').run('correction@example.test',f.account.id);
+ const save = extra => Store.fileReport({bookingId:f.bookingId,note:'fixture',entries:[],
+  coverage:{source:'manual',topics:[]},...extra});
+ const reportId=save({expectedFiling:0,recordDelivery(reportId){
+  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework']});
+ }});
+ let resume;
+ const paused=new Promise(resolve=>{resume=resolve;});
+ const delivery=D.deliverLesson(f.bookingId,{context:async()=>{await paused;return f.context();}});
+ const sent=[];
+ const mail={send:async message=>{sent.push(message.tasks);return true;}};
+ save({expectedFiling:Store.lastReportFiling(reportId)});
+ const correction=N.emailFamilyAfterReport(f.bookingId,mail);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(sent,[]);
+ resume();
+ assert.equal((await delivery).status,'applied');
+ const original=N.emailFamilyAfterReport(f.bookingId,mail);
+ assert.deepEqual((await Promise.all([original,correction])).sort(),['already-sent','sent']);
+ assert.deepEqual(sent,[[D.deliverableMaterials(f.booking).find(m=>m.kind==='homework').title]]);
+});
+
 test('a homework URL whose Doc id only starts with the registered one is refused before writing',async()=>{
  const f=lesson();
  setCell(f.sheet,'Materials',`${f.prefix}-homework`,'url',`https://docs.google.com/document/d/${DOC}EXTRA/edit`);

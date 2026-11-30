@@ -67,11 +67,13 @@
   let nativeSource = $derived(data.reportable ? data.nativeSource : null);
   let pinned = $derived(priorCoverage?.source === 'native' ? priorCoverage.bundle : null);
   type Topic = { objectiveId?: string; title: string; covered: boolean | ''; comment: string | null };
-  let objectiveSkills = $derived((data.reportable ? data.objectiveSkills : {}) as Record<string, number | null>);
   // A new native report defaults to the verified current deck; corrections keep what was filed.
   const startMode = (): CoverageMode =>
     pinned ? 'saved' : priorCoverage ? 'manual' : (data.reportable ? data.defaultMode : '');
   let mode = $state<CoverageMode>(untrack(startMode));
+  let objectiveSkills = $derived<Record<string, number | null>>(
+    data.reportable ? (mode === 'saved' ? data.savedObjectiveSkills : data.objectiveSkills) : {},
+  );
   let confirmed = $state(false);
   let topics = $state<Topic[]>(untrack(() => topicsFor(startMode())));
   let delivery = $derived(data.reportable ? data.delivery : null);

@@ -123,11 +123,16 @@ export const load: PageServerLoad = async (event) => {
     .filter(s => s.visibility !== 'hidden' || covered.has(s.id));
 
   const expectedFiling = report ? lastReportFiling(report.id) : 0;
-  const history = report ? coverageHistory(report.id).map(({ id, at, coverage }) => ({
+  const filings = report ? coverageHistory(report.id) : [];
+  const savedCoverage = filings.at(-1)?.coverage;
+  const savedObjectiveSkills = savedCoverage?.source === 'native'
+    ? objectiveSkillMap(savedCoverage.bundle.objectives, skills)
+    : {};
+  const history = filings.map(({ id, at, coverage }) => ({
     id, at, coverage: coverage.source === 'native'
       ? { source: coverage.source, topics: coverage.topics, bundle: { token: coverage.bundle.token, slides: coverage.bundle.slides } }
       : coverage,
-  })) : [];
+  }));
 
   return {
     reportable: true as const,
@@ -148,6 +153,7 @@ export const load: PageServerLoad = async (event) => {
     filedEntries,
     coveredSkillIds,
     objectiveSkills,
+    savedObjectiveSkills,
     // The verified current deck is the default source of a new native report.
     defaultMode: !report && current ? 'current' as const : '' as const,
     delivery: bundle ? {

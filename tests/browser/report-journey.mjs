@@ -3,6 +3,7 @@
 // delivery shows on the dashboard and retries without filing again. Desktop 1280x800 and
 // phone 390x844. Build first (npm run build).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,6 +110,52 @@ async function ownerGateClosed(viewportName, viewport) {
   }
 }
 
+async function correctSavedDeck(viewport) {
+  const lesson = await nativeLesson();
+  const { context, page } = await openTutor(lesson, viewport);
+  const { db, skill, jobId, planId } = lesson;
+  try {
+    await openReport(page, lesson);
+    await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    await submitButton(page).click();
+    await page.waitForURL(/\/app\/plan\//);
+
+    const nextSkill = db.prepare(`SELECT title FROM plan_nodes WHERE plan_id=? AND kind='skill'
+      AND title<>? GROUP BY title HAVING count(*)=1 ORDER BY min(id) LIMIT 1`).get(planId, skill.title);
+    const row = db.prepare('SELECT snapshot, bundle FROM native_lesson_jobs WHERE id=?').get(jobId);
+    const snapshot = JSON.parse(row.snapshot);
+    const receipt = JSON.parse(row.bundle);
+    snapshot.authored.bundle.objectives[0].title = nextSkill.title;
+    const version = createHash('sha256').update(JSON.stringify(snapshot.authored.bundle)).digest('hex');
+    snapshot.authored.version = version;
+    receipt.provenance.bundleVersion = version;
+    db.prepare('UPDATE native_lesson_jobs SET snapshot=?,bundle=? WHERE id=?')
+      .run(JSON.stringify(snapshot), JSON.stringify(receipt), jobId);
+
+    await openReport(page, lesson);
+    const source = page.getByLabel('חומר השיעור');
+    assert.equal(await source.inputValue(), 'saved');
+    const mapped = page.locator('.coverage-topic').first().locator('.mapped-skill');
+    await source.selectOption('current');
+    assert.ok((await mapped.innerText()).includes(nextSkill.title));
+    await source.selectOption('saved');
+    assert.ok((await mapped.innerText()).includes(skill.title));
+    await page.locator('.coverage-topic').first().locator('select').selectOption('false');
+    const [response] = await Promise.all([
+      page.waitForResponse(r => isFiling(r.request())),
+      page.getByRole('button', { name: 'תיקון הדיווח' }).click(),
+    ]);
+    assert.ok(response.ok(), await response.text());
+    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
+    const filed = await response.json();
+    const original = filed.tree.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === skill.id);
+    assert.equal(original.coveredAt, null);
+  } finally {
+    await context.close();
+    await lesson.cleanup();
+  }
+}
+
 async function manualCoverage(viewport) {
   const lesson = await nativeLesson();
   const { context, page } = await openTutor(lesson, viewport);
@@ -200,6 +247,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
 
 try {
   for (const [name, viewport] of VIEWPORTS) {
+    await correctSavedDeck(viewport);
     await manualCoverage(viewport);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);

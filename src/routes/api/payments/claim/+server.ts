@@ -10,7 +10,7 @@
 import { json } from '@sveltejs/kit';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { inTransaction } from '$server/db.ts';
@@ -50,7 +50,8 @@ export const DELETE: RequestHandler = async (event) => {
   const ids = paymentBatchIds((parsed as { ids?: unknown } | null)?.ids);
   if (ids instanceof Response) return ids;
   return inTransaction(() => {
-    const tutor = event.locals.tutor!;
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
     if (tutor.role === 'tutor' && !paymentsExist(ids, teacherFilter(tutor))) return json({ error: 'לא נמצא' }, { status: 404, headers: NO_STORE });
     return json({ cleared: clearClaims(ids) });
   });

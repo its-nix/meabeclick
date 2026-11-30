@@ -20,7 +20,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { scopedStudent } from '$server/tutor-scope.ts';
-import { apiAuthDenied, ownerDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied, ownerDenied } from '$server/auth.ts';
 import { deleteStudentCascade, updateStudentProfile, type StudentProfileFields } from '$server/entities.ts';
 import { deleteStudent as deleteLegacyStudent, inTransaction } from '$server/db.ts';
 import { readJson } from '$server/http.ts';
@@ -35,7 +35,9 @@ export const PATCH: RequestHandler = async (event) => {
   if (denied) return denied;
 
   const parsed = await readJson(event.request);
-  const student = scopedStudent(event.locals.tutor!, event.params.code);
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  const student = scopedStudent(tutor, event.params.code);
   if (!student) return json(NOT_FOUND, { status: 404 });
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;

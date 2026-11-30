@@ -38,8 +38,17 @@ test.describe('explicit tutor context',()=>{
  test.use({nativeAuthoring:true});
  test('native-lessons: tutor confirms the brief for any booking and a booking of another student cannot be bound',async({qa})=>{
   mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS});
-  const page=await qa.page('tutor');await page.goto(`/app/students/${booking.code}`);
-  const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});await panel.locator('summary').click();
+  const page=await qa.page('tutor');
+  const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});
+  const goal=panel.getByLabel('מה מטרת השיעור?');
+  async function openBrief(navigate){
+   const roster=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());
+   await navigate();
+   await roster;
+   if(!await goal.isVisible())await panel.getByText('הכנת שיעור מותאם לבדיקה',{exact:true}).click();
+   await expect(goal).toBeVisible();
+  }
+  await openBrief(()=>page.goto(`/app/students/${booking.code}`));
   await expect(panel).toContainText(formatDateTime(booking.start));
   const button=panel.getByRole('button',{name:'הכנת טיוטה לבדיקה',exact:true});await expect(button).toBeDisabled();
   await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('מבין ממוצע ומתקשה באחוזים');
@@ -50,7 +59,7 @@ test.describe('explicit tutor context',()=>{
   await expect.poll(()=>qa.row('SELECT state FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).state).toBe('failed');
   expect(qa.row('SELECT bundle FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).bundle).toBeNull();await qa.evidence(page,'native-explicit-context');
   expect((await bind(qa,{...booking,studentId:qa.learner.studentId})).status).toBe(409);
-  await page.reload();await panel.locator('summary').click();await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
+  await openBrief(()=>page.reload());await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
   await page.route(`**/api/native-lessons/${booking.bookingId}`,route=>route.fulfill({status:401,json:{error:'unauthorized'}}));
   await button.click();await expect(page.getByText('ההתחברות הסתיימה, והשינוי האחרון לא נשמר. צריך להתחבר מחדש.')).toBeVisible();
   await expect(page.getByRole('link',{name:'להתחברות',exact:true})).toHaveAttribute('href','/login?next=/app/dashboard');

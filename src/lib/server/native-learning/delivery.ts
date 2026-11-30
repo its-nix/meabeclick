@@ -248,7 +248,10 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
     const material=deliverableMaterials(booking).find(m=>m.materialId===id);
     if(!material)continue;
     const target=reportTarget(grids,booking,String(grant.receipt_release),material);
-    if(target.signature===grant.signature){target.apply();continue;}
+    if(target.signature===grant.signature){
+     if(studentDeliveryEnabled())target.apply();
+     continue;
+    }
    }catch(error){
     // A missing/unreadable snapshot cannot grant access. An explicit withdrawal is durable.
     if(!/^(material_retired|assignment_cancelled):/.test(String((error as Error).message)))continue;

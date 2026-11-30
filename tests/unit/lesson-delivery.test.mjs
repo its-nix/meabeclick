@@ -3,14 +3,14 @@
 // same approval sync the timer runs. These pin the owner gate (flag off →
 // nothing visible), read/write races, idempotent retry, and that a failed
 // delivery never takes the saved report with it.
-import {test} from 'node:test';
+import {beforeEach,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'lesson-delivery-')),'db.sqlite');
-delete process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
+beforeEach(() => { process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true'; });
 
 const E=await import('../../src/lib/server/entities.ts');
 const {handle}=await import('../../src/lib/server/db.ts');
@@ -111,6 +111,7 @@ test('only the lesson’s student-audience homework Doc and games file are offer
 });
 
 test('flag off: the report saves, the intent is recorded as disabled and nothing becomes student-visible',async()=>{
+ delete process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
  const f=lesson();
  const reportId=fileManual(f.bookingId);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
@@ -333,6 +334,7 @@ function familyGoogleAccess(f){
  }
 }
 test('a family notice includes directly Sheet-approved homework without a report delivery title',async()=>{
+ delete process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
  const f=lesson();familyGoogleAccess(f);
  const id=f.prefix+'-homework';
  setCell(f.sheet,'Materials',id,'review_status','approved');setCell(f.sheet,'Materials',id,'publication_status','published');
@@ -394,4 +396,29 @@ test('the owner gate is checked again after the Sheet read before persisting aut
  assert.equal(result.status,'disabled');
  assert.equal(handle().prepare('SELECT count(*) n FROM report_material_authorizations WHERE booking_id=?').get(f.bookingId).n,0);
  assert.deepEqual(visible(f),{games:0,homework:0});
+});
+
+test('timer after restart cannot consume persisted report grants with the owner gate off', async () => {
+ const f = lesson();
+ const homework = f.prefix+'-homework';
+ const games = f.prefix+'-games-file';
+ D.recordDeliveryIntent({bookingId:f.bookingId, reportId:fileManual(f.bookingId), materialIds:[homework,games]});
+ const failed = await D.deliverLesson(f.bookingId, {context:async () => ({
+  ...await f.context(), sync:async () => { throw Error('drive_unavailable'); },
+ })});
+ assert.equal(failed.status,'failed');
+ assert.equal(handle().prepare('SELECT count(*) n FROM report_material_authorizations WHERE booking_id=? AND revoked=0').get(f.bookingId).n,2);
+
+ process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'false';
+ await f.sync();
+ assert.deepEqual(visible(f),{games:0,homework:0});
+ assert.equal(f.hw.created,0);
+
+ // A withdrawal observed while disabled must still take effect when delivery resumes.
+ setCell(f.sheet,'Assignments',homework+'-assignment','status','cancelled');
+ await f.sync();
+ setCell(f.sheet,'Assignments',homework+'-assignment','status','draft');
+ process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true';
+ await f.sync();
+ assert.deepEqual(visible(f),{games:2,homework:0});
 });

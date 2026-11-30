@@ -44,6 +44,8 @@ function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
 }
 export function feedbackWorkflow(services:Services){
  let active:Promise<void>|null=null;let cursor=0;
+ let lastCycle:{finishedAt:string;status:'ok'|'partial'|'failed';errors:Record<string,number>}|null=null;
+ const stamp=()=>new Date().toISOString();
  const enabled=()=>{services.assertCurrent();if(!services.enabled())throw Error('disabled');};
  function fence(run:S.FeedbackRun,state:'working'|'applying'){
   enabled();const current=S.getFeedbackReview(run.id),artifact=S.getFeedbackArtifact(run.fileId);
@@ -66,7 +68,7 @@ export function feedbackWorkflow(services:Services){
    return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,scope:source.kind==='sheet'?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
   }finally{await rm(dir,{recursive:true,force:true});}
  }
- async function apply(source:FeedbackSource,run:S.FeedbackRun,command?:G.FeedbackSheetCommand){
+ async function apply(source:FeedbackSource,run:S.FeedbackRun,recordError:(code:string)=>void,command?:G.FeedbackSheetCommand){
   let current=run;let proof:Record<string,unknown>|null=null;
   try{
    await refresh(source);
@@ -75,8 +77,9 @@ export function feedbackWorkflow(services:Services){
    if(command)await services.ack(command);
    fence(current,'applying');const proposal=current.proposal!,snapshot=proposal.sourceSnapshot as G.FeedbackSnapshot;
    if(!snapshot||snapshot.fileId!==source.fileId||snapshot.revision!==current.sourceRevision||snapshot.contentHash!==current.contentHash)throw Error('feedback_conflict');
-   checkedFeedbackProposal({scope:proposal.scope,patches:proposal.patches,summary:proposal.summary,policySuggestion:proposal.policySuggestion},snapshot);
+   checkedFeedbackProposal({scope:proposal.scope,topic:proposal.topic,patches:proposal.patches,summary:proposal.summary,policySuggestion:proposal.policySuggestion},snapshot);
    const after=proposal.patches.length?await services.apply(snapshot,proposal.patches):await services.read(source);
+   if(!proposal.patches.length&&(after.revision!==snapshot.revision||after.contentHash!==snapshot.contentHash))throw Error('feedback_conflict');
    fence(current,'applying');
    proof={stage:'applied-native-feedback',revision:after.revision,contentHash:after.contentHash,finalOutcome:'unverified',validation:null};
    const validation=await validate(source,after,proposal,current.comments,'applied-native-feedback');proof={...proof,validation,finalOutcome:validation.status};
@@ -85,13 +88,18 @@ export function feedbackWorkflow(services:Services){
    if(validation.status!=='pass')throw Error('feedback_validation');
    const accepted=S.finishFeedbackApply({id:current.id,attempt:current.attempts,result:{revision:after.revision,contentHash:after.contentHash,validation,editorialParent:current.sourceVersion,policyActive:false,unchangedSheetData:source.kind==='sheet'}});
    if(!accepted)throw Error('paused');
-   try{await notify(source,accepted,proposal.patches.length?'השינוי שאושר הוחל ונבדק בידי סוכן בודק חדש. הערות המציג והקישור נשמרו.':'הצעת ההנחיה נבדקה ונשמרה. לא שונו נתוני הקובץ. הפעלת ההנחיה בשיעורים עתידיים דורשת אישור נפרד בגיליון.',proposal.patches.length>0,'accepted-'+accepted.attempts);}catch{/* Delivery retries never downgrade successful native validation. */}
-  }catch(e){if(current){if(proof)S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result:{...proof,finalOutcome:'blocked',errorCode:safeCode(e)}});S.failFeedbackReview({id:current.id,attempt:current.attempts,code:safeCode(e)});}}
+   try{await notify(source,accepted,proposal.patches.length?'השינוי שאושר הוחל ונבדק בידי סוכן בודק חדש. הערות המציג והקישור נשמרו.':'הצעת ההנחיה נבדקה ונשמרה. לא שונו נתוני הקובץ. הפעלת ההנחיה בשיעורים עתידיים דורשת אישור נפרד בגיליון.',proposal.patches.length>0,'accepted-'+accepted.attempts);}catch(e){recordError(safeCode(e));/* Delivery retries never downgrade successful native validation. */}
+  }catch(e){recordError(safeCode(e));if(current){if(proof)S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result:{...proof,finalOutcome:'blocked',errorCode:safeCode(e)}});S.failFeedbackReview({id:current.id,attempt:current.attempts,code:safeCode(e)});}}
  }
  async function cycle(){
   if(!services.enabled())return;enabled();const sources=await services.sources();
   if(sources.length>10000)throw Error('source_limit');const errors=new Map<string,string>();
   for(const source of sources){enabled();S.registerFeedbackArtifact({fileId:source.fileId,title:source.title,mimeType:source.mimeType,kind:source.kind,bookingId:source.bookingId,sourceVersion:source.version});}
+  const categories:Record<string,number>={};
+  const recordError=(code:string)=>{
+   const category=S.feedbackFailureCategory(code)!;
+   categories[category]=(categories[category]??0)+1;
+  };
   const window=sources.length?Array.from({length:Math.min(50,sources.length)},(_,i)=>sources[(cursor+i)%sources.length]):[];cursor=sources.length?(cursor+window.length)%sources.length:0;
   for(const source of window)try{await refresh(source);}catch(e){errors.set(source.fileId,safeCode(e));}
   const view=rows(sources,errors),control=await services.sheet(view.artifacts,view.items);enabled();
@@ -107,7 +115,7 @@ export function feedbackWorkflow(services:Services){
     }else if(command.command==='changes'){
      if(run)S.rejectFeedbackReview(run.id);await services.ack(command);
     }else if(command.command==='accept'){
-     if(!run)continue;await apply(source,run,command);
+     if(!run)continue;await apply(source,run,recordError,command);
     }else if(command.command==='accept-policy'){
      if(!run)continue;S.approveFeedbackPolicy(run.id);await services.ack(command);await notify(source,run,'ההנחיה אושרה בנפרד ונוספה לכללי היצירה של שיעורים חדשים. חומרים קיימים ונתוני תלמידים לא הוחלפו.',true,'policy');
     }else if(command.command==='revoke-policy'){
@@ -117,12 +125,12 @@ export function feedbackWorkflow(services:Services){
   }
   // Resume a crashed, already human-accepted application; provider failures require an explicit retry.
   for(const pending of S.listFeedbackReviews().filter(r=>r.state==='applying'&&r.leaseUntil&&Date.parse(r.leaseUntil)<=Date.now()&&r.attempts<4)){
-   const source=sources.find(s=>s.fileId===pending.fileId);if(source)await apply(source,pending);
+   const source=sources.find(s=>s.fileId===pending.fileId);if(source)await apply(source,pending,recordError);
   }
   for(let count=0;count<5;count++){
    enabled();const run=S.claimFeedbackReview({leaseMs:30*60_000});if(!run)break;
    const source=sources.find(s=>s.fileId===run.fileId);
-   if(!source){S.failFeedbackReview({id:run.id,attempt:run.attempts,code:'feedback_source_unavailable'});continue;}
+   if(!source){recordError('feedback_source_unavailable');S.failFeedbackReview({id:run.id,attempt:run.attempts,code:'feedback_source_unavailable'});continue;}
    try{
     const snapshot=await services.read(source);fence(run,'working');
     if(snapshot.revision!==run.sourceRevision||snapshot.contentHash!==run.contentHash)throw Error('feedback_conflict');
@@ -132,7 +140,7 @@ export function feedbackWorkflow(services:Services){
     await refresh(source);const verified=await services.read(source);if(verified.revision!==snapshot.revision||verified.contentHash!==snapshot.contentHash)throw Error('feedback_conflict');fence(run,'working');
     const done=S.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{...proposal,sourceSnapshot:snapshot},validation:validation as unknown as Record<string,unknown>});
     if(done)await notify(source,done,validation.status==='pass'?`הצעה נבדקה בידי סוכן חדש וממתינה לאישור בגיליון. ${proposal.summary}`:`הבודק ביקש תיקון נוסף; הקובץ לא שונה. ${proposal.summary}`);
-   }catch(e){const code=safeCode(e);S.failFeedbackReview({id:run.id,attempt:run.attempts,code});if(['engine-auth','engine-quota','engine-missing'].includes(code))break;}
+   }catch(e){const code=safeCode(e);recordError(code);S.failFeedbackReview({id:run.id,attempt:run.attempts,code});if(['engine-auth','engine-quota','engine-missing'].includes(code))break;}
   }
   // Delivery retries use their original phase and historical proposal, never another model call.
   for(const delivery of S.listPendingFeedbackNotifications(50)){
@@ -140,11 +148,13 @@ export function feedbackWorkflow(services:Services){
    const policy=delivery.phase==='policy',accepted=delivery.phase.startsWith('accepted-'),proposalAttempt=/^proposal-([0-9]+)$/.exec(delivery.phase);
    if(proposalAttempt&&Number(proposalAttempt[1])!==run.attempts){const obsolete=S.claimFeedbackNotification(run.id,delivery.phase);if(obsolete)S.finishFeedbackNotification(run.id,delivery.phase,obsolete.attempt);continue;}
    if(policy&&(run.state!=='accepted'||S.listFeedbackPolicies().find(p=>p.runId===run.id)?.revokedAt)||!policy&&!accepted&&!['awaiting-review','blocked'].includes(run.state)||accepted&&run.state!=='accepted'){const obsolete=S.claimFeedbackNotification(run.id,delivery.phase);if(obsolete)S.finishFeedbackNotification(run.id,delivery.phase,obsolete.attempt);continue;}
-   try{await notify(source,run,policy?'ההנחיה אושרה בנפרד לשיעורים עתידיים.':accepted?'השינוי שאושר הוחל ואומת בידי סוכן חדש.':`הצעה מאומתת ממתינה לאישור בגיליון. ${run.proposal?.summary??''}`,policy||accepted&&Boolean(run.proposal?.patches.length),delivery.phase);}catch{/* Retain the delivery claim for bounded retry after lease expiry. */}
+   try{await notify(source,run,policy?'ההנחיה אושרה בנפרד לשיעורים עתידיים.':accepted?'השינוי שאושר הוחל ואומת בידי סוכן חדש.':`הצעה מאומתת ממתינה לאישור בגיליון. ${run.proposal?.summary??''}`,policy||accepted&&Boolean(run.proposal?.patches.length),delivery.phase);}catch(e){recordError(safeCode(e));/* Retain the delivery claim for bounded retry after lease expiry. */}
   }
   const after=rows(sources,errors);await services.sheet(after.artifacts,after.items);
+  for(const code of errors.values())recordError(code);
+  lastCycle={finishedAt:stamp(),status:Object.keys(categories).length?'partial':'ok',errors:categories};
  }
- return{queue(){if(active)return;active=cycle().catch(()=>{/* Persisted work and human commands survive a temporary Google failure. */}).finally(()=>{active=null;});},async settled(){while(active)await active;}};
+ return{status(){return {running:active!==null,lastCycle};},queue(){if(active)return;active=cycle().catch(e=>{lastCycle={finishedAt:stamp(),status:'failed',errors:{[S.feedbackFailureCategory(safeCode(e))!]:1}};}).finally(()=>{active=null;});},async settled(){while(active)await active;}};
 }
 
 interface SampleRegistration {version:1;receipt:{reviewFolderId:string;slides:{id:string};homework:{id:string}};source:{bundle:VisualLesson;version:string;model?:string}}

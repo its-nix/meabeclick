@@ -96,10 +96,25 @@ export async function readFeedbackSnapshot(api:FeedbackGoogleApi,fileId:string,m
  }
  throw Error('unsupported_context');
 }
+// Check the whole target so a substring edit cannot split a decimal or rename part of a formula.
+export function preservesFeedbackMath(before:string,after:string):boolean {
+ const tokenPatterns=[
+  /\\[A-Za-z]+/, /\p{Nd}+(?:[.,]\p{Nd}+)?%?/u,
+  /[A-Z]{2,}/, /[A-Za-z]+(?=\s*[\p{Sm}\d(+*/^_-])/u,
+  /(?<=[\d({\p{Sm}])[A-Za-z]+/u, /(?<![A-Za-z])[A-Za-z](?![A-Za-z])/,
+  /(?<=[\dA-Za-z])\s*[:,;]\s*(?=[\dA-Za-z])/,
+  /[\p{Script=Greek}\p{Sm}\p{No}+*/^_%()[\]{}−×÷°·′″-]/u
+ ];
+ const notation=new RegExp(tokenPatterns.map(pattern=>pattern.source).join('|'),'gu');
+ const tokens=(text:string)=>(text.match(notation)??[]).map(token=>token.trim());
+ return JSON.stringify(tokens(before))===JSON.stringify(tokens(after));
+}
 function replacement(text:string,patch:FeedbackPatch){
  if(!patch.oldText||patch.oldText===patch.newText||patch.oldText.length>2000||!patch.newText||patch.newText.length>2000||/[\r\n\u0000-\u001f\uFFFC]/.test(patch.oldText+patch.newText))throw Error('feedback_patch');
  const at=text.indexOf(patch.oldText);if(at<0||text.indexOf(patch.oldText,at+1)>=0)throw Error('conflict');
- return{at,text:text.slice(0,at)+patch.newText+text.slice(at+patch.oldText.length)};
+ const revised=text.slice(0,at)+patch.newText+text.slice(at+patch.oldText.length);
+ if(!preservesFeedbackMath(text,revised))throw Error('feedback_patch');
+ return{at,text:revised};
 }
 export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:FeedbackSnapshot,patches:FeedbackPatch[]):Promise<FeedbackSnapshot>{
  if(!Array.isArray(patches)||!patches.length||patches.length>20||new Set(patches.map(p=>p.targetId)).size!==patches.length||snapshot.mimeType===FEEDBACK_SHEET)throw Error('feedback_patch');

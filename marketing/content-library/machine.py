@@ -165,7 +165,9 @@ class Queue:
 def _buffer_cooldown(path, error):
     delay = getattr(error, 'retry_after', None)
     if type(delay) is not int or delay < 1:
-        return None
+        if getattr(error, 'status', None) != 429:
+            return None
+        delay = 3600
     retry_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps({'retry_at':retry_at.isoformat()}))
@@ -229,7 +231,7 @@ def tick(config):
             else:
                 import planner
                 previous=Queue(root/'queue.sqlite3')
-                observations=[json.loads(row[0]) for row in previous.db.execute('SELECT payload FROM observations')];previous.close()
+                observations=ops.published_observations(previous.db);previous.close()
                 weekly=planner.weekly_plan(snapshot,str(today),observations)
                 (root/'weekly-proposal.json').write_text(json.dumps(weekly,ensure_ascii=False,indent=2)+'\n')
                 snapshot['batch']=weekly['batch'];path.write_text(json.dumps(snapshot,ensure_ascii=False,indent=2)+'\n')
@@ -252,13 +254,13 @@ def tick(config):
                 ((current - timedelta(hours=6)).isoformat(),),
             )]
             pending_release = any(row['status']=='approved' and ops.instant(row['package']['scheduled_at'])>current for row in q.rows())
-            check_buffer = cfg.get('buffer_create_enabled', True) and not cfg.get('paused') and bool(
-                pending_release or due_deliveries or due_reconciliations)
-            if pause_file.exists():
-                retry_at = ops.instant(json.loads(pause_file.read_text())['retry_at'])
-                if retry_at > datetime.now(timezone.utc):
-                    check_buffer = False
-                    blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+            check_buffer = not cfg.get('paused') and bool(
+                due_deliveries or due_reconciliations or (pending_release and cfg.get('buffer_create_enabled', True)))
+        if pause_file.exists():
+            retry_at = ops.instant(json.loads(pause_file.read_text())['retry_at'])
+            if retry_at > datetime.now(timezone.utc):
+                check_buffer = False
+                blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
         if check_buffer:
             try:
                 import buffer_scheduler
@@ -275,7 +277,7 @@ def tick(config):
                     publisher_identities.append({'network':network,'account':identity['id'],'name':identity.get('name')})
                 publisher_verified=True;publisher_identity=publisher_identities[0]
             except Exception as exc:
-                retry_at = _buffer_cooldown(pause_file, exc) if cfg.get('daily_calendar_enabled') else None
+                retry_at = _buffer_cooldown(pause_file, exc)
                 if retry_at:
                     blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
                 else:
@@ -291,11 +293,14 @@ def tick(config):
                 if content_reviews:content_reviews.sync()
                 if feedback_report.get('learning',{}).get('status') in ('held','running'):blocked('learning_review_held','Feedback correction completed but reusable guidance requires reconciliation; retained learning evidence is preserved.')
                 cfg=feedback_workflow.configure(cfg,root)
-                cfg['creative_preferences']=[r for r in feedback.export_rules(q,root/'knowledge')['rules'] if r['state']=='active']
                 cfg['held_work_items']=[engine.verify(j['package']['bundle'])['payload']['job']['post']['id']+'@'+j['package']['scheduled_at'] for j in q.rows() if feedback.blocked(q,j['id']) or feedback.stale_rules(q,j['package'])]
             except Exception as exc:
                 cfg['prepare_enabled']=False
                 blocked('feedback_sync_failed','Feedback workflow requires attention ('+type(exc).__name__+'); retained jobs and write intents are preserved.')
+        if cfg.get('feedback_enabled'):
+            # Local preparation and ideation keep the active policy when Drive is unavailable.
+            cfg['creative_preferences'] = [dict(row) for row in q.db.execute(
+                "SELECT id,scope,format_id,rule FROM feedback_rules WHERE state='active' ORDER BY revision,id")]
         retained=root/'uploaded-previews.json'
         if retained.exists():cfg['preview_urls']={**json.loads(retained.read_text()),**cfg.get('preview_urls',{})}
         if not cfg.get('paused',False):
@@ -396,7 +401,7 @@ def tick(config):
                     if q.get(job['id'])['status']!='approved':continue
                     submissions.append(buffer_scheduler.schedule(q,job['id'],verified_publishers[destination]))
                 except Exception as exc:
-                    retry_at = _buffer_cooldown(pause_file, exc) if cfg.get('daily_calendar_enabled') else None
+                    retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
                         blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
                     blocked('submission_attention','Buffer submission needs attention ('+type(exc).__name__+'); inspect retained state before any retry.')
@@ -463,6 +468,10 @@ def import_results(queue,records):
     result=ops.summarize_results(records)
     normalized=[]
     for record in records:
+        for metric in ops.PRIMARY_OUTCOMES:
+            count = (record.get('metrics') or {}).get(metric)
+            if count is not None and type(count) is not int:
+                raise ValueError('Business outcome counts must be nonnegative integers or unknown')
         value=dict(record)
         for k in ('window_start','window_end'):value[k]=ops.instant(value[k]).isoformat()
         identity={k:value.get(k) for k in ('provider','network','account','provider_post_id','artifact_id','window_start','window_end')}
@@ -470,7 +479,11 @@ def import_results(queue,records):
     with queue.transaction():
         for identity,record in normalized:
             known=[r for r in queue.rows() if r['receipt'] and r['receipt']['id']==record['provider_post_id'] and r['artifact']==record['artifact_id'] and r['network']==record.get('network') and r['account']==record.get('account') and r['receipt']['provider']==record.get('provider')]
-            if len(known)!=1:raise ValueError('Result does not match one actual provider receipt')
+            if len(known)!=1 or known[0]['status'] != 'published':
+                raise ValueError('Result requires one matching published provider receipt')
+            publication = known[0]['receipt'].get('sent_at')
+            if not ops.publication_covers_window(publication,record['window_start']):
+                raise ValueError('Result requires a verified publication time at or before the window start')
             existing=queue.db.execute('SELECT payload FROM observations WHERE id=?',(identity,)).fetchone()
             if existing and json.loads(existing[0])!=record:raise ValueError('Observation window already stored with different metrics; reconcile the correction explicitly')
             queue.db.execute('INSERT OR IGNORE INTO observations VALUES(?,?)',(identity,json.dumps(record,ensure_ascii=False)))
@@ -478,10 +491,72 @@ def import_results(queue,records):
     return result
 
 
+def venture_status(root):
+    """Read-only, allowlisted projection of the existing operational ledgers and reviewer reports."""
+    root = Path(root).expanduser().resolve()
+    db = sqlite3.connect((root/'queue.sqlite3').as_uri() + '?mode=ro', uri=True)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute('BEGIN')
+        report = feedback.improvement_evidence(db)
+        report['deliveries_by_state'] = dict(db.execute('SELECT status,count(*) FROM jobs GROUP BY status'))
+        report['observations'] = []
+        for observed in ops.summarize_results(ops.published_observations(db))['posts']:
+            report['observations'].append({
+                'artifact_ref': feedback._hash(observed['artifact_id']),
+                'destination_ref': feedback._hash([observed['network'], observed['account']]),
+                'window_start': observed['window_start'], 'window_end': observed['window_end'],
+                'attribution': observed['conversion_attribution'],
+                **{k: observed['metrics'][k] for k in ops.PRIMARY_OUTCOMES}})
+        report['unverified_observations'] = db.execute('SELECT count(*) FROM observations').fetchone()[0] - len(report['observations'])
+    finally:
+        db.close()
+    ledger = root/'content-pipeline.sqlite3'
+    if ledger.exists():
+        db = sqlite3.connect(ledger.as_uri()+'?mode=ro', uri=True)
+        try:
+            report['concepts_by_state'] = dict(db.execute('SELECT status,count(*) FROM concepts GROUP BY status'))
+        finally:
+            db.close()
+    policy_sources = ('idea-prompt.md', 'idea-schema.json', 'creative-project-prompt.md',
+                      'verification-policy.md', 'feedback-repair-prompt.md', 'feedback_repair.py', 'ops.py')
+    report['base_rules'] = {name: engine.sha(Path(__file__).parent/name) for name in policy_sources}
+    report['review_runs'] = []
+    for pattern in ('verification/run-*/state.json', 'isolated-verification/run-*/state.json',
+                    'feedback-corrections/feedback-*/verification/run-*/state.json'):
+        for path in sorted(root.glob(pattern)):
+            run = json.loads(path.read_text())
+            attempts = []
+            for attempt in run['attempts']:
+                ref = attempt['verification']
+                try:
+                    review = creative_verification._read_ref(ref)
+                except (OSError, ValueError):
+                    attempts.append({'status': 'evidence_unavailable'})
+                    continue
+                failed = {k for role in review['roles'] for k in creative_verification.CHECKS
+                          if role['checks'][k] != 'pass'}
+                attempts.append({'artifact_ref': feedback._hash(review['artifact_id']),
+                                 'status': review['status'], 'failed_or_unverified': sorted(failed)})
+            report['review_runs'].append({'run_ref': feedback._hash(path.relative_to(root).as_posix()),
+                                          'status': run['status'], 'attempts': attempts})
+    report['scope_reviews'] = []
+    for path in sorted((root/'feedback-learning').glob('*.json')):
+        review = json.loads(path.read_text())
+        report['scope_reviews'].append({'status': review['status'], 'rule_ids': review.get('rules', []),
+                                       'feedback_ids': [c['feedback_id'] for c in review['identity']['comments']]})
+    health = root/'health.json'
+    if health.exists():
+        private = json.loads(health.read_text())
+        report['last_tick'] = {key: private[key] for key in ('checked_at','blocker_codes')}
+    return report
+
+
 def main():
     parser=argparse.ArgumentParser();sub=parser.add_subparsers(dest='command',required=True)
     for name in ('tick','status'):
         p=sub.add_parser(name);p.add_argument('--config',required=True)
+        if name=='status':p.add_argument('--venture',action='store_true')
     p=sub.add_parser('approve');p.add_argument('--db',required=True);p.add_argument('--id',action='append',required=True);p.add_argument('--approver',required=True);p.add_argument('--listened',action='store_true')
     p=sub.add_parser('import-decisions');p.add_argument('--db',required=True);p.add_argument('--rows',required=True)
     p=sub.add_parser('cancel');p.add_argument('--db',required=True);p.add_argument('--id',required=True);p.add_argument('--reason',required=True)
@@ -490,7 +565,8 @@ def main():
     args=parser.parse_args()
     if args.command=='tick':result=tick(args.config)
     elif args.command=='status':
-        cfg=json.loads(Path(args.config).read_text());result=json.loads((Path(cfg['state_dir'])/'health.json').read_text())
+        cfg=json.loads(Path(args.config).read_text())
+        result = venture_status(cfg['state_dir']) if args.venture else json.loads((Path(cfg['state_dir'])/'health.json').read_text())
     elif args.command=='approve':
         queue=Queue(args.db)
         # Prevalidate every record before applying the batch.

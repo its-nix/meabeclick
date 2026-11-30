@@ -52,6 +52,15 @@ class OperationsTests(unittest.TestCase):
         row['metric_windows'] = {'reach': {'start': row['window_start'], 'end': '2026-11-09T00:00:00Z'}}
         with self.assertRaises(ValueError): ops.summarize_results([row])
 
+    def test_business_counts_require_attribution_and_remain_separate_from_generic_conversions(self):
+        row = {'provider_post_id':'p', 'artifact_id':'a', 'window_start':'2026-11-01T00:00:00Z',
+               'window_end':'2026-11-08T00:00:00Z', 'metrics':{'qualified_inquiries':3,'converted_students':1,'views':100}}
+        unknown = ops.summarize_results([row])['posts'][0]['metrics']
+        self.assertEqual(unknown, {'qualified_inquiries':None,'converted_students':None,'views':100,'conversions':None})
+        observed = ops.summarize_results([{**row, 'utm_content':'a'}])['posts'][0]['metrics']
+        self.assertEqual((observed['qualified_inquiries'], observed['converted_students']), (3,1))
+        self.assertIsNone(observed['conversions'])
+
     def test_only_closed_windows_and_matching_spend_are_accepted(self):
         row = {'provider_post_id': 'p', 'artifact_id': 'a', 'window_start': '2026-11-01T00:00:00Z', 'window_end': '2026-11-15T00:00:00Z', 'metrics': {'spend': 10, 'conversions': 2}, 'utm_content': 'a'}
         with self.assertRaises(ValueError): ops.summarize_results([row], now=NOW)

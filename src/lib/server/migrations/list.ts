@@ -56,6 +56,7 @@ import { sql as sql054 } from './054_payment_ledger.ts';
 import { sql as sql055 } from './055_booking_intake.ts';
 import { sql as sql056 } from './056_booking_schedule.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
+import { sql as sql063 } from './063_feedback_review_history.ts';
 
 export interface Migration {
   version: number;
@@ -131,4 +132,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 55, name: '055_booking_intake', sql: sql055 },
   { version: 56, name: '056_booking_schedule', sql: sql056 },
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
+  { version: 63, name: '063_feedback_review_history', sql: sql063 },
 ];

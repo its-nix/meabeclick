@@ -83,10 +83,13 @@ function approvedRound(studentId: number, bookingId: number, gameId: string, rou
 }
 
 /** Resolves a bundle objective to this student's plan skill node id, or null. */
-export function resolveSkillNode(studentId: number, bookingId: number, objectiveId: string): string | null {
+export function resolveSkillNode(studentId: number, bookingId: number, objectiveId: string, objectiveTitle?: string,
+ /** When given, only this enrollment's plan is searched (null: no enrollment, so no skill) instead of the job snapshot's. */
+ scope?: { enrollmentId: number | null }): string | null {
+ if (scope && scope.enrollmentId === null) return null;
  const db = handle();
  const job = db.prepare(`SELECT bundle, snapshot FROM native_lesson_jobs WHERE booking_id=? AND student_id=?`).get(bookingId, studentId);
- let title = '';
+ let title = norm(objectiveTitle);
  let enrollmentId: number | null = null;
  if (job) {
   try {
@@ -97,9 +100,10 @@ export function resolveSkillNode(studentId: number, bookingId: number, objective
    enrollmentId = snapshot.enrollmentId ?? null;
    // Published jobs keep the authored content in the snapshot and a Drive receipt in the bundle column.
    const bundle = snapshot.authored?.bundle ?? JSON.parse(String(job.bundle)) as ObjectiveBundle | null;
-   title = norm(bundle?.objectives?.find(o => o.id === objectiveId)?.title);
-  } catch { /* an unreadable bundle resolves to no skill */ }
+   title = norm(bundle?.objectives?.find(o => o.id === objectiveId)?.title) || title;
+  } catch { /* Keep the caller's title when stored lesson metadata is unreadable. */ }
  }
+ if (scope) enrollmentId = scope.enrollmentId;
  const nodes = db.prepare(`SELECT pn.id, pn.key, pn.title, p.enrollment_id FROM plan_nodes pn JOIN plans p ON p.id=pn.plan_id
   WHERE p.student_id=? AND pn.kind='skill' AND pn.visibility!='hidden'`).all(studentId)
   .filter(n => enrollmentId === null || n.enrollment_id === enrollmentId);

@@ -140,13 +140,21 @@ async function correctSavedDeck(viewport) {
     assert.ok((await mapped.innerText()).includes(nextSkill.title));
     await source.selectOption('saved');
     assert.ok((await mapped.innerText()).includes(skill.title));
-    await page.locator('.coverage-topic').first().locator('select').selectOption('false');
+    const taught = page.locator('.coverage-topic').first().locator('select');
+    const covered = page.getByRole('checkbox', { name: `נלמד בשיעור: ${skill.title}` });
+    await taught.selectOption('false');
+    assert.equal(await covered.isChecked(), false);
+    await source.selectOption('manual');
+    await source.selectOption('saved');
+    assert.equal(await taught.inputValue(), 'false', 'returning to the saved deck preserves the correction');
+    assert.equal(await covered.isChecked(), false);
     const [response] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
       page.getByRole('button', { name: 'תיקון הדיווח' }).click(),
     ]);
     assert.ok(response.ok(), await response.text());
     assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
+    assert.equal(response.request().postDataJSON().coverage.topics[0].covered, false);
     const filed = await response.json();
     const original = filed.tree.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === skill.id);
     assert.equal(original.coveredAt, null);

@@ -1,13 +1,13 @@
 {
   "id": "math-5u",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "5 יח\"ל",
   "questionnaires": [
     "35571",
     "35572"
   ],
-  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md",
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/5-points-tashpaz.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf; https://meyda.education.gov.il/files/Mazkirut_Pedagogit/matematika/yodalef5.pdf",
   "reviewed": null,
   "grades": [
     "כיתה י",
@@ -485,7 +485,7 @@
             },
             {
               "key": "geo.circle.incircle",
-              "title": "משולש חוסם מעגל; מרובע חוסם מעגל",
+              "title": "משולש חוסם מעגל ומרובע חוסם מעגל (מרובע חוסם מעגל מחוץ לחומר לשאלון 35571 בתשפ״ז)",
               "gloss": "incircle / tangential quadrilateral",
               "requires": [
                 "geo.lines.concurrency",
@@ -668,6 +668,37 @@
               ]
             }
           ]
+        },
+        {
+          "key": "analytic.conics",
+          "title": "חתכי חרוט: פרבולה, אליפסה והיפרבולה",
+          "skills": [
+            {
+              "key": "analytic.conics.parabola",
+              "title": "פרבולה כמקום גאומטרי: משוואה קנונית, מוקד, מדריך, משיק ומצבים הדדיים",
+              "gloss": "parabola as locus: canonical equation y²=2px, focus, directrix, tangent, intersections",
+              "requires": [
+                "analytic.more.loci",
+                "analytic.circle.tangent"
+              ]
+            },
+            {
+              "key": "analytic.conics.ellipse",
+              "title": "אליפסה: הגדרות כמקום גאומטרי, משוואה קנונית, מוקדים ומצבים הדדיים",
+              "gloss": "ellipse: locus definitions, canonical equation, foci, line and circle intersections",
+              "requires": [
+                "analytic.more.loci"
+              ]
+            },
+            {
+              "key": "analytic.conics.hyperbola",
+              "title": "היפרבולה: משוואה קנונית, מוקדים, אסימפטוטות ומצבים הדדיים",
+              "gloss": "hyperbola: canonical equation, foci, asymptotes, line and circle intersections",
+              "requires": [
+                "analytic.conics.ellipse"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -776,6 +807,217 @@
               "gloss": "multi-stage events, Bernoulli formula (binomial distribution)",
               "requires": [
                 "prob.conditional.tree"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "seq",
+      "title": "סדרות ואינדוקציה",
+      "branches": [
+        {
+          "key": "seq.arith",
+          "title": "סדרה חשבונית וסדרה כללית",
+          "skills": [
+            {
+              "key": "seq.arith.general",
+              "title": "סדרה כללית וסדרה חשבונית: כלל נסיגה, איבר כללי וסכום (סדרה חשבונית מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+              "gloss": "general and arithmetic sequences: recurrence relation, general term, sum",
+              "requires": []
+            }
+          ]
+        },
+        {
+          "key": "seq.geom",
+          "title": "סדרה הנדסית",
+          "skills": [
+            {
+              "key": "seq.geom.term",
+              "title": "סדרה הנדסית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
+              "gloss": "geometric sequence: definition, recurrence relation, general term",
+              "requires": []
+            },
+            {
+              "key": "seq.geom.sum",
+              "title": "סכום סדרה הנדסית סופית",
+              "gloss": "sum of a finite geometric sequence",
+              "requires": [
+                "seq.geom.term"
+              ]
+            },
+            {
+              "key": "seq.geom.infinite",
+              "title": "סכום סדרה הנדסית אינסופית מתכנס כאשר הערך המוחלט של המנה קטן מ־1",
+              "gloss": "convergent infinite geometric series",
+              "requires": [
+                "seq.geom.sum"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "seq.induction",
+          "title": "אינדוקציה מתמטית",
+          "skills": [
+            {
+              "key": "seq.induction.sums",
+              "title": "אינדוקציה מתמטית: עקרון האינדוקציה, הוכחת סכומי סדרות ושקילות הצגות וזיהוי הוכחות תקינות",
+              "gloss": "mathematical induction: principle, proving series sums and sequence equivalences; evaluating proof validity",
+              "requires": [
+                "seq.geom.sum"
+              ]
+            },
+            {
+              "key": "seq.induction.divisibility",
+              "title": "הוכחת טענות התחלקות פשוטות באינדוקציה (מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+              "gloss": "proving simple divisibility claims by induction",
+              "requires": [
+                "seq.induction.sums"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "space",
+      "title": "טריגונומטריה במרחב ווקטורים",
+      "branches": [
+        {
+          "key": "space.trig",
+          "title": "טריגונומטריה במרחב",
+          "skills": [
+            {
+              "key": "space.trig.solids",
+              "title": "טריגונומטריה במרחב: זווית בין ישר למישור, זווית בין מישורים וחישובים בגופים",
+              "gloss": "space trigonometry: line-plane and dihedral angles, calculations in 3D solids",
+              "requires": [
+                "trig.general.cosine",
+                "trig.right.applications"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "space.vectors",
+          "title": "וקטורים בגישה גאומטרית ואלגברית",
+          "skills": [
+            {
+              "key": "space.vectors.geometric",
+              "title": "וקטורים בגישה גאומטרית: פעולות, צירופים לינאריים, תלות לינארית והבעת וקטורים בגופים במרחב",
+              "gloss": "geometric vector operations, linear combinations and dependence, and representation in solids",
+              "requires": [
+                "space.trig.solids"
+              ]
+            },
+            {
+              "key": "space.vectors.dot",
+              "title": "מכפלה סקלרית: זווית בין וקטורים, מאונכות וחישוב שטחים ונפחים",
+              "gloss": "scalar (dot) product: angle between vectors, orthogonality, areas and volumes",
+              "requires": [
+                "space.vectors.geometric"
+              ]
+            },
+            {
+              "key": "space.vectors.algebraic",
+              "title": "וקטורים במערכת צירים תלת-ממדית: הצגה אלגברית, אורך וקטור ואמצע קטע",
+              "gloss": "algebraic vectors in 3D coordinates: magnitude and midpoint",
+              "requires": [
+                "space.vectors.geometric",
+                "analytic.line.points"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "space.linesplanes",
+          "title": "ישר ומישור במרחב",
+          "skills": [
+            {
+              "key": "space.linesplanes.line",
+              "title": "הצגה פרמטרית של ישר במרחב ומצבים הדדיים בין ישרים",
+              "gloss": "parametric equation of a 3D line and mutual positions (intersecting, parallel, skew)",
+              "requires": [
+                "space.vectors.algebraic"
+              ]
+            },
+            {
+              "key": "space.linesplanes.plane",
+              "title": "משוואת מישור במרחב (פרמטרית וכללית), וקטור נורמל ומצבים הדדיים",
+              "gloss": "3D plane equations (parametric and normal form) and line-plane / plane-plane positions",
+              "requires": [
+                "space.linesplanes.line"
+              ]
+            },
+            {
+              "key": "space.linesplanes.metrics",
+              "title": "מרחק מנקודה לישר ולמישור, מרחקים בין ישרים מצטלבים ובין ישרים ומישורים מקבילים, וזוויות במרחב",
+              "gloss": "point-to-line, point-to-plane and skew-line distances; distances between parallel lines or planes and between a line and a parallel plane; angles between lines and planes",
+              "requires": [
+                "space.linesplanes.plane",
+                "space.vectors.dot"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "complex",
+      "title": "מספרים מרוכבים",
+      "branches": [
+        {
+          "key": "complex.algebraic",
+          "title": "הצגה אלגברית ומישור גאוס",
+          "skills": [
+            {
+              "key": "complex.algebraic.ops",
+              "title": "הצגה אלגברית של מספר מרוכב: פעולות חשבון, צמוד, ערך מוחלט ומישור גאוס",
+              "gloss": "algebraic form of complex numbers: operations, conjugate, modulus, Gauss plane",
+              "requires": [
+                "analytic.line.points"
+              ]
+            },
+            {
+              "key": "complex.algebraic.equations",
+              "title": "הוצאת שורש ריבועי ופתרון משוואות במספרים מרוכבים",
+              "gloss": "square roots and solving polynomial equations in complex numbers",
+              "requires": [
+                "complex.algebraic.ops"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "complex.polar",
+          "title": "הצגה קוטבית ומשפט דה-מואבר",
+          "skills": [
+            {
+              "key": "complex.polar.form",
+              "title": "הצגה קוטבית (טריגונומטרית) והמשמעות הגאומטרית של כפל וחילוק",
+              "gloss": "polar (trigonometric) form and geometric meaning of multiplication and division",
+              "requires": [
+                "complex.algebraic.ops",
+                "trig.functions.unitcircle"
+              ]
+            },
+            {
+              "key": "complex.polar.demoivre",
+              "title": "משפט דה-מואבר, שורשים מסדר n ושורשי יחידה",
+              "gloss": "De Moivre's theorem, n-th roots, and roots of unity in the Gauss plane",
+              "requires": [
+                "complex.polar.form"
+              ]
+            },
+            {
+              "key": "complex.polar.loci",
+              "title": "מקומות גאומטריים ובעיות גאומטריות במישור גאוס",
+              "gloss": "geometric loci and geometric problems in the complex (Gauss) plane",
+              "requires": [
+                "complex.polar.demoivre",
+                "analytic.more.loci"
               ]
             }
           ]

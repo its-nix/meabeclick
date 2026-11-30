@@ -287,7 +287,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      booking that names none is a maths booking. One that names another
      is still recorded as it says. */
   const body = { ...(parsed as BookBody) };
-  if (!String(body.subject ?? '').trim()) body.subject = SUBJECT;
+  body.subject = String(body.subject ?? '').trim() || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account
@@ -390,7 +390,7 @@ function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' |
   if (scoped?.role === 'tutor') {
     const account = findAccountByEmail(body.email);
     const student = account && findStudentInAccountByName(account.id, body.name);
-    const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === String(body.subject).trim());
+    const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === body.subject);
     if (enrollment?.teacher_id !== scoped.teacherId) {
       throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
     }

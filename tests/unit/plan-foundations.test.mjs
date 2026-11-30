@@ -118,6 +118,23 @@ test('every shipped template loads, and the shipped catalog validates', async ()
 
 // ── attaching foundations ─────────────────────────────────────────────────
 
+test('foundation suggestions use the subject and grade of the target skill', () => {
+  const foreign = { ...template('science', 'כיתה ח', [skill('x', 'Science')]), subject: 'מדעים' };
+  const earlier = template('g8', 'כיתה ח', [skill('x', 'Earlier math')]);
+  const later = template('g10', 'כיתה י', [skill('x', 'Later math')]);
+  const middle = template('g9', 'כיתה ט', [
+    skill('alg.factor', 'Factoring', { foundationRequires: ['science:x', 'g10:x', 'g8:x'] }),
+  ]);
+  const templates = [g11, middle, earlier, later, foreign];
+  const { planId } = freshPlan();
+  S.attachFoundationSkills(planId, nodeId(planId, 'calc.diff'), ['g9:alg.factor'], 'teacher', { templates });
+  S.addStatusEvent(planId, nodeId(planId, 'g9:alg.factor'), 'needs_review');
+  const { nodes, prereqs, events } = S.planData(planId);
+  const result = V.buildTree(nodes, prereqs, events, null, { planTemplateId: 'g11', templates });
+  const target = skillsOf(result).find(s => s.key === 'g9:alg.factor');
+  assert.deepEqual(target.foundationSuggestions.map(s => s.ref), ['g8:x']);
+});
+
 test('a struggling skill is offered its foundations; others are not', () => {
   const { planId } = freshPlan();
   assert.equal(find(planId, 'calc.diff').foundationSuggestions, undefined, 'unassessed → no suggestion');

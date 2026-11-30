@@ -40,42 +40,17 @@ export type LessonForStudent = {
   status: string; lesson_at: string | null;
 };
 
-/**
- * This student's generated lessons, from the table generation actually
- * writes.
- *
- * This used to read lessons_v2, which no production code has ever written
- * to — generation uses db.ts against the legacy `lessons`. So it answered
- * an empty list for every student, and an empty list reads as "no lessons
- * yet" rather than as a bug. The tutor's student card showed nothing while
- * four finished lessons sat in the database.
- *
- * The legacy table keys a lesson to a student by display NAME, which is not
- * safe to match on: production holds two different students called נוגה on
- * different accounts, so a name join would show one family another's
- * lessons. The booking is the unambiguous link — bookings_v2 carries
- * student_id, and a generated lesson carries the booked time it was
- * generated for.
- *
- * Lessons from before bookings_v2 have no row to join to and are not
- * returned. That is the honest outcome: there is no way to attribute them
- * to a student that is not a guess, and guessing here attributes one
- * child's work to another.
- *
- * See src/lib/server/storage-inventory.ts for why this reads `lessons` and
- * not the table that looks newer.
- */
+/** The assignment identifies the learner. Tutor views also need a booking
+ * for that learner to establish which teacher owns this lesson. */
 export function lessonsForStudent(studentId: number, teacherId: number | null = null): LessonForStudent[] {
   return handle().prepare(`
     SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
-    FROM lessons l
-    JOIN bookings_v2 b ON b.start = l.lesson_at
-    WHERE b.student_id = ? AND ${BOOKING_TEACHER_SCOPE}
-      AND (? IS NULL OR NOT EXISTS (
-        SELECT 1 FROM bookings_v2 other WHERE other.start = b.start AND other.id != b.id
-      ))
-    ORDER BY l.lesson_at DESC
-  `).all(studentId, teacherId, teacherId, teacherId) as LessonForStudent[];
+    FROM learning_assignments a
+    JOIN lessons l ON l.slug = a.lesson_slug
+    LEFT JOIN bookings_v2 b ON b.id = a.booking_id AND b.student_id = a.student_id
+    WHERE a.student_id = ? AND ${BOOKING_TEACHER_SCOPE}
+    ORDER BY l.lesson_at DESC, l.id DESC
+  `).all(studentId, teacherId, teacherId) as LessonForStudent[];
 }
 
 export function addHomework(h: {

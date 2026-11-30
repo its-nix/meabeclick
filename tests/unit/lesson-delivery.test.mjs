@@ -124,15 +124,20 @@ test('the family email names the delivered native homework once delivery applied
  const f=lesson();
  handle().prepare('UPDATE accounts SET is_self=1 WHERE id=?').run(f.account.id);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
- await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
+ const applied=await D.deliverLesson(f.bookingId,{enabled:()=>true,context:f.context});
+ assert.equal(applied.status,'applied');
  handle().prepare('UPDATE accounts SET email=? WHERE id=?').run('family@example.test',f.account.id);
  let sent=null;
  assert.equal(await N.emailFamilyAfterReport(f.bookingId,{send:async r=>{sent=r;return true;}}),'sent');
  assert.deepEqual(sent.tasks,[D.deliverableMaterials(f.booking).find(m=>m.kind==='homework').title]);
 
+ process.env.NATIVE_STUDENT_DELIVERY_ENABLED='false';
  const off=lesson();
+ handle().prepare('UPDATE accounts SET is_self=1 WHERE id=?').run(off.account.id);
  D.recordDeliveryIntent({bookingId:off.bookingId,reportId:fileManual(off.bookingId),materialIds:[`${off.prefix}-homework`]});
- await D.deliverLesson(off.bookingId,{context:off.context});
+ const disabled=await D.deliverLesson(off.bookingId,{context:off.context});
+ assert.equal(disabled.status,'disabled');
+ assert.equal(off.contextCalls,0);
  handle().prepare('UPDATE accounts SET email=? WHERE id=?').run('family2@example.test',off.account.id);
  assert.equal(await N.emailFamilyAfterReport(off.bookingId,{send:async r=>{sent=r;return true;}}),'sent');
  assert.deepEqual(sent.tasks,[],'an undelivered Doc is not announced');

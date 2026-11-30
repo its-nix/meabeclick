@@ -13,7 +13,7 @@
  * no re-filing, so no stale-form conflict, and idempotent.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { apiAuthDenied, currentTutor } from '$server/auth.ts';
 import { reportTeacherFilter } from '$server/reports/teacher-scope.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
@@ -53,6 +53,8 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
+  const tutor = event.locals.tutor;
+  if (!tutor || !currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
   const teacherId = reportTeacherFilter(event.locals);
   const booking = bookingForReport(Number(body.bookingId), teacherId);
   if (!booking) return json(NOT_FOUND, { status: 404 });
@@ -71,7 +73,10 @@ export const POST: RequestHandler = async (event) => {
     if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
     try {
       if (typeof body.revision !== 'string') throw new ReportConflict();
-      return json({ delivery: await runDelivery(booking.id, body.revision) });
+      const delivery = await runDelivery(booking.id, body.revision);
+      if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
+      if (!bookingForReport(booking.id, teacherId)) return json(NOT_FOUND, { status: 404 });
+      return json({ delivery });
     } catch (err) {
       if (err instanceof ReportConflict) return json({ error: 'בחירת החומרים השתנתה. רעננו את הדיווח לפני ניסיון חוזר.' }, { status: 409 });
       throw err;
@@ -133,6 +138,7 @@ export const POST: RequestHandler = async (event) => {
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
+    if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative,
       recordDelivery: deliveryIds === undefined ? undefined : reportId => {
@@ -159,15 +165,20 @@ export const POST: RequestHandler = async (event) => {
   emailFamilyAfterReport(booking.id)
     .catch(err => console.error('[reports] family email failed:', (err as Error).message));
 
-  const report = reportForBooking(booking.id);
-  if (!plan) return json({ report, delivery, plan: null, tree: [], events: [] });
+  // Drive verification and delivery may outlast the tutor's assignment.
+  if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
+  const currentBooking = bookingForReport(booking.id, teacherId);
+  if (!currentBooking) return json(NOT_FOUND, { status: 404 });
+  const currentPlan = planForReport(currentBooking, teacherId);
+  const report = reportForBooking(currentBooking.id);
+  if (!currentPlan) return json({ report, delivery, plan: null, tree: [], events: [] });
 
-  const fresh = planData(plan.id);
+  const fresh = planData(currentPlan.id);
   return json({
     report,
     delivery,
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id)),
     events: fresh.events,
   });
 };

@@ -1,6 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {D, H, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
+import {D, H, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
+
+test('a pending material grant follows the booking tutor when another tutor teaches the enrollment', () => {
+  const db = handle();
+  const addTeacher = db.prepare('INSERT INTO teachers (name, active) VALUES (?, 1)');
+  const bookingTutor = Number(addTeacher.run('Booking tutor').lastInsertRowid);
+  const enrollmentTutor = Number(addTeacher.run('Enrollment tutor').lastInsertRowid);
+  const f = lesson('', { bookingTutor, enrollmentTutor });
+  D.recordDeliveryIntent({bookingId:f.bookingId, reportId:fileManual(f.bookingId), materialIds:[f.prefix+'-homework']});
+  const pending = teacher => D.deliveriesAwaitingRetry(teacher, f.student.id).map(row => row.bookingId);
+  assert.deepEqual(pending(bookingTutor), [f.bookingId]);
+  assert.deepEqual(pending(enrollmentTutor), []);
+  db.prepare('UPDATE bookings_v2 SET teacher_id=NULL WHERE id=?').run(f.bookingId);
+  assert.deepEqual(pending(enrollmentTutor), [f.bookingId]);
+  assert.deepEqual(pending(bookingTutor), []);
+});
 
 test('the owner gate is checked again after the Sheet read before persisting authorization',async()=>{
  const f=lesson();let enabled=true;
@@ -37,6 +52,29 @@ test('timer after restart cannot consume persisted report grants with the owner 
  assert.deepEqual(visible(f),{games:2,homework:0});
 });
 
+for (const [table, field, withdrawn] of [['Assignments','status','cancelled'], ['Materials','review_status','retired']]) {
+  test(`a combined ${table} withdrawal and reassignment permanently revokes the report grant`, async () => {
+    const f = lesson();
+    const material = f.prefix + '-homework';
+    const row = table === 'Assignments' ? material + '-assignment' : material;
+    D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[material]});
+    const failed = await D.deliverLesson(f.bookingId, {context:async () => ({
+      ...await f.context(), sync:async () => { throw Error('interrupted'); },
+    })});
+    assert.equal(failed.status, 'failed');
+    const prior = cell(f.sheet, table, row, field);
+    setCell(f.sheet, table, row, field, withdrawn);
+    setCell(f.sheet, table, row, 'student_id', 'student-other');
+    await f.sync();
+    assert.equal(handle().prepare('SELECT revoked FROM report_material_authorizations WHERE booking_id=?').get(f.bookingId).revoked, 1);
+    setCell(f.sheet, table, row, 'student_id', 'student-' + f.student.id);
+    setCell(f.sheet, table, row, field, prior);
+    await f.sync();
+    assert.equal(f.hw.created, 0);
+    assert.equal(visible(f).homework, 0);
+  });
+}
+
 test('correcting a failed delivery cancels pending grants and preserves individually delivered materials', async t => {
  for (const partial of [false,true]) await t.test(partial?'homework already delivered':'nothing delivered',async()=>{
   const f=lesson(), reportId=fileManual(f.bookingId);
@@ -59,6 +97,28 @@ test('correcting a failed delivery cancels pending grants and preserves individu
   assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
   assert.deepEqual(visible(f),{games:2,homework:Number(partial)});
  });
+});
+
+test('deselecting partially delivered practice preserves the published games and their publication check', async () => {
+  const f = lesson();
+  const reportId = fileManual(f.bookingId);
+  const games = f.prefix + '-games-file';
+  const save = materialIds => D.recordDeliveryIntent({ bookingId: f.bookingId, reportId, materialIds });
+  save([games, f.prefix + '-homework']);
+  f.hw.ensure = async () => { throw Error('drive_unavailable'); };
+  assert.equal((await D.deliverLesson(f.bookingId, { context: f.context })).status, 'failed');
+  assert.deepEqual(visible(f), { games: 2, homework: 0 });
+
+  save([]);
+  const sheet = D.reportApprovalSheet(f.sheet, 'fixture-' + f.bookingId);
+  const snapshot = await sheet.read();
+  // An unchanged game normally skips the download. Exercise the write guard as well.
+  assert.equal(typeof snapshot.beforeMaterialPublish, 'function');
+  assert.doesNotThrow(() => snapshot.beforeMaterialPublish(games));
+  const result = await f.sync();
+  assert.equal(result.approved, 1);
+  assert.deepEqual(result.rejections, []);
+  assert.deepEqual(visible(f), { games: 2, homework: 0 });
 });
 
 test('a correction during a scheduled games download fences the pending publication',async()=>{

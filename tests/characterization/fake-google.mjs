@@ -17,6 +17,13 @@ const loginJwk = { ...await exportJWK(loginKey.publicKey), kid: 'login-test', al
 const realFetch = globalThis.fetch;
 const GOOGLE = new Set(['oauth2.googleapis.com', 'www.googleapis.com','sheets.googleapis.com']);
 let events = 0;
+const calendarEvents = new Set();
+let patchFailures = Number(process.env.FAKE_BOOKING_PATCH_FAILURES ?? 0);
+let deleteFailures = Number(process.env.FAKE_BOOKING_DELETE_FAILURES ?? 0);
+const deletedEvents = new Set();
+let forgetEvent = !!process.env.FAKE_BOOKING_EVENT_DISAPPEARED;
+let failReplacement = !!process.env.FAKE_BOOKING_FAIL_BEFORE_INSERT;
+let loseReplacementResponse = !!process.env.FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE;
 
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -47,15 +54,47 @@ globalThis.fetch = async (input, init = {}) => {
     return answer(200, { access_token: 'fake-token', expires_in: 3600, token_type: 'Bearer' });
   }
   if (init.method === 'POST' && /^\/calendar\/v3\/calendars\/[^/]+\/events$/.test(url.pathname)) {
-    const id = `fake-event-${++events}`;
+    const requested = JSON.parse(init.body).id;
+    const id = requested ?? `fake-event-${++events}`;
+    const path = url.pathname + '/' + id;
+    if (calendarEvents.has(path)) return answer(409, { error: 'duplicate' });
+    if (requested && failReplacement) {
+      failReplacement = false;
+      return answer(503, { error: 'insert failed' });
+    }
+    calendarEvents.add(path);
+    if (requested && loseReplacementResponse) {
+      loseReplacementResponse = false;
+      throw new Error('connection reset after insert');
+    }
     if (process.env.FAKE_BOOKING_CALENDAR_DELAY_MS) {
       await setTimeout(Number(process.env.FAKE_BOOKING_CALENDAR_DELAY_MS));
     }
     return answer(200, { id });
   }
-  if (/^\/calendar\/v3\/calendars\/[^/]+\/events\/fake-event-\d+$/.test(url.pathname)) {
-    if (init.method === 'DELETE') return new Response(null, { status: 204 });
+  if (/^\/calendar\/v3\/calendars\/[^/]+\/events\/[^/]+$/.test(url.pathname)) {
+    if (init.method === 'DELETE') {
+      if (deleteFailures > 0) {
+        deleteFailures--;
+        return answer(503, { error: 'backendError' });
+      }
+      if (forgetEvent) {
+        forgetEvent = false;
+        calendarEvents.delete(url.pathname);
+      }
+      if (!calendarEvents.delete(url.pathname)) return answer(deletedEvents.has(url.pathname) ? 410 : 404, {});
+      deletedEvents.add(url.pathname);
+      return new Response(null, { status: 204 });
+    }
+    if (!calendarEvents.has(url.pathname)) return answer(404, { error: 'notFound' });
+    if (init.method === 'PATCH' && patchFailures > 0) {
+      patchFailures--;
+      return answer(503, { error: 'backendError' });
+    }
     if (init.method === 'PATCH') return answer(200, { id: url.pathname.split('/').at(-1) });
+  }
+  if ((!init.method || init.method === 'GET') && url.pathname.endsWith('/events') && url.searchParams.get('fields') === 'accessRole') {
+    return answer(200, { accessRole: process.env.FAKE_BOOKING_ACCESS_ROLE ?? 'writer' });
   }
   return answer(404, { error: 'not faked' });
 };

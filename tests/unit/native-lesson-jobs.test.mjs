@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 process.env.DB_PATH = join(mkdtempSync(join(tmpdir(), 'native-jobs-')), 'db.sqlite');
+// These fixtures book years ahead; horizon behaviour has its own tests below.
+const WIDE_HORIZON = String(24*365*30);
+process.env.NATIVE_PREP_HORIZON_HOURS = WIDE_HORIZON;
 const E = await import('../../src/lib/server/entities.ts');
 const { handle } = await import('../../src/lib/server/db.ts');
 const J = await import('../../src/lib/server/native-learning/jobs.ts');
@@ -130,4 +133,149 @@ test('reconciliation compares offset booking starts as instants at the upcoming 
  J.reconcileNativeLessonJobs();
  assert.equal(J.getNativeLessonJob(pastId),null,'a pre-activation booking already started in UTC is historical');
  assert.equal(J.getNativeLessonJob(futureId)?.state,'queued','an upcoming booking is eligible regardless of its offset');
+});
+
+const P = await import('../../src/lib/server/plans/store.ts');
+const R = await import('../../src/lib/server/reports/store.ts');
+const C = await import('../../src/lib/server/native-learning/context.ts');
+let prepSerial = 0;
+function learner() {
+ const code=`prep-timing-${++prepSerial}`;
+ const s=E.createStudent({code,name:'Synthetic timing',accountId:account.id,credential:code});
+ const e=E.upsertEnrollment({studentId:s.id,subject:'מתמטיקה',level:'כיתה י · 4 יחידות',teacherId:null});
+ const plan=P.createPlan({studentId:s.id,enrollmentId:e.id,template:{id:'timing',version:1,prerequisites:[],topics:[{key:'t',title:'Topic',branches:[{key:'b',title:'Branch',skills:[{key:'s',title:'Timing skill'}]}]}]},goal:'Synthetic goal'});
+ const node=P.planData(plan).nodes.find(n=>n.kind==='skill').id;
+ const book=(start,minutes=90)=>E.reserveBooking({studentId:s.id,enrollmentId:e.id,start,end:new Date(Date.parse(start)+minutes*60000).toISOString(),durationMin:minutes});
+ return {s,e,plan,node,book};
+}
+// Earlier tests leave queued jobs behind, so horizon tests claim by booking id.
+function withHorizon(t,hours,now) {
+ process.env.NATIVE_PREP_HORIZON_HOURS=String(hours);
+ t.after(()=>{process.env.NATIVE_PREP_HORIZON_HOURS=WIDE_HORIZON;});
+ t.mock.timers.enable({apis:['Date'],now:Date.parse(now)});
+}
+test('a job beyond the preparation horizon stays queued and becomes claimable inside it', (t) => {
+ withHorizon(t,72,'2040-01-01T00:00:00.000Z');
+ const near=learner(),far=learner();
+ const nearId=near.book('2040-01-02T10:00:00.000Z'),farId=far.book('2040-01-10T10:00:00.000Z');
+ J.enqueueNativeLesson({bookingId:nearId,studentId:near.s.id});J.enqueueNativeLesson({bookingId:farId,studentId:far.s.id});
+ assert.equal(J.claimNativeLessonJob({bookingId:farId}),null,'explicit claims obey the horizon too');
+ const first=J.claimNativeLessonJob({bookingId:nearId});assert.equal(first.bookingId,nearId);
+ assert.equal(J.claimNativeLessonJob({bookingId:farId}),null);
+ assert.equal(J.getNativeLessonJob(farId).state,'queued');
+ t.mock.timers.setTime(Date.parse('2040-01-07T11:00:00.000Z'));
+ assert.equal(J.claimNativeLessonJob({bookingId:farId}).bookingId,farId);
+});
+test('an invalid horizon falls back to the 72 hour default', (t) => {
+ withHorizon(t,'not-a-number','2041-01-01T00:00:00.000Z');
+ const f=learner();const inside=f.book('2041-01-03T23:00:00.000Z'),outside=learner();const beyond=outside.book('2041-01-04T01:00:00.000Z');
+ J.enqueueNativeLesson({bookingId:inside,studentId:f.s.id});J.enqueueNativeLesson({bookingId:beyond,studentId:outside.s.id});
+ assert.equal(J.claimNativeLessonJob({bookingId:beyond}),null);
+ assert.ok(J.claimNativeLessonJob({bookingId:inside}));
+});
+test('two weekly occurrences booked together: the later one is prepared from evidence recorded in between', (t) => {
+ withHorizon(t,72,'2042-03-01T08:00:00.000Z');
+ const f=learner();const db=handle();
+ const firstId=f.book('2042-03-02T10:00:00.000Z'),secondId=f.book('2042-03-09T10:00:00.000Z');
+ db.prepare('UPDATE bookings_v2 SET series_id=? WHERE id IN (?,?)').run(firstId,firstId,secondId);
+ J.enqueueNativeLesson({bookingId:firstId,studentId:f.s.id});
+ J.reconcileNativeLessonJobs();
+ const enqueued=J.getNativeLessonJob(secondId).snapshot.brief;
+ assert.deepEqual(enqueued.reports,[]);assert.deepEqual(enqueued.homework,[]);assert.deepEqual(enqueued.practice,[]);
+ const first=J.claimNativeLessonJob({bookingId:firstId});assert.equal(first.bookingId,firstId);
+ assert.equal(J.claimNativeLessonJob({bookingId:secondId}),null,'occurrence 2 is not prepared from today\'s evidence');
+ J.finishNativeLessonJob({bookingId:firstId,attempt:first.attempts,state:'needs-preparation',reason:'missing_brief'});
+ // Lesson 1 happens, then a report, graded homework and a game are recorded.
+ t.mock.timers.setTime(Date.parse('2042-03-02T12:00:00.000Z'));
+ R.fileReport({bookingId:firstId,note:'private',entries:[{nodeId:f.node,status:'needs_review'}],coverage:{source:'manual',topics:[{title:'Linear functions',covered:true,comment:null}]},expectedFiling:0});
+ db.prepare("INSERT INTO homework(student_id,task,assigned_at,submitted_at,submitted_by,graded_at,grade,graded_by,node_id) VALUES(?,?,?,?,?,?,?,?,?)").run(f.s.id,'Slope worksheet','2042-03-02','2042-03-04','student','2042-03-05','redo','teacher',f.node);
+ db.prepare("INSERT INTO native_results(student_id,booking_id,game_id,round_id,outcome,attempts,at) VALUES(?,?,'slope-game','r1','incorrect',3,'2042-03-05')").run(f.s.id,firstId);
+ assert.equal(J.claimNativeLessonJob({bookingId:secondId}),null,'still beyond the horizon');
+ t.mock.timers.setTime(Date.parse('2042-03-06T12:00:00.000Z'));
+ const second=J.claimNativeLessonJob({bookingId:secondId});
+ assert.equal(second.bookingId,secondId);
+ const brief=second.snapshot.brief;
+ assert.equal(brief.reports[0].coverage[0].title,'Linear functions');
+ assert.equal(brief.reports[0].skills[0].status,'needs_review');
+ assert.equal(brief.homework[0].grade,'redo');
+ assert.equal(brief.practice[0].gameId,'slope-game');
+ assert.equal(brief.recommendations[0].skill,'Timing skill');
+ assert.deepEqual(J.getNativeLessonJob(secondId).snapshot.brief,brief,'the refreshed brief is durable');
+ assert.equal(J.getNativeLessonJob(secondId).id,second.id);
+});
+test('refresh keeps tutor-entered context verbatim while updating evidence', (t) => {
+ withHorizon(t,72,'2043-05-01T08:00:00.000Z');
+ const f=learner();const bookingId=f.book('2043-05-02T10:00:00.000Z');
+ J.enqueueNativeLesson({bookingId,studentId:f.s.id});
+ C.bindNativePreparation({bookingId,studentId:f.s.id,request:'Tutor lesson goal',priorKnowledge:'Tutor observed knowledge'});
+ P.addStatusEvent(f.plan,f.node,'guided');
+ const job=J.claimNativeLessonJob({bookingId});
+ const brief=job.snapshot.brief;
+ assert.deepEqual([brief.request,brief.priorKnowledge,brief.topic,brief.readiness,brief.missing],['Tutor lesson goal','Tutor observed knowledge','Tutor lesson goal','tutor-reported',[]]);
+ assert.equal(brief.observations[0].status,'guided');
+});
+test('authored or publishing jobs are never refreshed', (t) => {
+ withHorizon(t,72,'2044-05-01T08:00:00.000Z');
+ const db=handle();
+ for(const [mode,start] of [['authored','2044-05-02T10:00:00.000Z'],['bundle','2044-05-02T14:00:00.000Z']]){
+  const f=learner();const bookingId=f.book(start);
+  J.enqueueNativeLesson({bookingId,studentId:f.s.id});
+  const job=J.claimNativeLessonJob({bookingId});
+  if(mode==='authored'){
+   const snapshot={...job.snapshot,authored:{version:'x'.repeat(64),bundle:{}}};
+   db.prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snapshot),job.id);
+  } else assert.ok(J.cacheNativePublication({bookingId,attempt:job.attempts,publication:{receipt:{},sourceVersion:'v',archiveId:'a'}}));
+  J.failNativeLessonJob({bookingId,attempt:job.attempts,code:'quota',retryable:true});
+  const before=J.getNativeLessonJob(bookingId);
+  P.addStatusEvent(f.plan,f.node,'needs_review');
+  db.prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(job.id);
+  const again=J.claimNativeLessonJob({bookingId});
+  assert.equal(again.attempts,2);
+  assert.deepEqual(again.snapshot,before.snapshot,mode);
+  assert.deepEqual(again.bundle,before.bundle,mode);
+ }
+});
+test('recovery sweep keeps job identity, is idempotent and obeys the horizon', (t) => {
+ withHorizon(t,72,'2045-01-01T00:00:00.000Z');
+ const f=learner();const farId=f.book('2045-02-01T10:00:00.000Z');
+ J.reconcileNativeLessonJobs();
+ const job=J.getNativeLessonJob(farId);assert.equal(job.state,'queued');
+ assert.equal(J.reconcileNativeLessonJobs(),0);
+ assert.equal(J.getNativeLessonJob(farId).id,job.id);
+ assert.equal(J.claimNativeLessonJob({bookingId:farId}),null);
+ t.mock.timers.setTime(Date.parse('2045-01-30T12:00:00.000Z'));
+ assert.equal(J.reconcileNativeLessonJobs(),0);
+ assert.equal(J.claimNativeLessonJob({bookingId:farId}).id,job.id);
+});
+
+test('persistent refresh failure releases the lease, backs off and lets the next booking run', t=>{
+ withHorizon(t,72,'2026-01-01T00:00:00.000Z');
+ const f=learner(),bad=f.book('2026-01-02T10:00:00.000Z'),good=f.book('2026-01-03T10:00:00.000Z');
+ for(const bookingId of [bad,good])J.enqueueNativeLesson({bookingId,studentId:f.s.id});
+ C.bindNativePreparation({bookingId:bad,studentId:f.s.id,request:'Synthetic goal',priorKnowledge:'Synthetic readiness'});
+ const before=J.getNativeLessonJob(bad);
+ handle().exec(`CREATE TEMP TRIGGER reject_refresh BEFORE UPDATE OF snapshot ON native_lesson_jobs
+ WHEN NEW.id=${before.id} BEGIN SELECT RAISE(ABORT,'private synthetic detail'); END`);
+ t.after(()=>handle().exec('DROP TRIGGER reject_refresh'));
+ assert.equal(J.claimNativeLessonJob().bookingId,good);
+ J.finishNativeLessonJob({bookingId:good,attempt:1,state:'review'});
+ for(let attempt=1;attempt<=3;attempt++){
+  const failed=J.getNativeLessonJob(bad);
+  assert.deepEqual(failed.snapshot,before.snapshot);
+  assert.equal(failed.attempts,attempt);
+  assert.equal(failed.errorCode,'native_evidence_refresh');
+  assert.equal(failed.state,'failed');
+  assert.equal(failed.leaseUntil,null);
+  assert.equal(J.claimNativeLessonJob({bookingId:bad}),null);
+  if(attempt<3){
+   assert.equal(Date.parse(failed.retryAt)-Date.now(),60000*attempt);
+   t.mock.timers.setTime(Date.parse(failed.retryAt));
+   assert.equal(J.claimNativeLessonJob({bookingId:bad}),null);
+  }else{
+   assert.equal(failed.retryAt,null);
+   t.mock.timers.setTime(Date.now()+86400000);
+   assert.equal(J.claimNativeLessonJob({bookingId:bad}),null);
+   assert.equal(J.getNativeLessonJob(bad).attempts,3);
+  }
+ }
 });

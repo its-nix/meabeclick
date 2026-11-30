@@ -69,28 +69,39 @@ try {
   assert.ok(cookie, 'tutor login returned a session cookie');
   assert.deepEqual(await (await request('/api/me', { headers: { cookie } })).json(), { authenticated: true });
 
-  const start = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2, 15, 8));
-  const end = new Date(start.getTime() + 45 * 60_000);
-  const booking = await post('/api/book', {
-    name: 'תלמיד בדיקת שחרור', subject: 'מתמטיקה', level: 'כיתה ט',
-    email: 'release-smoke@example.test', phone: '0501234567',
-    start: start.toISOString(), end: end.toISOString(), durationMin: 45,
+  const HOUR = 3_600_000;
+  // Inside the 72h preparation horizon (the server default): the worker claims it.
+  const near = new Date(Math.floor((Date.now() + 24 * HOUR) / HOUR) * HOUR);
+  // Beyond the horizon: its preparation waits and nothing is claimed.
+  const distant = new Date(Date.now() + 10 * 24 * HOUR);
+  const book = (name, email, start) => post('/api/book', {
+    name, subject: 'מתמטיקה', level: 'כיתה ט',
+    email, phone: '0501234567',
+    start: start.toISOString(), end: new Date(start.getTime() + 45 * 60_000).toISOString(), durationMin: 45,
   });
+  const booking = await book('תלמיד בדיקת שחרור', 'release-smoke@example.test', near);
   assert.equal(booking.status, 200, 'the synthetic booking completes');
   const result = await booking.json();
   assert.equal(result.familyEmailed, false, 'the smoke sends no email');
   assert.equal(new URL(result.portal.link).origin, origin);
   assert.ok(new URL(result.portal.link).hash, 'booking returned a family handoff');
+  const later = await book('תלמיד בדיקת שחרור מאוחר', 'release-smoke-later@example.test', distant);
+  assert.equal(later.status, 200, 'the distant synthetic booking completes');
+  const laterResult = await later.json();
 
-  const db = new DatabaseSync('/app/data/results.db', { readOnly: true });
-  let job;
-  try {
-    job = db.prepare(`
-      SELECT j.booking_id, j.student_id FROM native_lesson_jobs j
-      JOIN students_v2 s ON s.id = j.student_id WHERE s.code = ?
-    `).get(result.portal.code);
-    assert.ok(job, 'the runtime created the native preparation job');
-  } finally { db.close(); }
+  const jobFor = code => {
+    const db = new DatabaseSync('/app/data/results.db', { readOnly: true });
+    try {
+      return db.prepare(`
+        SELECT j.booking_id, j.student_id FROM native_lesson_jobs j
+        JOIN students_v2 s ON s.id = j.student_id WHERE s.code = ?
+      `).get(code);
+    } finally { db.close(); }
+  };
+  const job = jobFor(result.portal.code);
+  assert.ok(job, 'the runtime created the native preparation job');
+  const laterJob = jobFor(laterResult.portal.code);
+  assert.ok(laterJob, 'the runtime created the distant native preparation job');
 
   const path = `/api/native-lessons/${job.booking_id}`;
   assert.equal((await request(path)).status, 401, 'draft API is private');
@@ -102,7 +113,10 @@ try {
     const { job: prepared } = await response.json();
     return prepared.state === 'needs-preparation' && prepared.reason === 'authoring_disabled' && prepared.bundle === null;
   }, 'the private preparation worker to handle the booking');
-  console.log('Release image smoke passed: boot, tutor session, synthetic booking, private preparation job');
+  const waiting = await (await request(`/api/native-lessons/${laterJob.booking_id}`, { headers: { cookie } })).json();
+  assert.equal(waiting.job.state, 'queued', 'a booking beyond the horizon is not claimed');
+  assert.equal(waiting.job.bundle, null, 'a booking beyond the horizon has no draft');
+  console.log('Release image smoke passed: boot, tutor session, near and distant bookings, private preparation job');
 } finally {
   await new Promise(resolve => calendar.close(resolve));
 }

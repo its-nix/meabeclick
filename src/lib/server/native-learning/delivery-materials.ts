@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
-import {BOOKING_TEACHER_SCOPE} from '../reports/teacher-scope.ts';
+import {BOOKING_TEACHER_SCOPE} from '../booking-scope.ts';
 import {getNativeLessonJob} from './jobs.ts';
 import {nativeReviewNames} from './names.ts';
 import {nativeReportBundle} from '../reports/native-source.ts';

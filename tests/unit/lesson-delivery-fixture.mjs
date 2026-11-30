@@ -9,7 +9,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'lesson-delivery-')),'db.sqlite');
-beforeEach(() => { process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true'; });
+beforeEach(t => {
+  const previous = process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NATIVE_STUDENT_DELIVERY_ENABLED;
+    else process.env.NATIVE_STUDENT_DELIVERY_ENABLED = previous;
+  });
+  process.env.NATIVE_STUDENT_DELIVERY_ENABLED = 'true';
+});
 
 const E=await import('../../src/lib/server/entities.ts');
 const {handle}=await import('../../src/lib/server/db.ts');
@@ -29,13 +36,14 @@ const FID='gamesFileAAAA1',DOC='homeworkDocAAAA',SLIDES='tutorSlidesAAAA',FOLDER
 let serial=0;
 
 /** A finished lesson with a native draft in review and its Sheet rows, exactly as the worker registers them. */
-function lesson(suffix=''){
+function lesson(suffix='', {bookingTutor, enrollmentTutor} = {}){
  const doc=DOC+suffix, fid=FID+suffix;
  serial++;
  const account=E.createAccount({name:'Parent',credential:'d'});
  const student=E.createStudent({code:`delivery-${serial}`,name:'Learner',accountId:account.id,credential:'d'});
 
- const bookingId=E.reserveBooking({studentId:student.id,start:new Date(Date.UTC(2026,2,serial,10)).toISOString(),end:new Date(Date.UTC(2026,2,serial,11,30)).toISOString(),durationMin:90});
+ const enrollment=enrollmentTutor && E.upsertEnrollment({studentId:student.id,subject:'Math',teacherId:enrollmentTutor});
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment?.id,teacherId:bookingTutor,start:new Date(Date.UTC(2026,2,serial,10)).toISOString(),end:new Date(Date.UTC(2026,2,serial,11,30)).toISOString(),durationMin:90});
  const job=J.enqueueNativeLesson({bookingId,studentId:student.id});
  const booking=handle().prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
  const bundle=visualDeckFixture();

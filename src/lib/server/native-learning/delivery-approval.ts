@@ -44,7 +44,13 @@ function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:Delivera
   :{id:`${prefix}-games-file`,kind:'game',provider:'google_drive',assignment:`${prefix}-games-assignment`};
  if(m.materialId!==expected.id)fail(`material_unknown: ${m.materialId}`);
  const r=M.row(m.materialId);
+ // Withdrawal on either identified row takes precedence over changes to its editable fields.
+ if(r!==null && (M.get(r,'review_status')==='retired'||M.get(r,'publication_status')==='retired'))fail(`material_retired: ${m.materialId}`);
+ const a=A.row(expected.assignment);
+ if(a!==null && A.get(a,'status')==='cancelled')fail(`assignment_cancelled: ${m.materialId}`);
  if(r===null)fail(`material_missing: ${m.materialId}`);
+ if(a===null)fail(`assignment_missing: ${m.materialId}`);
+ const status=A.get(a,'status');
  if(M.get(r,'audience')!=='student')fail(`material_not_student: ${m.materialId}`);
  if(M.get(r,'kind')!==expected.kind||M.get(r,'provider')!==expected.provider||M.get(r,'is_demo').toLowerCase()!=='false'||
     M.get(r,'student_id')!==student)fail(`material_mismatch: ${m.materialId}`);
@@ -54,13 +60,8 @@ function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:Delivera
  if(m.kind==='homework'?docId!==bundle.homeworkId:!driveFileId(url))fail(`material_mismatch: ${m.materialId}`);
  const fingerprint=M.get(r,'content_sha256');
  if(!HEX64.test(fingerprint)||(m.kind==='homework'&&fingerprint!==bundle.sourceHash))fail(`material_fingerprint: ${m.materialId}`);
- if(M.get(r,'review_status')==='retired'||M.get(r,'publication_status')==='retired')fail(`material_retired: ${m.materialId}`);
- const a=A.row(expected.assignment);
- if(a===null)fail(`assignment_missing: ${m.materialId}`);
  if(A.get(a,'material_id')!==m.materialId||A.get(a,'student_id')!==student||A.get(a,'lesson_id')!==lesson||
     A.get(a,'is_demo').toLowerCase()!=='false')fail(`assignment_mismatch: ${m.materialId}`);
- const status=A.get(a,'status');
- if(status==='cancelled')fail(`assignment_cancelled: ${m.materialId}`);
  if(!['draft','assigned','submitted','reviewed'].includes(status) ||
     !['draft','review','approved'].includes(M.get(r,'review_status')) ||
     !['draft','published'].includes(M.get(r,'publication_status')))fail(`invalid_decision: ${m.materialId}`);
@@ -120,9 +121,11 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
     if(!material)continue;
     const target=reportTarget(grids,booking,String(grant.receipt_release),material);
     if(target.signature===grant.signature){
-     const intent=lessonDelivery(booking.id);
-     const selected=intent?.releaseId===grant.receipt_release && intent.materials.some(m=>m.materialId===id);
-     if(studentDeliveryEnabled() && (selected || target.delivered())){
+     const selectedOrDelivered=()=>{
+      const intent=lessonDelivery(booking.id);
+      return intent?.releaseId===grant.receipt_release && (intent.materials.some(m=>m.materialId===id) || target.delivered());
+     };
+     if(studentDeliveryEnabled() && selectedOrDelivered()){
       target.apply();
       publicationChecks.set(id,()=>{
        const active=handle().prepare(`SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=?
@@ -130,11 +133,9 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
        // Recheck the captured approval after Drive I/O, at the actual write boundary.
        const currentBooking=bookingForReport(booking.id);
        const bundle=currentBooking?.status==='confirmed' ? nativeReportBundle(currentBooking) : null;
-       const currentIntent=lessonDelivery(booking.id);
        if(!studentDeliveryEnabled() || !active || !bundle ||
           receiptRelease(booking.id,bundle.jobId,bundle.binding)!==grant.receipt_release ||
-          currentIntent?.releaseId!==grant.receipt_release ||
-          (!currentIntent.materials.some(m=>m.materialId===id) && !(material.kind==='homework' && target.delivered())))throw Error('delivery_changed');
+          !selectedOrDelivered())throw Error('delivery_changed');
       });
      }
      continue;

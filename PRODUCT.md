@@ -328,6 +328,12 @@ One noun each, everywhere — these replace the older, drifting mix of
 - **Booking** — a 3-step wizard: plan (duration/name/price from
   `src/lib/plans.ts`), a real slot read from the calendar, and contact
   details including an email (used to find or create the family's account).
+  A family can book once or weekly for up to 12 lessons. The preview and confirmation
+  check the tutor’s availability across the series. Returning families keep their
+  assigned tutors. If none can teach every week, the family chooses another time.
+  For new families, another eligible tutor can take the whole series. Each occurrence receives its own
+  reservation, intake snapshot and charge. A parent or self-paying learner can move
+  or cancel an individual occurrence from their portal.
 - **Dashboard** — the tutor's view: upcoming lessons, balance owed, student
   cards, lessons awaiting a report, and unresolved calendar-write failures.
 - **Family portal** — passwordless entry (`/enter`) via a signed link;
@@ -338,6 +344,9 @@ One noun each, everywhere — these replace the older, drifting mix of
   booked lesson, fire-and-forget so it never blocks the booking response.
 - **Learning plans & reports** — a per-enrollment skill tree, updated by an
   append-only event log; a one-line end-of-lesson report from the tutor.
+  A substitute can file the booking’s lesson note. Recording skill assessments
+  in that report requires the booking tutor to also teach the enrollment, or the
+  enrollment to have no assigned tutor. The owner can file either kind of report.
 - **Payments ledger** — integer-agorot records, marked paid by hand from
   the dashboard (or confirmed from a payer's claim); no automatic collection yet.
 - **Calendar** — per tutor, set on the dashboard's "מורים" card: private

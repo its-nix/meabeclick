@@ -16,7 +16,10 @@ const MS_DAY = 86400000;
 
 export type BusyInterval = { start: string; end: string };
 
+export type CalendarOccurrence = BusyInterval & { eventId: string };
+
 interface IcalEvent {
+  uid?: string;
   type?: string;
   status?: string;
   datetype?: string;
@@ -81,12 +84,15 @@ const skip = (ev: IcalEvent | null | undefined): boolean =>
  * one UID — and node-ical keys its result by UID, so those instances live in
  * ev.recurrences and are invisible unless read separately.
  */
-export function busyFromIcs(icsText: string, timeMin: string, timeMax: string): BusyInterval[] {
+export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, except?: CalendarOccurrence): BusyInterval[] {
   const parsed = ical.sync.parseICS(icsText) as Record<string, IcalEvent>;
   const from = new Date(timeMin), to = new Date(timeMax);
   const busy: BusyInterval[] = [];
   const seen = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
-  const push = (start: Date, end: Date) => {
+  const push = (start: Date, end: Date, uid?: string) => {
+    // Filter before deduplication: another event may occupy exactly the same interval.
+    if (except && uid === except.eventId + '@google.com'
+      && +start === Date.parse(except.start) && +end === Date.parse(except.end)) return;
     if (!(end > from && start < to)) return;
     const key = `${start.toISOString()}|${end.toISOString()}`;
     if (seen.has(key)) return;
@@ -97,11 +103,11 @@ export function busyFromIcs(icsText: string, timeMin: string, timeMax: string): 
   for (const ev of Object.values(parsed)) {
     if (skip(ev)) continue;
 
-    for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end);
+    for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end, ev.uid);
 
     for (const inst of Object.values(ev.recurrences || {})) {
       if (skip(inst) || !inst.start || !inst.end) continue;
-      push(inst.start, inst.end);
+      push(inst.start, inst.end, inst.uid ?? ev.uid);
     }
   }
   return busy;
@@ -210,7 +216,7 @@ export function clearSourceIssues(tutorId: number): void {
  *  warns about — and recorded (see calendarSourceIssues), never silently
  *  dropped. */
 export async function fetchTutorBusy(
-  tutor: BusySource, timeMin: string, timeMax: string,
+  tutor: BusySource, timeMin: string, timeMax: string, except?: CalendarOccurrence,
 ): Promise<{ busy: BusyInterval[]; failed: number; total: number }> {
   const urls = tutor.addresses;
   let failed = 0;
@@ -221,7 +227,7 @@ export async function fetchTutorBusy(
       at: new Date(at).toISOString(), reason,
     });
     try {
-      const busy = busyFromIcs(await calendarText(url), timeMin, timeMax);
+      const busy = busyFromIcs(await calendarText(url), timeMin, timeMax, except);
       recentFailure.delete(url);
       sourceIssues.delete(key);
       return busy;

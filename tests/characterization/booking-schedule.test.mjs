@@ -71,6 +71,21 @@ test('tutor and learner reservations reject intervals outside SQLite calendar ye
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
 });
 
+test('a stored booking extending past year 9999 still blocks tutor and learner overlap', async () => {
+  const { slotTakenFor, learnerSlotTaken, readBookingsFor } = await import('../../src/lib/server/entities.ts');
+  const { student } = family('historical');
+  const teacher = createTeacher({ name: 'Tutor' });
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: teacher.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?')
+    .run('9999-12-30T08:00:00Z', '+010000-01-01T00:30:00Z', bookingId);
+  const start = '9999-12-30T09:00:00Z', end = '9999-12-30T09:45:00Z';
+  assert.equal(slotTakenFor(teacher.id, start, end), true);
+  assert.equal(learnerSlotTaken(student.id, start, end), true);
+  assert.equal(readBookingsFor(teacher.id, start, end).length, 1);
+  assert.equal(reserveBooking({ studentId: student.id, teacherId: teacher.id, start, end }), null);
+  assert.equal(slotTakenFor(teacher.id, hour.start, hour.end), false);
+});
+
 test('a live hold midway through a series leaves zero occurrences', async () => {
   const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
   const { holdBooking } = await import('../../src/lib/server/pending-bookings.ts');
@@ -235,6 +250,25 @@ test('move keeps the free tutor, ignores its own reservation, and refreshes queu
   const row = db.prepare('SELECT start, "end", status FROM bookings_v2 WHERE id = ?').get(bookingId);
   assert.deepEqual({ ...row }, { start: newStart, end: '2099-03-22T09:15:00.000Z', status: 'confirmed' });
   assert.equal(getNativeLessonJob(bookingId).snapshot.start, newStart);
+});
+
+test('an overlapping move excludes only the original Google calendar occurrence', async t => {
+  const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student, actor } = family('external-calendar');
+  const teacher = createTeacher({ name: 'Tutor' });
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: teacher.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET calendar_event_id=? WHERE id=?').run('lesson123', bookingId);
+  const event = uid => ['BEGIN:VEVENT', 'UID:' + uid, 'DTSTART:20990322T080000Z',
+    'DTEND:20990322T084500Z', 'END:VEVENT'];
+  t.mock.method(globalThis, 'fetch', async url => new Response(['BEGIN:VCALENDAR', 'VERSION:2.0',
+    ...event('lesson123@google.com'), ...(url.endsWith('/both') ? event('unrelated@google.com') : []),
+    'END:VCALENDAR'].join('\r\n')));
+  const feed = db.prepare('UPDATE teachers SET busy_ics=? WHERE id=?');
+  const input = { bookingId, accountId: account.id, actor, newStart: '2099-03-22T08:30:00.000Z' };
+  feed.run('https://calendar.example.test/both', teacher.id);
+  assert.deepEqual(await moveBooking(input), { ok: false, reason: 'slot-taken' });
+  feed.run('https://calendar.example.test/own', teacher.id);
+  assert.deepEqual(await moveBooking(input), { ok: true, bookingId, start: input.newStart, teacherId: teacher.id });
 });
 
 test('move falls back to the continuity tutor and preserves the review draft', async () => {

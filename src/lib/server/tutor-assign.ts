@@ -8,7 +8,7 @@
  * is at that instant, so the tutor chosen is the tutor reserveBooking
  * claims the hour for, with nothing awaited between.
  */
-import { fetchTutorBusy, type BusyInterval } from './calendar.ts';
+import { fetchTutorBusy, type BusyInterval, type CalendarOccurrence } from './calendar.ts';
 import { readBookingsFor, type TeacherRow } from './entities.ts';
 import { busyAddresses, teachingHours } from './tutor-settings.ts';
 import { bookableTutors, type Candidates } from './tutor-candidates.ts';
@@ -43,11 +43,11 @@ export function tutorsToAsk(c: Candidates): TeacherRow[] {
  * the dashboard's warning (calendar.ts).
  */
 export async function calendarBusyAround(
-  tutors: TeacherRow[], start: string, end: string,
+  tutors: TeacherRow[], start: string, end: string, except?: CalendarOccurrence,
 ): Promise<Map<number, BusyInterval[]>> {
   const { from, to } = around(start, end);
   const reads = await Promise.all(tutors.map(async t => {
-    const read = await fetchTutorBusy({ id: t.id, name: t.name, addresses: busyAddresses(t) }, from, to);
+    const read = await fetchTutorBusy({ id: t.id, name: t.name, addresses: busyAddresses(t) }, from, to, except);
     return [t.id, read.busy] as const;
   }));
   return new Map(reads);

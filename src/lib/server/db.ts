@@ -72,6 +72,12 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 // running them there would leave every test on an unmigrated database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
+  // Historical bookings can have ISO expanded years outside SQLite's julianday range.
+  handle.function('legacy_iso_julian_day', { deterministic: true }, value => {
+    if (typeof value !== 'string' || !/^[+-]\d{6}-/.test(value)) return null;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms / 86_400_000 + 2_440_587.5 : null;
+  });
   // SQLite ignores FOREIGN KEY declarations unless this is on, per
   // connection. Without it every constraint in 001_entities.sql is a comment.
   handle.exec(`PRAGMA foreign_keys = ON`);

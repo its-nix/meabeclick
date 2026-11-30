@@ -385,7 +385,8 @@ const OVERLAP_SOURCE = `
 
 // Older callers stored ISO offsets as supplied. Compare instants, including
 // when one side is a canonical UTC timestamp from the scheduling module.
-const OVERLAPS = `julianday(finish) > julianday(?) AND julianday(start) < julianday(?)`;
+const storedDay = (column: string) => `COALESCE(julianday(${column}), legacy_iso_julian_day(${column}))`;
+const OVERLAPS = `${storedDay('finish')} > julianday(?) AND ${storedDay('start')} < julianday(?)`;
 
 // Invalid operands make SQLite overlap predicates NULL, even on an empty roster.
 function validBookingInterval(start: string, end: string): boolean {
@@ -424,7 +425,7 @@ export function learnerSlotTaken(studentId: number, start: string, end: string, 
   return !!handle().prepare(`
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
-      AND julianday("end") > julianday(?) AND julianday(start) < julianday(?)
+      AND ${storedDay('"end"')} > julianday(?) AND ${storedDay('start')} < julianday(?)
     LIMIT 1
   `).get(studentId, exceptBookingId ?? null, start, end);
 }

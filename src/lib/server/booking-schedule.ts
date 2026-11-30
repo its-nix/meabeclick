@@ -156,6 +156,7 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
 
 type BookingAction = { bookingId: number; accountId: number; actor: FamilyIdentity };
 type ScopedBooking = Pick<UpcomingRow, 'studentId' | 'start' | 'end' | 'status' | 'teacherId' | 'durationMin'> & {
+  calendarEventId: string | null;
   isSelf: number;
   subject: string | null;
 };
@@ -163,12 +164,18 @@ type ScopedBooking = Pick<UpcomingRow, 'studentId' | 'start' | 'end' | 'status' 
 function scopedBooking({ bookingId, accountId }: BookingAction): ScopedBooking | undefined {
   return handle().prepare(`
     SELECT s.id AS studentId, a.is_self AS isSelf, b.start, b."end", b.status,
-      b.teacher_id AS teacherId, b.duration AS durationMin, e.subject
+      b.calendar_event_id AS calendarEventId, b.teacher_id AS teacherId, b.duration AS durationMin, e.subject
     FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id
     LEFT JOIN enrollments e ON e.id = b.enrollment_id AND e.student_id = s.id
     WHERE b.id = ? AND a.id = ?
   `).get(bookingId, accountId) as ScopedBooking | undefined;
+}
+
+function calendarOccurrence(booking: ScopedBooking) {
+  return booking.calendarEventId
+    ? { eventId: booking.calendarEventId, start: booking.start, end: booking.end }
+    : undefined;
 }
 
 function isPayer(booking: ScopedBooking, { actor, accountId }: BookingAction): boolean {
@@ -241,7 +248,7 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   const teacher = lessonTeacher(original.teacherId);
   const preferred = teacher?.active ? heldCandidates(teacher.id) : null;
   const tutors = [...new Map([...candidates.tutors, ...(preferred?.tutors ?? [])].map(t => [t.id, t])).values()];
-  const calendar = await calendarBusyAround(tutors, start, end);
+  const calendar = await calendarBusyAround(tutors, start, end, calendarOccurrence(original));
 
   return inTransaction(() => {
     const booking = scopedBooking(input);

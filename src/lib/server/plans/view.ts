@@ -227,7 +227,7 @@ export function buildTree(
     const target = templateSkills.get(ref);
     if (!target) return [];
     const out: FoundationSuggestion[] = [];
-    for (const wanted of target.skill.foundationRequires ?? []) {
+    for (const wanted of new Set(target.skill.foundationRequires)) {
       const found = templateSkills.get(wanted);
       if (!found || !isEarlierFoundation(found.template, target.template)) continue;
       // Already in the plan is not enough: offer it again unless THIS skill

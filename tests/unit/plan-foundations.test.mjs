@@ -123,7 +123,7 @@ test('foundation suggestions use the subject and grade of the target skill', () 
   const earlier = template('g8', 'כיתה ח', [skill('x', 'Earlier math')]);
   const later = template('g10', 'כיתה י', [skill('x', 'Later math')]);
   const middle = template('g9', 'כיתה ט', [
-    skill('alg.factor', 'Factoring', { foundationRequires: ['science:x', 'g10:x', 'g8:x'] }),
+    skill('alg.factor', 'Factoring', { foundationRequires: ['science:x', 'g8:x', 'g10:x', 'g8:x'] }),
   ]);
   const templates = [g11, middle, earlier, later, foreign];
   const { planId } = freshPlan();

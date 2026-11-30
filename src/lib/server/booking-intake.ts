@@ -35,7 +35,7 @@ export type IntakeField =
 export type IntakeErrors = Partial<Record<IntakeField | '_form', string>>;
 
 /** Saved fields a family explicitly asked to remove (empty inputs never clear). */
-export type IntakeClear = 'exam' | 'materialLinks';
+export type IntakeClear = 'exam' | 'materialLinks' | 'schoolTopics' | 'difficulties' | 'goals';
 
 export type ParseIntakeResult =
   | { ok: true; value: Partial<LearnerIntake>; clear: IntakeClear[] }
@@ -324,8 +324,14 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
 
   const rawClear = readRawField(source, ['intake_clear', 'clear']);
   const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
-    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks');
+    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
   const clear = [...new Set(clearList)];
+  for (const field of clear) {
+    if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') {
+      delete value[field];
+      delete errors[field];
+    }
+  }
   if (clear.includes('exam')) { delete value.upcomingExamDate; delete value.upcomingExamNote; delete errors.upcomingExamDate; }
   if (clear.includes('materialLinks')) { delete value.materialLinks; delete errors.materialLinks; }
 
@@ -445,6 +451,9 @@ export function saveLearnerIntake(
     });
     if (clear.includes('exam')) { merged.upcomingExamDate = null; merged.upcomingExamNote = null; }
     if (clear.includes('materialLinks')) merged.materialLinks = [];
+    for (const field of clear) {
+      if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') merged[field] = null;
+    }
     handle().prepare(`
       INSERT INTO learner_intake (
         student_id, grade, bagrut_units, school_topics, difficulties,

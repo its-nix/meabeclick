@@ -11,6 +11,7 @@
  * No match or an ambiguous match stores NULL: honest "no plan skill" rather
  * than a guess. The browser never supplies a skill.
  */
+import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { handle } from '../db.ts';
 import type { WorkspaceRow } from '../../learning/workspace.ts';
 
@@ -136,8 +137,10 @@ export function recordTutorReviewOutcome(input: { resultId: number; outcome: str
  return decode(handle().prepare('SELECT * FROM native_results WHERE id=?').get(input.resultId)!);
 }
 
-export function nativeResultsForStudent(studentId: number): NativeResult[] {
- return handle().prepare('SELECT * FROM native_results WHERE student_id=? ORDER BY at, id').all(studentId).map(decode);
+export function nativeResultsForStudent(studentId: number, teacherId: number | null = null): NativeResult[] {
+ return handle().prepare(`SELECT r.* FROM native_results r
+  LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id
+  WHERE r.student_id=? AND ${BOOKING_TEACHER_SCOPE} ORDER BY r.at, r.id`).all(studentId, teacherId, teacherId).map(decode);
 }
 
 /* ---- Progress tab ---- */

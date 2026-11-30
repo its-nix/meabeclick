@@ -120,7 +120,7 @@
   }
 
   function loadData(): Store {
-    if (typeof localStorage === 'undefined') return { students: [] };
+    if (pageData.role !== 'owner' || typeof localStorage === 'undefined') return { students: [] };
     try {
       const raw = localStorage.getItem('tutor_dashboard_v2');
       return raw ? JSON.parse(raw) : { students: [] };
@@ -135,7 +135,7 @@
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   function save() {
-    localStorage.setItem('tutor_dashboard_v2', JSON.stringify(data));
+    if (pageData.role === 'owner') localStorage.setItem('tutor_dashboard_v2', JSON.stringify(data));
     saveIndicatorVisible = true;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveIndicatorVisible = false; }, 1800);
@@ -186,6 +186,7 @@
   let balanceSequence = 0;
 
   async function loadAllBalance() {
+    if (pageData.role !== 'owner') return;
     const sequence = ++balanceSequence;
     try {
       const r = await api('/api/payments/all', { cache: 'no-store' });
@@ -893,6 +894,7 @@
   let calendarSourceIssues = $state<CalendarSourceIssue[]>([]);
 
   async function loadCalendarFailures() {
+    if (pageData.role !== 'owner') return;
     try {
       const r = await api('/api/calendar-failures');
       if (!r.ok) return;
@@ -973,7 +975,7 @@
       <button class="workspace-button" bind:this={newStudentTrigger} onclick={openModal}><Icon name="add" size={18} /> תלמיד/ה חדש/ה</button>
     {/snippet}
   </TutorPageHeader>
-  {#if !pageData.nativeWorkspace}<EngineNotice alert={pageData.engineAlert} />{/if}
+  {#if pageData.role === 'owner' && !pageData.nativeWorkspace}<EngineNotice alert={pageData.engineAlert} />{/if}
 
   {#if calendarFailures.length}
     <div class="cf-banner">
@@ -1108,6 +1110,7 @@
       </ul>
     </section>
     {/if}
+    {#if pageData.role === 'owner'}
     <section class="payment-followup" aria-labelledby="payment-followup-title">
       <details><summary><h2 id="payment-followup-title">מעקב תשלומים</h2><span>{allBalance ? formatAgorot(allBalance.dueAgorot) : 'טוענים…'} <span aria-hidden="true">⌄</span></span></summary>
       {#if balanceError}<p role="status">{balanceError} <button class="link-btn" onclick={loadAllBalance}>ניסיון נוסף</button></p>{/if}
@@ -1121,6 +1124,7 @@
       </ul>
       </details>
     </section>
+    {/if}
   </div>
   <div class="roster-toolbar"><h2 class="workspace-tutors-title" id="student-roster">תלמידים <span>{realStudents.length}</span></h2>
     <label class="roster-search"><Icon name="search" size={18} /><input type="search" aria-label="חיפוש תלמידים" placeholder="חיפוש לפי שם, מורה או תחום" bind:value={studentSearch} /></label>
@@ -1162,9 +1166,9 @@
   {#if pageData.learningFeedbackEnabled && pageData.nativeWorkspace}
     <a class="workspace-button workspace-button-quiet" href={`https://docs.google.com/spreadsheets/d/${pageData.nativeWorkspace.indexId}/edit`} target="_blank" rel="noopener noreferrer">משוב ובדיקת חומרים</a>
   {/if}
-  <CentralDriveCard initial={pageData.centralDrive} compact/>
+  {#if pageData.centralDrive}<CentralDriveCard initial={pageData.centralDrive} compact/>{/if}
   <details class="workspace-settings"><summary><span>מורים</span> ויומנים</summary>
-  <TutorsCard role="owner" tutors={pageData.tutors} googleReady={pageData.googleReady}
+  <TutorsCard tutors={pageData.tutors} googleReady={pageData.googleReady} role={pageData.role}
     onsaved={(t) => { tutors = tutors.map(x => (x.id === t.id ? { ...x, ...t } : x)); }} />
   </details>
   {:else}
@@ -1208,7 +1212,9 @@
                   <span class="badge badge-warn">{t.hwPending} ש"ב פתוחים</span>
                 {/if}
               </div>
-              <button class="btn btn-danger btn-sm" onclick={() => deleteStudent(s.code)}><Icon name="delete" size={15} /> מחק</button>
+              {#if pageData.role === 'owner'}
+                <button class="btn btn-danger btn-sm" onclick={() => deleteStudent(s.code)}><Icon name="delete" size={15} /> מחק</button>
+              {/if}
             </div>
           </div>
 
@@ -1415,6 +1421,7 @@
                 <div class="field"><span class="field-label">שם</span><div class="readonly-value">{s.name}</div></div>
                 <div class="field"><span class="field-label">מקצועות</span><div class="readonly-value">{s.subjects || '—'}</div></div>
               </div>
+              {#if pageData.role === 'owner'}
               {#each s.enrollments ?? [] as en (en.id)}
                 <div class="field-row single">
                   <div class="field"><label for="pf-tutor-{en.id}">מורה{s.enrollments.length > 1 ? ` · ${en.subject}` : ''}</label>
@@ -1426,6 +1433,7 @@
                   </div>
                 </div>
               {/each}
+              {/if}
               <div class="field-row">
                 <div class="field"><span class="field-label">טלפון</span><div class="readonly-value" dir="ltr">{s.account_phone || '—'}</div></div>
                 <div class="field"><span class="field-label">הורה / חשבון</span><div class="readonly-value">{s.account_name}</div></div>
@@ -1656,7 +1664,7 @@
       </div>
       <div class="field"><label for="ns-email">אימייל לחשבון <span class="required-note">(לא חובה)</span></label>
         <input id="ns-email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" aria-describedby="ns-email-hint" bind:value={nsEmail} />
-        <p class="field-hint" id="ns-email-hint">של ההורה או הלומד/ת, לצורך כניסה לחשבון.</p>
+        <p class="field-hint" id="ns-email-hint">{pageData.role === 'owner' ? 'של ההורה או הלומד/ת, לצורך כניסה לחשבון.' : 'אפשר להזין אימייל של משפחה שכל ילדיה לומדים אצלך. למשפחה חדשה, משאירים ריק.'}</p>
       </div>
       <div class="field"><label for="ns-phone">טלפון <span class="required-note">(לא חובה)</span></label><input id="ns-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="050-000-0000" bind:value={nsPhone} /></div>
       <details class="student-extra"><summary>מטרות וסגנון למידה</summary>

@@ -19,7 +19,7 @@ export function nativeActivitySource(id:string):AuthoredLesson|null{
  const source=sample as unknown as AuthoredLesson&{syntheticOnly:boolean};
  if(!checkedSample){
   const q=officialQuestion('moe-2025a-35372-3')!;
-  if(source.syntheticOnly!==true||createHash('sha256').update(JSON.stringify(source.bundle)).digest('hex')!==source.version||visualLessonProblems(source.bundle,{sourceAnswers:{[q.id]:q.answers!}}).length)throw Error('invalid native review sample');
+  if(source.syntheticOnly!==true||createHash('sha256').update(JSON.stringify(source.bundle)).digest('hex')!==source.version||visualLessonProblems(source.bundle,{sourceAnswers:{[q.id]:q.answers!}}).length)return null;
   checkedSample=true;
  }
  return source;

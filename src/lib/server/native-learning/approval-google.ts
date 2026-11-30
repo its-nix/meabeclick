@@ -1,3 +1,4 @@
+import { reportApprovalSheet } from './delivery.ts';
 import {createHash} from 'node:crypto';
 import {updateMaterialStatuses} from './material-status-sheet.ts';
 import {workspaceTables,workspaceHeader,type WorkspaceCell} from '../../learning/workspace.ts';
@@ -137,7 +138,7 @@ export async function runNativeGameApprovals(deps?:{api?:()=>Promise<ApprovalCon
  while(running){if(!deps?.wait)return null;await running.catch(()=>{});}
  const job=(async()=>{
   const ctx=await(deps?.api??nativeApprovalContext)();if(!ctx)return null;
-  const sheet=googleApprovalSheet(ctx.api,ctx.indexId),games=await syncNativeGameApprovals({sheet,drive:googleGamesDrive(ctx.api)});
+  const sheet=reportApprovalSheet(googleApprovalSheet(ctx.api,ctx.indexId),ctx.indexId),games=await syncNativeGameApprovals({sheet,drive:googleGamesDrive(ctx.api)});
   const homework=ctx.homeworkApi?await syncHomeworkShares({sheet,api:ctx.homeworkApi}):null;
   const progress=await syncNativeProgress(googleProgressSheet(ctx.api,ctx.indexId)).catch(e=>({appended:0,error:String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error'}));
   return {...games,homework,progress};

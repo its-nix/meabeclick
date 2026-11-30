@@ -225,3 +225,150 @@ test('all three bagrut math templates declare that they are high-school-only', (
     assert.deepEqual(templateById(id).grades, highSchool, id);
   }
 });
+
+test('math-4u carries the full 35471/35472 chapters (statistics, sequences, space & vectors)', () => {
+  const four = templateById('math-4u');
+  const topics = four.topics.map(t => t.key);
+  for (const key of ['stats', 'seq', 'space']) {
+    assert.ok(topics.includes(key), `math-4u missing topic ${key}: ${topics.join(', ')}`);
+  }
+  const keys = keysOf(four);
+  for (const k of [
+    'stats.descriptive.measures',
+    'stats.regression.correlation',
+    'stats.regression.line',
+    'stats.normal.zscore',
+    'stats.normal.probs',
+    'seq.arith.term',
+    'seq.arith.sum',
+    'seq.geom.term',
+    'seq.geom.sum',
+    'seq.geom.infinite',
+    'space.solids.figures',
+    'space.vectors.geometric',
+    'space.vectors.algebraic',
+    'space.vectors.dot',
+  ]) {
+    assert.ok(keys.has(k), `math-4u missing skill ${k}`);
+  }
+
+  // Tangential quadrilaterals (מרובע חוסם מעגל) are 5-unit only; 4u keeps the
+  // existing key but limits the skill copy to a triangle's incircle.
+  const incircle = skillsOf(four).find(s => s.key === 'geo.circle.incircle');
+  assert.ok(incircle, 'math-4u must keep geo.circle.incircle');
+  assert.match(incircle.title, /משולש חוסם מעגל/);
+  assert.doesNotMatch(incircle.title, /מרובע חוסם מעגל/);
+});
+
+test('math-5u carries sequences/induction, conics, space trig, 3D lines/planes, and complex numbers', () => {
+  const five = templateById('math-5u');
+  const topics = five.topics.map(t => t.key);
+  for (const key of ['seq', 'space', 'complex']) {
+    assert.ok(topics.includes(key), `math-5u missing topic ${key}: ${topics.join(', ')}`);
+  }
+  const byKey = new Map(skillsOf(five).map(s => [s.key, s]));
+  for (const k of [
+    'analytic.conics.parabola',
+    'analytic.conics.ellipse',
+    'analytic.conics.hyperbola',
+    'seq.arith.general',
+    'seq.geom.term',
+    'seq.geom.infinite',
+    'seq.induction.sums',
+    'seq.induction.divisibility',
+    'space.trig.solids',
+    'space.vectors.geometric',
+    'space.vectors.algebraic',
+    'space.linesplanes.line',
+    'space.linesplanes.plane',
+    'space.linesplanes.metrics',
+    'complex.algebraic.ops',
+    'complex.algebraic.equations',
+    'complex.polar.form',
+    'complex.polar.demoivre',
+    'complex.polar.loci',
+  ]) {
+    assert.ok(byKey.has(k), `math-5u missing skill ${k}`);
+  }
+
+  // Key intra-template prerequisite chains for the new chapters.
+  assert.ok(byKey.get('seq.induction.sums').requires.includes('seq.geom.sum'));
+  assert.ok(byKey.get('space.linesplanes.line').requires.includes('space.vectors.algebraic'));
+  assert.ok(byKey.get('space.linesplanes.plane').requires.includes('space.linesplanes.line'));
+  assert.ok(byKey.get('complex.polar.demoivre').requires.includes('complex.polar.form'));
+});
+
+test('3- and 4-unit plans share the z-score criterion and assess applications separately', () => {
+  const find = (track, key) => skillsOf(templateById(track)).find(s => s.key === key);
+  const three = find('math-3u', 'stats.normal.zscore');
+  const four = find('math-4u', 'stats.normal.zscore');
+  assert.equal(three.title, four.title);
+  assert.equal(three.gloss, four.gloss);
+  assert.deepEqual(find('math-3u', 'stats.normal.compare').requires, [three.key]);
+  assert.ok(find('math-4u', 'stats.normal.probs').requires.includes(four.key));
+});
+
+test('shared sequence and vector skills describe the same mastery in both tracks', () => {
+  for (const key of ['seq.geom.term', 'seq.geom.sum', 'seq.geom.infinite', 'space.vectors.geometric', 'space.vectors.algebraic', 'space.vectors.dot']) {
+    const skills = ['math-4u', 'math-5u'].map(id => skillsOf(templateById(id)).find(s => s.key === key));
+    assert.ok(skills.every(Boolean), key);
+    assert.equal(skills[0].title, skills[1].title, key);
+    assert.equal(skills[0].gloss, skills[1].gloss, key);
+  }
+  for (const id of ['math-4u', 'math-5u']) {
+    const byKey = new Map(skillsOf(templateById(id)).map(s => [s.key, s]));
+    assert.deepEqual(byKey.get('space.vectors.dot').requires, ['space.vectors.geometric']);
+    assert.deepEqual(byKey.get('seq.geom.sum').requires, ['seq.geom.term']);
+    assert.doesNotMatch(byKey.get('seq.geom.term').gloss, /sum/i);
+    assert.doesNotMatch(byKey.get('space.vectors.algebraic').gloss, /product/i);
+  }
+});
+
+test('exam preparation distinguishes annual exclusions and covers spatial and sequence problems', () => {
+  const skill = (id, key) => skillsOf(templateById(id)).find(s => s.key === key);
+  for (const [id, key, exam] of [
+    ['math-3u', 'geo.plane.tiling', '35371'],
+    ['math-4u', 'geo.circle.incircle', '35471'],
+    ['math-4u', 'calc.extrema.root', '35471'],
+    ['math-4u', 'geo.lines.bisector', '35471'],
+    ['math-5u', 'geo.circle.incircle', '35571'],
+    ['math-4u', 'stats.descriptive.measures', '35471'],
+    ['math-5u', 'seq.arith.general', '35571'],
+    ['math-5u', 'seq.induction.divisibility', '35571'],
+  ]) {
+    assert.match(skill(id, key).title, new RegExp('מחוץ לחומר לשאלון ' + exam + ' בתשפ״ז'));
+  }
+  assert.doesNotMatch(skill('math-5u', 'seq.induction.divisibility').gloss, /inequalit/i);
+  assert.match(skill('math-5u', 'space.linesplanes.metrics').gloss, /point-to-line, point-to-plane and skew-line distances/);
+  assert.match(skill('math-4u', 'space.solids.plane').gloss, /determining a plane/);
+  assert.match(skill('math-4u', 'space.solids.positions').gloss, /skew lines and the line–plane perpendicularity/);
+  assert.deepEqual(skill('math-4u', 'seq.geom.combined').requires, ['seq.arith.sum', 'seq.geom.sum']);
+});
+
+test('five-unit-only chapters (complex numbers, induction, conics, 3D planes) are absent from math-4u', () => {
+  const four = templateById('math-4u');
+  const topicKeys = new Set(four.topics.map(t => t.key));
+  const branchKeys = new Set(four.topics.flatMap(t => t.branches.map(b => b.key)));
+  const skillKeys = keysOf(four);
+
+  assert.ok(!topicKeys.has('complex'), 'complex numbers must not be in math-4u');
+  assert.ok(!branchKeys.has('seq.induction'), 'induction must not be in math-4u');
+  assert.ok(!branchKeys.has('analytic.conics'), 'conic sections must not be in math-4u');
+  assert.ok(!branchKeys.has('space.linesplanes'), '3D line/plane equations must not be in math-4u');
+
+  for (const key of skillKeys) {
+    assert.ok(!key.startsWith('complex.'), `math-4u must not have complex skill ${key}`);
+    assert.ok(!key.startsWith('seq.induction.'), `math-4u must not have induction skill ${key}`);
+    assert.ok(!key.startsWith('analytic.conics.'), `math-4u must not have conics skill ${key}`);
+    assert.ok(!key.startsWith('space.linesplanes.'), `math-4u must not have 3D lines/planes skill ${key}`);
+  }
+});
+
+test('math-7 includes explicit first-degree linear equations before grade-8 word problems', () => {
+  const seven = templateById('math-7');
+  const byKey = new Map(skillsOf(seven).map(s => [s.key, s]));
+  assert.ok(byKey.has('alg.eq.linear'), 'math-7 missing alg.eq.linear');
+  assert.ok(byKey.has('alg.eq.special'), 'math-7 missing alg.eq.special');
+  assert.ok(byKey.get('alg.eq.linear').requires.includes('alg.expr.identity'));
+  assert.ok(byKey.get('alg.eq.special').requires.includes('alg.eq.linear'));
+});

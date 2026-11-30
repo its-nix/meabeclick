@@ -533,16 +533,18 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   let reservation: Reservation;
   try {
     ({ prepared, reservation } = inTransaction(() => {
+      // Calendar I/O can outlive the assignment. Resolve the current subject
+      // and teacher again inside the reservation transaction, before any write.
+      const currentCandidates = candidatesFor(body, ctx);
       if (hold && !claimPending(hold.id)) throw new BookingRejected(expiredHold);
 
       // The claim, assignment, bookings and ledger writes run without an
       // await so another request cannot take the held hour between them.
       const student = account && findStudentInAccountByName(account.id, body.name);
-      candidates = candidatesFor(body, ctx);
-      const assigned = assignSeries(candidates, slots, calendar, student?.id ?? null);
+      const assigned = assignSeries(currentCandidates, slots, calendar, student?.id ?? null);
       const tutor = assigned.tutor;
       if (!tutor) {
-        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(candidates, assigned));
+        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(currentCandidates, assigned));
       }
 
       const intake = ctx.intake ?? parseBookingIntake(body, student?.id ?? null);

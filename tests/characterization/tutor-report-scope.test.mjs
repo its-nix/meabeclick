@@ -50,3 +50,17 @@ test('a substitute can save a report without opening the enrollment teacher’s 
   await assertHidden(f, 'POST', '/api/reports', report);
   await assertHidden(f, 'POST', '/api/reports', { bookingId: f.bBooking, retryDelivery: true });
 });
+
+test('note-only filing returns no plan if the enrollment changes before the response', async t => {
+  const f = await fixture(t), student = f.students['scope-a'];
+  const created = await f.request(f.tutor,'POST','/api/plans',{code:student.code,subject:'מתמטיקה',templateId:'math-5u',goal:'Private goal'});
+  assert.equal(created.status,200);
+  f.db.exec(`CREATE TRIGGER transfer_after_filing AFTER INSERT ON lesson_report_notes BEGIN
+    UPDATE enrollments SET teacher_id=3 WHERE id=(SELECT enrollment_id FROM lesson_reports WHERE id=NEW.report_id);
+    END`);
+  const saved = await f.request(f.tutor,'POST','/api/reports',{bookingId:f.ownBooking,note:'Substitute note',entries:[]});
+  assert.equal(saved.status,200);
+  const { report,plan,tree,events } = await saved.json();
+  assert.equal(report.note,'Substitute note');
+  assert.deepEqual([plan,tree,events],[null,[],[]]);
+});

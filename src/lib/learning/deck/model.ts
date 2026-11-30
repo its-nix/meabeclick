@@ -85,8 +85,14 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
  need(p.version===1&&p.ruleVersion===VISUAL_RULE_VERSION,'גרסת מצגת לא נתמכת');
  need(text(p.title,140)&&text(p.subtitle,240),'כותרת מצגת לא תקינה');need([45,90,135].includes(p.durationMin)&&(!options.durationMin||p.durationMin===options.durationMin),'משך שיעור לא תקין');
  need(finite(p.homeworkMinutes)&&p.homeworkMinutes>=10&&p.homeworkMinutes<=15,'משך שיעורי הבית לא תקין');
- const list=(v:unknown,max:number,min=1):any[]=>{if(!Array.isArray(v)||v.length<min||v.length>max){errors.push('רשימת מצגת חסרה או ארוכה מדי');return [];}return v;};
- const objectives=list(p.objectives,4),slides=list(p.slides,p.durationMin===90?30:40,p.durationMin===90?20:8),tasks=list(p.tasks,12),homework=list(p.homework,6),games=list(p.games,2,2),agenda=list(p.agenda,12);
+ const list=(value:unknown,max:number,min=1,field?:string):any[]=>{
+  if(Array.isArray(value)&&value.length>=min&&value.length<=max)return value;
+  const size=Array.isArray(value)?value.length:'—';
+  errors.push(`רשימת מצגת חסרה או ארוכה מדי (נדרשים ${min}–${max}, התקבלו ${size})`+(field?`: lesson.${field}`:''));
+  return [];
+ };
+ const objectives=list(p.objectives,4,1,'objectives'),slides=list(p.slides,p.durationMin===90?30:40,p.durationMin===90?20:8,'slides');
+ const tasks=list(p.tasks,12,1,'tasks'),homework=list(p.homework,6,1,'homework'),games=list(p.games,2,2,'games'),agenda=list(p.agenda,12,1,'agenda');
  const goals=new Set<string>(),slideIds=new Set<string>(),taskIds=new Set<string>(),sourceIds=new Set<string>();
  for(const o of objectives){need(object(o)&&id(o.id)&&text(o.title,180)&&!goals.has(o.id),'יעד לא תקין');if(object(o))goals.add(o.id);}
  const {model,checkTask}=taskCheckers(errors,need,list,goals,taskIds);
@@ -107,14 +113,14 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
  }
  need(new Set(slides.filter(object).map(s=>s.layout)).size>=4,'המצגת דורשת פריסות מגוונות');
  let total=0;for(const a of agenda){need(object(a)&&text(a.title,140)&&Number.isInteger(a.minutes)&&a.minutes>0&&slideIds.has(a.slideId),'סדר שיעור לא תקין');if(object(a)&&finite(a.minutes))total+=a.minutes;}
- need(total===p.durationMin,'זמן סדר השיעור אינו שווה למשך השיעור');
+ if(agenda.length&&[45,90,135].includes(p.durationMin))need(total===p.durationMin,`זמן סדר השיעור אינו שווה למשך השיעור (נדרשות ${p.durationMin} דקות, התקבלו ${total}): lesson.agenda`);
  for(const t of [...tasks,...homework])checkTask(t);
  const gameIds=new Set<string>();for(const g of games){if(!object(g)){errors.push('משחק לא תקין');continue;}need(id(g.id)&&!gameIds.has(g.id)&&text(g.title,120)&&text(g.intro,300)&&['region','axis','quiz'].includes(g.kind),'משחק לא תקין');gameIds.add(g.id);const rounds=list(g.rounds,GAME_MAX_ROUNDS,GAME_MIN_ROUNDS);gameRounds(errors,rounds);for(const t of rounds)checkTask(t);}
  for(const s of slides.filter(object))need(s.taskId===null||tasks.some(t=>object(t)&&t.id===s.taskId),'שקף מפנה למשימת כיתה חסרה');
  for(const [i,goal] of objectives.entries()){
   if(object(goal))need([...tasks,...homework].some(t=>object(t)&&t.objectiveId===goal.id&&t.support==='independent'),`יעד ללא בדיקה עצמאית חדשה: lesson.objectives.${i}.id`);
  }
- const solutions=list(p.sourceSolutions,20,0);
+ const solutions=list(p.sourceSolutions,20,0,'sourceSolutions');
  for(const s of solutions){const valid=object(s)&&slideIds.has(s.slideId)&&typeof s.answer==='string'&&options.sourceAnswers?.[s.questionId]?.[s.part]===s.answer;need(valid,'פתרון מקור לא מאומת'+(object(s)?`: ${String(s.questionId).slice(0,80)}/${String(s.part).slice(0,40)}; expected ${options.sourceAnswers?.[s.questionId]?.[s.part]??'unknown part'}, received ${String(s.answer).slice(0,100)}`:''));}
  for(const [qid,parts] of Object.entries(options.sourceAnswers??{})){need(sourceIds.has(qid),'השאלה הרשמית חסרה');for(const part of Object.keys(parts))need(solutions.some(s=>object(s)&&s.questionId===qid&&s.part===part),`סעיף מקור ללא פתרון: ${qid}/${part}=${parts[part]}`);}
  // Prose must not quietly display commands as ordinary text; equation blocks intentionally contain bare TeX.

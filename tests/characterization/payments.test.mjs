@@ -151,12 +151,18 @@ test('the tutor marks a charge paid, and can undo it', async () => {
     assert.equal(listed.balance.dueAgorot, 21500);
 
     const id = listed.charges[0].id;
-    const mark = (status, extra = {}) => fetch(`${baseUrl}/api/payments/mark`, {
+    const mark = (status, details) => fetch(`${baseUrl}/api/payments/mark`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ ids: [id], status, ...extra }),
+      body: JSON.stringify({ ids: [id], status, ...details }),
     });
 
-    assert.equal((await mark('paid')).status, 200);
+    assert.equal((await mark('paid', { method: 'cash', note: 'Received at the lesson' })).status, 200);
+    assert.equal(charges(dbPath)[0].paid_method, 'cash');
+    const db = new DatabaseSync(dbPath);
+    try {
+      const event = db.prepare('SELECT note FROM payment_events WHERE payment_id = ?').get(id);
+      assert.equal(event.note, 'Received at the lesson');
+    } finally { db.close(); }
     let after = await (await fetch(`${baseUrl}/api/payments?student=${portal.code}`, { headers: { Cookie: cookie } })).json();
     assert.equal(after.balance.dueAgorot, 0);
     assert.equal(after.balance.paidAgorot, 21500);
@@ -250,5 +256,132 @@ test('a booking whose duration has no plan is refused before it claims the hour'
     const booked = db.prepare(`SELECT COUNT(*) AS c FROM bookings_v2`).get().c;
     db.close();
     assert.equal(booked, 0, 'the hour must not have been claimed');
+  } finally { await stop(); }
+});
+
+test('duplicate manual adds return the same charge even after a status change', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const r = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(booking()),
+    });
+    const { portal } = await r.json();
+    const cookie = await login(baseUrl);
+    const headers = { 'Content-Type': 'application/json', Cookie: cookie };
+    const body = {
+      studentCode: portal.code, date: '2027-03-15', kind: 'double', amountAgorot: 21500, paid: true,
+      method: 'paybox', paymentNote: 'Confirmed by tutor',
+    };
+    const add = () => fetch(`${baseUrl}/api/payments`, {
+      method: 'POST', headers, body: JSON.stringify(body),
+    });
+    const [first, second] = await Promise.all([add(), add()]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const results = await Promise.all([first.json(), second.json()]);
+    const { id } = results[0];
+    assert.equal(results[1].id, id);
+    assert.deepEqual(results.map(result => result.reused).sort(), [false, true]);
+    assert.equal(charges(dbPath).find(row => row.id === id).paid_method, 'paybox');
+
+    const undo = await fetch(`${baseUrl}/api/payments/mark`, {
+      method: 'POST', headers, body: JSON.stringify({ ids: [id], status: 'owed' }),
+    });
+    assert.equal(undo.status, 200);
+    assert.deepEqual(await (await add()).json(), { id, reused: true });
+    assert.deepEqual(charges(dbPath).map(row => row.status), ['owed', 'owed']);
+
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.prepare('UPDATE payments SET manual_added_at = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', id);
+    } finally { db.close(); }
+    assert.notEqual((await (await add()).json()).id, id, 'an intentional new charge can be entered after the window');
+  } finally { await stop(); }
+});
+
+test('voiding a recent manual charge allows a fresh charge for the same booking', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const post = (path, body, headers) => fetch(baseUrl + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+    const { portal } = await (await post('/api/book', booking())).json();
+    const [original] = charges(dbPath);
+    const headers = { Cookie: await login(baseUrl) };
+    const voidCharge = id => post('/api/payments/mark', { ids: [id], status: 'void' }, headers);
+    const add = async () => {
+      const res = await post('/api/payments', {
+        studentCode: portal.code, bookingId: original.booking_id, date: original.date,
+        kind: original.kind, amountAgorot: original.amount_agorot,
+      }, headers);
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+
+    assert.equal((await voidCharge(original.id)).status, 200);
+    const manual = await add();
+    assert.equal(manual.reused, false);
+    assert.equal((await voidCharge(manual.id)).status, 200);
+    const replacement = await add();
+    assert.equal(replacement.reused, false);
+    assert.notEqual(replacement.id, manual.id);
+    assert.deepEqual(await add(), { id: replacement.id, reused: true });
+    assert.deepEqual(charges(dbPath).map(row => row.status), ['void', 'void', 'owed']);
+  } finally { await stop(); }
+});
+
+test('a manual add for a booking with a live charge returns a conflict', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const r = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(booking()),
+    });
+    const { portal } = await r.json();
+    const cookie = await login(baseUrl);
+    const [existing] = charges(dbPath);
+    const add = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        studentCode: portal.code, bookingId: existing.booking_id,
+        date: existing.date, kind: existing.kind, amountAgorot: existing.amount_agorot,
+      }),
+    });
+    assert.equal(add.status, 409);
+    assert.equal((await add.json()).error, 'This booking already has a live charge');
+    assert.equal(charges(dbPath).length, 1);
+  } finally { await stop(); }
+});
+
+test('mark returns a different code for each confirmation refusal', async () => {
+  const { baseUrl, stop } = await startServer();
+  try {
+    const r = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(booking()),
+    });
+    const { portal } = await r.json();
+    const cookie = await login(baseUrl);
+    const headers = { 'Content-Type': 'application/json', Cookie: cookie };
+    const post = (path, body) => fetch(`${baseUrl}/api/payments${path}`, {
+      method: 'POST', headers, body: JSON.stringify(body),
+    });
+    const add = async (date) => (await (await post('', {
+      studentCode: portal.code, date, amountAgorot: 12000,
+    })).json()).id;
+    const first = await add('2026-10-01');
+    const second = await add('2026-10-02');
+    const mark = (id, details = {}) => post('/mark', { ids: [id], status: 'paid', ...details });
+    async function refusal(response, status, code) {
+      assert.equal(response.status, status);
+      const error = await response.json();
+      assert.equal(error.code, code);
+      assert.ok(error.error);
+    }
+    await refusal(await mark(99999), 400, 'unknown_charge');
+    await refusal(await mark(first, { amountAgorot: 1 }), 400, 'amount_mismatch');
+    assert.equal((await mark(first, { reference: 'manual-ref' })).status, 200);
+    await refusal(await mark(second, { reference: 'manual-ref' }), 409, 'reference_conflict');
+    assert.equal((await mark(second, { status: 'void' })).status, 200);
+    await refusal(await mark(second), 409, 'void_charge');
   } finally { await stop(); }
 });

@@ -287,3 +287,22 @@ test('releasing a booking never voids a paid charge and audits what it voids', a
   assert.equal(P.paymentById(owedCharge).status, 'void');
   assert.deepEqual(events(owedCharge).map(e => ({ ...e })), [{ from_status: 'owed', to_status: 'void', source: 'system' }]);
 });
+
+test('manual confirmation records method and note once, even when retried', async () => {
+  const { confirmPayment } = await import('../../src/lib/server/payments/confirmation.ts');
+  const id = P.addPayment({
+    accountId: acct.id, studentId: dana.id, date: '2026-11-03',
+    kind: 'single', amountAgorot: 12000, status: 'owed',
+  });
+  const input = { chargeId: id, source: 'manual', amountAgorot: 12000, method: 'bit', note: ' Received after class ' };
+  assert.equal(confirmPayment(input).changed, true);
+  assert.equal(confirmPayment({ ...input, method: 'cash', note: 'Retry' }).changed, false);
+  assert.equal(P.paymentById(id).paid_method, 'bit');
+  const events = DB.handle().prepare(
+    'SELECT note FROM payment_events WHERE payment_id = ? ORDER BY id'
+  ).all(id);
+  assert.deepEqual(events.map(event => event.note), ['Received after class']);
+
+  P.setPaymentStatus([id], 'owed');
+  assert.equal(P.paymentById(id).paid_method, null);
+});

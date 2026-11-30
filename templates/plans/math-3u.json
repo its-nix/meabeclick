@@ -1,0 +1,446 @@
+{
+  "id": "math-3u",
+  "version": 1,
+  "subject": "מתמטיקה",
+  "track": "3 יח\"ל",
+  "questionnaires": [
+    "35172",
+    "35173",
+    "35371",
+    "35372"
+  ],
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; verified 2026-11-29 against Ministry of Education pop.education.gov.il/tchumey_daat/matmatika/chativa-elyona/teaching-mathematics/new-curriculum/ and meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf (questionnaires 35173 internal / 35172 external g10 25%, 35371 g11 35%, 35372 g12 40%; no calculus); https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/geometry-merhav-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+  "reviewed": null,
+  "grades": [
+    "כיתה י",
+    "כיתה יא",
+    "כיתה יב"
+  ],
+  "topics": [
+    {
+      "key": "models",
+      "title": "מודלים ופונקציות",
+      "branches": [
+        {
+          "key": "models.data",
+          "title": "אחוזים, יחס וקנה מידה",
+          "skills": [
+            {
+              "key": "models.data.percent",
+              "title": "אחוזים, שינוי באחוזים ושאלות כלכליות (קנייה, מכירה, רווח, הפסד ושכר)",
+              "gloss": "percentages, percent change, and financial word problems (buying, selling, profit, loss, wages)",
+              "requires": []
+            },
+            {
+              "key": "models.data.ratio",
+              "title": "יחס, פרופורציה, קנה מידה והמרת יחידות",
+              "gloss": "ratio, proportion, scale and unit conversion",
+              "requires": []
+            }
+          ]
+        },
+        {
+          "key": "models.linear",
+          "title": "המודל הלינארי ותכנון לינארי",
+          "skills": [
+            {
+              "key": "models.linear.func",
+              "title": "מודל לינארי: הצגה גרפית, אלגברית ומילולית, שיפוע כקצב שינוי וישרים מקבילים",
+              "gloss": "linear model in graphical, algebraic and verbal forms; slope as rate of change; parallel lines",
+              "requires": []
+            },
+            {
+              "key": "models.linear.compare",
+              "title": "השוואת מודלים לינאריים, נקודת חיתוך והסקת מסקנות לפי שיקולי כדאיות",
+              "gloss": "comparing linear models, intersection points and decision-making in financial contexts",
+              "requires": [
+                "models.linear.func",
+                "models.data.percent"
+              ]
+            },
+            {
+              "key": "models.linear.programming",
+              "title": "תכנון לינארי: מערכת אילוצים, תחום אפשרי, פונקציית מטרה וערכי קיצון",
+              "gloss": "linear programming: constraints, feasible region, objective function and optimal values",
+              "requires": [
+                "models.linear.compare",
+                "analytic.line.equation"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "models.growth",
+          "title": "תהליכים מעריכיים — גדילה ודעיכה",
+          "skills": [
+            {
+              "key": "models.growth.exp",
+              "title": "בעיות גדילה ודעיכה בהקשרים מדעיים ופיננסיים",
+              "gloss": "exponential growth and decay problems in scientific and financial contexts",
+              "requires": [
+                "models.data.percent"
+              ]
+            },
+            {
+              "key": "models.growth.halflife",
+              "title": "מציאת מקדם הגדילה או הדעיכה, כמות התחלתית, פרק זמן וזמן מחצית חיים",
+              "gloss": "finding growth/decay factor, initial quantity, elapsed time and half-life",
+              "requires": [
+                "models.growth.exp"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "models.quad",
+          "title": "מודל ריבועי",
+          "skills": [
+            {
+              "key": "models.quad.equation",
+              "title": "פתרון משוואה ריבועית (פירוק לגורמים ונוסחת השורשים) בהקשר אורייני",
+              "gloss": "solving quadratic equations by factoring and the quadratic formula in applied contexts",
+              "requires": [
+                "models.linear.func"
+              ]
+            },
+            {
+              "key": "models.quad.parabola",
+              "title": "מודל ריבועי: פרבולה, קודקוד, ציר סימטריה, חיתוך עם הצירים, עלייה וירידה, חיוביות ושליליות",
+              "gloss": "quadratic model: parabola vertex, axis of symmetry, intercepts, monotonicity and sign intervals",
+              "requires": [
+                "models.quad.equation"
+              ]
+            },
+            {
+              "key": "models.quad.word",
+              "title": "יישום מודל ריבועי בבעיות חברה, מדע וכלכלה (מציאת ערך קיצון בעזרת קודקוד הפרבולה)",
+              "gloss": "applying quadratic models to science and financial problems (finding extrema using the vertex)",
+              "requires": [
+                "models.quad.parabola"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stats",
+      "title": "סטטיסטיקה והתפלגות נורמלית",
+      "branches": [
+        {
+          "key": "stats.descriptive",
+          "title": "ייצוג נתונים, מדדי מרכז ופיזור",
+          "skills": [
+            {
+              "key": "stats.descriptive.tables",
+              "title": "ייצוגים סטטיסטיים: טבלאות שכיחויות, שכיחות יחסית, דיאגרמות עמודות ועיגול",
+              "gloss": "statistical representations: frequency and relative-frequency tables, bar and pie charts",
+              "requires": []
+            },
+            {
+              "key": "stats.descriptive.graphs",
+              "title": "קריאה ופירוש כללי של גרפים וטבלאות ממידע במדע ובחברה והסקת מסקנות",
+              "gloss": "general reading and interpretation of graphs and tables from science and society, and drawing conclusions",
+              "requires": [
+                "stats.descriptive.tables"
+              ]
+            },
+            {
+              "key": "stats.descriptive.center",
+              "title": "מדדי מרכז: שכיח, חציון, ממוצע וממוצע משוקלל",
+              "gloss": "measures of central tendency: mode, median, mean and weighted mean",
+              "requires": [
+                "stats.descriptive.tables"
+              ]
+            },
+            {
+              "key": "stats.descriptive.sd",
+              "title": "מדד פיזור — סטיית תקן; שילוב מדדי מרכז ופיזור והסקת מסקנות",
+              "gloss": "standard deviation; combining centre and spread to draw conclusions",
+              "requires": [
+                "stats.descriptive.center"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "stats.normal",
+          "title": "התפלגות נורמלית וציון תקן",
+          "skills": [
+            {
+              "key": "stats.normal.curve",
+              "title": "עקומת ההתפלגות הנורמלית: סימטריה, ממוצע וסטיית תקן, חישוב אחוזים ושכיחויות",
+              "gloss": "normal distribution curve: symmetry, mean, SD, percentages and frequencies",
+              "requires": [
+                "stats.descriptive.sd"
+              ]
+            },
+            {
+              "key": "stats.normal.zscore",
+              "title": "חישוב ציון תקן ופירושו כמספר סטיות התקן מעל הממוצע או מתחתיו",
+              "gloss": "calculate a z-score and interpret it as the number of standard deviations above or below the mean",
+              "requires": [
+                "stats.normal.curve"
+              ]
+            },
+            {
+              "key": "stats.normal.compare",
+              "title": "השוואה בין אוכלוסיות בעזרת ציוני תקן ומציאת ערך, ממוצע או סטיית תקן",
+              "gloss": "compare populations using z-scores and solve for a value, mean or standard deviation",
+              "requires": [
+                "stats.normal.zscore"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "prob",
+      "title": "הסתברות",
+      "branches": [
+        {
+          "key": "prob.basics",
+          "title": "מרחב מדגם ומאורעות",
+          "skills": [
+            {
+              "key": "prob.basics.space",
+              "title": "הגדרת הסתברות כשכיחות יחסית; מרחב המדגם; מאורע ומאורע משלים",
+              "gloss": "probability as relative frequency; sample space; event; complement",
+              "requires": [
+                "stats.descriptive.tables"
+              ]
+            },
+            {
+              "key": "prob.basics.disjoint",
+              "title": "מאורעות זרים ואיחוד מאורעות זרים",
+              "gloss": "disjoint events, union",
+              "requires": [
+                "prob.basics.space"
+              ]
+            },
+            {
+              "key": "prob.basics.twostage",
+              "title": "מאורעות דו-שלביים; מרחב מדגם כזוגות סדורים",
+              "gloss": "two-stage events, sample space as ordered pairs",
+              "requires": [
+                "prob.basics.space"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "prob.compound",
+          "title": "מאורעות מורכבים",
+          "skills": [
+            {
+              "key": "prob.compound.intersection",
+              "title": "חיתוך של שני מאורעות בלתי תלויים ותלויים",
+              "gloss": "intersection of two independent and dependent events",
+              "requires": [
+                "prob.basics.twostage"
+              ]
+            },
+            {
+              "key": "prob.compound.union",
+              "title": "הסתברות של מאורע המורכב מאיחוד וחיתוך של מאורעות",
+              "gloss": "probability of combined unions and intersections of events",
+              "requires": [
+                "prob.compound.intersection",
+                "prob.basics.disjoint"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "geo",
+      "title": "גיאומטריה במישור ובמרחב",
+      "branches": [
+        {
+          "key": "geo.plane",
+          "title": "התמצאות במישור: היקפים, שטחים ותכונות צורות",
+          "skills": [
+            {
+              "key": "geo.plane.perimeter",
+              "title": "היקפים של מצולעים, מעגל וחלקיו, צורות מורכבות ומשפט פיתגורס",
+              "gloss": "perimeters of polygons, circles and arcs, composite figures and Pythagoras",
+              "requires": []
+            },
+            {
+              "key": "geo.plane.routes",
+              "title": "מסלולים: שימוש בנוסחה המקשרת בין מהירות, זמן ודרך ובעיות תנועה בהקשר אורייני",
+              "gloss": "routes: the formula linking speed, time and distance, and motion problems in context",
+              "requires": [
+                "models.data.ratio"
+              ]
+            },
+            {
+              "key": "geo.plane.area",
+              "title": "שטחים של משולשים, מרובעים, עיגול וצורות מורכבות בהקשר אורייני",
+              "gloss": "areas of triangles, quadrilaterals, circles and composite shapes in applied contexts",
+              "requires": [
+                "geo.plane.perimeter"
+              ]
+            },
+            {
+              "key": "geo.plane.tiling",
+              "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני (כיתה י׳, מחוץ לחומר לשאלון 35371 בתשפ״ז)",
+              "gloss": "tiling: covering a surface with shapes or tiles, area and tile counts in context",
+              "requires": [
+                "geo.plane.area"
+              ]
+            },
+            {
+              "key": "geo.plane.quads",
+              "title": "תכונות משולשים מיוחדים ומרובעים (מקבילית, מלבן, מעוין, ריבוע, טרפז ודלתון)",
+              "gloss": "properties of special triangles and quadrilaterals (parallelogram, rectangle, rhombus, square, trapezoid, kite)",
+              "requires": [
+                "geo.plane.area"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "geo.sim",
+          "title": "דמיון משולשים",
+          "skills": [
+            {
+              "key": "geo.sim.aa",
+              "title": "דמיון משולשים (ז.ז.) ומציאת צלעות בעזרת יחס דמיון",
+              "gloss": "triangle similarity (AA) and finding sides using similarity ratio",
+              "requires": [
+                "geo.plane.quads",
+                "models.data.ratio"
+              ]
+            },
+            {
+              "key": "geo.sim.ratios",
+              "title": "יחס היקפים ויחס שטחים במשולשים דומים",
+              "gloss": "perimeter ratio and area ratio in similar triangles",
+              "requires": [
+                "geo.sim.aa"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "geo.solid3d",
+          "title": "גופים במרחב וראייה מרחבית",
+          "skills": [
+            {
+              "key": "geo.solid3d.prisms",
+              "title": "נפח, שטח מעטפת ושטח פנים של תיבה, קובייה ומנסרה ישרה",
+              "gloss": "volume, lateral and surface area of cuboid, cube and right prism",
+              "requires": [
+                "geo.plane.area"
+              ]
+            },
+            {
+              "key": "geo.solid3d.curved",
+              "title": "נפח, שטח מעטפת ושטח פנים של פירמידה ישרה, פירמידה לא ישרה שאחד ממקצועותיה הצדדיים מאונך לבסיס, גליל ישר וחרוט ישר",
+              "gloss": "volume, lateral and surface area of a right pyramid, a non-right pyramid with one lateral edge perpendicular to the base, a right cylinder and a right cone",
+              "requires": [
+                "geo.solid3d.prisms"
+              ]
+            },
+            {
+              "key": "geo.solid3d.sphere",
+              "title": "נפח ושטח פנים של כדור, כולל השוואה בין כדור, גליל וחרוט",
+              "gloss": "volume and surface area of a sphere, including comparison with a cylinder and a cone",
+              "requires": [
+                "geo.solid3d.prisms"
+              ]
+            },
+            {
+              "key": "geo.solid3d.spatial",
+              "title": "ראייה מרחבית, פריסות, גופים מורכבים והמרת יחידות נפח ושטח",
+              "gloss": "spatial vision, nets, composite 3D solids and area/volume unit conversions",
+              "requires": [
+                "geo.solid3d.curved",
+                "geo.solid3d.sphere",
+                "models.data.ratio"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trig",
+      "title": "טריגונומטריה במשולש ישר זווית",
+      "branches": [
+        {
+          "key": "trig.right",
+          "title": "משולש ישר זווית",
+          "skills": [
+            {
+              "key": "trig.right.ratios",
+              "title": "פונקציות טריגונומטריות של זווית חדה במשולש ישר זווית (sin, cos, tan)",
+              "gloss": "trig ratios in a right triangle (sin, cos, tan)",
+              "requires": [
+                "geo.sim.aa"
+              ]
+            },
+            {
+              "key": "trig.right.shapes",
+              "title": "פירוק משולשים ומרובעים למשולשים ישרי זווית; חישוב צלעות, זוויות, היקפים ושטחים",
+              "gloss": "decomposing triangles and quadrilaterals into right triangles to compute sides, angles, perimeters and areas",
+              "requires": [
+                "trig.right.ratios",
+                "geo.plane.quads"
+              ]
+            },
+            {
+              "key": "trig.right.elevation",
+              "title": "זווית גובה וזווית עומק ובעיות טריגונומטריה בהקשר אורייני",
+              "gloss": "angles of elevation and depression in applied right-triangle problems",
+              "requires": [
+                "trig.right.shapes"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "analytic",
+      "title": "גיאומטריה אנליטית — הקו הישר",
+      "branches": [
+        {
+          "key": "analytic.line",
+          "title": "נקודות וישרים",
+          "skills": [
+            {
+              "key": "analytic.line.points",
+              "title": "נקודות במערכת צירים, אמצע קטע ומרחק בין שתי נקודות",
+              "gloss": "points, segments, midpoint, distance",
+              "requires": [
+                "geo.plane.perimeter"
+              ]
+            },
+            {
+              "key": "analytic.line.equation",
+              "title": "משוואת קו ישר, שיפוע, נקודות חיתוך עם הצירים, ישרים מקבילים ומאונכים",
+              "gloss": "line slope and equation, intercepts, parallel/perpendicular lines",
+              "requires": [
+                "analytic.line.points",
+                "models.linear.func"
+              ]
+            },
+            {
+              "key": "analytic.line.shapes",
+              "title": "חישוב היקפים, שטחים ותכונות של משולשים ומרובעים במערכת צירים",
+              "gloss": "perimeters, areas and properties of triangles and quadrilaterals on the coordinate plane",
+              "requires": [
+                "analytic.line.equation",
+                "geo.plane.quads"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -157,3 +157,17 @@ test('calendar changes return a failed result when fetch rejects without an erro
     }, reject), expected);
   }
 });
+
+test('calendar helpers reject dot segments before contacting Google', async () => {
+  const g = fakeGoogle([]);
+  const patch = { start: '2026-10-01T10:00:00Z', durationMin: 60 };
+  for (const segment of ['.', '..']) {
+    await assert.rejects(createLessonEvent(SA, segment, {}, g.fetchImpl), /Invalid calendar ID/);
+    for (const [calendar, event, detail] of [[CAL, segment, 'Invalid event ID'], [segment, 'evt42', 'Invalid calendar ID']]) {
+      const failed = { ok: false, reason: 'failed', detail };
+      assert.deepEqual(await updateLessonEvent(SA, calendar, event, patch, g.fetchImpl), failed);
+      assert.deepEqual(await cancelLessonEvent(SA, calendar, event, g.fetchImpl), failed);
+    }
+  }
+  assert.equal(g.calls.length, 0);
+});

@@ -102,9 +102,10 @@ export async function getAccessToken(sa: ServiceAccount, fetchImpl: typeof fetch
 export async function insertLessonEvent(
   sa: ServiceAccount, calendarId: string, event: unknown, fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string }> {
+  const url = eventUrl(calendarId);
   const token = await getAccessToken(sa, fetchImpl);
   const r = await fetchImpl(
-    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
+    url,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -119,8 +120,11 @@ export async function insertLessonEvent(
 }
 
 const TZ = 'Asia/Jerusalem';
-const eventUrl = (calendarId: string, eventId?: string): string =>
-  `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events${eventId ? `/${encodeURIComponent(eventId)}` : ''}`;
+function eventUrl(calendarId: string, eventId?: string): string {
+  if (!calendarId || calendarId === '.' || calendarId === '..') throw new Error('Invalid calendar ID');
+  if (eventId === '.' || eventId === '..') throw new Error('Invalid event ID');
+  return `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events${eventId ? `/${encodeURIComponent(eventId)}` : ''}`;
+}
 
 /**
  * Writes the lesson and returns the id Google gave it, for the caller to keep
@@ -163,8 +167,9 @@ async function changeLessonEvent(
   if (!calendarEventId) return { ok: false, reason: 'no-event-id' };
   if (!sa) return { ok: false, reason: 'no-service-account' };
   try {
+    const url = eventUrl(calendarId, calendarEventId);
     const token = await getAccessToken(sa, fetchImpl);
-    const r = await fetchImpl(eventUrl(calendarId, calendarEventId), {
+    const r = await fetchImpl(url, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,

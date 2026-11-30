@@ -188,11 +188,134 @@ export function tutorAlignment(brief: PreparationBrief | undefined) {
   return {goal:parseField(confirmed && brief.request,false), priorKnowledge:parseField(confirmed && brief.priorKnowledge,true)};
 }
 
+// Require an explained method or a worked calculation. A label, question,
+// expected answer or list of concepts does not demonstrate how to use a skill.
+function demonstratedConcepts(text: string): Set<string> {
+  const shown = new Set<string>();
+  for (const passage of text.split(/[!?\n]/u)) {
+    const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?),?\s+((?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+.+)/iu.exec(passage);
+    if (method && terms(method[1]).some(term => term.concept && term.label === 'mean')) {
+      // Summing alone is only the numerator.
+      const steps = method[2];
+      const hebrew = /^,?\s*(?:מחברים|סוכמים) את (?:כל )?(?:הערכים|המספרים|התצפיות|הנתונים) ומחלקים (?:את (?:הסכום|התוצאה) )?ב(?:מספרם|מספר (?:הערכים|המספרים|התצפיות|הנתונים))(?:[\s.,;:]|$)/u;
+      const english = /^,?\s*(?:add|sum) (?:up )?(?:all )?(?:the )?(?:values|numbers|observations) and divide (?:the (?:sum|result) |it )?by (?:their (?:number|count)|the (?:number|count) of (?:values|numbers|observations))\b/iu;
+      if (hebrew.test(steps) || english.test(steps)) shown.add('mean');
+    }
+
+  }
+  return shown;
+}
+
+// Verify the common-denominator step and the sum before accepting this example
+// as scaffolding for addition. It supplies no evidence for other operations.
+function showsFractionAddition(text: string): boolean {
+  const plain = text.replace(/\\(?:d?frac)\{(\d+)\}\{(\d+)\}/gu,'$1/$2').replace(/[^\S\n]+/gu,'');
+  const fraction = String.raw`(\d{1,5})/(\d{1,5})`;
+  const addition = fraction + String.raw`\+` + fraction;
+  const equation = new RegExp(String.raw`(?<![\d/.-])` + [addition,addition,fraction].join('=') + String.raw`(?![\d/])`, 'u');
+  for (const line of plain.split(/[\n;]/u)) {
+    const example = equation.exec(line);
+    if (!example) continue;
+    const [a,b,c,d,x,m,y,n,sum,total] = example.slice(1).map(Number);
+    if (b > 0 && d > 0 && b !== d && m > 0 && m === n && total > 0 &&
+        a*m === x*b && c*m === y*d && (x+y)*total === sum*m) return true;
+  }
+  return false;
+}
+
+function requestsWork(text: string): boolean {
+  const prompt = normalize(text);
+  // A student-facing prompt can put a subject or an arbitrary phrase before
+  // the action. Match the action word itself, including after punctuation.
+  const infinitiveDirection = /(?<![\p{L}\p{N}])(?:לחשב|למצוא|לפתור|לקבוע|להשוות|להשלים|להסביר|להראות|לכתוב|להעריך)(?![\p{L}\p{N}])/u;
+  return infinitiveDirection.test(prompt) ||
+    /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(prompt);
+}
+
+// Accept a complete, arithmetically correct sum of percentages in either order.
+function showsPercentageAddition(text: string): boolean {
+  const plain = text.replaceAll('\\%', '%').trim().replace(/[.]$/u, '');
+  const amount = String.raw`(\d+(?:\.\d+)?)\s*%`;
+  for (const reversed of [false, true]) {
+    const sum = amount + String.raw`\s*\+\s*` + amount;
+    const sides = reversed ? [amount, sum] : [sum, amount];
+    const match = new RegExp('^' + sides.join(String.raw`\s*=\s*`) + '$', 'u').exec(plain);
+    if (match) {
+      const [a,b,c] = match.slice(1).map(Number);
+      return Math.abs(reversed ? a-b-c : a+b-c) < 1e-9;
+    }
+  }
+  return false;
+}
+
+function goalEvidence(text: string): string[] {
+  const evidence = new Set<string>();
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n/u)) {
+    const demonstrated = demonstratedConcepts(sentence);
+    for (const label of demonstrated) evidence.add(label);
+    if (showsFractionAddition(sentence)) evidence.add('fractions');
+    if (showsPercentageAddition(sentence)) evidence.add('percentages');
+    // Identify the object of a learner direction or an explained relationship.
+    // A concept elsewhere in the same block can be a label or a scope note.
+    const activity = /(?:^|\s)(?:calculate|find|compare|solve|add|explain|מהו|מהי|חשבו|מצאו|השוו|חברו)\s+(.+?)(?:[.!?;]|$)/iu.exec(sentence);
+    const relation = /(?:^|\s)([\p{L} ]{1,80}?)\s+(?:מייצג(?:ת)?|represents)\s+.+/iu.exec(sentence);
+    if (activity) for (const term of terms(activity[1])) if (term.concept) evidence.add(term.label);
+    if (relation) {
+      const subject = terms(relation[1].replace(/(?:^|\s)שה(?=[א-ת])/gu, ' ה')).at(-1);
+      if (subject?.concept) evidence.add(subject.label);
+    }
+  }
+  return [...evidence];
+}
+
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
   if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
-  const instruction = [bundle.title, bundle.subtitle, ...bundle.objectives.map(o => o.title),
-    ...bundle.slides.flatMap(s => [s.title, s.prompt, ...s.blocks.map(b => b.text)]),
-    ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt)];
-  const evidence = new Set(instruction.flatMap(text => terms(text).filter(t=>t.concept).map(t=>t.label)));
-  return alignment.goal.clauses.every(clause => evidence.has(clause.concept));
+  const instruction = [
+    ...bundle.slides.flatMap(s => [s.prompt, s.presenterNotes.explanation, ...s.blocks.map(b => b.text)]),
+    ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt),
+    ...bundle.games.flatMap(game => game.rounds.map(round => round.prompt)),
+  ];
+  const evidence = new Set(instruction.flatMap(goalEvidence));
+  if (!alignment.goal.clauses.every(clause => evidence.has(clause.concept))) return false;
+
+  // A missing prerequisite needs instruction before independent use. Slide order
+  // is teaching order; titles and agenda entries alone do not introduce a skill.
+  const needsInstruction = new Set(alignment.priorKnowledge.clauses
+    .filter(c => c.action === 'not-understood' || c.action === 'needs-support')
+    .map(c => c.concept));
+  if (!needsInstruction.size) return true;
+  let percentageAdditionShown = false;
+  let fractionAdditionShown = false;
+  const usesMissing = (prompt: string) => {
+    const addFractions = /^(?:add (?:the )?fractions|חברו (?:את )?(?:ה)?שברים)[.?!:]?$/u.test(normalize(prompt));
+    const addPercentages = /^(?:add (?:the )?percentages|חברו (?:את )?האחוזים|מהו האחוז בין [0-9.]+ ל[־-]?[0-9.]+)[.?!:]?$/u.test(normalize(prompt));
+    return terms(prompt).some(t => t.concept && needsInstruction.has(t.label) &&
+      !(t.label === 'percentages' && percentageAdditionShown && addPercentages) &&
+      !(t.label === 'fractions' && fractionAdditionShown && addFractions));
+  };
+  const tasks = new Map(bundle.tasks.map(task => [task.id, task]));
+  const linked = new Set<string>();
+  for (const slide of bundle.slides) {
+    const task = slide.taskId ? tasks.get(slide.taskId) : undefined;
+    if (task) linked.add(task.id);
+    // Slides can contain exercises even when there is no linked task. Distinguish
+    // questions and directions to the learner from declarative teaching examples.
+    if (task?.support === 'independent' || requestsWork(slide.prompt)) {
+      const prompts = [slide.prompt, task?.prompt ?? ''];
+      if (prompts.some(usesMissing)) return false;
+    }
+    const teaching = [slide.presenterNotes.explanation, ...slide.blocks.map(block => block.text)];
+    if (task?.support === 'guided') teaching.push(...task.hints, task.solution);
+    for (const text of teaching) {
+      if (needsInstruction.has('percentages') && showsPercentageAddition(text)) percentageAdditionShown = true;
+      if (needsInstruction.has('fractions') && showsFractionAddition(text)) fractionAdditionShown = true;
+      for (const concept of demonstratedConcepts(text)) needsInstruction.delete(concept);
+    }
+  }
+  const remainingPractice = [
+    ...bundle.tasks.filter(task => !linked.has(task.id)),
+    ...bundle.homework,
+    ...bundle.games.flatMap(game => game.rounds),
+  ];
+  return !remainingPractice.some(task => task.support === 'independent' && usesMissing(task.prompt));
 }

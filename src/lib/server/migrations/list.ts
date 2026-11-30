@@ -133,6 +133,8 @@ export const MIGRATIONS: Migration[] = [
   { version: 55, name: '055_booking_intake', sql: sql055 },
   { version: 56, name: '056_booking_schedule', sql: sql056 },
   { version: 59, name: '059_teacher_identity', sql: sql059 },
+  // Keep 060 stable across release branches. pending() in index.ts selects every
+  // missing schema_version row, including 060 on installations already at 062.
   { version: 60, name: '060_manual_payments', sql: sql060 },
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
 ];

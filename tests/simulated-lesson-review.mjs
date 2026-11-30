@@ -77,9 +77,6 @@ export async function simulatedGoogle(t) {
       return patchDriveFile(google.files, file, url.searchParams, body.length ? JSON.parse(body) : {});
     }
     if (file && url.searchParams.get('alt') === 'media') return new Response(file.bytes);
-    if (decodeURIComponent(url.pathname).endsWith("/values/'Native Site Status'!A:B")) {
-      return Response.json({values:tab('Native Site Status').rows.map(r=>r.values.map(c=>c.userEnteredValue.stringValue))});
-    }
     if (url.pathname.endsWith('/values:batchUpdate')) {
       for (const { range, values } of JSON.parse(body).data) {
         const [, title, column, row] = /^'([^']+)'!([A-Z])(\d+)$/.exec(range);
@@ -90,16 +87,18 @@ export async function simulatedGoogle(t) {
     const init = { headers, ...(method === 'GET' ? {} : { method, body }) };
     const response = await google.fetch(url, init);
     if (url.hostname === 'sheets.googleapis.com' && url.pathname.endsWith(':batchUpdate')) {
-      for (const { repeatCell } of JSON.parse(body).requests) if (repeatCell) {
-        const materialTab=tab('Native Materials'),byId=new Map(tab('Native Site Status').rows.map(r=>r.values.map(c=>c.userEnteredValue.stringValue)));
-        for(const row of materialTab.rows.slice(1)){
-          const value=byId.get(row.values[0].userEnteredValue.stringValue)??'';
-          row.values[repeatCell.range.startColumnIndex]={userEnteredValue:{stringValue:value}};
-        }
-      }
       for (const { appendCells } of JSON.parse(body).requests) if (appendCells) {
         const sheet = tabs().find(s => s.properties.sheetId === appendCells.sheetId);
         (sheet.rows ??= []).push(...appendCells.rows);
+      }
+    }
+    if (url.pathname.endsWith(':batchUpdate') && tab('Native Status Events')) {
+      const byId=new Map(tab('Native Status Events').rows.map(r=>r.values.map(c=>c.userEnteredValue.stringValue)));
+      const materials=tab('Native Materials'),keys=materials.rows[0].values.map(c=>c.userEnteredValue.stringValue);
+      const id=keys.findIndex(h=>h.endsWith('[material_id]')),site=keys.findIndex(h=>h.endsWith('[site_status]'));
+      for(const row of materials.rows.slice(1)){
+        assert.ok(row.values[site].userEnteredValue.formulaValue);
+        row.values[site].userEnteredValue.stringValue=byId.get(row.values[id].userEnteredValue.stringValue)??'';
       }
     }
     for (const f of google.files.values()) {

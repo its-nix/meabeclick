@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {columnKey,statusFormula,statusColumnMarker} from './material-status-sheet.ts';
 import {workspaceTables,workspaceSiteColumns,workspaceHeader,workspaceProblems,type WorkspaceSnapshot,type WorkspaceRow} from '../../learning/workspace.ts';
 import type {NativeLessonJob} from './jobs.ts';
 import {exportGamesFile,gamesFileText} from './games-file.ts';
@@ -61,16 +62,32 @@ export async function appendNativeDraftRecords(api:Api,indexId:string,records:Wo
   if(owned.length>1)throw Error('conflict');
   let sheet=owned[0],existing:unknown[][]=[];
   const columns=workspaceTables[role].map(workspaceHeader),site=(workspaceSiteColumns[role]??[]).map(workspaceHeader),header=[...columns,...site];
+  let layout=header.map(columnKey);
   if(sheet){
    if(sheet.properties.title!==title)throw Error('conflict');
-   const result=await api.json(`${base}/values/${encodeURIComponent(`'${title}'!A1:P5002`)}?valueRenderOption=UNFORMATTED_VALUE`);
+   const result=await api.json(`${base}/values/${encodeURIComponent(`'${title}'!A1:Z5002`)}?valueRenderOption=UNFORMATTED_VALUE`);
    existing=result.values??[];
    const lacksSite=site.length>0&&JSON.stringify(existing?.[0])===JSON.stringify(columns);
-   if(!Array.isArray(existing)||existing.length>5001||JSON.stringify(existing[0])!==JSON.stringify(header)&&!lacksSite)throw Error('conflict');
+   if(!Array.isArray(existing)||!Array.isArray(existing[0])||existing.length>5001)throw Error('conflict');
+   layout=existing[0].map(columnKey);
+   if(role==='Materials'&&!lacksSite){
+    for(const key of header.map(columnKey))if(layout.filter(k=>k===key).length!==1)throw Error('conflict');
+   }else if(JSON.stringify(existing[0])!==JSON.stringify(header)&&!lacksSite)throw Error('conflict');
    if(lacksSite){
     // Add the site-owned header only into a column nobody has written to.
-    if(existing.some(r=>!Array.isArray(r)||r.length>columns.length))throw Error('conflict');
+    if(existing.some(r=>!Array.isArray(r)||r.slice(columns.length).some(value=>value!=null&&value!=='')))throw Error('conflict');
     if((sheet.properties.gridProperties?.columnCount??0)<header.length)requests.push({appendDimension:{sheetId:sheet.properties.sheetId,dimension:'COLUMNS',length:header.length-(sheet.properties.gridProperties?.columnCount??columns.length)}});
+    requests.push({insertDimension:{range:{sheetId:sheet.properties.sheetId,dimension:'COLUMNS',startIndex:columns.length,endIndex:header.length}}});
+    const statusRange={sheetId:sheet.properties.sheetId,startColumnIndex:columns.length,endColumnIndex:header.length};
+    // A name is unique per spreadsheet. Two simultaneous upgrades cannot both
+    // insert a column: the losing batch rolls back and a retry sees the header.
+    requests.push({addNamedRange:{namedRange:{name:'MeaNativeMaterialStatusColumn',range:statusRange}}});
+    if(existing.length>1)requests.push({repeatCell:{range:{...statusRange,startRowIndex:1,endRowIndex:existing.length},
+     cell:{userEnteredValue:{formulaValue:statusFormula}},fields:'userEnteredValue'}});
+    if(!sheet.developerMetadata?.some((m:any)=>m.metadataKey==='meaNativeRecords'&&m.metadataValue===statusColumnMarker(api.scope))){
+     requests.push({createDeveloperMetadata:{developerMetadata:{metadataKey:'meaNativeRecords',metadataValue:statusColumnMarker(api.scope),visibility:'DOCUMENT',location:{sheetId:sheet.properties.sheetId}}}});
+    }
+    layout.push('site_status');
     requests.push({updateCells:{start:{sheetId:sheet.properties.sheetId,rowIndex:0,columnIndex:columns.length},rows:[{values:site.map(v=>({userEnteredValue:{stringValue:v}}))}],fields:'userEnteredValue'}});
    }
   }else{
@@ -79,16 +96,20 @@ export async function appendNativeDraftRecords(api:Api,indexId:string,records:Wo
    sheet={properties:{sheetId:next,title}};
    requests.push({addSheet:{properties:{...sheet.properties,rightToLeft:true,gridProperties:{rowCount:5001,columnCount:header.length,frozenRowCount:1}}}},{createDeveloperMetadata:{developerMetadata:{metadataKey:'meaNativeRecords',metadataValue:marker,visibility:'DOCUMENT',location:{sheetId:next}}}});
   }
-  const ids=existing.slice(1).map(r=>String(r[0]??''));if(new Set(ids).size!==ids.length)throw Error('conflict');
+  const idCol=layout.indexOf(workspaceTables[role][0].key);
+  const ids=existing.slice(1).map(r=>String(r[idCol]??''));if(new Set(ids).size!==ids.length)throw Error('conflict');
   const identity=role==='Materials'?['student_id','url','content_sha256']:role==='Assignments'?['student_id','lesson_id','material_id']:role==='Lessons'?['student_id']:[];
   for(const record of records[role]){
    const at=ids.indexOf(String(record[workspaceTables[role][0].key]));if(at<0)continue;
-   for(const key of identity){const column=workspaceTables[role].findIndex(c=>c.key===key);if(String(existing[at+1][column]??'')!==String(record[key]??''))throw Error('conflict');}
+   for(const key of identity){const column=layout.indexOf(key);if(String(existing[at+1][column]??'')!==String(record[key]??''))throw Error('conflict');}
   }
   const missing=records[role].filter(r=>!ids.includes(String(r[workspaceTables[role][0].key])));
   if(existing.length+missing.length>5001)throw Error('source_limit');
-  const rows=[...(!existing.length?[header]:[]),...missing.map(row=>workspaceTables[role].map(c=>row[c.key]??''))];
-  if(rows.length)requests.push({appendCells:{sheetId:sheet.properties.sheetId,rows:rows.map(row=>({values:row.map(v=>({userEnteredValue:typeof v==='boolean'?{boolValue:v}:{stringValue:String(v)}}))})),fields:'userEnteredValue'}});
+  const cell=(value:string|boolean)=>({userEnteredValue:typeof value==='boolean'?{boolValue:value}:{stringValue:value}});
+  const rows=[...(!existing.length?[{values:header.map(cell)}]:[]),...missing.map(record=>({values:layout.map(key=>
+   key==='site_status'?{userEnteredValue:{formulaValue:statusFormula}}:cell(Object.hasOwn(record,key)?record[key]:''))}))];
+  if(rows.length)requests.push({appendCells:{sheetId:sheet.properties.sheetId,rows,fields:'userEnteredValue'}});
+  if(!existing.length&&role==='Materials')requests.push({createDeveloperMetadata:{developerMetadata:{metadataKey:'meaNativeRecords',metadataValue:statusColumnMarker(api.scope),visibility:'DOCUMENT',location:{sheetId:sheet.properties.sheetId}}}});
  }
  if(requests.length)await api.json(`${base}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests})});
 }

@@ -7,7 +7,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
-import { scopedStudent } from '$server/tutor-scope.ts';
+import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { addManualPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
 import { manualPaymentDetails } from '$server/payments/confirmation.ts';
 import { readJson } from '$server/http.ts';
@@ -23,10 +23,10 @@ export const GET: RequestHandler = (event) => {
   if (!student) return json({ error: 'student not found' }, { status: 404 });
 
   return json({
-    charges: chargesForStudent(student.id),
+    charges: chargesForStudent(student.id, teacherFilter(tutor)),
     balance: tutor.role === 'owner'
       ? balanceForAccount(student.account_id, todayInIsrael())
-      : balanceForStudent(student.id, todayInIsrael()),
+      : balanceForStudent(student.id, todayInIsrael(), teacherFilter(tutor)),
   }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
@@ -59,8 +59,9 @@ export const POST: RequestHandler = async (event) => {
   const result = addManualPayment({
     accountId: student.account_id, studentId: student.id, date, bookingId, kind,
     amountAgorot: amount, note: String(body.note ?? '').slice(0, 1000) || null,
-  }, body.paid ? 'paid' : 'owed', details);
+  }, body.paid ? 'paid' : 'owed', details, teacherFilter(event.locals.tutor!));
   if ('id' in result) return json(result);
+  if (result.error === 'outside_scope') return json({ error: 'unknown payment' }, { status: 404 });
   if (result.error === 'booking_charge_exists') {
     return json({ error: 'This booking already has a live charge' }, { status: 409 });
   }

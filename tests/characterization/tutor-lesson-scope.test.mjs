@@ -142,3 +142,12 @@ test('workspace marks a skill changed since the viewing tutor’s last lesson', 
     assert.equal(skill.changed, changed);
   }
 });
+
+test('a booking cannot serve or edit a job linked to another learner', async t => {
+  const f = await fixture(t);
+  const foreign = f.students['scope-b'].id;
+  f.db.prepare('UPDATE native_lesson_jobs SET student_id=? WHERE booking_id=?').run(foreign,f.ownBooking);
+  const url = '/api/native-lessons/' + f.ownBooking;
+  await assertHidden(f,'GET',url,undefined,'/api/native-lessons/-1');
+  await assertHidden(f,'POST',url,{studentId:foreign,preparation:{request:'Synthetic',priorKnowledge:'Synthetic'}},'/api/native-lessons/-1');
+});

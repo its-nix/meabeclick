@@ -220,9 +220,9 @@ function demonstratedConcepts(text: string): Set<string> {
 
 function requestsWork(text: string): boolean {
   const prompt = normalize(text);
-  // Hebrew directions also use an impersonal modal plus an infinitive, or
-  // the infinitive alone at the start of an instruction ("יש לחשב", "לחשב").
-  const infinitiveDirection = /(?:^|[.!?:;]\s*|(?:^|\s)(?:יש|נא|צריך|צריכים|צריכות|עליך|עלייך|עליכם|עליכן|נדרש|נדרשים|נדרשות)\s+)(?:לחשב|למצוא|לפתור|לקבוע|להשוות|להשלים|להסביר|להראות|לכתוב|להעריך)(?=\s|$)/u;
+  // A student-facing prompt can put a subject or an arbitrary phrase before
+  // the action. Match the action word itself, including after punctuation.
+  const infinitiveDirection = /(?<![\p{L}\p{N}])(?:לחשב|למצוא|לפתור|לקבוע|להשוות|להשלים|להסביר|להראות|לכתוב|להעריך)(?![\p{L}\p{N}])/u;
   return infinitiveDirection.test(prompt) ||
     /[?？]|(?:^|\s)(?:חשבו|מצאו|פתרו|קבעו|השוו|השלימו|הסבירו|הראו|כתבו|העריכו|calculate|find|solve|determine|compare|compute|explain)\s|בעצמ(?:ך|כם|כן)|באופן עצמאי|(?:ללא|בלי) (?:הסבר|עזרה)|independently|on your own|without (?:explanation|help)/iu.test(prompt);
 }

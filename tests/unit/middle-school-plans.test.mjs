@@ -31,5 +31,5 @@ test('each grade gets exactly one middle-school plan, and high school keeps its 
   for (const g of ['כיתה ז', 'כיתה ח', 'כיתה ט']) {
     assert.equal(all.filter(t => T.templateFitsLevel(t, g)).length, 1, g);
   }
-  assert.equal(all.filter(t => T.templateFitsLevel(t, 'כיתה י')).length, 2, '4u and 5u, as before');
+  assert.equal(all.filter(t => T.templateFitsLevel(t, 'כיתה י')).length, 3, '3u, 4u and 5u');
 });

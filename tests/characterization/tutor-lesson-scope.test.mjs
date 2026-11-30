@@ -193,3 +193,20 @@ test('shared learner activity follows homework authors and assigned bookings', a
     assert.deepEqual((await deleted.json()).homework, []);
   }
 });
+
+test('an owner can review unlinked results but cannot read or grade a broken learner/booking link', async t => {
+  const f = await fixture(t), path = '/api/students/scope-b/native-results';
+  f.db.prepare('UPDATE native_results SET booking_id=? WHERE id=?').run(f.ownBooking,f.result);
+  const get = async () => {
+    const res = await f.request(f.owner,'GET',path);
+    assert.equal(res.status,200);
+    return (await res.json()).games.map(game => game.gameId);
+  };
+  assert.deepEqual(await get(),[]);
+  const grade = () => f.request(f.owner,'POST',path,{resultId:f.result,outcome:'correct'});
+  assert.equal((await grade()).status,404);
+  assert.equal(f.db.prepare('SELECT outcome FROM native_results WHERE id=?').get(f.result).outcome,'awaiting-review');
+  f.db.prepare('UPDATE native_results SET booking_id=NULL WHERE id=?').run(f.result);
+  assert.deepEqual(await get(),['scope-game']);
+  assert.equal((await grade()).status,200);
+});

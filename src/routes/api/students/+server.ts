@@ -16,7 +16,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { canAccessAccount, scopedRoster } from '$server/tutor-scope.ts';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import {
   getTeacher, getStudentByCode, createStudent, createAccount,
@@ -41,7 +41,8 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const tutor = event.locals.tutor!;
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
   const requested = tutor.role === 'owner' ? String(body?.code ?? '').trim() : '';
   const name = body?.name as string | undefined;
   const subject = String(body?.subject ?? '').trim();

@@ -60,9 +60,9 @@ export function withdrawNativeGames(materialId:string):number {
  });
 }
 export function approvedMaterialIds():string[]{return handle().prepare('SELECT DISTINCT material_id FROM native_games').all().map(r=>String(r.material_id));}
-export function approvedRelease(materialId:string):{releaseId:string;contentSha256:string}|null{
- const r=handle().prepare('SELECT release_id,content_sha256 FROM native_games WHERE material_id=? LIMIT 1').get(materialId);
- return r?{releaseId:String(r.release_id),contentSha256:String(r.content_sha256)}:null;
+export function approvedRelease(materialId:string):{releaseId:string;contentSha256:string;bookingId:number;studentId:number;fileId:string}|null{
+ const r=handle().prepare('SELECT release_id,content_sha256,booking_id,student_id,source_file_id FROM native_games WHERE material_id=? LIMIT 1').get(materialId);
+ return r?{releaseId:String(r.release_id),contentSha256:String(r.content_sha256),bookingId:Number(r.booking_id),studentId:Number(r.student_id),fileId:String(r.source_file_id)}:null;
 }
 /** Student-facing games, answers stripped by the same boundary as the review runtime. */
 export function approvedGamesForStudent(studentId:number,bookingId:number){

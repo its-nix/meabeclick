@@ -1,21 +1,16 @@
 import {decodeWorkspaceRows,workspaceSiteColumns,type WorkspaceCell} from '../../learning/workspace.ts';
 import {approveNativeLesson,approvedMaterialIds,approvedRelease,withdrawNativeGames,type GamesDrive} from './games.ts';
 
-/** The only cells the site may ever write. site_status is the site's own column; the approval columns are written
- * only by lesson delivery (delivery.ts), when the tutor's report confirmation stands in for her hand edit. */
-export const WRITABLE_COLUMNS={Materials:['site_status','review_status','publication_status','release_id'],Assignments:['status']} as const;
-/** One cell by 0-based row/column of the grid read at `revision`; `key` names the column so a write can be checked against the allowlist. */
-export interface SheetCell {materialId?:string;table:keyof typeof WRITABLE_COLUMNS;row:number;column:number;key:string;value:string}
+export interface SheetCell {materialId:string;table:'Materials';row:number;column:number;key:string;value:string}
 export function assertWritableCells(cells:readonly SheetCell[]):void {
  for(const c of cells){
-  const allowed=WRITABLE_COLUMNS[c.table] as readonly string[]|undefined;
-  if(!allowed||!allowed.includes(c.key)||!Number.isSafeInteger(c.row)||c.row<1||!Number.isSafeInteger(c.column)||c.column<0||typeof c.value!=='string')throw new Error('column_not_writable');
+  if(c.table!=='Materials'||c.key!=='site_status'||!c.materialId||!Number.isSafeInteger(c.row)||c.row<1||!Number.isSafeInteger(c.column)||c.column<0||typeof c.value!=='string')throw new Error('column_not_writable');
  }
 }
 /** The Sheet seam. Real Google lives behind it; tests use a double. */
 export interface ApprovalSheet {
  read():Promise<{revision:string;grids:Record<string,WorkspaceCell[][]>}>;
- /** Writes the cells only if the Sheet is still at `revision` (else throws `conflict`). Only WRITABLE_COLUMNS are ever passed. */
+ /** Only app-owned status events keyed by material identity can be written. */
  update(cells:SheetCell[],revision:string):Promise<void>;
 }
 export interface ReleaseTick {materialId:string;studentId:number;bookingId:number;releaseId:string;fileId:string;contentSha256:string}
@@ -71,7 +66,8 @@ export async function syncNativeGameApprovals(input:{sheet:ApprovalSheet;drive:G
  const {revision,ticks,problems}=read,status:SiteStatusRow[]=[];
  for(const t of ticks){
   const current=approvedRelease(t.materialId);
-  if(current&&current.releaseId===t.releaseId&&current.contentSha256===t.contentSha256){status.push({materialId:t.materialId,status:'approved'});continue;}
+  if(current&&current.releaseId===t.releaseId&&current.contentSha256===t.contentSha256 &&
+     current.bookingId===t.bookingId && current.studentId===t.studentId && current.fileId===t.fileId){status.push({materialId:t.materialId,status:'approved'});continue;}
   try{
    await approveNativeLesson({bookingId:t.bookingId,studentId:t.studentId,sheetRevision:revision,materialId:t.materialId,releaseId:t.releaseId,fileId:t.fileId,expectedSha256:t.contentSha256,drive:input.drive});
    status.push({materialId:t.materialId,status:'approved'});

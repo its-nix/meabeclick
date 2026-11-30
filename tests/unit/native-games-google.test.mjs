@@ -112,7 +112,7 @@ test('approval refuses a snapshot that changed while Sheets read both release ta
  await assert.rejects(A.googleApprovalSheet(ctx.api,INDEX).read(),/conflict/);
  assert.deepEqual(ctx.state.writes,[]);
 });
-test('the Google sheet writes delivery cells to their own Native tab, only allowlisted columns, only at the read revision',async()=>{
+test('the Google adapter refuses positional authorization writes even at the current revision',async()=>{
  const ctx=fake(),sheet=A.googleApprovalSheet(ctx.api,INDEX);
  const {revision,grids}=await sheet.read();
  const col=(g,key)=>g[0].findIndex(h=>String(h).includes(`[${key}]`));
@@ -121,12 +121,9 @@ test('the Google sheet writes delivery cells to their own Native tab, only allow
  await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'url'),key:'review_status',value:'approved'}],revision),/column_not_writable/);
  await assert.rejects(sheet.update([{table:'Students',row:1,column:0,key:'status',value:'x'}],revision),/column_not_writable/);
  assert.equal(ctx.state.writes.length,0);
- await sheet.update([{table:'Materials',row:mr,column:col(m,'review_status'),key:'review_status',value:'approved'},
-  {table:'Assignments',row:ar,column:col(a,'status'),key:'status',value:'assigned'}],revision);
- assert.deepEqual(ctx.state.writes.map(w=>w.range.split('!')[0]),["'Native Materials'","'Native Assignments'"]);
- assert.equal(ctx.state.grids.Assignments[ar][col(a,'status')],'assigned');
- await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'publication_status'),key:'publication_status',value:'published'}],revision),/conflict/,'a stale revision writes nothing');
- assert.equal(ctx.state.writes.length,2);
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'review_status'),key:'review_status',value:'approved'},
+  {table:'Assignments',row:ar,column:col(a,'status'),key:'status',value:'assigned'}],revision),/column_not_writable/);
+ assert.equal(ctx.state.writes.length,0);
 });
 test('wait mode runs a fresh pass after the one in flight instead of skipping',async()=>{
  const ctx=fake();let calls=0;

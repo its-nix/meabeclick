@@ -194,5 +194,26 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     ...bundle.slides.flatMap(s => [s.title, s.prompt, ...s.blocks.map(b => b.text)]),
     ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt)];
   const evidence = new Set(instruction.flatMap(text => terms(text).filter(t=>t.concept).map(t=>t.label)));
-  return alignment.goal.clauses.every(clause => evidence.has(clause.concept));
+  if (!alignment.goal.clauses.every(clause => evidence.has(clause.concept))) return false;
+
+  // A missing prerequisite needs instruction before independent use. Slide order
+  // is teaching order; titles and agenda entries alone do not introduce a skill.
+  const needsInstruction = new Set(alignment.priorKnowledge.clauses
+    .filter(c => c.action === 'not-understood' || c.action === 'needs-support')
+    .map(c => c.concept));
+  const tasks = new Map(bundle.tasks.map(task => [task.id, task]));
+  for (const slide of bundle.slides) {
+    const task = slide.taskId ? tasks.get(slide.taskId) : undefined;
+    if (task?.support === 'independent' || /(?:ללא|בלי) (?:הסבר|עזרה)|without (?:explanation|help)/iu.test(slide.prompt)) {
+      const prompts = [slide.prompt, task?.prompt ?? ''];
+      if (prompts.some(prompt => terms(prompt).some(term => term.concept && needsInstruction.has(term.label)))) return false;
+    }
+    const instruction = [slide.presenterNotes.explanation, slide.presenterNotes.expectedAnswer,
+      slide.presenterNotes.ifStuck, ...slide.blocks.map(block => block.text)];
+    if (task?.support === 'guided') instruction.push(task.prompt);
+    for (const text of instruction) {
+      for (const term of terms(text)) if (term.concept) needsInstruction.delete(term.label);
+    }
+  }
+  return true;
 }

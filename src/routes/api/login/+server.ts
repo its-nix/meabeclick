@@ -9,6 +9,7 @@
  */
 import { json } from '@sveltejs/kit';
 import { checkPassword, makeToken, COOKIE_NAME } from '$server/auth.ts';
+import { ownerTeacher } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
 
@@ -26,6 +27,9 @@ export const POST: RequestHandler = async ({ request, cookies, url }) => {
     return json({ error: 'סיסמה שגויה' }, { status: 401 });
   }
 
+  const owner = ownerTeacher();
+  if (!owner) return json({ error: 'אין חשבון בעלים פעיל' }, { status: 403 });
+
   // `secure` follows event.url's protocol, which SvelteKit derives from the
   // request URL — NOT from a header adapter-node parses for you. Express's
   // req.secure honors x-forwarded-proto because server/app.mjs sets
@@ -38,7 +42,7 @@ export const POST: RequestHandler = async ({ request, cookies, url }) => {
   // HTTPS-only — not because the dependency here is actually wired up.
   // Enforcing PROTOCOL_HEADER is carried into the boot-check and compose
   // tasks; don't assume this is self-verifying without them.
-  cookies.set(COOKIE_NAME, makeToken(), {
+  cookies.set(COOKIE_NAME, makeToken(owner.id), {
     httpOnly: true,
     sameSite: 'lax',
     secure: url.protocol === 'https:',

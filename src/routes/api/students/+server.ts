@@ -15,10 +15,11 @@
  * more. What the tutor hands the family is a link (see ./[code]/link).
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { canAccessAccount, scopedRoster } from '$server/tutor-scope.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import {
-  roster, getStudentByCode, createStudent, createAccount,
+  getTeacher, getStudentByCode, createStudent, createAccount,
   findAccountByEmail, findStudentInAccountByName,
   upsertEnrollment, defaultTeacher, normalizeEmail,
 } from '$server/entities.ts';
@@ -29,7 +30,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  return json({ students: roster() }, { headers: { 'Cache-Control': 'no-store' } });
+  return json({ students: scopedRoster(event.locals.tutor!) }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
 export const POST: RequestHandler = async (event) => {
@@ -40,9 +41,12 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const requested = String(body?.code ?? '').trim();
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  const requested = tutor.role === 'owner' ? String(body?.code ?? '').trim() : '';
   const name = body?.name as string | undefined;
   const subject = String(body?.subject ?? '').trim();
+  const teacher = tutor.role === 'owner' ? defaultTeacher() : getTeacher(tutor.teacherId);
   const level = String(body?.level ?? '').trim();
   const phone = String(body?.phone ?? '').trim() || null;
   const email = normalizeEmail(body?.email);
@@ -54,7 +58,10 @@ export const POST: RequestHandler = async (event) => {
   if (requested && !/^[a-z0-9-]+$/.test(requested)) {
     return json({ error: 'הקוד חייב להיות באנגלית קטנה, בלי רווחים' }, { status: 400 });
   }
-  if (requested && getStudentByCode(requested)) return json({ error: 'הקוד הזה כבר תפוס' }, { status: 409 });
+  if (tutor.role === 'tutor' && !subject) return json({ error: 'צריך לבחור מקצוע' }, { status: 400 });
+  if (requested && getStudentByCode(requested)) {
+    return json({ error: 'הקוד הזה כבר תפוס' }, { status: 409 });
+  }
   if (email && !isValidEmailAddress(body?.email)) {
     return json({ error: 'צריך כתובת מייל תקינה' }, { status: 400 });
   }
@@ -67,6 +74,9 @@ export const POST: RequestHandler = async (event) => {
      a smaller problem than refusing to let her record the student at all. */
   let account = email ? findAccountByEmail(email) : null;
 
+  if (tutor.role === 'tutor' && email && (!account || !canAccessAccount(tutor, account.id))) {
+    return json({ error: 'student not found' }, { status: 404 });
+  }
   if (account && findStudentInAccountByName(account.id, name)) {
     return json({ error: 'למשפחה הזו כבר יש תלמיד/ה בשם הזה' }, { status: 409 });
   }
@@ -85,14 +95,14 @@ export const POST: RequestHandler = async (event) => {
   /* Same as a booking. Without this the student exists in the database
      but has no page, and /api/portal — which cannot serve a file that is
      not there — answers the family's valid link with a denial. */
-  writePortalFile(student, { subject, level }, defaultTeacher()?.name ?? 'המורה');
+  writePortalFile(student, { subject, level }, teacher?.name ?? 'המורה');
 
   if (subject) {
     upsertEnrollment({
       studentId: student.id,
       subject,
       level: level || null,
-      teacherId: defaultTeacher()?.id ?? null,
+      teacherId: teacher?.id ?? null,
     });
   }
 

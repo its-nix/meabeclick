@@ -15,7 +15,7 @@ type Target={materialId:string;studentId:number;bookingId:number;title:string;do
 export interface HomeworkShareApi {
  place(target:Target):Promise<string>;
  restrictSharing(docId:string,parentId:string,grants:ReadonlyMap<string,Role>,prior:ReadonlyMap<string,HomeworkGrant>):Promise<void>;
- ensure(docId:string,parentId:string,grantee:string,role:Role,prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void):Promise<{created:boolean;permissionId:string}>;
+ ensure(docId:string,parentId:string,grantee:string,role:Role,prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void|Promise<void>):Promise<{created:boolean;permissionId:string}>;
  revoke(docId:string,grantee:string,grant:HomeworkGrant):Promise<boolean>;
  verifyDelivery(docId:string,parentId:string,grants:ReadonlyMap<string,Role>):Promise<string|null>;
 }

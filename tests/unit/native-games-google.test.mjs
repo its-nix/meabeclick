@@ -141,6 +141,13 @@ test('a reorder after preflight cannot attach a game status to the row that took
  assert.notEqual(game,other);
  ctx.state.beforeMaterialStatusWrite=()=>{const i=grid.indexOf(game),j=grid.indexOf(other);[grid[i],grid[j]]=[grid[j],grid[i]];};
  const out=await run(ctx);assert.equal(out.approved,1);
+ const batch=ctx.state.writes.at(-1);
+ const destination=batch.find(r=>r.addSheet)?.addSheet.properties;
+ assert.equal(destination?.title,'Native Status Events');
+ const append=batch.find(r=>r.appendCells)?.appendCells;
+ assert.equal(append?.sheetId,destination.sheetId);
+ assert.deepEqual(append.rows.at(-1).values.map(cell=>cell.userEnteredValue.stringValue),[game[0],'approved']);
+ assert.ok(!batch.some(r=>r.updateCells?.start.rowIndex>0),'no status literal is written by material row number');
  assert.equal(siteStatus(ctx.state),'approved');
  assert.equal(other[grid[0].findIndex(h=>h.endsWith('[site_status]'))],'withdrawn','unrelated legacy status survives migration and reorder');
  ctx.state.tutorWithdraws();await run(ctx);

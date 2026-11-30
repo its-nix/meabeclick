@@ -69,7 +69,7 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 // julianday alone lose precision at the half-open ends of old bookings.
 export function bookingInstant(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
+  const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:(?:T| +)(\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
   if (!iso) return null;
   const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
   const ms = Date.parse(date + 'T' + time + zone);

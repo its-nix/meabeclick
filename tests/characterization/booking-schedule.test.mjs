@@ -88,6 +88,38 @@ test('a stored booking extending past year 9999 still blocks tutor and learner o
   }
 });
 
+test('historical SQLite timestamps with repeated spaces block both tutor and learner overlap', async () => {
+  const { slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
+  const { student } = family('legacy-spacing');
+  const tutor = bookableTutor('Tutor');
+  const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?').run('2099-03-23  08:45:00Z', id);
+  const slot = ['2099-03-22T09:00:00Z', '2099-03-22T09:45:00Z'];
+  assert.equal(slotTakenFor(tutor.id, ...slot), true);
+  assert.equal(learnerSlotTaken(student.id, ...slot), true);
+});
+
+test('family actions use the upcoming list’s exact start boundary', async t => {
+  const { listUpcomingForAccount, cancelBooking, moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(hour.start) });
+  const { student, account, actor } = family('action-boundary');
+  const tutor = bookableTutor('Tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, durationMin: 45, ...hour });
+  const action = { bookingId, accountId: account.id, actor };
+  const move = () => moveBooking({ ...action, newStart: hour.end });
+  const setStart = db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?');
+  assert.deepEqual(listUpcomingForAccount(account.id), []);
+  assert.equal(cancelBooking(action).reason, 'started');
+  assert.equal((await move()).reason, 'started');
+  const future = '2099-03-22T08:00:00.0004Z';
+  setStart.run(future, bookingId);
+  const [upcoming] = listUpcomingForAccount(account.id);
+  assert.ok(upcoming.canCancel && upcoming.canMove);
+  assert.equal((await move()).ok, true);
+  setStart.run(future, bookingId);
+  assert.equal(cancelBooking(action).ok, true);
+});
+
 test('fractional endpoint ordering preserves overlaps and exact adjacency', async () => {
   const { slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
   const { student } = family('fraction');

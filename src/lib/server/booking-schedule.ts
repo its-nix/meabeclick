@@ -123,11 +123,17 @@ export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[
     .then(byTutor => reserve(byTutor.get(teacherId) ?? []));
 }
 
+function bookingStartsAfter(start: string, now: Date): boolean {
+  const instant = bookingInstant(start);
+  const boundary = bookingInstant(now.toISOString());
+  return instant !== null && boundary !== null && instant > boundary;
+}
+
 export function cancellationPolicy(
   booking: Pick<UpcomingBooking, 'start' | 'status'>, now: Date,
 ): { allowed: boolean; feeAgorot: number } {
   // The cancellation window and fee are pending an owner decision.
-  return { allowed: booking.status === 'confirmed' && Date.parse(booking.start) > +now, feeAgorot: 0 };
+  return { allowed: booking.status === 'confirmed' && bookingStartsAfter(booking.start, now), feeAgorot: 0 };
 }
 
 type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'durationMin' | 'canCancel' | 'canMove'> & {
@@ -195,7 +201,7 @@ export function cancelBooking(input: BookingAction): CancelOutcome {
     if (!isPayer(booking, input)) return { ok: false, reason: 'not-allowed' };
     if (booking.status === 'cancelled') return { ok: false, reason: 'already-cancelled' };
     const now = new Date();
-    if (Date.parse(booking.start) <= +now) return { ok: false, reason: 'started' };
+    if (!bookingStartsAfter(booking.start, now)) return { ok: false, reason: 'started' };
     if (!cancellationPolicy(booking, now).allowed) return { ok: false, reason: 'not-allowed' };
 
     markCancelled(input.bookingId);
@@ -231,8 +237,8 @@ function moveDenial(booking: ScopedBooking, input: MoveRequest, startMs: number)
   if (!isPayer(booking, input)) return 'not-allowed';
   if (booking.status === 'cancelled') return 'cancelled';
   if (booking.status !== 'confirmed') return 'not-allowed';
-  const now = Date.now();
-  if (Date.parse(booking.start) <= now || startMs <= now) return 'started';
+  const now = new Date();
+  if (!bookingStartsAfter(booking.start, now) || startMs <= +now) return 'started';
   return null;
 }
 

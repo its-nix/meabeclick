@@ -78,8 +78,8 @@ export const test = base.extend({
       expect(credential.status).toBe(200);
       const student = await sessionForLink((await credential.json()).link);
       const cookies = { tutor, parent: learner.cookie, student, anonymous: '' };
-      const page = async (role) => {
-        const context = await browser.newContext({ viewport: info.project.use.viewport, locale: 'he-IL', reducedMotion: 'reduce', baseURL: browserUrl, ignoreHTTPSErrors: true });
+      const page = async (role, contextOptions = {}) => {
+        const context = await browser.newContext({ viewport: info.project.use.viewport, ...contextOptions, locale: 'he-IL', reducedMotion: 'reduce', baseURL: browserUrl, ignoreHTTPSErrors: true });
         contexts.push(context);
         await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
         if (cookies[role]) {

@@ -11,6 +11,7 @@ import type { FamilyAccess } from './family.ts';
 import { readPortalSummary } from './portal-file.ts';
 import { balanceForAccount, balanceForStudent, type AccountBalance } from './payments.ts';
 import { nextBookingForStudent } from './entities.ts';
+import { accessibleHomework } from './native-learning/homework-share.ts';
 import { homeworkForStudent } from './lessons.ts';
 import { lessonWhen } from '../dates.ts';
 import { homeworkState } from '../family-homework.ts';
@@ -68,7 +69,7 @@ export function buildOverview(access: FamilyAccess, asOf: string): FamilyOvervie
            no longer written — so the overview said 0 open tasks while the
            child's board showed several. */
         nextLesson: nextLessonFor(s.id),
-        openHomework: homeworkForStudent(s.id).filter(h => homeworkState(h) === 'open').length,
+        openHomework: accessibleHomework(access, s.id, homeworkForStudent(s.id)).filter(h => homeworkState(h) === 'open').length,
         lessonCount: summary?.lessonCount ?? 0,
         dueAgorot: balance.dueAgorot,
         upcomingAgorot: balance.upcomingAgorot,

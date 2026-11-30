@@ -99,12 +99,14 @@
           onclick={() => (picked = slot)}>{slot.timeLabel}</button>
       {/each}
     </div>
-    <div class="mover-actions">
+  {/if}
+  <div class="mover-actions">
+    {#if slots?.length && !slotsFailed}
       <button type="button" class="primary" disabled={!picked || busy}
         onclick={confirmMove}>{busy ? 'מעבירים…' : 'אישור מועד חדש'}</button>
-      <button type="button" class="ghost" disabled={busy} onclick={onClose}>סגירה</button>
-    </div>
-  {/if}
+    {/if}
+    <button type="button" class="ghost" disabled={busy} onclick={onClose}>סגירה</button>
+  </div>
 </div>
 
 <style>

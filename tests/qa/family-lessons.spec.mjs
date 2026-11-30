@@ -155,3 +155,28 @@ test('parent-history: move picker excludes sibling-only hours and learner confli
   expect(qa.row('SELECT start, teacher_id FROM bookings_v2 WHERE id = ?', id))
     .toEqual({ start: available.start, teacher_id: 1 });
 });
+
+test('parent-history: dismiss the move picker during loading, failure and empty availability', async ({ qa }) => {
+  const page = await qa.page('parent');
+  await page.goto('/app/parent');
+  const lesson = page.locator('[data-booking]').first();
+  const open = lesson.getByRole('button', { name: 'שינוי מועד' });
+  const picker = lesson.getByRole('group', { name: 'בחירת מועד חדש' });
+  const close = picker.getByRole('button', { name: 'סגירה' });
+  const url = '**/api/availability?bookingId=*';
+  for (const state of ['loading', 'failure', 'empty']) {
+    const request = new Promise(resolve => page.route(url, resolve, { times: 1 }));
+    await open.click();
+    const route = await request;
+    if (state === 'loading') {
+      await expect(picker.locator('[aria-busy=true]')).toBeVisible();
+    } else {
+      await route.fulfill({ status: state === 'failure' ? 503 : 200, json: { slots: [] } });
+      await expect(state === 'failure' ? picker.getByRole('button', { name: 'לנסות שוב' })
+        : picker.getByText(/אין כרגע מועדים פנויים/)).toBeVisible();
+    }
+    await close.click();
+    await expect(picker).toHaveCount(0);
+    if (state === 'loading') await route.fulfill({ json: { slots: [] } });
+  }
+});

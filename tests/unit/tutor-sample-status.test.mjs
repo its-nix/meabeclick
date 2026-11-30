@@ -19,6 +19,20 @@ test('an invalid synthetic sample is unavailable to an owner', async () => {
     const res = await POST({ params: { bookingId: 'sample' }, locals: { tutor: { role: 'owner', teacherId: 1 } },
       request: new Request('http://localhost', { method: 'POST', body: '{}' }) });
     assert.equal(res.status, 503);
+    const unreadable = () => new Request('http://localhost', { method: 'POST', duplex: 'half',
+      body: new ReadableStream({ start(controller) { controller.error(new Error('disconnected')); } }) });
+    const locals = { tutor: { role: 'owner', teacherId: 1 } };
+    assert.equal((await POST({ params: { bookingId: 'sample' }, locals, request: unreadable() })).status, 503);
+    assert.equal((await POST({ params: { bookingId: '987' }, locals, request: unreadable() })).status, 404);
+    sample.syntheticOnly = original;
+    assert.equal((await POST({ params: { bookingId: 'sample' }, locals, request: unreadable() })).status, 400);
+    const results = await import('../../src/routes/api/students/[code]/native-results/+server.ts');
+    const E = await import('../../src/lib/server/entities.ts');
+    const account = E.createAccount({ name: 'test', credential: 'test' });
+    const student = E.createStudent({ code: 'visible', name: 'visible', accountId: account.id, credential: 'test' });
+    for (const [code, status] of [[student.code,400],['missing',404]]) {
+      assert.equal((await results.POST({ params: { code }, locals, request: unreadable() })).status,status);
+    }
   } finally {
     sample.syntheticOnly = original;
     hooks.deregister();

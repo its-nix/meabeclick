@@ -15,12 +15,14 @@ export const GET: RequestHandler = event => {
 
 export const POST: RequestHandler = async event => {
   const denied = apiAuthDenied(event); if (denied) return denied;
-  const raw = await event.request.text();
   const student = scopedStudent(event.locals.tutor!, event.params.code);
   if (!student) return json({ error: 'התלמיד/ה לא נמצא/ה' }, { status: 404, headers });
   let body: { resultId?: unknown; outcome?: unknown };
-  try { body = JSON.parse(raw); } catch { return json({ error: 'בקשה לא תקינה' }, { status: 400, headers }); }
+  try { body = await event.request.json(); } catch { return json({ error: 'בקשה לא תקינה' }, { status: 400, headers }); }
   if (!body || typeof body !== 'object') return json({ error: 'בקשה לא תקינה' }, { status: 400, headers });
+  if (scopedStudent(event.locals.tutor!, event.params.code)?.id !== student.id) {
+    return json({ error: 'התלמיד/ה לא נמצא/ה' }, { status: 404, headers });
+  }
   const teacherId = teacherFilter(event.locals.tutor!);
   try { decideTutorReview(student.id, body.resultId, body.outcome, teacherId); return json({ games: tutorNativeResults(student.id, teacherId) }, { headers }); }
   catch (e) { return e instanceof TutorResultError ? json({ error: e.message }, { status: e.status, headers }) : json({ error: 'שגיאה' }, { status: 500, headers }); }

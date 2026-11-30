@@ -328,6 +328,9 @@ One noun each, everywhere — these replace the older, drifting mix of
   booked lesson, fire-and-forget so it never blocks the booking response.
 - **Learning plans & reports** — a per-enrollment skill tree, updated by an
   append-only event log; a one-line end-of-lesson report from the tutor.
+  A substitute can file the booking’s lesson note. Recording skill assessments
+  in that report requires the booking tutor to also teach the enrollment, or the
+  enrollment to have no assigned tutor. The owner can file either kind of report.
 - **Payments ledger** — integer-agorot records, marked paid by hand from
   the dashboard (or confirmed from a payer's claim); no automatic collection yet.
 - **Calendar** — per tutor, set on the dashboard's "מורים" card: private

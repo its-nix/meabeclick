@@ -18,6 +18,7 @@ const realFetch = globalThis.fetch;
 const GOOGLE = new Set(['oauth2.googleapis.com', 'www.googleapis.com','sheets.googleapis.com']);
 let events = 0;
 const calendarEvents = new Set();
+let patchFailures = Number(process.env.FAKE_BOOKING_PATCH_FAILURES ?? 0);
 let deleteFailures = Number(process.env.FAKE_BOOKING_DELETE_FAILURES ?? 0);
 let loseReplacementResponse = !!process.env.FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE;
 
@@ -74,6 +75,10 @@ globalThis.fetch = async (input, init = {}) => {
       return new Response(null, { status: 204 });
     }
     if (!calendarEvents.has(url.pathname)) return answer(404, { error: 'notFound' });
+    if (init.method === 'PATCH' && patchFailures > 0) {
+      patchFailures--;
+      return answer(503, { error: 'backendError' });
+    }
     if (init.method === 'PATCH') return answer(200, { id: url.pathname.split('/').at(-1) });
   }
   return answer(404, { error: 'not faked' });

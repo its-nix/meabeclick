@@ -216,10 +216,10 @@ async function syncMovedEvent(
         // An earlier POST may have succeeded before its response was lost.
       }
     }
-    const patch = booking.createPending || booking.teacherId !== teacherId
-      ? { ...after, summary: event.summary, description: event.description, location: event.location ?? '' }
-      : after;
-    const result = await updateLessonEvent(sa, target, id, patch);
+    // A prior move may have committed the tutor change before its calendar update succeeded.
+    const result = await updateLessonEvent(sa, target, id, {
+      ...after, summary: event.summary, description: event.description, location: event.location ?? '',
+    });
     if (result.ok && booking.createPending) {
       handle().prepare('UPDATE bookings_v2 SET event_create_pending = 0 WHERE id = ? AND calendar_event_id = ?').run(booking.id, id);
     }

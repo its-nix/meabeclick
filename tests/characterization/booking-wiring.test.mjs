@@ -176,6 +176,31 @@ test('move to a different tutor replaces the event in the new calendar', async t
   assert.ok(mail().some(m => /הועבר אליך/.test(m.subject)), 'teacher ids distinguish tutors sharing a name and mailbox');
 });
 
+test('retrying a shared-calendar tutor change restores the new Meet room after a failed PATCH', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true, { FAKE_BOOKING_PATCH_FAILURES: '1' });
+  const room = 'https://meet.google.com/abc-defg-hij';
+  const cookie = session(await book());
+  const booking = db.prepare('SELECT id, student_id, event_calendar_id FROM bookings_v2').get();
+  db.prepare("UPDATE teachers SET busy_ics='http://127.0.0.1:1/other.ics', calendar_id=?, meet_url=? WHERE id=2").run(booking.event_calendar_id, room);
+  assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+  db.prepare('UPDATE enrollments SET teacher_id=2 WHERE student_id=?').run(booking.student_id);
+  const move = () => post('bookings', { action: 'move', bookingId: booking.id, newStart: second.start }, cookie);
+  assert.equal((await move()).status, 200);
+  assert.equal(db.prepare('SELECT teacher_id FROM bookings_v2 WHERE id=?').get(booking.id).teacher_id, 2);
+  assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+  const notices = mail().length;
+  assert.equal((await move()).status, 200);
+  const patches = calendar().filter(r => r.method === 'PATCH');
+  assert.equal(patches.length, 2);
+  assert.equal(patches[1].url, patches[0].url);
+  const retry = JSON.parse(patches[1].body);
+  assert.equal(retry.location, room);
+  assert.ok(retry.description.includes(room));
+  assert.ok(retry.summary);
+  assert.deepEqual(retry, JSON.parse(patches[0].body));
+  assert.equal(mail().length, notices);
+});
+
 for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
   test(`cross-calendar move preserves family state and event identity: ${recovery}`, async t => {
     const { db, book, post, calendar, mail } = await fixture(t, true, {

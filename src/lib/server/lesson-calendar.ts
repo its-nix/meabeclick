@@ -102,9 +102,10 @@ export async function getAccessToken(sa: ServiceAccount, fetchImpl: typeof fetch
 export async function insertLessonEvent(
   sa: ServiceAccount, calendarId: string, event: unknown, fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string }> {
+  const url = eventUrl(calendarId);
   const token = await getAccessToken(sa, fetchImpl);
   const r = await fetchImpl(
-    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
+    url,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -116,4 +117,102 @@ export async function insertLessonEvent(
     throw new Error(`Calendar error ${r.status}: ${errBody.slice(0, 300)}`);
   }
   return await r.json();
+}
+
+const TZ = 'Asia/Jerusalem';
+function eventUrl(calendarId: string, eventId?: string): string {
+  if (!calendarId || calendarId === '.' || calendarId === '..') throw new Error('Invalid calendar ID');
+  if (eventId === '.' || eventId === '..') throw new Error('Invalid event ID');
+  return `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events${eventId ? `/${encodeURIComponent(eventId)}` : ''}`;
+}
+
+/**
+ * Writes the lesson and returns the id Google gave it, for the caller to keep
+ * in bookings_v2.calendar_event_id (migration 056) so a later cancel or move
+ * can find the event. Throws like insertLessonEvent, for the booking route
+ * to flag; an answer with no id counts as a failure, since a lesson whose
+ * event cannot be found again is the legacy case this id exists to end.
+ */
+export async function createLessonEvent(
+  sa: ServiceAccount, calendarId: string, event: unknown, fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const created = await insertLessonEvent(sa, calendarId, event, fetchImpl);
+  if (!created?.id) throw new Error('Calendar error: Google answered with no event id');
+  return created.id;
+}
+
+/** What a change to the calendar reports. Never thrown: a cancelled or moved
+ *  lesson must not be undone because the calendar was out of reach, and a
+ *  booking from before migration 056 has no event id to act on at all. */
+export type LessonEventResult =
+  | { ok: true }
+  | { ok: false; reason: 'no-event-id' | 'no-service-account' | 'not-found' }
+  | { ok: false; reason: 'failed'; detail: string };
+
+export interface LessonEventPatch {
+  start: string; // ISO
+  durationMin: number;
+  /** Optional: only what changed with the move (a new tutor's room, say). */
+  summary?: string;
+  description?: string;
+  location?: string;
+}
+
+/** Shared by update and cancel: the guards, one signed-in call, and Google's
+ *  answer turned into a result. */
+async function changeLessonEvent(
+  sa: ServiceAccount | null, calendarId: string, calendarEventId: string | null | undefined,
+  method: 'PATCH' | 'DELETE', body: unknown, fetchImpl: typeof fetch,
+): Promise<LessonEventResult> {
+  if (!calendarEventId) return { ok: false, reason: 'no-event-id' };
+  if (!sa) return { ok: false, reason: 'no-service-account' };
+  try {
+    const url = eventUrl(calendarId, calendarEventId);
+    const token = await getAccessToken(sa, fetchImpl);
+    const r = await fetchImpl(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (r.ok) return { ok: true };
+    // 404: never there. 410: already deleted. Either way nothing is left to change.
+    if (r.status === 404 || r.status === 410) return { ok: false, reason: 'not-found' };
+    throw new Error(`Calendar error ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  } catch (err) {
+    return { ok: false, reason: 'failed', detail: err instanceof Error ? err.message : 'Calendar request failed' };
+  }
+}
+
+/** Moves an existing lesson event to a new time (and, if given, a new title,
+ *  description or place). The event stays in the same calendar: when the
+ *  tutor changes, cancel it there and create a new one in theirs. */
+export function updateLessonEvent(
+  sa: ServiceAccount | null, calendarId: string, calendarEventId: string | null | undefined,
+  patch: LessonEventPatch, fetchImpl: typeof fetch = fetch,
+): Promise<LessonEventResult> {
+  if (!calendarEventId) return Promise.resolve({ ok: false, reason: 'no-event-id' });
+  const { start, durationMin, summary, description, location } = patch;
+  const startMs = new Date(start).getTime();
+  const end = new Date(startMs + durationMin * 60_000);
+  if (!Number.isFinite(end.getTime()) || durationMin <= 0) {
+    return Promise.resolve({ ok: false, reason: 'failed', detail: 'invalid start or duration' });
+  }
+  return changeLessonEvent(sa, calendarId, calendarEventId, 'PATCH', {
+    ...(summary === undefined ? {} : { summary }),
+    ...(description === undefined ? {} : { description }),
+    ...(location === undefined ? {} : { location }),
+    start: { dateTime: new Date(startMs).toISOString(), timeZone: TZ },
+    end: { dateTime: end.toISOString(), timeZone: TZ },
+  }, fetchImpl);
+}
+
+/** Removes a cancelled lesson from the tutor's calendar. */
+export function cancelLessonEvent(
+  sa: ServiceAccount | null, calendarId: string, calendarEventId: string | null | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LessonEventResult> {
+  return changeLessonEvent(sa, calendarId, calendarEventId, 'DELETE', undefined, fetchImpl);
 }

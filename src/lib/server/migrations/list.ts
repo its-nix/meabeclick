@@ -59,6 +59,7 @@ import { sql as sql057 } from './057_lesson_delivery.ts';
 import { sql as sql058 } from './058_native_homework_row.ts';
 import { sql as sql059 } from './059_teacher_identity.ts';
 import { sql as sql060 } from './060_manual_payments.ts';
+import { sql as sql061 } from './061_booking_hold_slots.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
 import { sql as sql063 } from './063_homework_history.ts';
 import { sql as sql064 } from './064_homework_portal_authority.ts';
@@ -143,6 +144,9 @@ export const MIGRATIONS: Migration[] = [
   // Keep 060 stable across release branches. pending() in index.ts selects every
   // missing schema_version row, including 060 on installations already at 062.
   { version: 60, name: '060_manual_payments', sql: sql060 },
+  // pending() in index.ts checks each schema_version row. A database with 062
+  // recorded still runs missing 061 and backfills its pending reservation slots.
+  { version: 61, name: '061_booking_hold_slots', sql: sql061 },
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
   { version: 63, name: '063_homework_history', sql: sql063 },
   { version: 64, name: '064_homework_portal_authority', sql: sql064 },

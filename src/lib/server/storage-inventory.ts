@@ -65,6 +65,7 @@ export const STORAGE: Record<string, TableFact> = {
   bookings_v2:   { status: 'live', note: 'A booked hour, keyed on student_id.' },
   engine_status: { status: 'live', note: 'Whether the lesson engine is down and until when; shown on the dashboard (migration 026).' },
   pending_bookings: { status: 'live', note: 'A booking with a known family\'s email, held until that family confirms it (migration 021).' },
+  booking_hold_slots: { status: 'live', note: 'Per-occurrence reservations that keep the learner and tutor available for a pending booking until confirmation or expiry.' },
   payments:      { status: 'live', note: 'Charges in integer agorot. Manual marking, no auto-billing.' },
   payment_events: { status: 'live', note: 'Audit history for payment confirmations and manual status changes.' },
   homework:      { status: 'live', note: 'One store for both sides since #86; `done` is the hand-marked submission.' },

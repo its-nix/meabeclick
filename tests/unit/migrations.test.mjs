@@ -532,3 +532,24 @@ test('059 bootstraps a password-only owner when every teacher is inactive', () =
       [{ role: 'owner', email: null }]);
   } finally { db.close(); }
 });
+
+test('boot installs weekly holds when 062 is recorded and 061 is missing', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version <= 62 && m.version !== 61));
+    assert.equal(db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v, 62);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_hold_slots'").get(), undefined);
+    const account = db.prepare("INSERT INTO accounts (name, credential, is_self, created_at) VALUES ('Family','x',0,'2026-11-01')").run();
+    const start = '2026-12-07T09:00:00Z', end = '2026-12-07T10:30:00Z';
+    const hold = db.prepare(`INSERT INTO pending_bookings (account_id, body, start, "end", at, expires_at)
+      VALUES (?, '{}', ?, ?, '2026-11-30', '2026-12-01')`).run(account.lastInsertRowid, start, end);
+    migrate(db);
+    assert.equal(db.prepare('SELECT validated_intake FROM pending_bookings WHERE id=?').get(hold.lastInsertRowid).validated_intake, null);
+    const slot = db.prepare('SELECT start, "end" FROM booking_hold_slots WHERE hold_id=?').get(hold.lastInsertRowid);
+    assert.deepEqual({ ...slot }, { start, end });
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version=61').get().n, 1);
+    migrate(db);
+  } finally {
+    db.close();
+  }
+});

@@ -108,3 +108,7 @@ exact guidance, private comments, proposed wording, file IDs and native evidence
 The venture lead can use this export alongside the sanitized case history in
 `docs/quality/learning-feedback.md`. Human teaching decisions and feedback actions
 continue through the existing Sheet. Hermes can consume the exported evidence.
+
+A booking remains in review after homework delivery. Before applying a correction to a booking file, the worker reads the native material and assignment rows. Only an unpublished draft is editable. The delivery ledger protects named and unlisted worksheets, including withdrawn copies with student work. Starting an edit reserves a private homework document against delivery. The reservation survives a failed native review, an amended comment and a restart. A subsequent correction supplies the earlier unresolved patches and comments to the fresh reviewer of the whole resulting document. A passing verification clears the covered attempts. The export reports the number of held documents in `homeworkHeldForVerification`.
+
+If an owner selects release while a correction awaits verification, return the undelivered material and assignment to draft, complete verification, then approve the release. A worksheet already delivered to a student requires a separate replacement.

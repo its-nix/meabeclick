@@ -116,7 +116,7 @@ function replacement(text:string,patch:FeedbackPatch){
  if(!preservesFeedbackMath(text,revised))throw Error('feedback_patch');
  return{at,text:revised};
 }
-export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:FeedbackSnapshot,patches:FeedbackPatch[]):Promise<FeedbackSnapshot>{
+export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:FeedbackSnapshot,patches:FeedbackPatch[],beforeWrite?:()=>void):Promise<FeedbackSnapshot>{
  if(!Array.isArray(patches)||!patches.length||patches.length>20||new Set(patches.map(p=>p.targetId)).size!==patches.length||snapshot.mimeType===FEEDBACK_SHEET)throw Error('feedback_patch');
  const expected=new Map(snapshot.targets.map(t=>[t.id,t.text]));for(const patch of patches){const target=snapshot.targets.find(t=>t.id===patch.targetId);if(!target?.editable)throw Error('feedback_patch');expected.set(patch.targetId,replacement(target.text,patch).text);}
  const current=await readFeedbackSnapshot(api,snapshot.fileId,snapshot.mimeType);
@@ -130,6 +130,7 @@ export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:Feedba
   else {const start=target.startIndex!+at,tab=target.tabId?{tabId:target.tabId}:{};requests.push({deleteContentRange:{range:{startIndex:start,endIndex:start+patch.oldText.length,...tab}}},{insertText:{location:{index:start,...tab},text:patch.newText}});}
  }
  const base=snapshot.mimeType===FEEDBACK_SLIDES?'https://slides.googleapis.com/v1/presentations/':'https://docs.googleapis.com/v1/documents/';
+ beforeWrite?.();
  await api.json(`${base}${snapshot.fileId}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({writeControl:{requiredRevisionId:snapshot.revision},requests})});
  const after=await readFeedbackSnapshot(api,snapshot.fileId,snapshot.mimeType);
  if(after.targets.length!==snapshot.targets.length||after.targets.some(t=>t.text!==expected.get(t.id)))throw Error('conflict');

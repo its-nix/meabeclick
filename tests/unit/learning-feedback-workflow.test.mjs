@@ -112,3 +112,16 @@ test('collector reports a processing failure even after it persisted the blocked
  assert.equal(h.flow.status().lastCycle.status,'partial');
  assert.deepEqual(h.flow.status().lastCycle.errors,{'engine-quota':1});
 });
+
+test('a private correction stops when the tutor has released the exact material',async()=>{
+ const h=harness();
+ h.command('ready');await h.cycle();
+ h.services.assertEditable=async()=>{throw Error('feedback_assigned_material');};
+ // The guard consumes the obsolete acceptance before any native application.
+ h.services.ack=async()=>{};
+ h.command('accept');await h.cycle();
+ assert.equal(h.calls.applies,0);
+ assert.equal(h.run().state,'blocked');
+ assert.equal(h.run().acceptedAt,null);
+ assert.equal(h.run().errorCode,'feedback_assigned_material');
+});

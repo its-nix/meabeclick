@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {handle,inTransaction} from '../db.ts';
 import manifest from '../native-learning/authoring-manifest.json' with {type:'json'};
 
@@ -96,24 +97,46 @@ export function completeFeedbackReview(input:{id:number;attempt:number;proposal:
 }
 export function failFeedbackReview(input:{id:number;attempt:number;code:string}):FeedbackRun|null {
  if(!/^[a-z0-9_-]{1,80}$/.test(input.code))throw Error('feedback_schema');const now=stamp();
- return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='blocked',error_code=?,lease_until=NULL,updated_at=? WHERE id=? AND attempts=? AND state IN ('working','applying') AND lease_until>? AND ${CURRENT} RETURNING *`).get(input.code,now,input.id,input.attempt,now));return r?stateArtifact(r):null;});
+ return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='blocked',error_code=?,lease_until=NULL,updated_at=? WHERE id=? AND attempts=? AND ((state IN ('working','applying') AND lease_until>?) OR
+    (state='awaiting-review' AND ?='feedback_assigned_material')) AND ${CURRENT} RETURNING *`).get(input.code,now,input.id,input.attempt,now,input.code));return r?stateArtifact(r):null;});
 }
 /** Call only for an explicit human acceptance. A resumed expired application must reconcile original/new text before further Google writes. */
 export function beginFeedbackApply(input:{id:number;sourceRevision:string;contentHash:string;leaseMs?:number}):FeedbackRun|null {
  const now=stamp(),until=lease(input.leaseMs);
  return inTransaction(()=>{const prior=getFeedbackReview(input.id);if(!prior)return null;
+  if(homeworkDeliveryStarted(prior.fileId))throw Error('feedback_assigned_material');
   if(prior.sourceRevision!==input.sourceRevision||prior.contentHash!==input.contentHash)throw Error('feedback_conflict');
   if(prior.validation?.status!=='pass')throw Error('feedback_validation');
   const archive=prior.state==='blocked'||(prior.state==='applying'&&prior.result!=null);
   const previous=archive?JSON.stringify(feedbackReviewEvidence(prior.id)[0]):null;
   const r=run(handle().prepare(`UPDATE learning_feedback_runs SET
    prior_reviews=CASE WHEN ? IS NULL THEN prior_reviews ELSE json_insert(prior_reviews,'$[#]',json(?)) END,
+   homework_edit_pending=CASE WHEN json_array_length(proposal,'$.patches')>0 AND EXISTS(
+     SELECT 1 FROM learning_feedback_artifacts a WHERE a.file_id=learning_feedback_runs.file_id AND a.kind='homework')
+     THEN 1 ELSE homework_edit_pending END,
    error_code=NULL,result=NULL,state='applying',attempts=attempts+1,lease_until=?,accepted_at=COALESCE(accepted_at,?),updated_at=? WHERE id=? AND (state='awaiting-review' OR state='applying' AND lease_until<=? OR state='blocked' AND accepted_at IS NOT NULL) AND ${CURRENT} RETURNING *`).get(previous,previous,until,now,now,input.id,now));return r?stateArtifact(r):null;
  });
 }
-export function finishFeedbackApply(input:{id:number;attempt:number;result:unknown}):FeedbackRun|null {
+/** Older uncertain edits must accompany the next full homework document review. */
+export function pendingHomeworkReviews(fileId:string){
+ return handle().prepare(`SELECT id,attempts,comments,proposal FROM learning_feedback_runs
+  WHERE file_id=? AND homework_edit_pending=1 ORDER BY id`).all(fileId).map(row=>({
+  id:Number(row.id),attempt:Number(row.attempts),comments:JSON.parse(String(row.comments)) as FeedbackComment[],
+  patches:(JSON.parse(String(row.proposal)) as FeedbackProposal).patches
+ }));
+}
+export function finishFeedbackApply(input:{id:number;attempt:number;result:unknown;reviewedHomework?:Array<{id:number;attempt:number}>}):FeedbackRun|null {
  const result=json(input.result),now=stamp();
- return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='accepted',result=?,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND attempts=? AND state='applying' AND accepted_at IS NOT NULL AND lease_until>? AND ${CURRENT} RETURNING *`).get(result,now,input.id,input.attempt,now));return r?stateArtifact(r):null;});
+ return inTransaction(()=>{
+  const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='accepted',result=?,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND attempts=? AND state='applying' AND accepted_at IS NOT NULL AND lease_until>? AND ${CURRENT} RETURNING *`).get(result,now,input.id,input.attempt,now));
+  if(!r)return null;
+  if(r.proposal?.patches.length&&(input.result as {validation?:{status?:string}})?.validation?.status==='pass'){
+   const clear=handle().prepare('UPDATE learning_feedback_runs SET homework_edit_pending=0 WHERE file_id=? AND id=? AND attempts=?');
+   for(const verified of input.reviewedHomework??[])clear.run(r.fileId,verified.id,verified.attempt);
+   clear.run(r.fileId,r.id,r.attempts);
+  }
+  return stateArtifact(r);
+ });
 }
 export function rejectFeedbackReview(id:number):FeedbackRun|null {
  const now=stamp();return inTransaction(()=>{const prior=getFeedbackReview(id);if(prior?.acceptedAt&&['blocked','applying'].includes(prior.state))throw Error('feedback_apply_pending');const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='rejected',lease_until=NULL,updated_at=? WHERE id=? AND state IN ('queued','working','awaiting-review','blocked') AND ${CURRENT} RETURNING *`).get(now,id));return r?stateArtifact(r):null;});
@@ -166,6 +189,7 @@ export function feedbackFailureCategory(code:string|null){
  if(['conflict','feedback_changed','feedback_conflict','feedback_stale_approval'].includes(code))return 'source-changed';
  if(['engine-auth','engine-quota','engine-timeout','engine-missing','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
  if(['feedback_validation','native_review_invalid','native_review_evidence'].includes(code))return 'verification';
+ if(code==='feedback_assigned_material')return 'released-material';
  if(code==='feedback_proposal_invalid')return 'invalid-proposal';
  return 'operational-failure';
 }
@@ -219,5 +243,6 @@ export function learningFeedbackEvidence(){
  const policyHash=acceptedFeedbackRules().hash;
  const use=db.prepare("SELECT count(*) AS lessons FROM native_lesson_jobs WHERE json_extract(snapshot,'$.authored.feedbackPolicyHash')=?").get(policyHash);
  const baseRules=['src/lib/learning/deck/rules.ts','src/lib/learning/deck/model.ts','src/lib/learning/deck/review-rules.ts'] as const;
- return {baseRules:baseRules.map(path=>({path,sha256:manifest.files[path]})),openFeedback,reviews,previousAttempts,failures,rules,policyHash,lessonsWithCurrentPolicy:Number(use?.lessons??0),delivery};
+ const held=db.prepare('SELECT count(DISTINCT file_id) AS count FROM learning_feedback_runs WHERE homework_edit_pending=1').get();
+ return {homeworkHeldForVerification:Number(held?.count??0),baseRules:baseRules.map(path=>({path,sha256:manifest.files[path]})),openFeedback,reviews,previousAttempts,failures,rules,policyHash,lessonsWithCurrentPolicy:Number(use?.lessons??0),delivery};
 }

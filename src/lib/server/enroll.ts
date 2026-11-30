@@ -153,7 +153,13 @@ function nextLessonFrom(booking: BookingInput): NextLesson {
  *  booking that resolves to an existing student, not just the first. */
 function updateNextLesson(code: string, booking: BookingInput): void {
   const file = join(PORTAL, `${code}.json`);
-  const data = JSON.parse(readFileSync(file, 'utf8'));
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
   data.nextLesson = nextLessonFrom(booking);
   writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }

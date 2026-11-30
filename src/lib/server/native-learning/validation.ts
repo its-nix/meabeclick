@@ -68,7 +68,12 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  const ids=new Set<string>();
  for(const row of Array.isArray(bundle?.sourceSolutions)?bundle.sourceSolutions:[])if(typeof row?.questionId==='string')ids.add(row.questionId);
  for(const slide of Array.isArray(bundle?.slides)?bundle.slides:[])for(const block of Array.isArray(slide?.blocks)?slide.blocks:[])if(typeof block?.sourceId==='string')ids.add(block.sourceId);
- const sources=[...ids].map(id=>officialQuestion(id));
+ const sources=[...ids].map(id=>{
+  const source=officialQuestion(id);
+  if(!source)return null;
+  const {transcript,accessibleText,answer,answers}=source;
+  return {id,transcript,accessibleText,answer,answers};
+ });
  const sourceAnswers=Object.fromEntries(sources.filter(source=>source?.answers).map(source=>[source!.id,source!.answers!]));
  const invalid=visualLessonProblems(bundle,{sourceAnswers});
  if(!images.length||invalid.length)return{...trusted,status:'blocked',findings:[{severity:'blocker',target:invalid.length?'lesson':'evidence',issue:invalid.length?'The submitted lesson fails deterministic validation.':'Rendered visual evidence was not supplied.',requestedChange:invalid.length?'Correct the lesson contract before independent review.':'Render the relevant lesson surfaces and submit their verified images.'}],checks:Object.fromEntries(CHECKS.map(k=>[k,false])) as NativeValidation['checks'],reviewedImages:[]};

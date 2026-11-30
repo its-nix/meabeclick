@@ -7,12 +7,13 @@ import type { AssignmentPreview, CancelOutcome, MoveOutcome, SeriesRequest, Upco
 import type { BusyInterval } from './calendar.ts';
 import { bookingInstant, bookingInterval, bookingIso, handle, inTransaction } from './db.ts';
 import {
-  accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, reserveBooking, slotTakenFor,
+  accountForStudent, cancelBooking as markCancelled, getTeacher, learnerSlotTaken, lessonTeacher, readBookingsFor, reserveBooking, slotTakenFor,
 } from './entities.ts';
 import type { FamilyIdentity } from './family-auth.ts';
 import { assignTutor, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
-import { bookingCandidatesFor, heldCandidates } from './tutor-candidates.ts';
-import { clashes, ilMinutesToUTC } from './tutor-slots.ts';
+import { bookingCandidatesFor, heldCandidates, type Candidates } from './tutor-candidates.ts';
+import { clashes, ilMinutesToUTC, withinHours } from './tutor-slots.ts';
+import { teachingHours } from './tutor-settings.ts';
 
 type SeriesReservation = Omit<Parameters<typeof reserveBooking>[0], 'end' | 'durationMin' | 'teacherId'>
   & SeriesRequest & { durationMin: number; teacherId: number };
@@ -35,14 +36,19 @@ type AssignmentRequest = {
   start: string;
   durationMin: number;
   mode: LessonMode | null;
+  weeks?: number;
 };
+
+export function seriesWindowFits(startMs: number, durationMin: number, weeks: number): boolean {
+  const lastEndMs = startMs + (weeks - 1) * 7 * DAY_MS + durationMin * MINUTE_MS;
+  return calendarWindowFits(startMs, lastEndMs);
+}
 
 export async function previewAssignment(input: AssignmentRequest): Promise<AssignmentPreview | null> {
   const { studentId, durationMin } = input;
   let { accountId } = input;
   const startMs = exactStartMs(input.start);
-  const endMs = startMs + durationMin * MINUTE_MS;
-  if (!planFor(durationMin) || !calendarWindowFits(startMs, endMs)) return null;
+  if (!planFor(durationMin) || !seriesWindowFits(startMs, durationMin, input.weeks ?? 1)) return null;
   if (studentId !== null) {
     const owner = accountForStudent(studentId);
     if (!owner || (accountId !== null && owner.id !== accountId)) return null;
@@ -50,11 +56,10 @@ export async function previewAssignment(input: AssignmentRequest): Promise<Assig
   }
 
   const start = new Date(startMs).toISOString();
-  const end = new Date(endMs).toISOString();
+  const slots = weeklyOccurrences(start, durationMin, input.weeks ?? 1);
   const candidates = bookingCandidatesFor(studentId, accountId, SUBJECT);
-  const calendar = await calendarBusyAround(tutorsToAsk(candidates), start, end);
-  if (studentId !== null && learnerSlotTaken(studentId, start, end)) return null;
-  const { tutor } = assignTutor(candidates, start, end, calendar);
+  const calendar = await seriesCalendar(candidates, slots);
+  const { tutor } = assignSeries(bookingCandidatesFor(studentId, accountId, SUBJECT), slots, calendar, studentId);
   return tutor && { teacherId: tutor.id, teacherName: tutor.name, continuity: candidates.studentTutorId === tutor.id };
 }
 
@@ -70,22 +75,10 @@ function weeklyStart(first: Date, day: Date, date: string): string | null {
     .find(iso => israelDay(iso) === date && israelTime(iso) === clock) ?? null;
 }
 
-/** Pass an already-read calendar when converting a pending hold in a synchronous transaction. */
-export function reserveSeries(input: SeriesReservation, calendar: BusyInterval[]): SeriesOutcome;
-export function reserveSeries(input: SeriesReservation): Promise<SeriesOutcome>;
-export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[]): SeriesOutcome | Promise<SeriesOutcome> {
-  const { weeks, durationMin, teacherId } = input;
-  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new RangeError('weeks must be 1..12');
-  const first = new Date(exactStartMs(input.start));
-  const lastEndMs = +first + (weeks - 1) * 7 * DAY_MS + durationMin * MINUTE_MS;
-  if (!calendarWindowFits(+first, lastEndMs) || !planFor(durationMin)) {
-    throw new RangeError('invalid lesson interval');
-  }
-  const tutor = getTeacher(teacherId);
-  if (!tutor) throw new RangeError('unknown tutor');
-
-  const firstDay = Date.parse(`${israelDay(input.start)}T00:00:00.000Z`);
-  const occurrences = Array.from({ length: weeks }, (_, index) => {
+export function weeklyOccurrences(start: string, durationMin: number, weeks: number) {
+  const first = new Date(start);
+  const firstDay = Date.parse(`${israelDay(first.toISOString())}T00:00:00.000Z`);
+  return Array.from({ length: weeks }, (_, index) => {
     const day = new Date(firstDay + index * 7 * DAY_MS);
     const date = israelDay(day.toISOString());
     const start = index === 0 ? first.toISOString() : weeklyStart(first, day, date);
@@ -95,19 +88,69 @@ export function reserveSeries(input: SeriesReservation, calendar?: BusyInterval[
       end: start ? new Date(Date.parse(start) + durationMin * MINUTE_MS).toISOString() : null,
     };
   });
+}
+
+type Occurrences = ReturnType<typeof weeklyOccurrences>;
+
+export function seriesCalendar(candidates: Candidates, slots: Occurrences) {
+  return calendarBusyAround(tutorsToAsk(candidates), slots[0].start!, slots.findLast(slot => slot.end)!.end!);
+}
+
+export function assignSeries(candidates: Candidates, slots: Occurrences, calendar: Map<number, BusyInterval[]>, studentId: number | null) {
+  let eligible = candidates.tutors.filter(t => calendar.has(t.id));
+  for (const { start, end, date } of slots) {
+    if (!start || !end || (studentId !== null && learnerSlotTaken(studentId, start, end))) {
+      return { tutor: null, tutorBusy: false, conflictDate: date };
+    }
+    // Keep the existing out-of-hours exception only when no candidate teaches then.
+    const inside = candidates.tutors.filter(t => withinHours({ hours: teachingHours(t) }, start, end));
+    eligible = eligible.filter(t => (!inside.length || inside.some(other => other.id === t.id))
+      && !clashes({ calendar: calendar.get(t.id)!, bookings: readBookingsFor(t.id, start, end) }, start, end));
+    if (!eligible.length) {
+      const busy = slots.length === 1 && assignTutor(candidates, start, end, calendar).tutorBusy;
+      return { tutor: null, tutorBusy: busy, conflictDate: date };
+    }
+  }
+  return { ...assignTutor({ ...candidates, tutors: eligible }, slots[0].start!, slots[0].end!, calendar), conflictDate: slots[0].date };
+}
+
+type SeriesPreflight = Omit<SeriesReservation, 'studentId'> & { studentId: number | null };
+type CompleteEnrollment = () => Pick<SeriesReservation, 'studentId' | 'enrollmentId'>;
+
+/** Pass an already-read calendar when converting a pending hold in a synchronous transaction.
+ *  A public checkout can defer enrollment (including its portal-file writes)
+ *  until the entire series has passed conflict checks. */
+export function reserveSeries(input: SeriesReservation, calendar: BusyInterval[]): SeriesOutcome;
+export function reserveSeries(input: SeriesReservation): Promise<SeriesOutcome>;
+export function reserveSeries(input: SeriesPreflight, calendar: BusyInterval[], enroll: CompleteEnrollment): SeriesOutcome;
+export function reserveSeries(input: SeriesPreflight, calendar?: BusyInterval[], enroll?: CompleteEnrollment): SeriesOutcome | Promise<SeriesOutcome> {
+  const { weeks, durationMin, teacherId } = input;
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) throw new RangeError('weeks must be 1..12');
+  const first = new Date(exactStartMs(input.start));
+  if (!seriesWindowFits(+first, durationMin, weeks) || !planFor(durationMin)) {
+    throw new RangeError('invalid lesson interval');
+  }
+  const tutor = getTeacher(teacherId);
+  if (!tutor) throw new RangeError('unknown tutor');
+
+  const occurrences = weeklyOccurrences(input.start, durationMin, weeks);
   const reserve = (busy: BusyInterval[]): SeriesOutcome =>
     inTransaction(() => {
       const slots: BusyInterval[] = [];
       for (const { date, start, end } of occurrences) {
         if (!start || !end || clashes({ calendar: busy, bookings: [] }, start, end)
-          || slotTakenFor(teacherId, start, end) || learnerSlotTaken(input.studentId, start, end)) {
+          || slotTakenFor(teacherId, start, end)
+          || (input.studentId !== null && learnerSlotTaken(input.studentId, start, end))) {
           return { ok: false, conflictDate: date };
         }
         slots.push({ start, end });
       }
 
+      const confirmed = { ...input, ...enroll?.() };
+      if (confirmed.studentId === null) throw new Error('series reservation requires a student');
+      const studentId = confirmed.studentId;
       const bookingIds = slots.map(({ start, end }) => {
-        const id = reserveBooking({ ...input, start, end });
+        const id = reserveBooking({ ...confirmed, studentId, start, end });
         // All slots were checked in this transaction and weeks cannot overlap.
         if (id === null) throw new Error('series reservation changed after preflight');
         return id;

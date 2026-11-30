@@ -6,19 +6,26 @@
    * afterwards.
    *
    * Every write here follows the plan page's "never optimistic" rule: POST,
-   * then navigate only once the server has confirmed the write. Nothing on
-   * a new report is preselected. Corrections start with the saved coverage
-   * and leave assessments blank for the tutor to record any new judgment.
+   * then navigate only once the server has confirmed the write. A new
+   * native report opens with the lesson's objectives covered and their plan
+   * skills ticked (the tutor toggles exceptions); assessments are never
+   * preselected. Corrections start with the saved coverage and leave
+   * assessments blank for the tutor to record any new judgment.
+   *
+   * The same confirmation releases the selected student materials when the
+   * owner has enabled delivery. A delivery failure keeps the saved report and
+   * is shown here with a retry.
    */
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { STATUSES, STATUS_LABEL, type SkillStatus } from '$lib/plan-status.ts';
+  import { QUICK_ASSESSMENT, QUICK_LABEL } from './quick-assessment.ts';
   import type { Suggestion } from '$lib/skill-suggestion.ts';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
   const returnTo = $derived(safeTutorReturn(page.url.searchParams.get('returnTo'), page.url.origin,
-    '/app/students/' + encodeURIComponent(data.student.code)));
+    data.reportable && !data.canOpenEnrollmentPlan ? '/app/dashboard' : '/app/students/' + encodeURIComponent(data.student.code)));
 
   // Local mirror of the shape +page.server.ts hands us — same convention
   // the plan page uses, rather than importing across the server/client
@@ -58,11 +65,22 @@
   type CoverageMode = '' | 'manual' | 'current' | 'saved';
   let nativeSource = $derived(data.reportable ? data.nativeSource : null);
   let pinned = $derived(priorCoverage?.source === 'native' ? priorCoverage.bundle : null);
-  let mode = $state<CoverageMode>(untrack(() => pinned ? 'saved' : priorCoverage ? 'manual' : ''));
+  type Topic = { objectiveId?: string; title: string; covered: boolean | ''; comment: string | null };
+  let objectiveSkills = $derived((data.reportable ? data.objectiveSkills : {}) as Record<string, number | null>);
+  // A new native report defaults to the verified current deck; corrections keep what was filed.
+  const startMode = (): CoverageMode =>
+    pinned ? 'saved' : priorCoverage ? 'manual' : (data.reportable ? data.defaultMode : '');
+  let mode = $state<CoverageMode>(untrack(startMode));
   let confirmed = $state(false);
-  let topics = $state<{ objectiveId?: string; title: string; covered: boolean | ''; comment: string | null }[]>(
-    untrack(() => priorCoverage?.topics.map(topic => ({ ...topic })) ?? []),
-  );
+  let topics = $state<Topic[]>(untrack(() => topicsFor(startMode())));
+  let delivery = $derived(data.reportable ? data.delivery : null);
+  const startSelection = (): string[] => {
+    const offer = data.reportable ? data.delivery : null;
+    if (!offer) return [];
+    return offer.intent ? [...offer.intent.materialIds] : [];
+  };
+  let deliverySelection = $state<string[]>(untrack(startSelection));
+  let retrying = $state(false);
   let saving = $state(false);
   let formError = $state<string | null>(null);
   let searchOpen = $state(false);
@@ -78,22 +96,79 @@
     coveredSkillIds = [...data.coveredSkillIds];
     statusChoice = {};
     note = data.report?.note ?? '';
-    resetCoverage(pinned ? 'saved' : priorCoverage ? 'manual' : '');
+    resetCoverage(startMode());
+    deliverySelection = startSelection();
     saving = false;
     formError = null;
     searchOpen = false;
     searchTerm = '';
   });
 
+  function topicsFor(selected: CoverageMode): Topic[] {
+    if (selected === 'saved' || (selected === 'manual' && priorCoverage?.source === 'manual')) {
+      return priorCoverage?.topics.map(topic => ({ ...topic })) ?? [];
+    }
+    // Planned objectives default to covered; the tutor marks the exceptions.
+    if (selected === 'current') {
+      return nativeSource?.objectives.map(({ id, title }) => ({ objectiveId: id, title, covered: true, comment: null })) ?? [];
+    }
+    return [];
+  }
+
   function resetCoverage(selected: CoverageMode) {
     mode = selected;
     confirmed = false;
-    if (selected === 'saved' || (selected === 'manual' && priorCoverage?.source === 'manual')) {
-      topics = priorCoverage?.topics.map(topic => ({ ...topic })) ?? [];
-    } else if (selected === 'current') {
-      topics = nativeSource?.objectives.map(({ id, title }) => ({ objectiveId: id, title, covered: '', comment: null })) ?? [];
-    } else {
-      topics = [];
+    topics = topicsFor(selected);
+  }
+
+  let skillTitle = $derived(new Map([...suggested, ...rest].map(s => [s.id, s.title])));
+
+  /** An objective marked not taught un-ticks its plan skill (unless another taught objective maps to it), and back. */
+  function setTopicCovered(topic: Topic, raw: string) {
+    const covered = raw === 'true' ? true : raw === 'false' ? false : '';
+    topic.covered = covered;
+    const skill = topic.objectiveId ? objectiveSkills[topic.objectiveId] : null;
+    if (!skill || covered === '') return;
+    const has = coveredSkillIds.includes(skill);
+    if (covered && !has) coveredSkillIds = [...coveredSkillIds, skill];
+    const stillTaught = topics.some(other => other !== topic && other.covered === true &&
+      other.objectiveId && objectiveSkills[other.objectiveId] === skill);
+    if (!covered && has && !stillTaught) coveredSkillIds = coveredSkillIds.filter(id => id !== skill);
+  }
+
+  const QUICK_KEYS = Object.keys(QUICK_ASSESSMENT) as (keyof typeof QUICK_ASSESSMENT)[];
+  const isQuick = (id: number, which: keyof typeof QUICK_ASSESSMENT) => statusChoice[id] === QUICK_ASSESSMENT[which];
+  /** A quick assessment is the tutor's click; clicking the chosen one again clears it. */
+  function quick(id: number, which: keyof typeof QUICK_ASSESSMENT) {
+    const status = QUICK_ASSESSMENT[which];
+    statusChoice[id] = statusChoice[id] === status ? '' : status;
+  }
+
+  function toggleDelivery(id: string) {
+    deliverySelection = deliverySelection.includes(id)
+      ? deliverySelection.filter(selected => selected !== id)
+      : [...deliverySelection, id];
+  }
+  const alreadyDelivered = (id: string) =>
+    delivery?.intent?.status === 'applied' && delivery.intent.materialIds.includes(id);
+
+  async function retryDelivery() {
+    if (!data.reportable || retrying) return;
+    retrying = true;
+    formError = null;
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId: data.booking.id, retryDelivery: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'הניסיון החוזר נכשל');
+      await invalidateAll();
+    } catch (err) {
+      formError = (err as Error).message;
+    } finally {
+      retrying = false;
     }
   }
 
@@ -154,14 +229,25 @@
           } : undefined,
           note: note.trim() ? note.trim() : null,
           coveredSkillIds: data.planId === null ? undefined : coveredSkillIds,
+          delivery: data.delivery ? { materialIds: deliverySelection, binding: data.delivery.binding } : undefined,
           entries: Object.entries(statusChoice).filter(([, status]) => status)
             .map(([id, status]) => ({ nodeId: Number(id), status })),
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'שגיאה בשמירת הדיווח');
+      // The report is saved. A delivery that failed or is still running is
+      // shown here (with a retry) rather than navigated away from.
+      if (json.delivery?.status === 'failed' || json.delivery?.status === 'pending') {
+        await invalidateAll();
+        return;
+      }
       // Back to the plan, with the filter that shows exactly what this
       // report just moved — she should never have to go hunting for it.
+      if (!data.canOpenEnrollmentPlan) {
+        await goto(returnTo);
+        return;
+      }
       const query = data.subject
         ? `?subject=${encodeURIComponent(data.subject)}&filter=changed`
         : '?filter=changed';
@@ -181,6 +267,17 @@
 </svelte:head>
 
 <main class="page">
+  {#snippet quickGroup(s: SkillRow)}
+    <!-- Two quick choices from the plan's own statuses (quick-assessment.ts);
+         neither is ever "independent", and nothing is chosen until she clicks. -->
+    <div class="quick" role="group" aria-label="הבנה בשיעור: {s.title}">
+      {#each QUICK_KEYS as q (q)}
+        <button type="button" class="quick-btn" disabled={saving}
+          aria-pressed={isQuick(s.id, q)}
+          onclick={() => quick(s.id, q)}>{QUICK_LABEL[q]}</button>
+      {/each}
+    </div>
+  {/snippet}
   <nav class="return-nav" aria-label="חזרה לסביבת העבודה">
   <a class="back" href={returnTo}>חזרה לסביבת העבודה</a>
   <a class="back overview-link" href="/app/dashboard">סקירה תפעולית</a>
@@ -228,6 +325,9 @@
           <div class="coverage-topic">
             {#if topic.objectiveId}
               <strong><bdi>{topic.title}</bdi></strong>
+              {#if objectiveSkills[topic.objectiveId]}
+                <span class="mapped-skill">יכולת בתכנית: <bdi>{skillTitle.get(objectiveSkills[topic.objectiveId]!) ?? ''}</bdi></span>
+              {/if}
             {:else}
               <label class="field">
                 <span>שם הנושא</span>
@@ -236,7 +336,8 @@
             {/if}
             <label class="field">
               <span>כיסוי הנושא</span>
-              <select bind:value={topic.covered} disabled={saving}>
+              <select value={topic.covered} disabled={saving}
+                onchange={(event) => setTopicCovered(topic, event.currentTarget.value)}>
                 <option value="">בחרו</option>
                 <option value={true}>נלמד</option>
                 <option value={false}>לא נלמד</option>
@@ -292,6 +393,8 @@
          with a 400) still rendered the whole fillable form. She now finds
          out before typing anything, not after a rejected submit. -->
     <p class="no-plan">{data.reason}</p>
+  {:else if data.planId === null && !data.canOpenEnrollmentPlan}
+    <p class="no-plan">אפשר לדווח על השיעור כאן. עדכון התכנית מתבצע על ידי המורה האחראי/ת לתכנית.</p>
   {:else if data.planId === null}
     <p class="no-plan">
       אין עדיין תכנית {data.subject ? `ל${data.subject}` : ''} לתלמיד/ה הזה/ו.
@@ -323,6 +426,7 @@
                 <span class="skill-branch">{s.branch}</span>
               </span>
             </label>
+            {@render quickGroup(s)}
             <select
               value={statusChoice[s.id] ?? ''}
               disabled={saving}
@@ -380,6 +484,7 @@
                     <span class="skill-branch">{s.topic} · {s.branch}</span>
                   </span>
                 </label>
+                {@render quickGroup(s)}
                 <select
                   value={statusChoice[s.id] ?? ''}
                   disabled={saving}
@@ -412,6 +517,51 @@
     </div>
   {/if}
 
+  {#if data.reportable && delivery}
+    <fieldset class="coverage delivery">
+      <legend class="section-title">מסירה לתלמיד/ה</legend>
+      {#if !delivery.enabled}
+        <p class="notice">מסירה אוטומטית לתלמיד/ה ממתינה להפעלה על ידי הבעלים. הדיווח יישמר והבחירה תירשם, אבל שום חומר לא ייחשף לתלמיד/ה.</p>
+      {:else}
+        <p class="empty">שליחת הדיווח מאשרת את החומרים המסומנים ומוסרת אותם לתלמיד/ה. הערות המורה, הערות הדוברים ומפתחות הפתרון לא נמסרים.</p>
+      {/if}
+      {#each delivery.materials as m (m.materialId)}
+        <label class="skill-check">
+          <input type="checkbox" checked={deliverySelection.includes(m.materialId)}
+            disabled={saving || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
+          <span class="skill-text">
+            <span class="skill-title"><bdi>{m.title}</bdi></span>
+            <span class="skill-branch">{m.kind === 'homework' ? 'דף עבודה ב־Google Docs' : 'משחקי תרגול באתר'}</span>
+          </span>
+        </label>
+      {:else}
+        <p class="empty">אין לשיעור הזה חומרים מוכנים לתלמיד/ה.</p>
+      {/each}
+      {#if delivery.intent && delivery.intent.materialIds.length}
+        {@const intent = delivery.intent}
+        {#if intent.status === 'applied'}
+          <p class="delivery-status">נמסר לתלמיד/ה{intent.appliedAt ? ` · ${fmtDate(intent.appliedAt)} ${fmtTime(intent.appliedAt)}` : ''}: <bdi>{intent.titles.join(' · ')}</bdi></p>
+        {:else if intent.status === 'pending'}
+          <p class="delivery-status" aria-live="polite">המסירה בתהליך. רעננו את העמוד בעוד רגע כדי לראות אם הושלמה.</p>
+        {:else if intent.status === 'disabled'}
+          <p class="delivery-status">{delivery.enabled
+            ? 'הבחירה נרשמה לפני שהמסירה הופעלה. אפשר למסור עכשיו.'
+            : 'הבחירה נרשמה. המסירה ממתינה להפעלה על ידי הבעלים.'}</p>
+        {:else}
+          <p class="banner error" role="alert">המסירה לתלמיד/ה נכשלה{intent.lastError ? ` (${intent.lastError})` : ''}. הדיווח עצמו נשמר.</p>
+        {/if}
+        <!-- A failure, a run cut short by a restart (stuck pending), or a choice
+             recorded before the owner enabled delivery can all be run again;
+             a retry joins a run in flight and never re-files the report. -->
+        {#if intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery.enabled)}
+          <button type="button" class="retry-btn" disabled={retrying || saving} onclick={retryDelivery}>
+            {retrying ? 'מנסה שוב…' : intent.status === 'failed' ? 'ניסיון חוזר למסירה' : 'מסירה עכשיו'}
+          </button>
+        {/if}
+      {/if}
+    </fieldset>
+  {/if}
+
   {#if data.reportable}
     <label class="field note-field">
       <span>הערה</span>
@@ -421,6 +571,9 @@
       ></textarea>
     </label>
 
+    {#if mode === 'current' && nativeSource && confirmed}
+      <p class="empty">השליחה מאשרת שלימדתי מגרסה <bdi>{nativeSource.slides.version}</bdi> של המצגת <bdi>{nativeSource.slides.name}</bdi>.</p>
+    {/if}
     <button class="submit-btn" disabled={!canSubmit} onclick={submit}>
       {saving ? 'שולח…' : (data.report ? 'תיקון הדיווח' : 'שליחת הדיווח')}
     </button>
@@ -544,5 +697,18 @@
     font-size: .95rem; cursor: pointer;
   }
   .submit-btn:disabled { opacity: .5; cursor: default; }
+  .mapped-skill { font-size: .8rem; color: var(--text-muted); }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; }
+  .quick-btn, .retry-btn {
+    font-family: inherit; font-size: .82rem; font-weight: 700;
+    min-height: 44px; padding: 0 12px;
+    border: 1.5px solid var(--border-strong); border-radius: var(--radius-pill);
+    background: var(--bg-card); color: var(--text-primary); cursor: pointer;
+  }
+  /* Pressed is said by the border weight and the check mark, not by hue alone. */
+  .quick-btn[aria-pressed='true'] { border-color: var(--accent); border-width: 2.5px; color: var(--accent); }
+  .quick-btn[aria-pressed='true']::before { content: '✓ '; }
+  .quick-btn:disabled, .retry-btn:disabled { opacity: .55; cursor: default; }
+  .notice, .delivery-status { font-size: .86rem; color: var(--text-primary); line-height: 1.6; padding: 6px 2px; }
   .return-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 8px; }
 </style>

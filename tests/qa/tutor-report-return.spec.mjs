@@ -2,12 +2,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
 import { tutorCookie } from '../characterization/tutor-scope-fixture.mjs';
 
-test('learning: substitute files a report and returns to the dashboard', async ({ qa }) => {
+for (const transfer of [false,true]) test(
+  'learning: report returns to the dashboard after ' + (transfer ? 'enrollment transfer during filing' : 'a substitute lesson'), async ({ qa }) => {
   const db = new DatabaseSync(qa.dbPath);
   let booking;
   try {
     booking = db.prepare('SELECT id,enrollment_id FROM bookings_v2 WHERE student_id=?').get(qa.learner.studentId);
-    db.prepare('UPDATE enrollments SET teacher_id=1 WHERE id=?').run(booking.enrollment_id);
+    db.prepare('UPDATE enrollments SET teacher_id=? WHERE id=?').run(transfer ? 2 : 1, booking.enrollment_id);
+    if (transfer) db.exec(`CREATE TRIGGER transfer_after_filing AFTER INSERT ON lesson_report_notes BEGIN
+      UPDATE enrollments SET teacher_id=1 WHERE id=(SELECT enrollment_id FROM lesson_reports WHERE id=NEW.report_id);
+      END`);
     const yesterday = new Date(Date.now() - 86400000).toISOString();
     db.prepare('UPDATE bookings_v2 SET teacher_id=2,start=?,end=? WHERE id=?').run(yesterday, yesterday, booking.id);
   } finally { db.close(); }

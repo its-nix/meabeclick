@@ -162,8 +162,8 @@
       if (!res.ok) throw new Error(json.error || 'שגיאה בשמירת הדיווח');
       // Back to the plan, with the filter that shows exactly what this
       // report just moved — she should never have to go hunting for it.
-      if (!data.canOpenEnrollmentPlan) {
-        await goto(returnTo);
+      if (!json.canOpenEnrollmentPlan) {
+        await goto('/app/dashboard');
         return;
       }
       const query = data.subject

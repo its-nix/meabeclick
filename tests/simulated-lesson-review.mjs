@@ -177,6 +177,8 @@ export async function simulatedGoogle(t) {
         await until(() => {
           const db = new DatabaseSync(dbPath, { readOnly: true });
           try {
+            // The application commits delivery in a separate process while this probe reads.
+            db.exec('PRAGMA busy_timeout=5000');
             const row = db.prepare('SELECT ready FROM native_homework_delivery WHERE doc_id=?').get(doc.id);
             return Boolean(row?.ready) === (expected === 'approved');
           } finally { db.close(); }

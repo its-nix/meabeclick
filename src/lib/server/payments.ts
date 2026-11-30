@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 /**
  * Payments, replacing the hand-maintained Markdown table that the old
  * pricing module (since deleted) parsed.
@@ -12,6 +13,7 @@
  */
 import { handle, inTransaction } from './db.ts';
 import { israelDay, israelToday } from '../dates.ts';
+import { confirmPayment, type ConfirmInput, type PaymentMethod } from './payments/confirmation.ts';
 
 export type PaymentRow = {
   id: number; account_id: number; student_id: number; booking_id: number | null;
@@ -20,13 +22,13 @@ export type PaymentRow = {
   paid_source: string | null; paid_reference: string | null;
 };
 
-type LedgerPaymentRow = PaymentRow & { paid_at: string | null };
+type LedgerPaymentRow = PaymentRow & { paid_at: string | null; paid_method: PaymentMethod | null };
 
 export function addPayment(p: {
   accountId: number; studentId: number; bookingId?: number | null;
   date: string; kind: 'single' | 'double' | 'triple'; amountAgorot: number;
   status: 'owed' | 'paid' | 'void'; note?: string | null;
-}): number {
+}, manualAdd?: { at: string; status: 'owed' | 'paid' }): number {
   // Amounts are agorot and must arrive as integers. Rounding a non-integer
   // here would silently paper over the exact bug this invariant exists to
   // catch: a caller that passed shekels, or botched a shekels-to-agorot
@@ -39,11 +41,47 @@ export function addPayment(p: {
   }
 
   const info = handle().prepare(`
-    INSERT INTO payments (account_id, student_id, booking_id, date, kind, amount_agorot, status, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO payments (
+      account_id, student_id, booking_id, date, kind, amount_agorot, status, note, manual_added_at, manual_added_as
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(p.accountId, p.studentId, p.bookingId ?? null, p.date, p.kind,
-         p.amountAgorot, p.status, p.note ?? null);
+         p.amountAgorot, p.status, p.note ?? null, manualAdd?.at ?? null, manualAdd?.status ?? null);
   return Number(info.lastInsertRowid);
+}
+
+export function addManualPayment(
+  charge: Omit<Parameters<typeof addPayment>[0], 'status'>,
+  status: 'owed' | 'paid',
+  details: Pick<ConfirmInput, 'method' | 'note'>,
+): { id: number; reused: boolean } | { error: 'booking_not_found' | 'booking_charge_exists' } {
+  return inTransaction(() => {
+    const db = handle();
+    const now = Date.now();
+    const bookingId = charge.bookingId ?? null;
+    const duplicate = db.prepare(`
+      SELECT id FROM payments
+      WHERE student_id = ? AND booking_id IS ? AND date = ? AND kind = ? AND amount_agorot = ?
+        AND status != 'void' AND manual_added_as = ? AND manual_added_at >= ?
+      ORDER BY id DESC LIMIT 1
+    `).get(charge.studentId, bookingId, charge.date, charge.kind, charge.amountAgorot,
+      status, new Date(now - 60_000).toISOString()) as { id: number } | undefined;
+    if (duplicate) return { id: duplicate.id, reused: true };
+
+    if (bookingId !== null) {
+      if (!db.prepare('SELECT 1 FROM bookings_v2 WHERE id = ? AND student_id = ?').get(bookingId, charge.studentId)) {
+        return { error: 'booking_not_found' };
+      }
+      if (db.prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status != 'void'").get(bookingId)) {
+        return { error: 'booking_charge_exists' };
+      }
+    }
+
+    const id = addPayment({ ...charge, status: 'owed' }, { at: new Date(now).toISOString(), status });
+    if (status === 'paid') {
+      confirmPayment({ chargeId: id, source: 'manual', amountAgorot: charge.amountAgorot, ...details });
+    }
+    return { id, reused: false };
+  });
 }
 
 /** Voids the unpaid charges attached to a booking — used when the hour is
@@ -85,7 +123,7 @@ export function setPaymentStatus(ids: number[], status: 'owed' | 'void'): number
     const lookup = db.prepare(`SELECT status, paid_source FROM payments WHERE id = ?`);
     const update = db.prepare(`
       UPDATE payments SET status = ?, claimed_at = NULL, claim_note = NULL,
-        paid_source = NULL, paid_reference = NULL, paid_at = NULL WHERE id = ?
+        paid_source = NULL, paid_reference = NULL, paid_at = NULL, paid_method = NULL WHERE id = ?
     `);
     const audit = db.prepare(`
       INSERT INTO payment_events (payment_id, from_status, to_status, source, created_at)
@@ -132,13 +170,21 @@ export function paymentsForAccount(accountId: number): PaymentRow[] {
   ).all(accountId) as PaymentRow[];
 }
 
+const PAYMENT_TEACHER_SCOPE = `(? IS NULL OR EXISTS (
+  SELECT 1 FROM bookings_v2 b WHERE b.id=p.booking_id AND b.student_id=p.student_id AND ${BOOKING_TEACHER_SCOPE}
+) OR (p.booking_id IS NULL AND EXISTS (
+  SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id=?
+) AND NOT EXISTS (
+  SELECT 1 FROM enrollments e WHERE e.student_id=p.student_id AND e.teacher_id IS NOT ?
+)))`;
+
 /** One child's charges, newest first. Scoped to the student rather than the
  *  account so a parent viewing one child does not see a sibling's lessons
  *  itemised under their name. */
-export function chargesForStudent(studentId: number): PaymentRow[] {
+export function chargesForStudent(studentId: number, teacherId: number | null = null): PaymentRow[] {
   return handle().prepare(
-    `SELECT ${PORTAL_COLUMNS} FROM payments WHERE student_id = ? ORDER BY date DESC, id DESC`
-  ).all(studentId) as PaymentRow[];
+    `SELECT ${PORTAL_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE} ORDER BY date DESC, id DESC`
+  ).all(studentId, teacherId, teacherId, teacherId, teacherId, teacherId) as PaymentRow[];
 }
 
 export type AccountBalance = {
@@ -199,10 +245,10 @@ export function balanceForAccount(accountId: number, asOf: string): AccountBalan
  * the per-child cards and the family total cannot be computed two different
  * ways and disagree.
  */
-export function balanceForStudent(studentId: number, asOf: string): AccountBalance {
+export function balanceForStudent(studentId: number, asOf: string, teacherId: number | null = null): AccountBalance {
   const row = handle().prepare(
-    `SELECT ${BALANCE_COLUMNS} FROM payments WHERE student_id = ?`
-  ).get(asOf, asOf, studentId) as BalanceRow;
+    `SELECT ${BALANCE_COLUMNS} FROM payments p WHERE student_id = ? AND ${PAYMENT_TEACHER_SCOPE}`
+  ).get(asOf, asOf, studentId, teacherId, teacherId, teacherId, teacherId, teacherId) as BalanceRow;
   return toBalance(row);
 }
 

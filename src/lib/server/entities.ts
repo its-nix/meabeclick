@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 /**
  * Accessors for the entity model: teachers, accounts, students, enrollments.
  *
@@ -391,7 +392,8 @@ const OVERLAP_SOURCE = `
   UNION ALL
   -- A booking waiting for its family's confirmation holds the hour until it
   -- expires (migration 021); read as 'confirmed' so both consumers see it.
-  SELECT start, "end" AS finish, 'confirmed' AS status, COALESCE(teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings
+  SELECT COALESCE(s.start, p.start), COALESCE(s."end", p."end"), 'confirmed', COALESCE(p.teacher_id, ${DEFAULT_TEACHER_ID}), NULL FROM pending_bookings p
+   LEFT JOIN booking_hold_slots s ON s.hold_id = p.id
    WHERE status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 `;
 
@@ -437,8 +439,12 @@ export function learnerSlotTaken(studentId: number, start: string, end: string, 
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
       AND booking_instant("end") > booking_instant(?) AND booking_instant(start) < booking_instant(?)
+    UNION ALL
+    SELECT 1 FROM booking_hold_slots s JOIN pending_bookings p ON p.id = s.hold_id
+    WHERE s.student_id = ? AND p.status = 'pending' AND p.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      AND booking_instant(s."end") > booking_instant(?) AND booking_instant(s.start) < booking_instant(?)
     LIMIT 1
-  `).get(studentId, exceptBookingId ?? null, start, end);
+  `).get(studentId, exceptBookingId ?? null, start, end, studentId, start, end);
 }
 
 /**
@@ -518,13 +524,13 @@ export function readBookingsFor(teacherId: number, fromIso: string, toIso: strin
 /** The next confirmed booking for one student, used by tutor and family
  * dashboards instead of a browser-local "next lesson" field. `teacherId`
  * is who teaches it (migration 029). */
-export function nextBookingForStudent(studentId: number, nowIso: string = new Date().toISOString()): {
+export function nextBookingForStudent(studentId: number, nowIso: string = new Date().toISOString(), teacherId: number | null = null): {
   id: number; start: string; end: string; duration: number | null; teacherId: number | null;
 } | null {
   return (handle().prepare(`
     SELECT id, start, "end" AS end, duration, teacher_id AS teacherId
-    FROM bookings_v2
-    WHERE student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
+    FROM bookings_v2 b
+    WHERE ${BOOKING_TEACHER_SCOPE} AND student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
     ORDER BY booking_instant(start), id LIMIT 1
-  `).get(studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
+  `).get(teacherId, teacherId, studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
 }

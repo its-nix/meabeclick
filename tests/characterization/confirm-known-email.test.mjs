@@ -80,7 +80,9 @@ test('the family confirms from the email: opening the link shows it, the button 
     const twice = await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: t }),
     });
-    assert.equal(twice.status, 410, 'once only');
+    assert.equal(twice.status, confirmed.status);
+    assert.deepEqual(await twice.json(), await confirmed.json(), 'replay returns the original booking outcome');
+    assert.equal(db(dbPath).prepare('SELECT COUNT(*) AS n FROM payments').get().n, 2, 'no duplicate charge');
   } finally { await stop(); }
 });
 

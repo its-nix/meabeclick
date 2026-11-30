@@ -8,8 +8,9 @@
 import { json } from '@sveltejs/kit';
 import { apiAuthDenied } from '$server/auth.ts';
 import { scopedStudent } from '$server/tutor-scope.ts';
-import { addPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
-import { confirmPayment } from '$server/payments/confirmation.ts';
+import { addManualPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
+import { manualPaymentDetails } from '$server/payments/confirmation.ts';
+import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = (event) => {
@@ -32,20 +33,36 @@ export const GET: RequestHandler = (event) => {
 export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
-  const body = await event.request.json().catch(() => ({})) as Record<string, unknown>;
+  const parsed = await readJson(event.request);
+  if (parsed instanceof Response) return parsed;
+  if (!parsed || typeof parsed !== 'object') return json({ error: 'invalid payment' }, { status: 400 });
+  const body = parsed as Record<string, unknown>;
   const student = scopedStudent(event.locals.tutor!, String(body.studentCode ?? ''));
   const amount = Number(body.amountAgorot);
   const date = String(body.date ?? '').trim();
-  const kind = String(body.kind ?? 'single');
+  const kind = body.kind ?? 'single';
+  const bookingId = body.bookingId ?? null;
   if (!student) return json({ error: 'student not found' }, { status: 404 });
-  if (!date || !Number.isInteger(amount) || amount <= 0 || !['single', 'double', 'triple'].includes(kind)) {
+  if (!date || !Number.isSafeInteger(amount) || amount <= 0 || (kind !== 'single' && kind !== 'double' && kind !== 'triple')) {
     return json({ error: 'invalid payment' }, { status: 400 });
   }
-  const id = addPayment({
-    accountId: student.account_id, studentId: student.id, date,
-    kind: kind as 'single' | 'double' | 'triple', amountAgorot: amount,
-    status: 'owed', note: String(body.note ?? '').slice(0, 1000) || null,
-  });
-  if (body.paid) confirmPayment({ chargeId: id, source: 'manual', amountAgorot: amount });
-  return json({ id });
+  if (bookingId !== null && (typeof bookingId !== 'number' || !Number.isSafeInteger(bookingId) || bookingId <= 0)) {
+    return json({ error: 'Invalid booking id' }, { status: 400 });
+  }
+  let details;
+  try {
+    details = body.paid ? manualPaymentDetails(body.method, body.paymentNote) : {};
+  } catch (error) {
+    if (error instanceof TypeError) return json({ error: error.message }, { status: 400 });
+    throw error;
+  }
+  const result = addManualPayment({
+    accountId: student.account_id, studentId: student.id, date, bookingId, kind,
+    amountAgorot: amount, note: String(body.note ?? '').slice(0, 1000) || null,
+  }, body.paid ? 'paid' : 'owed', details);
+  if ('id' in result) return json(result);
+  if (result.error === 'booking_charge_exists') {
+    return json({ error: 'This booking already has a live charge' }, { status: 409 });
+  }
+  return json({ error: 'Booking not found for this student' }, { status: 400 });
 };

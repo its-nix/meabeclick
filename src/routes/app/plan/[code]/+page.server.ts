@@ -7,7 +7,7 @@
  * for a subject that has none.
  */
 import { error } from '@sveltejs/kit';
-import { scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
+import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { requireAuth } from '$server/auth.ts';
 import { templatesForSubject, templateById, templateFitsLevel } from '$server/plans/templates.ts';
 import { planForEnrollment, planData, lastLessonAt, foundationContext } from '$server/plans/store.ts';
@@ -26,7 +26,7 @@ export const load: PageServerLoad = async (event) => {
   const current = enrollments.find(e => e.subject === wanted) ?? enrollments[0] ?? null;
 
   const plan = current ? planForEnrollment(current.id) : null;
-  const lesson = lastLessonAt(student.id);
+  const lesson = lastLessonAt(student.id, undefined, teacherFilter(tutor));
 
   // The report form navigates here with ?filter=changed so the tutor lands
   // on exactly what her report just moved (design spec §6, "after

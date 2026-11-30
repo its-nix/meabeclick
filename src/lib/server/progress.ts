@@ -45,9 +45,10 @@ const pct = (done: number, total: number): number =>
 
 export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submitted:boolean; graded:boolean}>, tutor?: TutorIdentity | null): ProgressFacts {
   const student = getStudentByCode(code);
-  const note = student?.progress_note?.trim() || null;
   if (!student) return { kind: 'none', done: 0, total: 0, percent: 0, note: null, seen: null };
   const teacherId = tutor ? teacherFilter(tutor) : null;
+  // This note belongs to the learner as a whole and has no enrollment or author scope.
+  const note = teacherId === null ? student.progress_note?.trim() || null : null;
   let seen: SkillsSeen | null = null;
 
   /* Skills, when the student has a plan with anything assessed in it.

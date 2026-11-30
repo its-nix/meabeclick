@@ -3,7 +3,7 @@
   import TutorPageHeader from './TutorPageHeader.svelte';
   import type { NativeWorkspace } from '$server/learning-archive.ts';
 
-  let { workspace }: { workspace: NativeWorkspace } = $props();
+  let { workspace, isOwner }: { workspace: NativeWorkspace; isOwner: boolean } = $props();
 
   const folder = (id: string) => `https://drive.google.com/drive/folders/${id}`;
   const groups = $derived([
@@ -31,7 +31,9 @@
 <main class="workspace-page" id="workspace-content" tabindex="-1" data-native-workspace>
   <TutorPageHeader title="מרחב ההוראה">
     {#snippet actions()}
-      <a class="workspace-button workspace-button-quiet" href="/app/library/connection">ניהול החיבור</a>
+      {#if isOwner}
+        <a class="workspace-button workspace-button-quiet" href="/app/library/connection">ניהול החיבור</a>
+      {/if}
       <a class="workspace-button workspace-button-primary" href={folder(workspace.workspaceId)} target="_blank" rel="noopener noreferrer">פתיחת המרחב ב־Drive <span aria-hidden="true">↗</span></a>
     {/snippet}
   </TutorPageHeader>

@@ -3,11 +3,20 @@
 // what a malformed one does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login, familySession } from './harness.mjs';
+
+// The fixture and the running app share this database. Allow an active writer
+// to finish before reading or changing report data.
+function openReportDatabase(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA busy_timeout=5000');
+  return db;
+}
 
 const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -47,8 +56,7 @@ async function pastLesson(baseUrl, dbPath) {
     code: booked.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות',
   }, cookie)).json();
 
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath);
+  const db = openReportDatabase(dbPath);
   db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z'`).run();
   const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
   db.close();
@@ -64,8 +72,7 @@ async function pastLessonWithNoEnrollment(baseUrl, dbPath) {
   const booked = await book(baseUrl);
   const cookie = await login(baseUrl);
 
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbPath);
+  const db = openReportDatabase(dbPath);
   db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z', enrollment_id = NULL`).run();
   const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
   db.close();
@@ -160,8 +167,7 @@ test('a lesson recorded with a non-UTC offset end can be reported once it has pa
     const trueEnd = new Date(Date.now() - 2 * 60 * 60 * 1000);   // 2h ago, truly
     const trueStart = new Date(trueEnd.getTime() - 90 * 60 * 1000);
 
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath);
+    const db = openReportDatabase(dbPath);
     db.prepare(`UPDATE bookings_v2 SET start = ?, "end" = ?`).run(offsetIso(trueStart), offsetIso(trueEnd));
     const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
     db.close();
@@ -184,8 +190,7 @@ test('malformed entries are refused, and nothing is written', async () => {
     assert.equal((await post(url, { bookingId, entries: [{ nodeId: 999999, status: 'guided' }] }, cookie)).status, 404);
 
     // After every refusal, the lesson is still unreported.
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath);
+    const db = openReportDatabase(dbPath);
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM lesson_reports`).get().n, 0);
     db.close();
   } finally { await stop(); }
@@ -256,8 +261,7 @@ test('a report records taught plan skills separately from topics and assessments
   const { baseUrl, dbPath, stop } = await startServer();
   try {
     const { cookie, bookingId, skill, planId } = await pastLesson(baseUrl, dbPath);
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath);
+    const db = openReportDatabase(dbPath);
     try {
       const assessed = db.prepare("SELECT id, title FROM plan_nodes WHERE plan_id = ? AND kind = 'skill' AND id != ? LIMIT 1")
         .get(planId, skill.id);
@@ -361,8 +365,7 @@ test('filing a native report rechecks the displayed Drive version and preserves 
     }), { redirect: 'manual', headers: { Cookie: cookie + '; ' + browser } });
     assert.equal(complete.headers.get('location'), '/app/library/connection');
 
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(dbPath);
+    const db = openReportDatabase(dbPath);
     try {
       const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
       const bundle = { objectives: [{ id: 'exponents', title: 'חזקות' }] };

@@ -25,9 +25,14 @@ const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 export const load: PageServerLoad = async (event) => {
   const teacherId = teacherFilter(requireAuth(event));
 
-  const booking = bookingForReport(Number(event.params.booking), teacherId);
+  const initial = bookingForReport(Number(event.params.booking), teacherId);
+  if (!initial) error(404, 'לא נמצא');
+  const hasNativeBundle = !!nativeReportBundle(initial);
+  const current = hasNativeBundle ? await nativeReportSource(initial).catch(() => null) : null;
+  const booking = bookingForReport(initial.id, teacherId);
   if (!booking) error(404, 'לא נמצא');
 
+  if (booking.student_id !== initial.student_id || booking.enrollment_id !== initial.enrollment_id) error(409, 'השיעור השתנה');
   const student = getStudentById(booking.student_id);
   if (!student) error(404, 'לא נמצא');
 
@@ -111,8 +116,6 @@ export const load: PageServerLoad = async (event) => {
       ? { source: coverage.source, topics: coverage.topics, bundle: { token: coverage.bundle.token, slides: coverage.bundle.slides } }
       : coverage,
   })) : [];
-  const hasNativeBundle = !!nativeReportBundle(booking);
-  const current = hasNativeBundle ? await nativeReportSource(booking).catch(() => null) : null;
 
   return {
     reportable: true as const,

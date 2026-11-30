@@ -99,14 +99,18 @@ export const POST: RequestHandler = async (event) => {
   emailFamilyAfterReport(booking.id)
     .catch(err => console.error('[reports] family email failed:', (err as Error).message));
 
-  const report = reportForBooking(booking.id);
-  if (!plan) return json({ report, plan: null, tree: [], events: [] });
+  // Drive verification can outlive an enrollment assignment.
+  const currentBooking = bookingForReport(booking.id, teacherId);
+  if (!currentBooking) return json(NOT_FOUND, { status: 404 });
+  const currentPlan = planForReport(currentBooking, teacherId);
+  const report = reportForBooking(currentBooking.id);
+  if (!currentPlan) return json({ report, plan: null, tree: [], events: [] });
 
-  const fresh = planData(plan.id);
+  const fresh = planData(currentPlan.id);
   return json({
     report,
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(booking.student_id, undefined, teacherId)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id, undefined, teacherId)),
     events: fresh.events,
   });
 };

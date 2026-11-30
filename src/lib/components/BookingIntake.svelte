@@ -212,9 +212,13 @@
     {#if errors.upcomingExamNote}
       <p class="field-error" id="{idPrefix}-err-exam-note">{errors.upcomingExamNote}</p>
     {/if}
-    {#if hasExam}
-      <label class="clear-option"><input type="checkbox" name="intake_clear" value="exam" /> המבחן כבר עבר — למחוק את פרטי המבחן</label>
-    {/if}
+  {/if}
+  {#if hasExam}
+    {#key intake?.studentId}
+      <div hidden={!expandedKnown}>
+        <label class="clear-option"><input type="checkbox" name="intake_clear" value="exam" /> המבחן כבר עבר — למחוק את פרטי המבחן</label>
+      </div>
+    {/key}
   {/if}
 
   {#if !hasLinks || expandedKnown}
@@ -236,9 +240,13 @@
         אפשר לצרף עד 5 קישורים מ-Google Drive או Google Docs (קישור אחד בשורה).
       </p>
     {/if}
-    {#if hasLinks}
-      <label class="clear-option"><input type="checkbox" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים</label>
-    {/if}
+  {/if}
+  {#if hasLinks}
+    {#key intake?.studentId}
+      <div hidden={!expandedKnown}>
+        <label class="clear-option"><input type="checkbox" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים</label>
+      </div>
+    {/key}
   {/if}
 </fieldset>
 

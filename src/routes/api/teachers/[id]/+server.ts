@@ -7,9 +7,10 @@
  * No response from this route, or any other, carries a busy_ics value.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { ownerDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
-import { getTeacher } from '$server/entities.ts';
+import { isValidEmailAddress } from '$server/email-address.ts';
+import { getTeacher, normalizeEmail, teacherByEmail } from '$server/entities.ts';
 import { clearSourceIssues } from '$server/calendar.ts';
 import { parseBusyAddresses, tutorCardView, updateTutorSettings, type TutorSettingsPatch } from '$server/tutor-settings.ts';
 import { parseTeachingHours } from '$lib/teaching-hours.ts';
@@ -19,7 +20,7 @@ import type { RequestHandler } from './$types';
 const CALENDAR_ID = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const PATCH: RequestHandler = async (event) => {
-  const denied = apiAuthDenied(event);
+  const denied = ownerDenied(event);
   if (denied) return denied;
   const id = Number(event.params.id);
   const teacher = Number.isInteger(id) && id > 0 ? getTeacher(id) : null;
@@ -32,6 +33,17 @@ export const PATCH: RequestHandler = async (event) => {
   /* Every field is checked before anything is written, so a refused
      request leaves the tutor exactly as they were. */
   const patch: TutorSettingsPatch = {};
+  if (body.email !== undefined) {
+    const email = normalizeEmail(body.email);
+    if (body.email !== null && !isValidEmailAddress(body.email)) {
+      return json({ error: 'צריך כתובת מייל תקינה' }, { status: 400 });
+    }
+    const existing = email ? teacherByEmail(email) : null;
+    if (existing && existing.id !== teacher.id) {
+      return json({ error: 'כתובת המייל כבר משויכת למורה אחר/ת' }, { status: 409 });
+    }
+    patch.email = email;
+  }
   if (body.calendarId !== undefined) {
     const value = body.calendarId === null ? '' : typeof body.calendarId === 'string' ? body.calendarId.trim() : null;
     if (value === null || (value && !CALENDAR_ID.test(value))) {

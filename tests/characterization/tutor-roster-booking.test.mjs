@@ -65,15 +65,16 @@ test('booking for a family checks the student before enrollment, reservations or
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, name: 'missing' });
   assert.equal((await f.request(f.owner, 'POST', '/api/book', body)).status, 200);
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, email: 'unknown@example.test' });
+  // The public form omits subject. POST normalizes it to mathematics before either authorization check.
   const own = { ...body, name: 'scope-a' };
   for (const subject of ['Physics', 'English']) {
     if (subject === 'English') f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,'English',3)").run(f.students['scope-a'].id);
     await assertHidden(f, 'POST', '/api/book', { ...own, subject }, '/api/book', { ...own, name: 'missing' });
   }
   assert.equal((await f.request(f.tutor, 'POST', '/api/book', own)).status, 200);
-  const booked = f.db.prepare('SELECT teacher_id FROM bookings_v2 WHERE student_id=? AND start>=? ORDER BY start')
+  const booked = f.db.prepare('SELECT b.teacher_id,e.subject FROM bookings_v2 b JOIN enrollments e ON e.id=b.enrollment_id WHERE b.student_id=? AND b.start>=? ORDER BY b.start')
     .all(f.students['scope-a'].id, new Date(body.start).toISOString());
-  assert.deepEqual(booked.map(row => row.teacher_id), [2, 2, 2]);
+  assert.deepEqual(booked.map(row => [row.teacher_id,row.subject]), Array(3).fill([2,'מתמטיקה']));
 });
 
 test('a tutor can create a student whose enrollment is assigned to them', async t => {

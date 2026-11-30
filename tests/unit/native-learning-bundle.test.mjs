@@ -125,6 +125,7 @@ test('fraction givens stay visible in native Slides, Docs and the public player'
  bundle.slides[0].blocks=[block(unequal),block(threeFifths)];
  bundle.slides[0].layout='compare';
  bundle.tasks[0].model=threeFifths;
+ bundle.tasks[0].check={kind:'choice',answer:1,options:[String.raw`\(\frac{1}{5}\)`,String.raw`\(\frac{3}{5}\)`,String.raw`\(\frac{5}{3}\)`]};
  bundle.homework[0].model=threeFifths;
  assert.deepEqual(visualLessonProblems(bundle),[]);
  const html=renderVisualDeck(bundle,{view:'lesson',baseUrl:'https://example.test/preview'});
@@ -137,6 +138,21 @@ test('fraction givens stay visible in native Slides, Docs and the public player'
  const slide=officeMembers(rendered.slides).get('ppt/slides/slide1.xml').toString();
  assert.match(slide,/בגדלים שונים/);
  assert.match(slide,/חלקים שווים/);
+ const taskScene=bundle.slides.find(scene=>scene.taskId===bundle.tasks[0].id);
+ const page=rendered.slideMap.find(scene=>scene.sceneId===taskScene.id).firstSlide;
+ const taskXml=officeMembers(rendered.slides).get(`ppt/slides/slide${page}.xml`).toString();
+ const choices=[...taskXml.matchAll(/<p:pic>.*?<\/p:pic>/gs)].map(([picture])=>({
+  expression:picture.match(/descr="([^"]*)"/)[1],
+  top:Number(picture.match(/<a:off x="\d+" y="(\d+)"/)[1]),
+  height:Number(picture.match(/<a:ext cx="\d+" cy="(\d+)"/)[1]),
+ })).filter(choice=>choice.expression.includes(')/('));
+ assert.deepEqual(choices.map(choice=>choice.expression),['(1)/(5)','(3)/(5)','(5)/(3)']);
+ const emuPerInch=914400;
+ for(const [index,choice] of choices.entries()){
+  assert.ok(choice.height>=.65*emuPerInch,'a projected fraction should be readable');
+  if(index)assert.ok(choice.top>choices[index-1].top+choices[index-1].height+.15*emuPerInch,'choices need separate rows');
+ }
+ for(const label of ['א','ב','ג'])assert.ok(taskXml.includes('<a:t>'+label+'</a:t>'));
  const doc=officeMembers(rendered.homework).get('word/document.xml').toString();
  assert.match(doc,/חלקים שווים/);
  assert.equal(publicVisualLesson(bundle).homework[0].check.answer,undefined);

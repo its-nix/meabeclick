@@ -121,6 +121,23 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
    else slide.addText(part.value,{x:part.x,y:part.y,w:part.w,h:part.h,fontFace:'Heebo',fontSize:part.fontSize,color:colour('text'),rtlMode:true,align:'right',valign:'middle',wrap:false,margin:0});
   }
  }
+ async function addChoices(slide:PptxGenJS.Slide,options:string[]){
+  const expressions=options.map(option=>chunks(option.trim()));
+  if(!expressions.every(parts=>parts.length===1&&parts[0].math)){
+   await addText(slide,options.join('\n'),9,4,3,2.4,21);
+   return;
+  }
+  // A math-only choice is an independent answer, including when the whole expression is one narrow fraction.
+  const rowHeight=2.85/options.length;
+  for(const [index,parts] of expressions.entries()){
+   const top=3.88+index*rowHeight;
+   const bytes=await formula(parts[0].value);
+   const height=Math.min(rowHeight*.76, .8);
+   const image=pptxgenImageContain(bytes,9.0,top+(rowHeight-height)/2,2.65,height);
+   slide.addImage({data:data(bytes),...image,x:11.65-image.w,altText:notesText(options[index])});
+   slide.addText(['א','ב','ג','ד'][index],{x:11.78,y:top,w:.48,h:rowHeight,fontFace:'Heebo',fontSize:19,bold:true,color:colour('brand'),align:'center',valign:'middle',margin:0,rtlMode:true});
+  }
+ }
  function pptxgenImageContain(bytes:Buffer,x:number,y:number,w:number,h:number){const iw=bytes.readUInt32BE(16),ih=bytes.readUInt32BE(20),scale=Math.min(w/iw,h/ih);return {x:x+(w-iw*scale)/2,y:y+(h-ih*scale)/2,w:iw*scale,h:ih*scale};}
  async function model(slide:PptxGenJS.Slide,m:DeckModel,stage:number,x:number,y:number,w:number,h:number,comparison:DeckModel[]=[]){
   if(m.mode==='partition'){
@@ -139,7 +156,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
   // Each authored build is a separate editable slide, preserving learner-paced progressive disclosure.
   for(let stage=0;stage<totalBuilds;stage++){
    const motion=stage===staticBuilds?motionPlan:null;
-   const reveal=Math.min(stage,maxReveal),modelStage=Math.max(0,stage-maxReveal);const slide=pptx.addSlide();slideCount++;if(options.evidenceDirectory)captures.push(captureNativeSlide(slide,slideCount));slide.background={color:colour('bg')};
+   const reveal=Math.min(stage,maxReveal),modelStage=Math.max(0,stage-maxReveal);const slide=pptx.addSlide();slideCount++;if(options.evidenceDirectory)captures.push(captureNativeSlide(slide,slideCount,original.id,original.taskId));slide.background={color:colour('bg')};
    const notes=nativeSpeakerNotes(bundle,sceneIndex,stage,reveal,modelStage,totalBuilds,motion);slide.addNotes(notes);speakerNotes.push(notes);
    slide.addText(motion?'הדגמה בתנועה':original.kicker,{x:.6,y:.3,w:12.1,h:.25,fontSize:13,color:colour('brand'),rtlMode:true,align:'right'});
    await addText(slide,motion?(motion.kind==='spread'?'הפיזור משתנה; המרכז נשאר קבוע':'כשהתחום מתרחב, השטח המסומן גדל'):original.title,.6,.75,12.1,.65,30);await addText(slide,motion?motion.prompt:original.prompt,.6,1.5,12.1,.7,20);
@@ -159,7 +176,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
     slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,.7,2.85,11.9,3.5)});
     slide.addText(caption.label,{x:.7,y:6.55,w:11.9,h:.27,fontSize:11,color:colour('muted'),rtlMode:true,align:'right',hyperlink:{url:caption.url}});continue;
    }
-   if(original.taskId){const t=publicVisualLesson(bundle).tasks.find(t=>t.id===original.taskId)!;await addText(slide,t.givens,.7,2.4,11.9,.65,21);await addText(slide,t.prompt,.7,3.1,11.9,.7,24);if(t.model)await model(slide,t.model,0,.8,4,8,2.7);if(t.check?.options.length)await addText(slide,t.check.options.join('\n'),9,4,3,2.4,21);continue;}
+   if(original.taskId){const t=publicVisualLesson(bundle).tasks.find(t=>t.id===original.taskId)!;await addText(slide,t.givens,.7,2.4,11.9,.65,21);await addText(slide,t.prompt,.7,3.1,11.9,.7,24);if(t.model)await model(slide,t.model,0,.8,4,8,2.7);if(t.check?.options.length)await addChoices(slide,t.check.options);continue;}
    const blocks=original.blocks.filter(b=>b.reveal<=reveal);const models=original.blocks.filter(b=>b.model),hasVisual=models.length>0||original.blocks.some(b=>b.type==='source');
    const texts=original.blocks.filter(b=>b.type!=='model'&&b.type!=='source');
    const two=models.length>1;const split=hasVisual&&texts.length>0;

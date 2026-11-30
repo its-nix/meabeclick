@@ -1,7 +1,8 @@
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { claimGoogleFlow, exchangeGoogleCode, completeGoogleIdentity, familyDestination, tutorGoogleAllowed,
   savePendingProfile, GOOGLE_FLOW_COOKIE, GOOGLE_PENDING_COOKIE, GOOGLE_ERRORS } from '$server/google-login.ts';
 import { setFamilySession } from '$server/family-auth.ts';
+import { teacherByEmail } from '$server/entities.ts';
 import { COOKIE_NAME, makeToken } from '$server/auth.ts';
 import {learningService,LearningGoogleFailure,LEARNING_FLOW_COOKIE,LEARNING_CONNECTION_PATH,LEARNING_GOOGLE_ERRORS} from '$server/learning-google.ts';
 import {queueCentralSync} from '$server/central-drive/sync.ts';
@@ -11,8 +12,9 @@ export const GET: RequestHandler = async ({ url, cookies, locals, setHeaders }) 
   setHeaders({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   if((url.searchParams.get('state')??'').startsWith('learning.')){
     const browser=cookies.get(LEARNING_FLOW_COOKIE)??'';
+    if(!locals.tutor)redirect(303,`/login?next=${encodeURIComponent(LEARNING_CONNECTION_PATH)}`);
+    if(locals.tutor.role!=='owner')error(403,'forbidden');
     cookies.delete(LEARNING_FLOW_COOKIE,{path:'/auth/google'});
-    if(!locals.authenticated)redirect(303,`/login?next=${encodeURIComponent(LEARNING_CONNECTION_PATH)}`);
     try{
       await learningService().finish({state:url.searchParams.get('state')??'',browser,session:cookies.get(COOKIE_NAME)??'',authCode:url.searchParams.get('code'),pickedFileIds:url.searchParams.get('picked_file_ids'),error:url.searchParams.get('error')});
     }catch(e){
@@ -36,8 +38,9 @@ export const GET: RequestHandler = async ({ url, cookies, locals, setHeaders }) 
     if (flow.intent === 'link' && (!locals.family || locals.family.kind !== flow.scope_kind || locals.family.id !== flow.scope_id)) throw new Error('expired');
     const profile = await exchangeGoogleCode(code, flow);
     if (flow.intent === 'tutor') {
-      if (!tutorGoogleAllowed(profile)) throw new Error('tutor');
-      cookies.set(COOKIE_NAME, makeToken(), { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 30 * 86400 });
+      const teacher = tutorGoogleAllowed(profile) ? teacherByEmail(profile.email) : null;
+      if (!teacher?.active || teacher.role !== 'owner') throw new Error('tutor');
+      cookies.set(COOKIE_NAME, makeToken(teacher.id), { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 30 * 86400 });
       destination = flow.next_path.startsWith('/app/') ? flow.next_path : '/app/dashboard';
     } else {
       const identity = completeGoogleIdentity(profile, flow);

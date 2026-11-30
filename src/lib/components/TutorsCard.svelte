@@ -13,17 +13,18 @@
   type Missing = 'calendar' | 'busy';
   type Tutor = {
     id: number; name: string; phone: string | null; meetUrl: string | null; account: string | null;
-    calendarId: string | null; busyCount: number; teachingHours: TeachingHours; missing: Missing[];
+    email: string | null; calendarId: string | null; busyCount: number; teachingHours: TeachingHours; missing: Missing[];
   };
   type Draft = {
+    email: string;
     calendarId: string;
     addresses: string;
     /** Showing the address box: no addresses saved yet, or "החלפה" pressed. */
     replacing: boolean;
     days: Record<Weekday, { on: boolean; from: string; to: string }>;
   };
-  let { tutors, googleReady, onsaved }: {
-    tutors: Tutor[]; googleReady: boolean;
+  let { tutors, googleReady, role, onsaved }: {
+    tutors: Tutor[]; googleReady: boolean; role: 'owner' | 'tutor';
     /** Told after each save, so the rest of the page sees the tutor as saved. */
     onsaved?: (t: Tutor) => void;
   } = $props();
@@ -82,6 +83,7 @@
     problem = '';
     open = t.id;
     draft = {
+      email: t.email ?? '',
       calendarId: t.calendarId ?? '',
       addresses: '',
       replacing: t.busyCount === 0,
@@ -101,6 +103,7 @@
     problem = '';
     const d = draft;
     const body: Record<string, unknown> = {
+      email: d.email.trim() || null,
       calendarId: d.calendarId.trim() || null,
       teachingHours: Object.fromEntries(WEEKDAYS.filter(w => d.days[w].on).map(w => [w, [d.days[w].from, d.days[w].to]])),
     };
@@ -128,7 +131,7 @@
 </script>
 
 <div class="tutors">
-  {#if !googleReady}
+  {#if role === 'owner' && !googleReady}
     <p class="off">החיבור ל-Google עוד לא הוגדר בשרת, ולכן אי אפשר עדיין לשלוח קישור הגדרה.</p>
   {/if}
   {#each list as t (t.id)}
@@ -148,6 +151,7 @@
         {#if t.busyCount}<div class="status">{savedCount(t.busyCount)}</div>{/if}
         {#if saved === t.id}<div class="status ok" role="status">✓ נשמר</div>{/if}
       </div>
+      {#if role === 'owner'}
       <div class="actions">
         <button class="act" aria-expanded={open === t.id} onclick={() => (open === t.id ? close() : edit(t))}>הגדרות הזמנה</button>
         {#if googleReady}
@@ -159,8 +163,13 @@
           {/if}
         {/if}
       </div>
-      {#if open === t.id && draft}
+      {/if}
+      {#if role === 'owner' && open === t.id && draft}
         <form class="settings" onsubmit={(e) => { e.preventDefault(); save(t); }}>
+          <label class="field">
+            <span class="label">כתובת Google להתחברות</span>
+            <input type="email" dir="ltr" bind:value={draft.email} />
+          </label>
           <label class="field">
             <span class="label">יומן השיעורים (מזהה היומן ב-Google)</span>
             <input dir="ltr" bind:value={draft.calendarId} placeholder="…@group.calendar.google.com" />

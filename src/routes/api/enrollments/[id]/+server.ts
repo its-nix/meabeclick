@@ -5,13 +5,13 @@
  * follows the new one.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
+import { ownerDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { getTeacher, setEnrollmentTeacher } from '$server/entities.ts';
 import type { RequestHandler } from './$types';
 
 export const PATCH: RequestHandler = async (event) => {
-  const denied = apiAuthDenied(event);
+  const denied = ownerDenied(event);
   if (denied) return denied;
   const parsed = await readJson(event.request);
   if (parsed instanceof Response) return parsed;

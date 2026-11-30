@@ -30,11 +30,29 @@ function fake({file={...{id:FILE,mimeType:'application/json',size:String(text.le
   g[row][col(g,'review_status')]='approved';g[row][col(g,'publication_status')]='published';g[row][col(g,'release_id')]='rel-1';
   const a=state.grids.Assignments,ar=a.findIndex(r=>String(r[col(a,'material_id')]).endsWith('-games-file'));a[ar][col(a,'status')]='assigned';state.version='v2';};
  state.tutorWithdraws=()=>{const g=state.grids.Materials,row=g.findIndex(r=>String(r[col(g,'material_id')]).endsWith('-games-file'));g[row][col(g,'publication_status')]='draft';state.version='v3';};
+ const tabs=Object.keys(state.grids).map((n,i)=>({properties:{sheetId:10+i,title:`Native ${n}`}}));
+ let keyedStatuses=[];
  const api={scope:SCOPE,ownerEmail:OWNER,
   async json(url,init){
    if(url.startsWith(`https://www.googleapis.com/drive/v3/files/${FILE}?`))return file;
    if(url.startsWith(`https://www.googleapis.com/drive/v3/files/${INDEX}?`))return {id:INDEX,mimeType:'application/vnd.google-apps.spreadsheet',version:state.version,permissions:[{type:'user'}],appProperties:{meaCentralScope:SCOPE},owners:[{emailAddress:OWNER}]};
-   if(url.includes('?fields=sheets(properties(title))'))return {sheets:['Students','Lessons','Materials','Assignments'].map(n=>({properties:{title:`Native ${n}`}}))};
+   if(url.includes('?fields=sheets(properties'))return {sheets:tabs};
+   if(decodeURIComponent(url).includes("/values/'Native Site Status'!A:B"))return {values:keyedStatuses};
+   if(url.endsWith(INDEX+':batchUpdate')){
+    state.beforeMaterialStatusWrite?.();
+    for(const r of JSON.parse(init.body).requests){
+     if(r.addSheet)tabs.push({properties:r.addSheet.properties});
+     if(r.createDeveloperMetadata){const m=r.createDeveloperMetadata.developerMetadata;tabs.find(t=>t.properties.sheetId===m.location.sheetId).developerMetadata=[m];}
+     if(r.updateCells)keyedStatuses=r.updateCells.rows.map(row=>row.values.map(c=>c.userEnteredValue.stringValue));
+     if(r.repeatCell){
+      const col=r.repeatCell.range.startColumnIndex,formula=r.repeatCell.cell.userEnteredValue.formulaValue;
+      assert.match(formula,/^=XLOOKUP\(INDEX\(\$A:\$A,ROW\(\)\),'Native Site Status'!\$A:\$A,'Native Site Status'!\$B:\$B,"",0\)$/);
+      const byId=new Map(keyedStatuses);
+      for(const row of state.grids.Materials.slice(1))row[col]=byId.get(row[0])??'';
+     }
+    }
+    state.writes.push(init.body);return {};
+   }
    if(url.includes('/values:batchGet?')){
     const valueRanges=new URL(url).searchParams.getAll('ranges').map(range=>{
      const name=range.match(/'Native (\w+)'!/)[1];
@@ -87,5 +105,25 @@ test('with no connected workspace the live pass resolves null instead of throwin
 test('approval refuses a snapshot that changed while Sheets read both release tabs',async()=>{
  const ctx=fake();ctx.state.tutorApproves();ctx.state.editDuringRead=true;
  await assert.rejects(A.googleApprovalSheet(ctx.api,INDEX).read(),/conflict/);
+ assert.deepEqual(ctx.state.writes,[]);
+});
+
+test('a reorder after preflight cannot attach a game status to the row that took its place',async()=>{
+ const ctx=fake();ctx.state.tutorApproves();
+ const grid=ctx.state.grids.Materials,game=grid.find(row=>String(row[0]).endsWith('-games-file')),other=grid[2];
+ other[other.length-1]='withdrawn';
+ assert.notEqual(game,other);
+ ctx.state.beforeMaterialStatusWrite=()=>{const i=grid.indexOf(game),j=grid.indexOf(other);[grid[i],grid[j]]=[grid[j],grid[i]];};
+ const out=await run(ctx);assert.equal(out.approved,1);
+ assert.equal(siteStatus(ctx.state),'approved');
+ assert.equal(other.at(-1),'withdrawn','unrelated legacy status survives migration and reorder');
+ ctx.state.tutorWithdraws();await run(ctx);
+});
+
+test('a Sheets decision edit changes the receipt even when the Drive revision does not change',async()=>{
+ const ctx=fake(),sheet=A.googleApprovalSheet(ctx.api,INDEX),before=await sheet.read();
+ ctx.state.tutorApproves();ctx.state.version='v1';
+ const after=await sheet.read();assert.notEqual(after.revision,before.revision);
+ await assert.rejects(sheet.update([{table:'Materials',materialId:'m',row:1,column:1,value:'approved'}],before.revision),/conflict/);
  assert.deepEqual(ctx.state.writes,[]);
 });

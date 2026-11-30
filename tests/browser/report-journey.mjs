@@ -215,20 +215,30 @@ async function correctDeletedSkill(viewport) {
   }
 }
 
-async function manualCoverage(viewport) {
+async function manualCoverage(viewport, roundTrip = false) {
   const lesson = await nativeLesson();
   const { context, page } = await openTutor(lesson, viewport);
   try {
     await openReport(page, lesson);
     const skill = page.getByRole('checkbox', { name: `נלמד בשיעור: ${lesson.skill.title}` });
     assert.ok(await skill.isChecked());
-    await page.getByLabel('חומר השיעור').selectOption('manual');
+    const source = page.getByLabel('חומר השיעור');
+    const taught = page.locator('.coverage-topic').first().locator('select');
+    if (roundTrip) await taught.selectOption('false');
+    await source.selectOption('manual');
     assert.equal(await skill.isChecked(), false);
+    if (roundTrip) {
+      await source.selectOption('current');
+      assert.equal(await taught.inputValue(), 'false');
+      assert.equal(await skill.isChecked(), false);
+      await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    }
     const [response] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
       submitButton(page).click(),
     ]);
     assert.ok(response.ok(), await response.text());
+    if (roundTrip) assert.equal(response.request().postDataJSON().coverage.topics[0].covered, false);
     assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
     assert.equal(lesson.db.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE type='covered'").get().n, 0);
   } finally {
@@ -335,6 +345,7 @@ try {
     await correctSavedDeck(viewport, 'saved', true);
     await correctDeletedSkill(viewport);
     await manualCoverage(viewport);
+    await manualCoverage(viewport, true);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);
   }

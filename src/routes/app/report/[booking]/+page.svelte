@@ -69,7 +69,7 @@
   let nativeSource = $derived(data.reportable ? data.nativeSource : null);
   let pinned = $derived(priorCoverage?.source === 'native' ? priorCoverage.bundle : null);
   type Topic = { objectiveId?: string; title: string; covered: boolean | ''; comment: string | null };
-  const correctionDrafts = new Map<CoverageMode, { topics: Topic[]; skills: number[] }>();
+  const coverageDrafts = new Map<CoverageMode, { topics: Topic[]; skills: number[] }>();
   // A new native report defaults to the verified current deck; corrections keep what was filed.
   const startMode = (): CoverageMode =>
     pinned ? 'saved' : priorCoverage ? 'manual' : (data.reportable ? data.defaultMode : '');
@@ -99,7 +99,7 @@
   // its own synchronous initial value.
   $effect(() => {
     if (!data.reportable) return;
-    correctionDrafts.clear();
+    coverageDrafts.clear();
     coveredSkillIds = initialSkills();
     checklistConfirmed = false;
     skillOverrides = new Map();
@@ -133,8 +133,8 @@
   function changeCoverage(selected: CoverageMode) {
     if (!data.reportable) return;
     checklistConfirmed = false;
-    if (data.report) correctionDrafts.set(mode, { topics, skills: coveredSkillIds });
-    const draft = correctionDrafts.get(selected);
+    coverageDrafts.set(mode, { topics, skills: coveredSkillIds });
+    const draft = coverageDrafts.get(selected);
     resetCoverage(selected);
     if (draft) {
       topics = draft.topics;

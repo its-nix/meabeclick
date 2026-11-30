@@ -15,11 +15,12 @@ import { accessibleHomework } from './native-learning/homework-share.ts';
 import { homeworkForStudent } from './lessons.ts';
 import { lessonWhen } from '../dates.ts';
 import { homeworkState } from '../family-homework.ts';
+import { lessonPlace, type LessonPlace } from '../lesson-mode.ts';
 
-/** The next booked lesson, at its Israel date and time. */
-function nextLessonFor(studentId: number): { date: string; time: string } | null {
+/** The next booked lesson, at its Israel date and time, and where it is held. */
+function nextLessonFor(studentId: number): { date: string; time: string; place: LessonPlace } | null {
   const next = nextBookingForStudent(studentId);
-  return next ? lessonWhen(next.start) : null;
+  return next ? { ...lessonWhen(next.start), place: lessonPlace(next.mode, next.meetUrl) } : null;
 }
 
 export interface OverviewChild {
@@ -28,7 +29,7 @@ export interface OverviewChild {
   emoji: string;
   subject: string;
   level: string;
-  nextLesson: { date: string; time: string } | null;
+  nextLesson: { date: string; time: string; place: LessonPlace } | null;
   openHomework: number;
   lessonCount: number;
   dueAgorot: number;

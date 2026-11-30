@@ -553,3 +553,16 @@ test('boot installs weekly holds when 062 is recorded and 061 is missing', () =>
     db.close();
   }
 });
+
+test('066 keeps the linked event calendar when the assigned tutor changes', async () => {
+  const { db } = await ledgerBefore054();
+  try {
+    migrate(db, MIGRATIONS.filter(m => m.version < 66));
+    db.exec(`UPDATE teachers SET calendar_id='old@example.test' WHERE id=1;
+      UPDATE bookings_v2 SET teacher_id=1, calendar_event_id='original-event' WHERE id=1`);
+    migrate(db);
+    db.exec("UPDATE teachers SET calendar_id='changed@example.test' WHERE id=1; UPDATE bookings_v2 SET teacher_id=2");
+    const link = db.prepare('SELECT calendar_event_id, event_calendar_id, event_create_pending FROM bookings_v2 WHERE id=1').get();
+    assert.deepEqual({ ...link }, { calendar_event_id: 'original-event', event_calendar_id: 'old@example.test', event_create_pending: 0 });
+  } finally { db.close(); }
+});

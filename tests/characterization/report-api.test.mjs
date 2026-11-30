@@ -80,10 +80,20 @@ async function pastLessonWithNoEnrollment(baseUrl, dbPath) {
   return { booked, cookie, bookingId };
 }
 
-test('the tutor files a report and the plan moves', async () => {
+test('the owner teaching a booking files its skill assessment when another tutor owns the enrollment', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
     const { cookie, bookingId, skill } = await pastLesson(baseUrl, dbPath);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    try {
+      const owner = db.prepare("SELECT id FROM teachers WHERE role='owner' AND active=1").get();
+      const other = db.prepare("INSERT INTO teachers (name, active) VALUES ('Enrollment tutor', 1)").run();
+      db.prepare('UPDATE bookings_v2 SET teacher_id=? WHERE id=?').run(owner.id, bookingId);
+      const changed = db.prepare(`UPDATE enrollments SET teacher_id=?
+        WHERE id=(SELECT enrollment_id FROM bookings_v2 WHERE id=?)`).run(other.lastInsertRowid, bookingId);
+      assert.equal(changed.changes, 1);
+    } finally { db.close(); }
     const res = await post(`${baseUrl}/api/reports`, {
       bookingId, note: 'נתקעה בשברים', entries: [{ nodeId: skill.id, status: 'guided' }],
     }, cookie);
@@ -367,6 +377,8 @@ test('filing a native report rechecks the displayed Drive version and preserves 
 
     const db = openReportDatabase(dbPath);
     try {
+      // The running server also writes to this fixture database.
+      db.exec('PRAGMA busy_timeout=5000');
       const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
       const bundle = { objectives: [{ id: 'exponents', title: 'חזקות' }] };
       const version = sha(bundle);

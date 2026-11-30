@@ -120,9 +120,11 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
     if(!material)continue;
     const target=reportTarget(grids,booking,String(grant.receipt_release),material);
     if(target.signature===grant.signature){
-     const intent=lessonDelivery(booking.id);
-     const selected=intent?.releaseId===grant.receipt_release && intent.materials.some(m=>m.materialId===id);
-     if(studentDeliveryEnabled() && (selected || target.delivered())){
+     const selectedOrDelivered=()=>{
+      const intent=lessonDelivery(booking.id);
+      return intent?.releaseId===grant.receipt_release && (intent.materials.some(m=>m.materialId===id) || target.delivered());
+     };
+     if(studentDeliveryEnabled() && selectedOrDelivered()){
       target.apply();
       publicationChecks.set(id,()=>{
        const active=handle().prepare(`SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=?
@@ -130,11 +132,9 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string):Approv
        // Recheck the captured approval after Drive I/O, at the actual write boundary.
        const currentBooking=bookingForReport(booking.id);
        const bundle=currentBooking?.status==='confirmed' ? nativeReportBundle(currentBooking) : null;
-       const currentIntent=lessonDelivery(booking.id);
        if(!studentDeliveryEnabled() || !active || !bundle ||
           receiptRelease(booking.id,bundle.jobId,bundle.binding)!==grant.receipt_release ||
-          currentIntent?.releaseId!==grant.receipt_release ||
-          (!currentIntent.materials.some(m=>m.materialId===id) && !(material.kind==='homework' && target.delivered())))throw Error('delivery_changed');
+          !selectedOrDelivered())throw Error('delivery_changed');
       });
      }
      continue;

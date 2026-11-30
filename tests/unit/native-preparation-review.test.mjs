@@ -217,6 +217,29 @@ test('a fully covered goal cannot pass with an explicit unsupported prerequisite
  }
 });
 
+test('naming a missing prerequisite cannot authorize independent practice on any lesson surface',async t=>{
+ for(const surface of ['slide','unlinked task','homework','game']) await t.test(surface,async()=>{
+  const job=booking({request:'אחוזים',priorKnowledge:'אינו מבין ממוצע'});
+  const d=dependencies(),candidate=await d.deps.generate(job);
+  const deck=candidate.bundle;
+  deck.slides[0].blocks[0].text='ממוצע';
+  deck.slides[0].presenterNotes.explanation='ממוצע';
+  const prompt='חשבו את הממוצע.';
+  if(surface==='slide') {
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt=prompt;
+  } else if(surface==='unlinked task') {
+   deck.tasks.push({...deck.tasks[0],id:'unlinked-mean',prompt});
+  } else if(surface==='homework') deck.homework[0].prompt=prompt;
+  else deck.games[0].rounds[0].prompt=prompt;
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+ });
+});
+
 test('sealed receipts from all three earlier context formats survive without resending private findings',async()=>{
  for(const format of ['full-brief','booking','ordered-terms']){
   const job=booking(),d=dependencies(),first=await prepareReviewedNativeLesson(job,d.deps);

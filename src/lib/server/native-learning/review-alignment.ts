@@ -188,6 +188,23 @@ export function tutorAlignment(brief: PreparationBrief | undefined) {
   return {goal:parseField(confirmed && brief.request,false), priorKnowledge:parseField(confirmed && brief.priorKnowledge,true)};
 }
 
+// Require an explained method or a worked calculation. A label, question,
+// expected answer or list of concepts does not demonstrate how to use a skill.
+function demonstratedConcepts(text: string): Set<string> {
+  const shown = new Set<string>();
+  for (const passage of text.split(/[!?\n]/u)) {
+    const calculation = /\d[^.!?=]{0,80}[+*/÷×−-][^.!?=]{0,80}=\s*\d|\d\s*\\?%?\s*=\s*\d[^.!?=]{0,40}[+*/÷×−-]\s*\d/u.test(passage);
+    const method = /(?:כדי (?:לחשב|למצוא)|to (?:calculate|find))\s+(.+?)(?:,?\s+)(?:מחברים|מחלקים|מכפילים|מחסרים|סוכמים|סופרים|מסדרים|add|divide|multiply|subtract|sum|count|sort)\s+\S+/iu.exec(passage);
+    if (method) for (const term of terms(method[1])) if (term.concept) shown.add(term.label);
+    if (calculation) {
+      // A numeric percentage identity demonstrates combining percentages
+      // even when the authored equation uses % rather than the word.
+      if (/\d\s*\\?%/u.test(passage)) shown.add('percentages');
+    }
+  }
+  return shown;
+}
+
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
   if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
   const instruction = [bundle.title, bundle.subtitle, ...bundle.objectives.map(o => o.title),
@@ -201,19 +218,27 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
   const needsInstruction = new Set(alignment.priorKnowledge.clauses
     .filter(c => c.action === 'not-understood' || c.action === 'needs-support')
     .map(c => c.concept));
+  if (!needsInstruction.size) return true;
+  const usesMissing = (prompt: string) => terms(prompt).some(t => t.concept && needsInstruction.has(t.label));
   const tasks = new Map(bundle.tasks.map(task => [task.id, task]));
+  const linked = new Set<string>();
   for (const slide of bundle.slides) {
     const task = slide.taskId ? tasks.get(slide.taskId) : undefined;
+    if (task) linked.add(task.id);
     if (task?.support === 'independent' || /(?:ללא|בלי) (?:הסבר|עזרה)|without (?:explanation|help)/iu.test(slide.prompt)) {
       const prompts = [slide.prompt, task?.prompt ?? ''];
-      if (prompts.some(prompt => terms(prompt).some(term => term.concept && needsInstruction.has(term.label)))) return false;
+      if (prompts.some(usesMissing)) return false;
     }
-    const instruction = [slide.presenterNotes.explanation, slide.presenterNotes.expectedAnswer,
-      slide.presenterNotes.ifStuck, ...slide.blocks.map(block => block.text)];
-    if (task?.support === 'guided') instruction.push(task.prompt);
-    for (const text of instruction) {
-      for (const term of terms(text)) if (term.concept) needsInstruction.delete(term.label);
+    const teaching = [slide.presenterNotes.explanation, ...slide.blocks.map(block => block.text)];
+    if (task?.support === 'guided') teaching.push(...task.hints, task.solution);
+    for (const text of teaching) {
+      for (const concept of demonstratedConcepts(text)) needsInstruction.delete(concept);
     }
   }
-  return true;
+  const remainingPractice = [
+    ...bundle.tasks.filter(task => !linked.has(task.id)),
+    ...bundle.homework,
+    ...bundle.games.flatMap(game => game.rounds),
+  ];
+  return !remainingPractice.some(task => task.support === 'independent' && usesMissing(task.prompt));
 }

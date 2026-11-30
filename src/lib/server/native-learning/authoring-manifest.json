@@ -2,7 +2,7 @@
   "version": 1,
   "files": {
     "src/lib/learning/deck/model.ts": "005f12a0b410a1bb4bb457c92b8c65f2c6bfa676986b59c9c261f5cb89a35bfd",
-    "src/lib/learning/deck/review-rules.ts": "9ccc1c21bccb730d8ae6ec0af2a7a9c805a7585adac6f9a3a3319bf1da4f66d4",
+    "src/lib/learning/deck/review-rules.ts": "8b7166d48559f8e5c9049cb0889d6271f59cd5e21a8d0dcd30e35784e9e75e0d",
     "src/lib/learning/deck/rules.ts": "c644edccf0c6ce20697c37f95354d3d53ec879a475ec83aaa2aecddbf0bf4d75",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
     "src/lib/server/lesson/prompt.ts": "1b876cda3f21139d64426e39df92f9b711af534f444eacc45da9e3faae9dbfe3",
@@ -12,8 +12,8 @@
     "src/lib/server/native-learning/context.ts": "1ff701b30eeb3c8eba23eac0e6f04e184d596e71acc3e7e9d28d0e2d7789a937",
     "src/lib/server/native-learning/preparation-brief.ts": "a523a8f7679d237161705065906cdb198780090fdf74b41eaf8e0acdddcf6263",
     "src/lib/server/native-learning/preparation-review.ts": "fa235aac672dec97747bfa2b7abc8d8e04cd9f37fa6df4093ca95851add9394f",
-    "src/lib/server/native-learning/review-alignment.ts": "b68228a48773f1ae2a5bf607c69be32645adc403cb914c8b82cfea34fe0fa5bf",
+    "src/lib/server/native-learning/review-alignment.ts": "1245909f7e3399388031cd774b6a56a5b610d77843a87ae4299db16181b04cd9",
     "src/lib/server/native-learning/validation.ts": "6f56d889b8987172fe28b0feece72ee878cdff05061777f35cefdd21911f5703"
   },
-  "fingerprint": "40313b5ecff964f257d70f6ae82d302f61636f5f3374b5167d9605b37619390c"
+  "fingerprint": "500ff70cbc7d2e7333ccebc9cfd40309f56d3c8c674c7fd177a979a8d81dc348"
 }

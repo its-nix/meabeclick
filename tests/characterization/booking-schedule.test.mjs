@@ -101,6 +101,14 @@ test('historical SQLite timestamp separators block both tutor and learner overla
     assert.equal(slotTakenFor(tutor.id, ...slot), true);
     assert.equal(learnerSlotTaken(student.id, ...slot), true);
   }
+  for (const end of ['2099-03-23TT', '2099-03-23 T T']) {
+    update.run(end, id);
+    for (const [start, busy] of [['2099-03-22T23:59:59.999Z', true], ['2099-03-23T00:00:00Z', false]]) {
+      const until = '2099-03-23T00:45:00Z';
+      assert.equal(slotTakenFor(tutor.id, start, until), busy);
+      assert.equal(learnerSlotTaken(student.id, start, until), busy);
+    }
+  }
 });
 
 test('historical SQLite hour 24 ends block both parties until the exact following-day instant', async () => {

@@ -89,9 +89,14 @@ export function resolveSkillNode(studentId: number, bookingId: number, objective
  let enrollmentId: number | null = null;
  if (job) {
   try {
-   const bundle = JSON.parse(String(job.bundle)) as { objectives?: Array<{ id: string; title: string }> };
-   title = norm(bundle.objectives?.find(o => o.id === objectiveId)?.title);
-   enrollmentId = (JSON.parse(String(job.snapshot)) as { enrollmentId?: number | null }).enrollmentId ?? null;
+   type ObjectiveBundle = { objectives?: Array<{ id: string; title: string }> };
+   const snapshot = JSON.parse(String(job.snapshot)) as {
+    enrollmentId?: number | null; authored?: { bundle?: ObjectiveBundle };
+   };
+   enrollmentId = snapshot.enrollmentId ?? null;
+   // Published jobs keep the authored content in the snapshot and a Drive receipt in the bundle column.
+   const bundle = snapshot.authored?.bundle ?? JSON.parse(String(job.bundle)) as ObjectiveBundle | null;
+   title = norm(bundle?.objectives?.find(o => o.id === objectiveId)?.title);
   } catch { /* an unreadable bundle resolves to no skill */ }
  }
  const nodes = db.prepare(`SELECT pn.id, pn.key, pn.title, p.enrollment_id FROM plan_nodes pn JOIN plans p ON p.id=pn.plan_id

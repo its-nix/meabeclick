@@ -110,7 +110,7 @@ async function ownerGateClosed(viewportName, viewport) {
   }
 }
 
-async function correctSavedDeck(viewport, correctionMode) {
+async function correctSavedDeck(viewport, correctionMode, legacy = false) {
   const lesson = await nativeLesson();
   const { context, page } = await openTutor(lesson, viewport);
   const { db, skill, jobId, planId } = lesson;
@@ -128,6 +128,7 @@ async function correctSavedDeck(viewport, correctionMode) {
     await submitButton(page).click();
     await page.waitForURL(/\/app\/plan\//);
 
+    if (legacy) db.exec("UPDATE lesson_report_notes SET teaching_coverage=json_remove(teaching_coverage,'$.coverage.objectiveSkills')");
     const renamedTitle = skill.title + ' (מעודכן)';
     db.prepare('UPDATE plan_nodes SET title=? WHERE id=?').run(renamedTitle, skill.id);
     const row = db.prepare('SELECT snapshot, bundle FROM native_lesson_jobs WHERE id=?').get(jobId);
@@ -148,7 +149,7 @@ async function correctSavedDeck(viewport, correctionMode) {
     assert.ok((await mapped.innerText()).includes(nextSkill.title));
     if (correctionMode === 'saved') {
       await source.selectOption('saved');
-      assert.ok((await mapped.innerText()).includes(renamedTitle));
+      if (!legacy) assert.ok((await mapped.innerText()).includes(renamedTitle));
     }
     const taught = page.locator('.coverage-topic').first().locator('select');
     const covered = page.getByRole('checkbox', { name: `נלמד בשיעור: ${renamedTitle}` });
@@ -158,6 +159,12 @@ async function correctSavedDeck(viewport, correctionMode) {
     assert.equal(await taught.inputValue(), 'false', 'returning to the selected deck preserves the correction');
     if (correctionMode === 'current') await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
     assert.equal(await covered.isChecked(), false);
+    if (legacy) {
+      const submit = page.getByRole('button', { name: 'תיקון הדיווח' });
+      assert.ok(await submit.isDisabled());
+      await independentBox.check();
+      await page.getByLabel('בדקתי את בחירת היכולות לתיקון').check();
+    }
     const [response] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
       page.getByRole('button', { name: 'תיקון הדיווח' }).click(),
@@ -171,6 +178,37 @@ async function correctSavedDeck(viewport, correctionMode) {
     assert.equal(skills.find(s => s.id === nextSkill.id).coveredAt, null);
     assert.ok(skills.find(s => s.id === independent.id).coveredAt);
     assert.equal(response.request().postDataJSON().coverage.selection, correctionMode);
+  } finally {
+    await context.close();
+    await lesson.cleanup();
+  }
+}
+
+async function correctDeletedSkill(viewport) {
+  const lesson = await nativeLesson();
+  const { context, page } = await openTutor(lesson, viewport);
+  const { db, skill } = lesson;
+  try {
+    db.prepare("UPDATE plan_nodes SET title=title || ' (מקור)' WHERE id=?").run(skill.id);
+    const row = db.prepare(`INSERT INTO plan_nodes(plan_id,parent_id,key,kind,title,position,visibility)
+      SELECT plan_id,parent_id,'temporary-report-skill','skill',?,position,'active' FROM plan_nodes WHERE id=?`).run(skill.title,skill.id);
+    await openReport(page, lesson);
+    await page.locator('.coverage-topic').first().locator('select').selectOption('false');
+    await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    await submitButton(page).click();
+    await page.waitForURL(/\/app\/plan\//);
+    db.prepare('DELETE FROM plan_nodes WHERE id=?').run(row.lastInsertRowid);
+    await openReport(page, lesson);
+    await page.getByText('היכולת כבר אינה ברשימת היכולות').waitFor();
+    await page.locator('.coverage-topic').first().locator('select').selectOption('true');
+    const [response] = await Promise.all([
+      page.waitForResponse(r => isFiling(r.request())),
+      page.getByRole('button', {name:'תיקון הדיווח'}).click(),
+    ]);
+    assert.ok(response.ok(), await response.text());
+    const body = response.request().postDataJSON();
+    assert.equal(body.coverage.topics[0].covered, true);
+    assert.deepEqual(body.coveredSkillIds, []);
   } finally {
     await context.close();
     await lesson.cleanup();
@@ -294,6 +332,8 @@ try {
   for (const [name, viewport] of VIEWPORTS) {
     await correctSavedDeck(viewport, 'saved');
     await correctSavedDeck(viewport, 'current');
+    await correctSavedDeck(viewport, 'saved', true);
+    await correctDeletedSkill(viewport);
     await manualCoverage(viewport);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);

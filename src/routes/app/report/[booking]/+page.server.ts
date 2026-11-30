@@ -22,7 +22,7 @@ import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
 import { buildTree, type TopicView } from '$server/plans/view.ts';
 import { templatesForSubject } from '$server/plans/templates.ts';
-import { objectiveSkillMap, planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
+import { planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
 import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
@@ -125,7 +125,7 @@ export const load: PageServerLoad = async (event) => {
   const filings = report ? coverageHistory(report.id) : [];
   const savedCoverage = filings.at(-1)?.coverage;
   const savedObjectiveSkills = plan && savedCoverage?.source === 'native'
-    ? savedCoverage.objectiveSkills ?? objectiveSkillMap(savedCoverage.bundle.objectives, skills)
+    ? savedCoverage.objectiveSkills ?? {}
     : {};
   const history = filings.map(({ id, at, coverage }) => ({
     id, at, coverage: coverage.source === 'native'
@@ -153,6 +153,7 @@ export const load: PageServerLoad = async (event) => {
     coveredSkillIds,
     objectiveSkills,
     savedObjectiveSkills,
+    legacySkillChecklist: !!plan && savedCoverage?.source === 'native' && !savedCoverage.objectiveSkills && coveredSkillIds.length > 0,
     // The verified current deck is the default source of a new native report.
     defaultMode: !report && current ? 'current' as const : '' as const,
     delivery: bundle ? {

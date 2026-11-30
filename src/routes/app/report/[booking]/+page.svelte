@@ -49,7 +49,9 @@
   let rest = $derived((data.reportable ? data.rest : []) as SkillRow[]);
   let filedEntries = $derived((data.reportable ? data.filedEntries : []) as FiledEntry[]);
 
-  let coveredSkillIds = $state<number[]>(untrack(() => data.reportable ? [...data.coveredSkillIds] : []));
+  const initialSkills = () => data.reportable && !data.legacySkillChecklist ? [...data.coveredSkillIds] : [];
+  let coveredSkillIds = $state<number[]>(untrack(initialSkills));
+  let checklistConfirmed = $state(false);
   let skillOverrides = new Map<number, boolean>();
   let statusChoice = $state<Record<number, SkillStatus | ''>>({});
   // `note` MUST have a real value on the very first render, server-side
@@ -98,7 +100,8 @@
   $effect(() => {
     if (!data.reportable) return;
     correctionDrafts.clear();
-    coveredSkillIds = [...data.coveredSkillIds];
+    coveredSkillIds = initialSkills();
+    checklistConfirmed = false;
     skillOverrides = new Map();
     statusChoice = {};
     note = data.report?.note ?? '';
@@ -129,6 +132,7 @@
 
   function changeCoverage(selected: CoverageMode) {
     if (!data.reportable) return;
+    checklistConfirmed = false;
     if (data.report) correctionDrafts.set(mode, { topics, skills: coveredSkillIds });
     const draft = correctionDrafts.get(selected);
     resetCoverage(selected);
@@ -137,7 +141,7 @@
       coveredSkillIds = draft.skills;
       return;
     }
-    const skills = new Set<number>(data.report ? data.coveredSkillIds : []);
+    const skills = new Set<number>(data.report ? initialSkills() : []);
     // Separate the filed deck's taught objectives from independent checklist selections.
     if (priorCoverage?.source === 'native' && selected !== 'saved') {
       for (const topic of priorCoverage.topics) {
@@ -162,7 +166,7 @@
     const covered = raw === 'true' ? true : raw === 'false' ? false : '';
     topic.covered = covered;
     const skill = topic.objectiveId ? objectiveSkills[topic.objectiveId] : null;
-    if (!skill || covered === '') return;
+    if (!skill || !skillTitle.has(skill) || covered === '') return;
     const has = coveredSkillIds.includes(skill);
     if (covered && !has) coveredSkillIds = [...coveredSkillIds, skill];
     const stillTaught = topics.some(other => other !== topic && other.covered === true &&
@@ -220,6 +224,7 @@
   let canSubmit = $derived(
     !saving && !retrying &&
     (!data.reportable || !data.requiresCoverage || !!mode) &&
+    (!data.reportable || !data.legacySkillChecklist || checklistConfirmed) &&
     (mode !== 'current' || confirmed) &&
     (!mode || topics.every(topic => topic.title.trim() && topic.covered !== '')),
   );
@@ -270,7 +275,7 @@
             confirmed, topics,
           } : undefined,
           note: note.trim() ? note.trim() : null,
-          coveredSkillIds: data.planId === null ? undefined : coveredSkillIds,
+          coveredSkillIds: data.planId === null ? undefined : coveredSkillIds.filter(id => skillTitle.has(id)),
           delivery: data.delivery ? { materialIds: deliverySelection, binding: data.delivery.binding } : undefined,
           entries: Object.entries(statusChoice).filter(([, status]) => status)
             .map(([id, status]) => ({ nodeId: Number(id), status })),
@@ -368,7 +373,7 @@
             {#if topic.objectiveId}
               <strong><bdi>{topic.title}</bdi></strong>
               {#if objectiveSkills[topic.objectiveId]}
-                <span class="mapped-skill">יכולת בתכנית: <bdi>{skillTitle.get(objectiveSkills[topic.objectiveId]!) ?? ''}</bdi></span>
+                <span class="mapped-skill">יכולת בתכנית: <bdi>{skillTitle.get(objectiveSkills[topic.objectiveId]!) ?? 'היכולת כבר אינה ברשימת היכולות'}</bdi></span>
               {/if}
             {:else}
               <label class="field">
@@ -456,6 +461,11 @@
     <p class="empty">סמנו את היכולות שנלמדו בשיעור. אפשר גם להוסיף הערכת הבנה לכל יכולת.</p>
     <p class="empty" aria-live="polite">יכולות שסומנו כנלמדות: {coveredSkillIds.length}</p>
 
+    {#if data.legacySkillChecklist}
+      <p>בדיווח המקורי סומנו: {data.coveredSkillIds.map(id => skillTitle.get(id)).filter(Boolean).join(' · ')}.
+        הקישור בין הנושאים ליכולות לא נשמר. סמנו ברשימה את היכולות שנלמדו ואשרו את הבחירה לפני שמירת התיקון.</p>
+      <label class="skill-check"><input type="checkbox" bind:checked={checklistConfirmed} disabled={saving} /> בדקתי את בחירת היכולות לתיקון</label>
+    {/if}
     {#if suggested.length}
       <div class="skill-list">
         {#each suggested as s (s.id)}

@@ -195,13 +195,13 @@ export function fileReport(input: {
     if (!existing && input.coverage === undefined && nativeReportBundle(booking)) throw new ReportConflict();
 
     let bundle: NativeReportSource | undefined;
-    let savedSkills: Record<string, number | null> | undefined;
+    let usingSavedBundle = false;
     if (input.coverage !== undefined) {
       const { source, selection, token, confirmed } = coverageInput(input.coverage);
       if (source === 'native') {
         if (selection === 'saved' && priorCoverage?.source === 'native') {
           bundle = priorCoverage.bundle;
-          savedSkills = priorCoverage.objectiveSkills;
+          usingSavedBundle = true;
         } else if (selection === 'current' && confirmed === true && input.verifiedNative &&
             input.verifiedNative.binding === nativeReportBundle(booking)?.binding) {
           bundle = input.verifiedNative;
@@ -217,7 +217,10 @@ export function fileReport(input: {
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
     const plan = skillIds.size || explicitSkills !== undefined || coverage?.source === 'native' ? planForReport(booking, input.teacherId) : null;
     if (coverage?.source === 'native') {
-      coverage.objectiveSkills = savedSkills ?? (plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {});
+      // Old saved filings never recorded this association. A current title cannot recover it.
+      coverage.objectiveSkills = usingSavedBundle && priorCoverage?.source === 'native'
+        ? priorCoverage.objectiveSkills
+        : (plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {});
     }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
     if (existing && (skillIds.size || explicitSkills !== undefined) &&

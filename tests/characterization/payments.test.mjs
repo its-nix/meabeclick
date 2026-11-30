@@ -137,7 +137,7 @@ test('the payment endpoints are tutor-only', async () => {
 });
 
 test('the tutor marks a charge paid, and can undo it', async () => {
-  const { baseUrl, stop } = await startServer();
+  const { baseUrl, dbPath, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -151,9 +151,9 @@ test('the tutor marks a charge paid, and can undo it', async () => {
     assert.equal(listed.balance.dueAgorot, 21500);
 
     const id = listed.charges[0].id;
-    const mark = status => fetch(`${baseUrl}/api/payments/mark`, {
+    const mark = (status, extra = {}) => fetch(`${baseUrl}/api/payments/mark`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ ids: [id], status }),
+      body: JSON.stringify({ ids: [id], status, ...extra }),
     });
 
     assert.equal((await mark('paid')).status, 200);
@@ -162,7 +162,14 @@ test('the tutor marks a charge paid, and can undo it', async () => {
     assert.equal(after.balance.paidAgorot, 21500);
 
     // Ticking the wrong row is the common mistake, so it must be reversible.
-    assert.equal((await mark('owed')).status, 200);
+    const oversized = Array(501).fill(id);
+    assert.equal((await mark('owed', { ids: oversized })).status, 400);
+    assert.equal((await fetch(`${baseUrl}/api/payments/claim`, {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: baseUrl },
+      body: JSON.stringify({ ids: oversized }),
+    })).status, 400);
+    assert.equal(charges(dbPath)[0].status, 'paid');
+    assert.deepEqual(await (await mark('owed', { ids: [id, id] })).json(), { updated: 1 });
     after = await (await fetch(`${baseUrl}/api/payments?student=${portal.code}`, { headers: { Cookie: cookie } })).json();
     assert.equal(after.balance.dueAgorot, 21500);
   } finally { await stop(); }

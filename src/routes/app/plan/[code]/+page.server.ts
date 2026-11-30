@@ -10,7 +10,7 @@ import { error } from '@sveltejs/kit';
 import { requireAuth } from '$server/auth.ts';
 import { getStudentByCode, enrollmentsForStudent } from '$server/entities.ts';
 import { templatesForSubject, templateById, templateFitsLevel } from '$server/plans/templates.ts';
-import { planForEnrollment, planData, lastLessonAt } from '$server/plans/store.ts';
+import { planForEnrollment, planData, lastLessonAt, foundationContext } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { FILTER_VALUES, type FilterKind } from '$lib/plan-status.ts';
 import type { PageServerLoad } from './$types';
@@ -54,7 +54,7 @@ export const load: PageServerLoad = async (event) => {
           const { nodes, prereqs, events } = planData(plan.id);
           return {
             row: plan,
-            tree: buildTree(nodes, prereqs, events, lesson),
+            tree: buildTree(nodes, prereqs, events, lesson, foundationContext(plan.template_id)),
             events,
             templateReviewed: templateById(plan.template_id)?.reviewed ?? null,
           };

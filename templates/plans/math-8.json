@@ -37,6 +37,9 @@
               "gloss": "percentages: a percent of a quantity, percent change",
               "requires": [
                 "num.ratio.prop"
+              ],
+              "foundationRequires": [
+                "math-5-6:frac.percent.calc"
               ]
             }
           ]
@@ -55,7 +58,10 @@
               "key": "alg.func.intro",
               "title": "מבוא לפונקציות: טבלה, גרף וביטוי; עלייה וירידה",
               "gloss": "introduction to functions: table, graph, rule; increasing and decreasing",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-7:alg.coords.plane"
+              ]
             },
             {
               "key": "alg.func.rate",
@@ -83,7 +89,10 @@
               "key": "alg.eq.word",
               "title": "שאלות מילוליות בעזרת משוואות ממעלה ראשונה",
               "gloss": "word problems with first-degree equations",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-7:alg.expr.var"
+              ]
             },
             {
               "key": "alg.eq.system",
@@ -118,7 +127,10 @@
               "key": "geo.tri.pyth",
               "title": "משפט פיתגורס ושימושיו",
               "gloss": "the Pythagorean theorem and its uses",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-7:num.powers.sqrt"
+              ]
             },
             {
               "key": "geo.tri.congruence",

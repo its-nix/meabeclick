@@ -16,7 +16,8 @@ test('plan filtering uses domain flags and always excludes hidden skills', () =>
 test('the visible map receives the filter and exposes a recoverable empty result', () => {
   const page = readFileSync('src/routes/app/plan/[code]/+page.svelte', 'utf8');
   const tree = readFileSync('src/lib/components/LearningPlanTree.svelte', 'utf8');
-  assert.match(page, /<LearningPlanTree\s+\{filter\}/);
+  const mapTag = page.match(/<LearningPlanTree\b[^>]*>/)?.[0] ?? '';
+  assert.match(mapTag, /\s\{filter\}(?=\s|\/?>)/);
   assert.ok(page.indexOf('class="filters"') < page.indexOf('<LearningPlanTree'));
   assert.match(page, /onclick=\{\(\) => \{ filter = f.id;/);
   assert.match(tree, /matchesPlanFilter\(skill, filter\)/);

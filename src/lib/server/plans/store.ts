@@ -11,7 +11,8 @@
 import { handle } from '../db.ts';
 import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';
-import type { PlanTemplate } from './templates.ts';
+import { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY, isFoundationContainerKey, isEarlierFoundation, loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
+import type { FoundationContext } from './view.ts';
 
 export type PlanRow = {
   id: number;
@@ -295,4 +296,259 @@ export function lastLessonAt(studentId: number, nowIso: string = now()): string 
      ORDER BY start DESC LIMIT 1`
   ).get(studentId, nowIso) as { start: string } | undefined;
   return row?.start ?? null;
+}
+
+/** The catalog slice buildTree needs to offer foundation suggestions for a plan. */
+export function foundationContext(planTemplateId: string): FoundationContext {
+  return { planTemplateId, templates: loadTemplates() };
+}
+
+export { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY };
+export const FOUNDATION_TOPIC_TITLE = 'יסודות וחיזוק';
+const FOUNDATION_BRANCH_TITLE = 'יכולות קדם מכיתות קודמות';
+
+export interface AttachedFoundation {
+  ref: string;
+  nodeId: number;
+  /** The skill was not in the plan before this call. */
+  created: boolean;
+  /** The target → foundation edge was new. False means this call changed nothing. */
+  linked: boolean;
+}
+
+const lastRowId = (): number =>
+  Number((handle().prepare(`SELECT last_insert_rowid() AS id`).get() as { id: number }).id);
+
+function nextPosition(planId: number, parentId: number | null): number {
+  const row = handle().prepare(
+    `SELECT COALESCE(MAX(position), -1) + 1 AS p FROM plan_nodes WHERE plan_id = ? AND parent_id IS ?`
+  ).get(planId, parentId) as { p: number };
+  return row.p;
+}
+
+/** True when `from` already depends, directly or not, on `to`. */
+function dependsOn(from: number, to: number): boolean {
+  const next = handle().prepare(`SELECT requires_id FROM plan_prereqs WHERE skill_id = ?`);
+  const seen = new Set<number>();
+  const queue = [from];
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const r of next.all(id) as { requires_id: number }[]) queue.push(r.requires_id);
+  }
+  return false;
+}
+
+/**
+ * Pulls earlier-grade skills into a plan as prerequisites of `targetNodeId`.
+ *
+ * Why this exists: a grade-11 student who cannot differentiate may really be
+ * missing grade-9 algebra. Rather than a second model, the foundation skill
+ * becomes an ordinary node (kind 'skill') under one topic, «יסודות וחיזוק»,
+ * and an ordinary plan_prereqs edge target → foundation, so every existing
+ * rule — blocked, blockedBy, history, corrections — applies unchanged.
+ *
+ * Guarantees:
+ *   - The node key is `${templateId}:${skillKey}`: stable, collision-free
+ *     against the plan's own keys (two grades both have e.g. geo.tri.similarity),
+ *     and the same skill attached twice is the same node.
+ *   - A new node has NO status event, so it reads not_checked. Unknown stays
+ *     unknown; attaching never claims anything about the student.
+ *   - Idempotent: a repeat call reuses the node and the edge, writes nothing.
+ *   - Existing nodes, edges and events are never modified. The change is
+ *     recorded as an append-only 'created' event on the foundation node.
+ *   - All-or-nothing: every ref is checked before the first write, every
+ *     edge (target → foundation and the copied earlier-grade ordering) is
+ *     cycle-checked as it is added, and the writes share one transaction.
+ *
+ * `opts.templates` overrides the on-disk catalog (tests). `actor` labels who
+ * did it in the event note; events have no per-user column today.
+ */
+export function attachFoundationSkills(
+  planId: number, targetNodeId: number, refs: string[], actor: string,
+  opts: { templates?: PlanTemplate[] } = {},
+): AttachedFoundation[] {
+  const db = handle();
+  const plan = planById(planId);
+  if (!plan) throw new Error(`no plan ${planId}`);
+  const target = nodeInPlan(planId, targetNodeId);
+  if (!target || target.kind !== 'skill') throw new Error(`node ${targetNodeId} is not a skill in plan ${planId}`);
+
+  const templates = opts.templates ?? loadTemplates();
+  const unique = [...new Set(refs)];
+  if (!unique.length) throw new Error('no foundation skills named');
+
+  const resolved = unique.map(ref => {
+    if (isFoundationContainerKey(ref)) throw new Error(`foundation skill ${ref} uses a reserved container key`);
+    const parsed = parseFoundationRef(ref);
+    const template = parsed ? templates.find(t => t.id === parsed.templateId) : undefined;
+    const skill = template?.topics.flatMap(t => t.branches.flatMap(b => b.skills))
+      .find(s => s.key === parsed!.skillKey);
+    if (!parsed || !template || !skill) throw new Error(`foundation skill ${ref} does not exist`);
+    if (template.id === plan.template_id) {
+      throw new Error(`foundation skill ${ref} is in the plan's own template`);
+    }
+    return { ref, template, skill };
+  });
+  for (const { ref } of resolved) {
+    if (target.key === ref) throw new Error(`skill ${ref} cannot be its own foundation`);
+    const existing = db.prepare(`SELECT id FROM plan_nodes WHERE plan_id = ? AND key = ?`)
+      .get(planId, ref) as { id: number } | undefined;
+    if (existing && dependsOn(existing.id, targetNodeId)) {
+      throw new Error(`attaching ${ref} to node ${targetNodeId} would make a prerequisite cycle`);
+    }
+  }
+
+  const targetTemplateId = parseFoundationRef(target.key)?.templateId ?? plan.template_id;
+  const targetTemplate = templates.find(t => t.id === targetTemplateId);
+  if (!targetTemplate || resolved.some(({ template }) => !isEarlierFoundation(template, targetTemplate))) {
+    throw new Error('foundation must be from an earlier grade in the same subject');
+  }
+
+  db.exec('BEGIN');
+  try {
+    const hidden = db.prepare("SELECT key FROM plan_nodes WHERE plan_id = ? AND visibility = 'hidden'")
+      .all(planId) as { key: string }[];
+    if (hidden.some(node => isFoundationContainerKey(node.key) || unique.includes(node.key))) {
+      throw new Error('cannot attach a hidden foundation');
+    }
+    const findNode = db.prepare(`SELECT id FROM plan_nodes WHERE plan_id = ? AND key = ?`);
+    const insertNode = db.prepare(
+      `INSERT INTO plan_nodes (plan_id, key, parent_id, kind, title, position) VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    const ensure = (key: string, parentId: number | null, kind: 'topic' | 'branch', title: string): number => {
+      const have = findNode.get(planId, key) as { id: number } | undefined;
+      if (have) return have.id;
+      insertNode.run(planId, key, parentId, kind, title, nextPosition(planId, parentId));
+      return lastRowId();
+    };
+    const topicId = ensure(FOUNDATION_TOPIC_KEY, null, 'topic', FOUNDATION_TOPIC_TITLE);
+    const branchId = ensure(FOUNDATION_BRANCH_KEY, topicId, 'branch', FOUNDATION_BRANCH_TITLE);
+
+    const insertEdge = db.prepare(`INSERT OR IGNORE INTO plan_prereqs (skill_id, requires_id) VALUES (?, ?)`);
+    const out: AttachedFoundation[] = [];
+    for (const { ref, template, skill } of resolved) {
+      let nodeId: number;
+      const have = findNode.get(planId, ref) as { id: number } | undefined;
+      const created = !have;
+      if (have) nodeId = have.id;
+      else {
+        insertNode.run(planId, ref, branchId, 'skill', skill.title, nextPosition(planId, branchId));
+        nodeId = lastRowId();
+      }
+      // Checked against the live graph, including what this call already wrote.
+      const link = (from: number, to: number): number => {
+        if (from === to || dependsOn(to, from)) {
+          throw new Error(`attaching ${ref} to node ${targetNodeId} would make a prerequisite cycle`);
+        }
+        return Number(insertEdge.run(from, to).changes);
+      };
+      const linked = link(targetNodeId, nodeId) > 0;
+
+      if (created) {
+        // Keep the earlier grade's own ordering: if its prerequisites are
+        // already attached too, they gate this skill exactly as they did there.
+        const byKey = new Map(
+          (db.prepare(`SELECT id, key FROM plan_nodes WHERE plan_id = ? AND parent_id = ?`)
+            .all(planId, branchId) as { id: number; key: string }[]).map(r => [r.key, r.id]),
+        );
+        for (const s of template.topics.flatMap(t => t.branches.flatMap(b => b.skills))) {
+          const from = byKey.get(`${template.id}:${s.key}`);
+          if (from === undefined) continue;
+          for (const req of s.requires ?? []) {
+            const to = byKey.get(`${template.id}:${req}`);
+            if (to !== undefined && (from === nodeId || to === nodeId)) link(from, to);
+          }
+        }
+      }
+
+      if (created || linked) {
+        logEvent(planId, {
+          nodeId, type: 'created',
+          note: `יכולת קדם לחיזוק: ${ref} ← ${target.title} · ${actor}`,
+        });
+      }
+      out.push({ ref, nodeId, created, linked });
+    }
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * Opt-in: appends template skills added since this plan was created.
+ *
+ * Looks the plan's template up by id and adds only what the plan lacks, by
+ * key — missing topics, branches and skills, in template order after what
+ * is already there. Existing nodes, edges, events and ids are never touched,
+ * and nothing is removed or reordered; an edge is added only FROM a new
+ * skill, so a new template line can never start blocking work already
+ * under way. New skills read not_checked. Safe to call repeatedly.
+ * Returns the ids of the skills added (empty when the plan is current).
+ */
+export function syncTemplateAdditions(
+  planId: number, opts: { templates?: PlanTemplate[] } = {},
+): number[] {
+  const db = handle();
+  const plan = planById(planId);
+  if (!plan) throw new Error(`no plan ${planId}`);
+  const template = (opts.templates ?? loadTemplates()).find(t => t.id === plan.template_id);
+  if (!template) throw new Error(`template ${plan.template_id} is not available`);
+
+  db.exec('BEGIN');
+  try {
+    const idByKey = new Map(
+      (db.prepare(`SELECT id, key FROM plan_nodes WHERE plan_id = ?`).all(planId) as { id: number; key: string }[])
+        .map(r => [r.key, r.id]),
+    );
+    const insertNode = db.prepare(
+      `INSERT INTO plan_nodes (plan_id, key, parent_id, kind, title, position) VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    const ensure = (key: string, parentId: number | null, kind: 'topic' | 'branch' | 'skill', title: string): { id: number; added: boolean } => {
+      const have = idByKey.get(key);
+      if (have !== undefined) return { id: have, added: false };
+      insertNode.run(planId, key, parentId, kind, title, nextPosition(planId, parentId));
+      const id = lastRowId();
+      idByKey.set(key, id);
+      return { id, added: true };
+    };
+
+    const addedSkills: { id: number; requires: string[] }[] = [];
+    for (const topic of template.topics) {
+      const t = ensure(topic.key, null, 'topic', topic.title);
+      for (const branch of topic.branches) {
+        const b = ensure(branch.key, t.id, 'branch', branch.title);
+        for (const skill of branch.skills) {
+          const s = ensure(skill.key, b.id, 'skill', skill.title);
+          if (s.added) addedSkills.push({ id: s.id, requires: skill.requires ?? [] });
+        }
+      }
+    }
+
+    if (addedSkills.length) {
+      const insertEdge = db.prepare(`INSERT OR IGNORE INTO plan_prereqs (skill_id, requires_id) VALUES (?, ?)`);
+      for (const { id, requires } of addedSkills) {
+        for (const req of requires) {
+          const to = idByKey.get(req);
+          if (to === undefined) throw new Error(`prerequisite ${req} does not resolve`);
+          insertEdge.run(id, to);
+        }
+        logEvent(planId, {
+          nodeId: id, type: 'created',
+          note: `נוסף מהתבנית ${template.id} v${plan.template_version}→v${template.version}`,
+        });
+      }
+      db.prepare(`UPDATE plans SET template_version = ? WHERE id = ?`).run(template.version, planId);
+    }
+    db.exec('COMMIT');
+    return addedSkills.map(s => s.id);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }

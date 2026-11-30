@@ -26,7 +26,7 @@
  * in, which is effort, not mastery.
  */
 import { getStudentByCode, enrollmentsForStudent } from './entities.ts';
-import { planForEnrollment, planData, lastLessonAt } from './plans/store.ts';
+import { planForEnrollment, planData, lastLessonAt, FOUNDATION_TOPIC_KEY } from './plans/store.ts';
 import { buildTree } from './plans/view.ts';
 import { homeworkForStudent } from './lessons.ts';
 
@@ -55,11 +55,15 @@ export function progressFor(code: string): ProgressFacts {
     const plan = planForEnrollment(enrollment.id);
     if (!plan) continue;
     const { nodes, prereqs, events } = planData(plan.id);
-    const skills = buildTree(nodes, prereqs, events, lastLessonAt(student.id))
-      .flatMap(t => t.branches)
-      .flatMap(b => b.skills)
+    const topics = buildTree(nodes, prereqs, events, lastLessonAt(student.id));
+    const visible = (ts: typeof topics) => ts.flatMap(t => t.branches).flatMap(b => b.skills)
       .filter(s => s.visibility !== 'hidden');
-    seen ??= seenIn(skills);
+    /* Earlier-grade remediation attached to the plan is not part of the
+       curriculum the percentage describes: adding it must not lower the
+       figure a parent sees when nothing has been unlearned. It stays in the
+       plan tree and in the "seen" lists. */
+    const skills = visible(topics.filter(t => t.key !== FOUNDATION_TOPIC_KEY));
+    seen ??= seenIn(visible(topics));
 
     const done = skills.filter(s => ['with_help', 'independent'].includes(s.status)).length;
     /* A plan with nothing assessed yet is not progress information — it is

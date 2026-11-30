@@ -122,26 +122,46 @@ test('business-wide endpoints and connection actions require an owner', async t 
   }
 });
 
-test('reassignment during the busy-calendar read refuses every week before writing', async t => {
+for (const demote of [false,true]) test(
+  (demote ? 'Owner demotion' : 'Tutor reassignment') + ' during calendar I/O refuses the entire series', async t => {
   const f = await fixture(t);
   const { createServer } = await import('node:http');
   const student = f.students['scope-a'];
   let reads = 0;
   const feed = createServer((req,res) => {
     reads++;
-    f.db.prepare('UPDATE enrollments SET teacher_id=3 WHERE student_id=?').run(student.id);
+    if (demote) f.db.exec("UPDATE teachers SET role='tutor' WHERE role='owner'");
+    else f.db.prepare('UPDATE enrollments SET teacher_id=3 WHERE student_id=?').run(student.id);
     res.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n');
   });
   await new Promise(resolve => feed.listen(0,'127.0.0.1',resolve));
   t.after(() => { feed.closeAllConnections(); return new Promise(resolve => feed.close(resolve)); });
-  f.db.prepare('UPDATE teachers SET busy_ics=? WHERE id=2').run('http://127.0.0.1:' + feed.address().port + '/changed.ics');
+  f.db.prepare('UPDATE teachers SET busy_ics=? WHERE id IN (1,2)').run('http://127.0.0.1:' + feed.address().port + '/changed.ics');
   const counts = () => ['bookings_v2','payments','pending_bookings','booking_hold_slots'].map(table =>
     f.db.prepare('SELECT count(*) AS n FROM ' + table).get().n);
   const before = counts();
-  const response = await f.request(f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
+  const response = await f.request(demote ? f.owner : f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
     level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45,weeks:3});
   assert.ok(reads > 0);
-  assert.equal(response.status,404);
+  assert.equal(response.status,demote ? 401 : 404);
   assert.deepEqual(counts(),before);
-  assert.equal(f.db.prepare('SELECT teacher_id FROM enrollments WHERE student_id=?').get(student.id).teacher_id,3);
+  assert.equal(f.db.prepare('SELECT teacher_id FROM enrollments WHERE student_id=?').get(student.id).teacher_id,demote ? 2 : 3);
+});
+
+test('ledger reads, manual charges and batch mutations use the shared learner’s booking teacher', async t => {
+  const f = await fixture(t), student = f.students['scope-a'];
+  f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,'English',3)").run(student.id);
+  const other = f.booking(student,3,'needs-preparation');
+  const post = {studentCode:student.code,date:'2027-03-15',kind:'single',amountAgorot:3000};
+  const create = async (cookie,bookingId) => f.request(cookie,'POST','/api/payments',{...post,bookingId});
+  const mine = (await (await create(f.tutor,f.ownBooking)).json()).id;
+  const theirs = (await (await create(f.owner,other)).json()).id;
+  for (const bookingId of [other,null,999999]) assert.equal((await create(f.tutor,bookingId)).status,404);
+  const view = await (await f.request(f.tutor,'GET','/api/payments?student=scope-a')).json();
+  assert.deepEqual(view.charges.map(c => c.id),[mine]);
+  assert.equal(view.balance.owedAgorot,3000);
+  for (const [method,path] of [['POST','/api/payments/mark'],['DELETE','/api/payments/claim']]) {
+    for (const id of [theirs,f.aCharge]) await assertHidden(f,method,path,{ids:[mine,id],status:'paid'});
+    assert.equal((await f.request(f.tutor,method,path,{ids:[mine],status:'paid'})).status,200);
+  }
 });

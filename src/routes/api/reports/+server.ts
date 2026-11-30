@@ -9,7 +9,7 @@
  * student-audience materials to release (native-learning/delivery.ts). The
  * selection is checked before anything is saved; delivery itself runs after
  * the report is committed and its failure never undoes the report. A body of
- * `{ bookingId, retryDelivery: true }` re-runs the recorded delivery only —
+ * `{ bookingId, retryDelivery: true, revision }` re-runs the recorded delivery only —
  * no re-filing, so no stale-form conflict, and idempotent.
  */
 import { json } from '@sveltejs/kit';
@@ -40,8 +40,8 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   });
 }
 
-async function runDelivery(bookingId: number) {
-  const run = deliverLesson(bookingId);
+async function runDelivery(bookingId: number, revision?: string) {
+  const run = deliverLesson(bookingId, {}, revision);
   return publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId));
 }
 
@@ -71,10 +71,16 @@ export const POST: RequestHandler = async (event) => {
   if (body.retryDelivery === true) {
     if (!reportForBooking(booking.id)) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
     if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
-    const delivery = await runDelivery(booking.id);
-    if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
-    if (!bookingForReport(booking.id, teacherId)) return json(NOT_FOUND, { status: 404 });
-    return json({ delivery });
+    try {
+      if (typeof body.revision !== 'string') throw new ReportConflict();
+      const delivery = await runDelivery(booking.id, body.revision);
+      if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
+      if (!bookingForReport(booking.id, teacherId)) return json(NOT_FOUND, { status: 404 });
+      return json({ delivery });
+    } catch (err) {
+      if (err instanceof ReportConflict) return json({ error: 'בחירת החומרים השתנתה. רעננו את הדיווח לפני ניסיון חוזר.' }, { status: 409 });
+      throw err;
+    }
   }
 
   const note = body.note == null ? null : String(body.note);

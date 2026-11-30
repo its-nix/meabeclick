@@ -11,18 +11,12 @@
    */
   interface PendingLesson {
     bookingId: number;
-    studentId: number;
-    studentCode: string;
     studentName: string;
-    // NULL for exactly the enrollment-less bookings migration 006 leaves
-    // behind (a student with more than one subject) — see reports/store.ts.
-    subject: string | null;
-    enrollmentId: number | null;
+    subject?: string | null;
     start: string;
-    end: string;
   }
 
-  let { lessons }: { lessons: PendingLesson[] } = $props();
+  let { lessons, forDelivery = false }: { lessons: PendingLesson[]; forDelivery?: boolean } = $props();
 
   function fmtWhen(iso: string): string {
     try {
@@ -45,7 +39,7 @@
 {#if lessons.length}
   <div class="rq-banner">
     <div class="rq-title">
-      ⚠ {lessons.length === 1 ? 'שיעור אחד מחכה לדיווח' : `${lessons.length} שיעורים מחכים לדיווח`}
+      ⚠ {forDelivery ? 'מסירת תרגול שטרם הושלמה' : lessons.length === 1 ? 'שיעור אחד מחכה לדיווח' : `${lessons.length} שיעורים מחכים לדיווח`}
     </div>
     {#each lessons as l (l.bookingId)}
       <div class="rq-row">
@@ -54,7 +48,7 @@
              bidi algorithm can reorder it against its neighbours. <bdi>
              isolates it so it always reads left-to-right in place. -->
         <span class="rq-info">{fmtWho(l)} · <bdi>{fmtWhen(l.start)}</bdi></span>
-        <a class="rq-link" href="/app/report/{l.bookingId}">דיווח</a>
+        <a class="rq-link" href="/app/report/{l.bookingId}">{forDelivery ? 'בדיקת המסירה' : 'דיווח'}</a>
       </div>
     {/each}
   </div>

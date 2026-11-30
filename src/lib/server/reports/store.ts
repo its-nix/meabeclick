@@ -10,10 +10,12 @@
  * a lesson marked reported without the events it claims to have produced is
  * a record that lies.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
+import { planObjectiveSkills } from './prepopulate.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
 import { nativeReportBundle, type NativeReportSource } from './native-source.ts';
 import type { SkillStatus } from '../../plan-status.ts';
@@ -199,11 +201,13 @@ export function fileReport(input: {
     if (!existing && input.coverage === undefined && nativeReportBundle(booking)) throw new ReportConflict();
 
     let bundle: NativeReportSource | undefined;
+    let usingSavedBundle = false;
     if (input.coverage !== undefined) {
       const { source, selection, token, confirmed } = coverageInput(input.coverage);
       if (source === 'native') {
         if (selection === 'saved' && priorCoverage?.source === 'native') {
           bundle = priorCoverage.bundle;
+          usingSavedBundle = true;
         } else if (selection === 'current' && confirmed === true && input.verifiedNative &&
             input.verifiedNative.binding === nativeReportBundle(booking)?.binding) {
           bundle = input.verifiedNative;
@@ -217,7 +221,20 @@ export function fileReport(input: {
     // Older callers that only send assessments retain their additive coverage.
     const coveredIds = new Set(explicitSkills ?? (coverage ? [] : input.entries.map(entry => entry.nodeId)));
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
-    const plan = skillIds.size || explicitSkills !== undefined ? planForReport(booking, input.teacherId) : null;
+    const plan = skillIds.size || explicitSkills !== undefined || coverage?.source === 'native' ? planForReport(booking, input.teacherId) : null;
+    if (coverage?.source === 'native') {
+      if (usingSavedBundle && priorCoverage?.source === 'native') {
+        coverage.objectiveSkills = priorCoverage.objectiveSkills;
+      } else {
+        const { expectedObjectiveSkills } = coverageInput(input.coverage);
+        // Older clients did not attest a mapping. Preserve their explicit skill checklist.
+        if (expectedObjectiveSkills !== undefined) {
+          const mapping = plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {};
+          if (!isDeepStrictEqual(expectedObjectiveSkills, mapping)) throw new ReportConflict();
+          coverage.objectiveSkills = mapping;
+        }
+      }
+    }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
     if (existing && (skillIds.size || explicitSkills !== undefined) &&
         existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();

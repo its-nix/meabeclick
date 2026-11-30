@@ -5,36 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { tutorCookie } from './tutor-scope-fixture.mjs';
-import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login, familySession } from './harness.mjs';
-
-// The fixture and the running app share this database. Allow an active writer
-// to finish before reading or changing report data.
-function openReportDatabase(dbPath) {
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA busy_timeout=5000');
-  return db;
-}
-
-const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה יא',
-    phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
-    ...over,
-  }),
-}).then(r => r.json());
-
-const post = (url, body, cookie) => fetch(url, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
-  body: JSON.stringify(body),
-});
+import { openReportDatabase, book, post, pastLesson, nativeLesson } from './report-native-fixture.mjs';
 
 /** A child's own session, which is what /app/student serves — a parent's
  *  account-level session is redirected to /app/parent instead. Mirrors
@@ -46,25 +22,6 @@ async function studentSession(baseUrl, parentCookie, code) {
     body: JSON.stringify({ code }),
   })).json();
   return familySession(share.link);
-}
-
-/** Books a lesson IN THE PAST (so it is reportable), creates a plan, and
- *  returns the ids the tests need. The booking API refuses a past slot, so
- *  the row is aged with a direct UPDATE through the test's own DB path. */
-async function pastLesson(baseUrl, dbPath) {
-  const booked = await book(baseUrl);
-  const cookie = await login(baseUrl);
-  const created = await (await post(`${baseUrl}/api/plans`, {
-    code: booked.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות',
-  }, cookie)).json();
-
-  const db = openReportDatabase(dbPath);
-  db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z'`).run();
-  const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
-  db.close();
-
-  const skill = created.tree[0].branches[0].skills[0];
-  return { booked, cookie, bookingId, skill, planId: created.plan.id };
 }
 
 /** Books a lesson in the past with NO enrollment on it at all — migration
@@ -475,4 +432,103 @@ test('filing a native report rechecks the displayed Drive version and preserves 
     await stop();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+
+test('a native report opens prepopulated and one confirmation records delivery behind the owner gate', async () => {
+  const n = await nativeLesson();
+  try {
+    const { baseUrl, cookie, bookingId, skill, db, jobId } = n;
+    const family = await familySession(n.booked.portal.link);
+    const html = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
+    assert.match(html, /defaultMode:"current"/, 'the verified deck is the default source');
+    assert.match(html, new RegExp(`coveredSkillIds:\\[${skill.id}\\]`), 'the planned objective’s skill is preselected');
+    assert.match(html, new RegExp(`objectiveSkills:\\{planned:${skill.id},extra:null\\}`));
+    assert.match(html, /יכולת בתכנית/);
+    assert.match(html, /מסירה לתלמיד\/ה/);
+    assert.match(html, /ממתינה להפעלה על ידי הבעלים/);
+    assert.match(html, /שיעורי בית · חוקי חזקות/);
+    assert.ok(!html.includes(n.receipt.homework.id), 'no homework Doc id in the page');
+    assert.doesNotMatch(html, /statusChoice|with_help"\s*selected/);
+
+    const body = { bookingId, expectedFiling: 0, entries: [{ nodeId: skill.id, status: 'needs_review' }], coveredSkillIds: [skill.id],
+      note: 'PRIVATE-TUTOR-NOTE', coverage: { source: 'native', selection: 'current', confirmed: true, token: n.token,
+        topics: [{ objectiveId: 'planned', covered: true, comment: null }, { objectiveId: 'extra', covered: false, comment: 'PRIVATE-PIN-COMMENT' }] } };
+    const stale = await post(baseUrl + '/api/reports', { ...body,
+      delivery: { binding: 'outdated', materialIds: [`native-${jobId}-homework`] } }, cookie);
+    assert.equal(stale.status, 409);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_deliveries').get().n, 0);
+    const missingBinding = await post(baseUrl + '/api/reports', { ...body,
+      delivery: { materialIds: [`native-${jobId}-homework`] } }, cookie);
+    assert.equal(missingBinding.status, 400);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 0, 'a stale or unbound selection rolls back the report row');
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM plan_events WHERE type='status' AND node_id=?`).get(skill.id).n, 0,
+      'and writes no plan evidence');
+    const staff = await post(baseUrl + '/api/reports', { ...body, delivery: { binding: n.binding, materialIds: [`native-${jobId}-slides`] } }, cookie);
+    assert.equal(staff.status, 400, 'the tutor deck is never deliverable');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 0, 'a bad selection saves nothing');
+    assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
+
+    const filed = await post(baseUrl + '/api/reports', { ...body,
+      delivery: { binding: n.binding, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
+    assert.equal(filed.status, 200);
+    const out = await filed.json();
+    assert.equal(out.delivery.status, 'disabled');
+    assert.ok(out.report);
+    const row = db.prepare('SELECT * FROM lesson_deliveries WHERE booking_id=?').get(bookingId);
+    assert.equal(row.status, 'disabled');
+    assert.deepEqual(JSON.parse(row.materials).map(m => m.materialId), [`native-${jobId}-homework`, `native-${jobId}-games-file`]);
+    assert.doesNotMatch(row.materials, /PRIVATE|report-synthetic/);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM native_games').get().n, 0, 'nothing became student-visible');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM native_homework_delivery').get().n, 0);
+    assert.equal(db.prepare(`SELECT status FROM plan_events WHERE type='status' AND node_id=?`).get(skill.id).status, 'needs_review');
+
+    assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
+    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);
+    assert.equal(retried.status, 200);
+    assert.equal((await retried.json()).delivery.status, 'disabled');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'a retry never re-files');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);
+
+    const after = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
+    assert.match(after, /הבחירה נרשמה\. המסירה ממתינה להפעלה על ידי הבעלים/);
+    const portal = await (await fetch(`${baseUrl}/api/portal/${n.booked.portal.code}?kind=parent`, { headers: { Cookie: family } })).text();
+    assert.doesNotMatch(portal, /PRIVATE-TUTOR-NOTE|PRIVATE-PIN-COMMENT|report-synthetic/);
+  } finally { await n.cleanup(); }
+});
+
+test('with delivery enabled, a failed delivery keeps the report and offers a retry that never re-files', async () => {
+  // The harness has no connected native workspace, so the live context is unavailable.
+  const n = await nativeLesson({ env: { NATIVE_STUDENT_DELIVERY_ENABLED: 'true' } });
+  try {
+    const { baseUrl, cookie, bookingId, skill, db, jobId } = n;
+    const page = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
+    assert.doesNotMatch(page, /ממתינה להפעלה על ידי הבעלים/);
+    const filed = await post(baseUrl + '/api/reports', { bookingId, expectedFiling: 0, entries: [], coveredSkillIds: [skill.id],
+      coverage: { source: 'native', selection: 'current', confirmed: true, token: n.token,
+        topics: [{ objectiveId: 'planned', covered: true, comment: null }, { objectiveId: 'extra', covered: true, comment: null }] },
+      delivery: { binding: n.binding, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
+    assert.equal(filed.status, 200);
+    const out = await filed.json();
+    assert.equal(out.delivery.status, 'failed');
+    assert.match(out.delivery.lastError, /workspace_unavailable/);
+    const dashboard = await (await fetch(baseUrl + '/app/dashboard', { headers: { Cookie: cookie } })).text();
+    assert.match(dashboard, /מסירת תרגול שטרם הושלמה/);
+    assert.ok(dashboard.includes('/app/report/' + bookingId));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'the report is saved');
+
+    const after = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
+    assert.match(after, /המסירה לתלמיד\/ה נכשלה/);
+    assert.match(after, /ניסיון חוזר למסירה/);
+
+    assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
+    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);
+    assert.equal(retried.status, 200);
+    assert.equal((await retried.json()).delivery.status, 'failed');
+    assert.equal(db.prepare('SELECT attempts FROM lesson_deliveries WHERE booking_id=?').get(bookingId).attempts, 2);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1, 'a retry never re-files');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM native_games').get().n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM native_homework_delivery').get().n, 0);
+  } finally { await n.cleanup(); }
 });

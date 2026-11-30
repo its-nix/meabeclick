@@ -23,7 +23,7 @@ import {nativeReportBundle} from '../reports/native-source.ts';
 import {bookingForReport} from '../reports/store.ts';
 import type {ApprovalSheet} from './approval-sync.ts';
 import {authorizeReport,undelivered} from './delivery-approval.ts';
-import {checkDeliverySelection,DeliverySelectionError,lessonDelivery,receiptRelease,studentDeliveryEnabled,type DeliveryStatus,type LessonDelivery} from './delivery-materials.ts';
+import {deliveryRevision,checkDeliverySelection,DeliverySelectionError,lessonDelivery,receiptRelease,studentDeliveryEnabled,type DeliveryStatus,type LessonDelivery} from './delivery-materials.ts';
 
 export {reportApprovalSheet} from './delivery-approval.ts';
 export {checkDeliverySelection,deliverableMaterials,deliveriesAwaitingRetry,DeliverySelectionError,lessonDelivery,publicDelivery,reportHomeworkTitle,studentDeliveryEnabled} from './delivery-materials.ts';
@@ -102,11 +102,12 @@ export function activeLessonDelivery(bookingId: number) {
  * Runs (or retries) the booking's recorded delivery. Never throws: the outcome is the stored row. A concurrent call for
  * the same booking joins the one in flight. An applied delivery is not re-run unless `force`.
  */
-export function deliverLesson(bookingId:number,deps:DeliveryDeps={}):Promise<LessonDelivery|null> {
+export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevision?:string):Promise<LessonDelivery|null> {
+ const delivery=lessonDelivery(bookingId);
+ if(expectedRevision!==undefined && (!delivery || deliveryRevision(delivery)!==expectedRevision))throw new ReportConflict();
  const current=inFlight.get(bookingId);
  if(current)return current;
  const run=(async()=>{
-  const delivery=lessonDelivery(bookingId);
   if(!delivery)return null;
   if(!(deps.enabled??studentDeliveryEnabled)()){
    if(delivery.status!=='applied')setStatus(bookingId,'disabled',null);

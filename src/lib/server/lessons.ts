@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 /**
  * Lessons and homework.
  *
@@ -64,14 +65,17 @@ export type LessonForStudent = {
  * See src/lib/server/storage-inventory.ts for why this reads `lessons` and
  * not the table that looks newer.
  */
-export function lessonsForStudent(studentId: number): LessonForStudent[] {
+export function lessonsForStudent(studentId: number, teacherId: number | null = null): LessonForStudent[] {
   return handle().prepare(`
     SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
     FROM lessons l
     JOIN bookings_v2 b ON b.start = l.lesson_at
-    WHERE b.student_id = ?
+    WHERE b.student_id = ? AND ${BOOKING_TEACHER_SCOPE}
+      AND (? IS NULL OR NOT EXISTS (
+        SELECT 1 FROM bookings_v2 other WHERE other.start = b.start AND other.id != b.id
+      ))
     ORDER BY l.lesson_at DESC
-  `).all(studentId) as LessonForStudent[];
+  `).all(studentId, teacherId, teacherId, teacherId) as LessonForStudent[];
 }
 
 export function addHomework(h: {
@@ -90,15 +94,16 @@ export function addHomework(h: {
   assignedAt?: string;
   /** The lesson (booking) this homework belongs to, when the caller knows it. */
   bookingId?: number | null;
+  assignedByTeacherId?: number;
 }): number {
   /* No submission and no grade: a task starts life as neither finished nor
      judged, which is the only honest state for work nobody has done yet. */
   const info = handle().prepare(`
-    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id, assigned_by_teacher_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(h.lessonId ?? null, h.studentId, h.task,
          h.assignedAt ?? new Date().toISOString(), h.dueAt ?? null,
-         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null);
+         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null, h.assignedByTeacherId ?? null);
   return Number(info.lastInsertRowid);
 }
 
@@ -177,7 +182,7 @@ export function deletedWrittenTasks(studentId: number): string[] {
  * it is submitted by hand, which is what setHomeworkSubmitted exists for.
  */
 export function homeworkForStudent(
-  studentId: number,
+  studentId: number, teacherId: number | null = null,
 ): (HomeworkRow & {
   submitted: boolean; graded: boolean;
   /** The skill it practises, by name. Null when none is linked, or when the
@@ -191,9 +196,13 @@ export function homeworkForStudent(
              WHERE pn.visibility != 'hidden' AND pn.id = h.node_id
            ) AS skill
     FROM homework h
-    WHERE h.student_id = ?
+    WHERE h.student_id = ? AND (? IS NULL OR
+      (h.booking_id IS NULL AND h.assigned_by_teacher_id = ?) OR EXISTS (
+        SELECT 1 FROM bookings_v2 b WHERE b.id = h.booking_id AND b.student_id = h.student_id
+          AND ${BOOKING_TEACHER_SCOPE}
+      ))
     ORDER BY h.assigned_at DESC, h.id ASC
-  `).all(studentId) as (HomeworkRow & { submitted_flag: number; skill: string | null })[];
+  `).all(studentId, teacherId, teacherId, teacherId, teacherId) as (HomeworkRow & { submitted_flag: number; skill: string | null })[];
 
   return rows.map(({ submitted_flag, ...row }) => ({
     ...row,

@@ -61,6 +61,7 @@ import { sql as sql060 } from './060_manual_payments.ts';
 import { sql as sql061 } from './061_booking_hold_slots.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
 import { sql as sql063 } from './063_homework_history.ts';
+import { sql as sql065 } from './065_homework_assigner.ts';
 import { sql as sql064 } from './064_homework_portal_authority.ts';
 
 export interface Migration {
@@ -147,4 +148,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
   { version: 63, name: '063_homework_history', sql: sql063 },
   { version: 64, name: '064_homework_portal_authority', sql: sql064 },
+  { version: 65, name: '065_homework_assigner', sql: sql065 },
 ];

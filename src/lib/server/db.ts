@@ -163,9 +163,9 @@ let txDepth = 0;
  * booking path (src/lib/server/enroll.ts) depend on nothing here ever
  * yielding the event loop mid-flow.
  */
-export function inTransaction<T>(fn: () => T): T {
+export function inTransaction<T>(fn: () => T, mode: 'deferred' | 'immediate' = 'deferred'): T {
   const isOutermost = txDepth === 0;
-  if (isOutermost) db.exec('BEGIN');
+  if (isOutermost) db.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN');
   txDepth++;
   try {
     const result = fn();

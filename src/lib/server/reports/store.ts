@@ -11,7 +11,7 @@
  * a record that lies.
  */
 import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
-import { handle } from '../db.ts';
+import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
@@ -177,8 +177,7 @@ export function fileReport(input: {
   recordDelivery?: (reportId: number) => void;
 }): number {
   const db = handle();
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  return inTransaction(() => {
     const booking = bookingForReport(input.bookingId, input.teacherId);
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
@@ -273,10 +272,6 @@ export function fileReport(input: {
     }
 
     input.recordDelivery?.(reportId);
-    db.exec('COMMIT');
     return reportId;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  }, 'immediate');
 }

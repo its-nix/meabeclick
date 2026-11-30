@@ -193,3 +193,20 @@ test('concurrent retries share a run and a new selection cannot overwrite its ou
  assert.equal(results[0].attempts,1);
  assert.deepEqual(visible(f),{games:0,homework:1});
 });
+
+test('filing a report commits its delivery intent together with the note',()=>{
+ const f=lesson(), materialId=f.prefix+'-homework';
+ function file(interrupt){
+  return Store.fileReport({bookingId:f.bookingId,note:'fixture',entries:[],expectedFiling:0,
+   coverage:{source:'manual',topics:[]},recordDelivery(reportId){
+    D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[materialId]});
+    if(interrupt)throw Error('interrupted');
+   }});
+ }
+ assert.throws(()=>file(true),/interrupted/);
+ assert.equal(Store.reportForBooking(f.bookingId),null);
+ assert.equal(D.lessonDelivery(f.bookingId),null);
+ const id=file(false);
+ assert.equal(D.lessonDelivery(f.bookingId).reportId,id);
+ assert.deepEqual(D.lessonDelivery(f.bookingId).materials.map(m=>m.materialId),[materialId]);
+});

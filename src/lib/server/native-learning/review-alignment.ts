@@ -70,7 +70,8 @@ function terms(text: string): Term[] {
   return result;
 }
 
-export function tutorAlignment(brief: PreparationBrief | undefined) {
+// Frozen projection used exclusively to authenticate pre-upgrade sealed receipts.
+export function sealedAlignmentV1(brief: PreparationBrief | undefined) {
   const confirmed = brief?.readiness === 'tutor-reported';
   const goal = terms(confirmed ? brief.request ?? '' : '');
   const prior = terms(confirmed ? brief.priorKnowledge ?? '' : '');
@@ -82,12 +83,116 @@ export function tutorAlignment(brief: PreparationBrief | undefined) {
   };
 }
 
-// A fresh reviewer still judges semantics, scaffolding and negation. A claimed pass
-// cannot cover a completely unrepresented goal, even if the model overlooks it.
+// The live parser consumes complete clauses. A recognized word inside a private or
+// unsupported sentence is never evidence. Preserve operators and numbers in catalog
+// titles: dropping punctuation here would make different math expressions equivalent.
+function normalize(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/gu, '')
+    .trim().replace(/\s+/gu, ' ');
+}
+
+const titles = new Map<string, string | null>();
+function addTitle(alias: string, label: string) {
+  const key = normalize(alias);
+  if (!key) return;
+  if (!titles.has(key)) titles.set(key, label);
+  else if (titles.get(key) !== label) titles.set(key, null);
+}
+for (const [label, aliases] of Object.entries(concepts)) {
+  for (const alias of aliases.split('|')) addTitle(alias, label);
+}
+for (const template of templatesForSubject(SUBJECT)) {
+  for (const topic of template.topics) {
+    for (const row of [topic, ...topic.branches, ...topic.branches.flatMap(branch => branch.skills)]) {
+      const label = titles.get(normalize(row.title)) ?? row.title;
+      addTitle(row.title, label);
+      if ('gloss' in row && typeof row.gloss === 'string') addTitle(row.gloss, label);
+    }
+  }
+}
+function title(text: string) {
+  // Try an exact title first. Remove only a definite article, never a negator.
+  const key = titles.has(text) ? text : text.replace(/^(?:the |a |ה(?=[א-ת]))/u, '');
+  return titles.get(key);
+}
+
+type Clause = { action: string; concept: string; qualifier?: string };
+type Field = {status:'verified'; clauses:Clause[]} | {status:'unsupported'|'ambiguous'};
+type Predicate = readonly [RegExp, string];
+const goalPredicates: Predicate[] = [
+  [/^(?:להבין|להכיר|ללמוד|understand|learn) /u, 'understand'],
+  [/^(?:לתרגל|תרגול|practice) /u, 'practice'],
+  [/^(?:לפתור|solve) /u, 'solve'], [/^(?:להשוות|compare) /u, 'compare'],
+  [/^(?:להסביר|explain) /u, 'explain'], [/^(?:לקרוא|read) /u, 'read'],
+];
+const priorPredicates: Predicate[] = [
+  [/^(?:לא|אינו|אינה|אינם|אינן|איננו|איננה) (?:מבין|מבינה|מבינים|מבינות|יודע|יודעת|יודעים|יודעות|שולט|שולטת) /u, 'not-understood'],
+  [/^(?:does not|doesn't|doesn’t) (?:know|understand) /u, 'not-understood'],
+  [/^(?:מבין|מבינה|מבינים|מבינות|יודע|יודעת|יודעים|יודעות|שולט|שולטת|שולטים|שולטות|knows|understands) /u, 'knows'],
+  [/^(?:מתקשה|מתקשים|מתקשות|struggles with) /u, 'needs-support'],
+  [/^(?:מכיר|מכירה|מכירים|מכירות) /u, 'familiar-with'],
+  [/^(?:קורא|קוראת|reads) /u, 'can-read'],
+];
+function parseField(raw: unknown, prior: boolean): Field {
+  if (typeof raw !== 'string' || raw.length > 1500) return {status:'unsupported'};
+  const text = normalize(raw).replace(/[.]$/u, '').trim();
+  if (prior && /^(?:לא ידוע|לא נבדק|טרם נבדק(?: באופן עצמאי)?|unknown|unassessed|ללא ידע קודם|no prior knowledge)$/u.test(text)) {
+    return {status:'verified', clauses:[{action:/ללא|^no prior/u.test(text)?'beginner':'unassessed',concept:'readiness'}]};
+  }
+  const predicates = prior ? priorPredicates : goalPredicates;
+  const clauses: Clause[] = [];
+  function parse(part: string, inherited?: string): Field['status'] {
+    const predicate = predicates.find(([pattern]) => pattern.test(part));
+    const action = predicate?.[1] ?? inherited ?? (prior ? 'mentioned' : 'teach');
+    let object = predicate ? part.replace(predicate[0], '') : part;
+    object = object.replace(/^את /u, '');
+    if (title(object)===undefined && predicate && /^(?:needs-support|knows|not-understood)$/u.test(action)) object = object.replace(/^ב(?=[א-ת])/u, '');
+    let qualifier: string | undefined;
+    if (prior && / (?:בסיסי|בסיסית|בסיסיים|בסיסיות)$/u.test(object)) {
+      object=object.replace(/ (?:בסיסי|בסיסית|בסיסיים|בסיסיות)$/u,'');
+      qualifier='basic';
+    }
+    if (!prior && object.endsWith(' בלי לשנן')) { object = object.slice(0,-' בלי לשנן'.length); qualifier='without-rote-memorization'; }
+    if (!prior && /^(?:שטח|שטחים) בעקומה$/u.test(object)) {
+      if (qualifier) return 'ambiguous';
+      object='שטח'; qualifier='on-curve';
+    }
+    const concept = title(object);
+    if (concept === null) return 'ambiguous';
+    if (concept) {
+      if (action==='mentioned') return 'ambiguous';
+      clauses.push({action,concept,...(qualifier ? {qualifier} : {})});
+      return 'verified';
+    }
+    // Keep whole catalog names (including conjunctions) intact. Otherwise require
+    // complete clauses on both sides. A contrast or comma starts a new predicate.
+    const split = /(?:,\s*|\s+)(and|but|אבל|אך)\s+|(?:,\s*|\s+)(ו)(?=[א-ת])|,\s*/u.exec(part);
+    if (!split) return 'unsupported';
+    const left = parse(part.slice(0,split.index).trimEnd(), inherited);
+    if (left !== 'verified') return left;
+    const right = part.slice(split.index + split[0].length);
+    const carry = (split[1]==='and' || split[2]==='ו') ? clauses.at(-1)?.action : undefined;
+    // Negation over a coordination is ambiguous ("does not know A and B").
+    if (carry==='not-understood' && !predicates.some(([p])=>p.test(right))) return 'ambiguous';
+    return parse(right, carry);
+  }
+  const status = parse(text);
+  if (status !== 'verified') return {status};
+  if (clauses.length>1 && clauses.some(c=>c.qualifier)) return {status:'ambiguous'};
+  if (prior && clauses.some(c=>clauses.some(other=>other.concept===c.concept && other.action!==c.action))) return {status:'ambiguous'};
+  return {status,clauses};
+}
+
+export function tutorAlignment(brief: PreparationBrief | undefined) {
+  const confirmed = brief?.readiness === 'tutor-reported';
+  return {goal:parseField(confirmed && brief.request,false), priorKnowledge:parseField(confirmed && brief.priorKnowledge,true)};
+}
+
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
-  if (!alignment.priorInterpretable || !alignment.goalConcepts.length) return false;
+  if (alignment.goal.status!=='verified' || alignment.priorKnowledge.status!=='verified') return false;
   const instruction = [bundle.title, bundle.subtitle, ...bundle.objectives.map(o => o.title),
     ...bundle.slides.flatMap(s => [s.title, s.prompt, ...s.blocks.map(b => b.text)]),
     ...bundle.tasks.map(t => t.prompt), ...bundle.homework.map(t => t.prompt)];
-  return instruction.some(text => terms(text).some(t => t.concept && alignment.goalConcepts.includes(t.label)));
+  const evidence = new Set(instruction.flatMap(text => terms(text).filter(t=>t.concept).map(t=>t.label)));
+  return alignment.goal.clauses.every(clause => evidence.has(clause.concept));
 }

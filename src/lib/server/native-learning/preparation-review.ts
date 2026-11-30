@@ -5,7 +5,7 @@ import{join}from'node:path';
 import{handle}from'../db.ts';
 import{VISUAL_LESSON_SCHEMA}from'../../learning/deck/schema.ts';
 import type{OutputSchema}from'../lesson/structured-output.ts';
-import { tutorAlignment, hasAlignmentEvidence } from './review-alignment.ts';
+import { tutorAlignment, sealedAlignmentV1, hasAlignmentEvidence } from './review-alignment.ts';
 import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
@@ -27,7 +27,16 @@ function validReport(report:NativeValidation,candidate:AuthoredLesson,images?:Re
  if(!report||report.version!==1||!['pass','revise','blocked'].includes(report.status)||report.contentHash!==candidate.version||report.model!==candidate.model||report.provider!=='openai'||report.session!=='fresh'||![report.contentHash,report.rulesHash,report.evidenceHash].every(digest)||!Array.isArray(report.findings)||!Array.isArray(report.reviewedImages)||new Set(report.reviewedImages).size!==report.reviewedImages.length||!report.checks||checks.some(k=>typeof report.checks[k]!=='boolean'))throw Error('native_review_invalid');
  if(report.status==='pass'&&(checks.some(k=>!report.checks[k])||report.findings.some(f=>f.severity!=='minor')||!report.reviewedImages.length||images&&(images.length!==report.reviewedImages.length||images.some(i=>!report.reviewedImages.includes(i.name)))))throw Error('native_review_invalid');
 }
-// Cached lessons predate strict model output. Reject extra nested metadata before rendering
+function containsReviewLink(text: string) {
+ // Inspect a normalized copy only. URL parsers also discard tabs/newlines in a scheme.
+ const value = text.normalize('NFKC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2060\ufeff]/gu, '');
+ // Network paths, bare hostnames and RFC 3986 schemes (including opaque URIs).
+ // A plain prose label followed by a colon and space is still valid lesson text.
+ return /(?:[/\\]{2}(?=[^\s])|www\.|[a-z][a-z0-9+.\-]*:(?=[^\s])|(?:https?|mailto|file|data|tel|sms|urn|javascript):)/iu.test(value)
+  || /%(?:25)*(?:3a|2f|5c)|&(?:colon|sol|bsol|#0*(?:47|58|92)|#x0*(?:2f|3a|5c));/iu.test(value)
+  || /(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\p{L}\p{N}])/iu.test(value);
+}
+// Cached lessons predate strict model output. Check all string leaves before rendering
 // or serializing, while keeping the exact candidate and its content hash intact.
 function allowedReviewValue(value:unknown,schema:OutputSchema):boolean{
  if(schema.anyOf)return schema.anyOf.some(branch=>allowedReviewValue(value,branch));
@@ -36,7 +45,7 @@ function allowedReviewValue(value:unknown,schema:OutputSchema):boolean{
   const properties=schema.properties;
   return !!properties&&Object.entries(value).every(([key,item])=>Object.hasOwn(properties,key)&&allowedReviewValue(item,properties[key]));
  }
- if(typeof value==='string')return schema.type==='string'&&!/(?:[a-z][a-z0-9+.-]*:\/\/|\bwww\.)/i.test(value);
+ if(typeof value==='string')return schema.type==='string'&&!containsReviewLink(value);
  if(value===null)return schema.type==='null';
  return typeof value===schema.type||(schema.type==='integer'&&Number.isInteger(value));
 }
@@ -70,9 +79,10 @@ function submission(current:NativeLessonJob,candidate:AuthoredLesson){
  const reviewContext={...context,failedChecks};
  // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
  // pass even when their public vocabulary projections happen to be identical.
- const contextHash=hash(JSON.stringify({context:reviewContext,feedback,request:snapshot.brief?.request,
+ const contextHashFor=(alignment:unknown)=>hash(JSON.stringify({context:{...reviewContext,alignment},feedback,request:snapshot.brief?.request,
   priorKnowledge:snapshot.brief?.priorKnowledge,findings}));
- return{context:reviewContext,feedback,contextHash};
+ return{context:reviewContext,feedback,contextHash:contextHashFor(context.alignment),
+  sealedV1Hash:()=>contextHashFor(sealedAlignmentV1(snapshot.brief))};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
 function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding){
@@ -99,7 +109,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   // An upgrade may re-render an unpublished candidate, but must never approve new visuals for already sealed old files.
   if(pending){
    if(report?.status==='pass'){
-    if(bound)return{...candidate,validation:report};
+    if(bound||bindingMatches(binding,report,submitted.sealedV1Hash()))return{...candidate,validation:report};
     // Previously sealed files retain their exact historical receipt. This compatibility hash stays local.
     const snapshot=current.snapshot as any,repair=snapshot.reviewRepair;
     const context={brief:snapshot.brief??null,acceptedGuidance:snapshot.authoringPolicy??null};
@@ -112,8 +122,9 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    throw Error('native_review_blocked');
   }
   if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash)report=undefined;
+  if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
+  if(submitted.context.alignment.goal.status!=='verified'||submitted.context.alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
   if(!report){
-   if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
    const directory=await mkdtemp(join(tmpdir(),'mea-preparation-review-'));
    try{
     const render=deps.render??(async(bundle,dir)=>{const{exportNativeBundle}=await import('./bundle.ts');const{renderStudentEvidence}=await import('./player-evidence.ts');const native=await exportNativeBundle({bundle,activityBaseUrl:'https://review.invalid/app/activities'},{evidenceDirectory:join(dir,'native')});return[...native.reviewImages,...await renderStudentEvidence(bundle,join(dir,'student'))];});

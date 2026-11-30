@@ -7,6 +7,7 @@
  * acts on and they must not be buried in a Svelte component or an SQL string.
  */
 import { SATISFIED, STATUSES, type Evidence, type SkillStatus, type Visibility } from '../../plan-status.ts';
+import { isEarlierFoundation, isFoundationContainerKey, type PlanTemplate } from './templates.ts';
 
 export type NodeRow = {
   id: number;
@@ -36,6 +37,23 @@ export type EventRow = {
 
 export type PrereqRow = { skill_id: number; requires_id: number };
 
+/** An earlier-grade skill the tutor could attach to strengthen a struggling one. */
+export interface FoundationSuggestion {
+  /** "<templateId>:<skillKey>" — also the node key it gets once attached. */
+  ref: string;
+  title: string;
+  templateId: string;
+  /** The grade(s) its template covers, e.g. "כיתה ט"; null when unconstrained. */
+  grade: string | null;
+}
+
+/** What buildTree needs to resolve foundationRequires: the catalog, and
+ *  which template this plan's own (un-prefixed) node keys belong to. */
+export interface FoundationContext { planTemplateId: string; templates: PlanTemplate[] }
+
+/** Statuses at which an earlier-grade gap is worth suggesting. */
+const STRUGGLING: SkillStatus[] = ['needs_review', 'started', 'guided'];
+
 export interface SkillView {
   id: number;
   key: string;
@@ -53,6 +71,9 @@ export interface SkillView {
    *  not_checked is the honest state after a first lesson: shown as
    *  «נלמד, טרם נבדק», not as a bare «לא נבדק». */
   coveredAt: string | null;
+  /** Earlier-grade skills this one declares as foundations that are not yet in
+   *  the plan. Present only for a skill that is struggling and has some left. */
+  foundationSuggestions?: FoundationSuggestion[];
 }
 
 export type Counts = Record<SkillStatus, number>;
@@ -165,6 +186,7 @@ export function buildTree(
   prereqs: PrereqRow[],
   events: EventRow[],
   lastLessonAt: string | null,
+  foundations?: FoundationContext,
 ): TopicView[] {
   const byId = new Map(nodes.map(n => [n.id, n]));
   const childrenOf = new Map<number | null, NodeRow[]>();
@@ -191,6 +213,37 @@ export function buildTree(
     requiredBy.set(skill_id, [...(requiredBy.get(skill_id) ?? []), requires_id]);
   }
 
+  const nodeByKey = new Map(nodes.map(n => [n.key, n]));
+  const hiddenFoundationContainer = nodes.some(n => isFoundationContainerKey(n.key) && n.visibility === 'hidden');
+  const templateSkills = new Map<string, { skill: PlanTemplate['topics'][number]['branches'][number]['skills'][number]; template: PlanTemplate }>();
+  for (const template of foundations?.templates ?? []) {
+    for (const topic of template.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
+      templateSkills.set(`${template.id}:${skill.key}`, { skill, template });
+    }
+  }
+  /** Foundation nodes are keyed "<template>:<key>"; the plan's own are bare. */
+  const foundationsFor = (node: NodeRow, own: SkillStatus): FoundationSuggestion[] => {
+    if (!foundations || hiddenFoundationContainer || !STRUGGLING.includes(own)) return [];
+    const ref = node.key.includes(':') ? node.key : `${foundations.planTemplateId}:${node.key}`;
+    const target = templateSkills.get(ref);
+    if (!target) return [];
+    const out: FoundationSuggestion[] = [];
+    for (const wanted of new Set(target.skill.foundationRequires)) {
+      if (isFoundationContainerKey(wanted)) continue;
+      const found = templateSkills.get(wanted);
+      if (!found || !isEarlierFoundation(found.template, target.template)) continue;
+      // Already in the plan is not enough: offer it again unless THIS skill
+      // already requires it, so one foundation can serve a second target.
+      const existing = nodeByKey.get(wanted);
+      if (existing && (existing.visibility === 'hidden' || (requiredBy.get(node.id) ?? []).includes(existing.id))) continue;
+      out.push({
+        ref: wanted, title: found.skill.title, templateId: found.template.id,
+        grade: found.template.grades?.join(' / ') ?? null,
+      });
+    }
+    return out;
+  };
+
   const skillView = (node: NodeRow): SkillView => {
     const blockedBy: string[] = [];
     for (const requiredId of requiredBy.get(node.id) ?? []) {
@@ -198,10 +251,14 @@ export function buildTree(
       // A hidden prerequisite is one the tutor has taken out of this student's
       // plan; it cannot go on blocking what is still in it.
       if (!required || required.visibility === 'hidden') continue;
+      const branch = required.parent_id === null ? undefined : byId.get(required.parent_id);
+      const topic = branch?.parent_id == null ? undefined : byId.get(branch.parent_id);
+      if (branch?.visibility === 'hidden' || topic?.visibility === 'hidden') continue;
       if (!SATISFIED.includes(status.get(requiredId) ?? 'not_checked')) blockedBy.push(required.title);
     }
     const own = status.get(node.id) ?? 'not_checked';
     const at = changedAt.get(node.id);
+    const suggestions = foundationsFor(node, own);
     return {
       id: node.id,
       key: node.key,
@@ -213,6 +270,7 @@ export function buildTree(
       blockedBy,
       recommended: blockedBy.length === 0 && ['needs_review', 'guided', 'started'].includes(own),
       coveredAt: lastCoveredAt(events, node.id),
+      ...(suggestions.length ? { foundationSuggestions: suggestions } : {}),
     };
   };
 

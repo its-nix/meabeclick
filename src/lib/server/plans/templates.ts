@@ -19,6 +19,29 @@ export interface TemplateSkill {
   gloss?: string;
   /** Keys of skills that should come first. May cross topics. */
   requires?: string[];
+  /**
+   * Earlier-grade skills that may be worth re-checking when THIS skill is a
+   * struggle, each "<templateId>:<skillKey>". Advisory, never copied into a
+   * plan on its own: a tutor attaches one deliberately (see
+   * plans/store.ts attachFoundationSkills), and only then does it block.
+   * Kept apart from `requires`, which stays strictly intra-template.
+   */
+  foundationRequires?: string[];
+}
+
+export const FOUNDATION_TOPIC_KEY = 'foundations:topic';
+export const FOUNDATION_BRANCH_KEY = 'foundations:branch';
+
+export function isFoundationContainerKey(key: string): boolean {
+  return key === FOUNDATION_TOPIC_KEY || key === FOUNDATION_BRANCH_KEY;
+}
+
+/** Splits "<templateId>:<skillKey>" at the first colon; null when malformed. */
+export function parseFoundationRef(ref: unknown): { templateId: string; skillKey: string } | null {
+  if (typeof ref !== 'string') return null;
+  const at = ref.indexOf(':');
+  if (at <= 0 || at === ref.length - 1) return null;
+  return { templateId: ref.slice(0, at), skillKey: ref.slice(at + 1) };
 }
 
 export interface TemplateBranch { key: string; title: string; skills: TemplateSkill[] }
@@ -42,6 +65,28 @@ export interface PlanTemplate {
    */
   grades?: string[];
   topics: TemplateTopic[];
+}
+
+const gradeNames = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט', 'י', 'יא', 'יב'];
+
+function gradeBounds(template: PlanTemplate): [number, number] | null {
+  if (!template.grades?.length) return null;
+  let low = Infinity, high = -Infinity;
+  for (const label of template.grades) {
+    const parts = /^כיתה\s+([א-ת]+)(?:\s*[-–]\s*([א-ת]+))?$/.exec(label.trim());
+    if (!parts) return null;
+    const start = gradeNames.indexOf(parts[1]), end = gradeNames.indexOf(parts[2] ?? parts[1]);
+    if (start < 0 || end < start) return null;
+    low = Math.min(low, start);
+    high = Math.max(high, end);
+  }
+  return [low, high];
+}
+
+export function isEarlierFoundation(source: PlanTemplate, target: PlanTemplate): boolean {
+  if (source.subject !== target.subject) return false;
+  const from = gradeBounds(source), to = gradeBounds(target);
+  return !!from && !!to && from[1] < to[0];
 }
 
 const TEMPLATE_DIR = join(process.cwd(), 'templates', 'plans');
@@ -129,6 +174,17 @@ export function validateTemplate(value: unknown): string[] {
           const req = skill.requires ?? [];
           if (!Array.isArray(req)) errors.push(`skill ${key}: requires must be an array`);
           else requires.set(key, req.map(String));
+          if (skill.foundationRequires !== undefined) {
+            const fr = skill.foundationRequires;
+            if (!Array.isArray(fr)) errors.push(`skill ${key}: foundationRequires must be an array`);
+            else for (const ref of fr) {
+              const parsed = parseFoundationRef(ref);
+              if (!parsed) errors.push(`skill ${key}: foundationRequires ${String(ref)} must look like "<templateId>:<skillKey>"`);
+              else if (parsed.templateId === value.id) {
+                errors.push(`skill ${key}: foundationRequires ${ref} points into the same template — use requires`);
+              }
+            }
+          }
         }
       });
     });
@@ -161,6 +217,85 @@ export function validateTemplate(value: unknown): string[] {
   return errors;
 }
 
+export interface CatalogIssue { message: string; templateIds: string[] }
+
+/** Every cross-template problem, with the templates each one involves. */
+function catalogIssues(templates: PlanTemplate[]): CatalogIssue[] {
+  const issues: CatalogIssue[] = [];
+  const ids = new Set<string>();
+  /** "<template>:<skill>" → its outgoing edges (intra requires + foundation). */
+  const graph = new Map<string, string[]>();
+
+  for (const t of templates) {
+    if (ids.has(t.id)) issues.push({ message: `duplicate template id ${t.id}`, templateIds: [t.id] });
+    ids.add(t.id);
+    for (const topic of t.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
+      graph.set(`${t.id}:${skill.key}`, []);
+    }
+  }
+
+  for (const t of templates) {
+    for (const topic of t.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
+      const from = `${t.id}:${skill.key}`;
+      const edges = graph.get(from)!;
+      for (const req of skill.requires ?? []) {
+        if (graph.has(`${t.id}:${req}`)) edges.push(`${t.id}:${req}`);
+      }
+      for (const ref of skill.foundationRequires ?? []) {
+        const parsed = parseFoundationRef(ref);
+        if (!parsed) {
+          issues.push({ message: `${from}: foundationRequires ${String(ref)} is malformed`, templateIds: [t.id] });
+        } else if (isFoundationContainerKey(ref)) {
+          issues.push({ message: `${from}: foundationRequires ${ref} is a reserved container key`, templateIds: [t.id] });
+        } else if (!ids.has(parsed.templateId)) {
+          issues.push({ message: `${from}: foundationRequires ${ref}, but there is no template ${parsed.templateId}`, templateIds: [t.id] });
+        } else if (!graph.has(ref)) {
+          issues.push({ message: `${from}: foundationRequires ${ref}, which is not a skill in ${parsed.templateId}`, templateIds: [t.id] });
+        } else {
+          edges.push(ref);
+        }
+      }
+    }
+  }
+
+  const state = new Map<string, 'open' | 'done'>();
+  const walk = (node: string, trail: string[]): void => {
+    if (state.get(node) === 'done') return;
+    if (state.get(node) === 'open') {
+      const cycle = [...trail.slice(trail.indexOf(node)), node];
+      issues.push({
+        message: `prerequisite cycle across templates: ${cycle.join(' → ')}`,
+        templateIds: [...new Set(cycle.map(n => n.slice(0, n.indexOf(':'))))],
+      });
+      return;
+    }
+    state.set(node, 'open');
+    for (const next of graph.get(node) ?? []) walk(next, [...trail, node]);
+    state.set(node, 'done');
+  };
+  for (const node of graph.keys()) walk(node, []);
+  return issues;
+}
+
+/**
+ * Checks the references BETWEEN templates, which validateTemplate cannot see:
+ * every foundationRequires must resolve to a skill in another template, and
+ * the graph of requires + foundationRequires over the whole catalog must be
+ * acyclic. Takes templates that already pass validateTemplate. Empty = valid.
+ */
+export function validateTemplateCatalog(templates: PlanTemplate[]): string[] {
+  return catalogIssues(templates).map(i => i.message);
+}
+
+/** A copy of `t` with every foundationRequires removed. */
+function withoutFoundations(t: PlanTemplate): PlanTemplate {
+  const copy = structuredClone(t);
+  for (const topic of copy.topics) for (const branch of topic.branches) for (const skill of branch.skills) {
+    delete skill.foundationRequires;
+  }
+  return copy;
+}
+
 let cache: PlanTemplate[] | null = null;
 
 /** Every valid template on disk. Invalid ones are warned about and skipped, so
@@ -186,10 +321,25 @@ export function loadTemplates(): PlanTemplate[] {
         console.warn(`WARNING: ${path} is not a valid plan template: ${errors.join('; ')}`);
         continue;
       }
+      // Match templateById's first-file precedence before resolving cross-template hints.
+      if (out.some(template => template.id === parsed.id)) {
+        console.warn(`WARNING: ${path} skipped: duplicate template id ${parsed.id}`);
+        continue;
+      }
       out.push(parsed as PlanTemplate);
     } catch (e) {
       console.warn(`WARNING: ${path} could not be read: ${(e as Error).message}`);
     }
+  }
+  // Cross-template references can only be judged once every file is read.
+  // A template caught in a bad reference keeps serving its own skills; only
+  // its foundation hints are dropped, so one bad pointer cannot disable a track.
+  const issues = catalogIssues(out);
+  if (issues.length) {
+    console.warn(`WARNING: plan template catalog: ${issues.map(i => i.message).join('; ')}`);
+    const bad = new Set(issues.flatMap(i => i.templateIds));
+    cache = out.map(t => (bad.has(t.id) ? withoutFoundations(t) : t));
+    return cache;
   }
   cache = out;
   return cache;

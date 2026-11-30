@@ -208,6 +208,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await openReport(page, lesson);
     assert.match(await page.locator('.delivery').innerText(), /שליחת הדיווח מאשרת את החומרים המסומנים/, 'the open gate says what a confirmation releases');
     await fillReport(page, lesson);
+    await materialBoxes(page).last().uncheck();
     const filings = countFilings(page);
     await submitButton(page).click();
     await page.getByText('המסירה לתלמיד/ה נכשלה').waitFor();
@@ -232,12 +233,19 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await material.uncheck();
     assert.ok(await retry.isDisabled(), 'retry cannot release a material the tutor just unchecked');
     await material.check();
+    const note = page.locator('.note-field textarea');
+    await note.fill('טיוטה שטרם נשמרה');
+    const coverage = page.locator('.coverage-topic').first().locator('select');
+    await coverage.selectOption('false');
     assert.ok(await retry.isEnabled(), 'restoring the saved selection permits retry');
     await Promise.all([
       page.waitForResponse(r => isFiling(r.request()) && r.ok()),
       retry.click(),
     ]);
     await page.getByText('המסירה לתלמיד/ה נכשלה').waitFor();
+    await retry.waitFor({ state: 'visible' });
+    assert.equal(await note.inputValue(), 'טיוטה שטרם נשמרה');
+    assert.equal(await coverage.inputValue(), 'false');
     assert.equal(deliveryRow().attempts, 2, 'the retry runs the delivery again');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'a retry never re-files');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);
@@ -259,6 +267,22 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     assert.equal(deliveryRow().attempts, 3);
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'resuming never re-files');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);
+    const second = await context.newPage();
+    await openReport(second, lesson);
+    assert.equal(await materialBoxes(page).last().isChecked(), false);
+    await materialBoxes(second).last().check();
+    await Promise.all([
+      second.waitForResponse(r => isFiling(r.request()) && r.ok()),
+      second.getByRole('button', { name: 'תיקון הדיווח' }).click(),
+    ]);
+    const attempts = deliveryRow().attempts;
+    const [stale] = await Promise.all([
+      page.waitForResponse(r => isFiling(r.request())),
+      retry.click(),
+    ]);
+    assert.equal(stale.status(), 409, 'the old tab cannot retry a different selection');
+    assert.equal(deliveryRow().attempts, attempts);
+    await second.close();
     await noOverflow(page, `${viewportName} resumed delivery`);
   } finally {
     await context.close();

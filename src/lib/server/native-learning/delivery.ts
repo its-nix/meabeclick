@@ -93,9 +93,12 @@ function decode(row:Record<string,unknown>|undefined):LessonDelivery|null {
 export function lessonDelivery(bookingId:number):LessonDelivery|null {
  return decode(handle().prepare('SELECT * FROM lesson_deliveries WHERE booking_id=?').get(bookingId));
 }
+function deliveryRevision(d: LessonDelivery): string {
+ return createHash('sha256').update(JSON.stringify([d.bookingId, d.releaseId, d.materials])).digest('hex');
+}
 /** The shape the tutor's page and the API carry: titles and status, no Drive ids. */
 export function publicDelivery(d:LessonDelivery|null) {
- return d?{status:d.status,lastError:d.lastError,materialIds:d.materials.map(m=>m.materialId),
+ return d?{revision:deliveryRevision(d),status:d.status,lastError:d.lastError,materialIds:d.materials.map(m=>m.materialId),
   titles:d.materials.map(m=>m.title),updatedAt:d.updatedAt,appliedAt:d.appliedAt}:null;
 }
 
@@ -294,11 +297,12 @@ const inFlight=new Map<number,Promise<LessonDelivery|null>>();
  * Runs (or retries) the booking's recorded delivery. Never throws: the outcome is the stored row. A concurrent call for
  * the same booking joins the one in flight. An applied delivery is not re-run unless `force`.
  */
-export function deliverLesson(bookingId:number,deps:DeliveryDeps={}):Promise<LessonDelivery|null> {
+export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevision?:string):Promise<LessonDelivery|null> {
+ const delivery=lessonDelivery(bookingId);
+ if(expectedRevision!==undefined && (!delivery || deliveryRevision(delivery)!==expectedRevision))throw new ReportConflict();
  const current=inFlight.get(bookingId);
  if(current)return current;
  const run=(async()=>{
-  const delivery=lessonDelivery(bookingId);
   if(!delivery)return null;
   if(!(deps.enabled??studentDeliveryEnabled)()){
    if(delivery.status!=='applied')setStatus(bookingId,'disabled',null);

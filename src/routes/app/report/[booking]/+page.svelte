@@ -192,19 +192,21 @@
   ));
 
   async function retryDelivery() {
-    if (!data.reportable || saving || retrying || deliverySelectionChanged) return;
+    if (!data.reportable || !delivery?.intent || saving || retrying || deliverySelectionChanged) return;
+    const loaded = data;
     retrying = true;
     formError = null;
     try {
       const res = await fetch('/api/reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: data.booking.id, retryDelivery: true }),
+        body: JSON.stringify({ bookingId: data.booking.id, retryDelivery: true, revision: delivery.intent.revision }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'הניסיון החוזר נכשל');
-      await invalidateAll();
+      if (data === loaded && delivery) delivery = { ...delivery, intent: json.delivery };
     } catch (err) {
+      if (data !== loaded) return;
       formError = (err as Error).message;
     } finally {
       retrying = false;

@@ -444,7 +444,8 @@ test('a native report opens prepopulated and one confirmation records delivery b
     assert.equal(db.prepare('SELECT count(*) AS n FROM native_homework_delivery').get().n, 0);
     assert.equal(db.prepare(`SELECT status FROM plan_events WHERE type='status' AND node_id=?`).get(skill.id).status, 'needs_review');
 
-    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie);
+    assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
+    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);
     assert.equal(retried.status, 200);
     assert.equal((await retried.json()).delivery.status, 'disabled');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'a retry never re-files');
@@ -481,7 +482,8 @@ test('with delivery enabled, a failed delivery keeps the report and offers a ret
     assert.match(after, /המסירה לתלמיד\/ה נכשלה/);
     assert.match(after, /ניסיון חוזר למסירה/);
 
-    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie);
+    assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
+    const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);
     assert.equal(retried.status, 200);
     assert.equal((await retried.json()).delivery.status, 'failed');
     assert.equal(db.prepare('SELECT attempts FROM lesson_deliveries WHERE booking_id=?').get(bookingId).attempts, 2);

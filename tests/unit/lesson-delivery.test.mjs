@@ -148,7 +148,12 @@ test('a correction without delivery waits for the original homework before claim
  }});
  let resume;
  const paused=new Promise(resolve=>{resume=resolve;});
- const delivery=D.deliverLesson(f.bookingId,{context:async()=>{await paused;return f.context();}});
+ let reachedPause=false;
+ const delivery=D.deliverLesson(f.bookingId,{
+  enabled:()=>true,
+  context:async()=>{reachedPause=true;await paused;return f.context();},
+ });
+ assert.equal(reachedPause,true,'the original delivery is paused before the correction is filed');
  const sent=[];
  const mail={send:async message=>{sent.push(message.tasks);return true;}};
  save({expectedFiling:Store.lastReportFiling(reportId)});

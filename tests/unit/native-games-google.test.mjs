@@ -66,7 +66,7 @@ function fake({file={...{id:FILE,mimeType:'application/json',size:String(text.le
     if(state.editDuringRead)state.version='changed';
     return {valueRanges};
    }
-   if(url.endsWith('/values:batchUpdate')){const body=JSON.parse(init.body);for(const d of body.data){const [,c,r]=d.range.match(/!([A-Z]+)(\d+)$/);const g=state.grids.Materials;g[Number(r)-1][c.charCodeAt(0)-65]=d.values[0][0];state.writes.push(d);}return {};}
+   if(url.endsWith('/values:batchUpdate')){const body=JSON.parse(init.body);for(const d of body.data){const [,name,c,r]=d.range.match(/^'Native (\w+)'!([A-Z]+)(\d+)$/);const g=state.grids[name];g[Number(r)-1][c.charCodeAt(0)-65]=d.values[0][0];state.writes.push(d);}state.version=state.version+'+';return {};}
    throw Error('unexpected '+url);
   },
   async request(url){if(url.includes(`/files/${FILE}?alt=media`))return new Response(text);throw Error('unexpected '+url);}};
@@ -112,6 +112,30 @@ test('approval refuses a snapshot that changed while Sheets read both release ta
  await assert.rejects(A.googleApprovalSheet(ctx.api,INDEX).read(),/conflict/);
  assert.deepEqual(ctx.state.writes,[]);
 });
+test('the Google sheet writes delivery cells to their own Native tab, only allowlisted columns, only at the read revision',async()=>{
+ const ctx=fake(),sheet=A.googleApprovalSheet(ctx.api,INDEX);
+ const {revision,grids}=await sheet.read();
+ const col=(g,key)=>g[0].findIndex(h=>String(h).includes(`[${key}]`));
+ const m=grids.Materials,a=grids.Assignments,mr=m.findIndex(r=>String(r[0]).endsWith('-games-file')),ar=a.findIndex(r=>String(r[col(a,'material_id')]).endsWith('-games-file'));
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'url'),key:'url',value:'https://evil.example/'}],revision),/column_not_writable/);
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'url'),key:'review_status',value:'approved'}],revision),/column_not_writable/);
+ await assert.rejects(sheet.update([{table:'Students',row:1,column:0,key:'status',value:'x'}],revision),/column_not_writable/);
+ assert.equal(ctx.state.writes.length,0);
+ await sheet.update([{table:'Materials',row:mr,column:col(m,'review_status'),key:'review_status',value:'approved'},
+  {table:'Assignments',row:ar,column:col(a,'status'),key:'status',value:'assigned'}],revision);
+ assert.deepEqual(ctx.state.writes.map(w=>w.range.split('!')[0]),["'Native Materials'","'Native Assignments'"]);
+ assert.equal(ctx.state.grids.Assignments[ar][col(a,'status')],'assigned');
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'publication_status'),key:'publication_status',value:'published'}],revision),/conflict/,'a stale revision writes nothing');
+ assert.equal(ctx.state.writes.length,2);
+});
+test('wait mode runs a fresh pass after the one in flight instead of skipping',async()=>{
+ const ctx=fake();let calls=0;
+ const slow=A.runNativeGameApprovals({api:async()=>{calls++;await new Promise(r=>setTimeout(r,20));return {api:ctx.api,indexId:INDEX};}});
+ assert.equal(await A.runNativeGameApprovals({api:async()=>{calls++;return {api:ctx.api,indexId:INDEX};}}),null,'default stays single-flight');
+ const waited=await A.runNativeGameApprovals({wait:true,api:async()=>{calls++;return {api:ctx.api,indexId:INDEX};}});
+ await slow;assert.ok(waited);assert.equal(calls,2);
+});
+
 
 test('a reorder after preflight cannot attach a game status to the row that took its place',async()=>{
  const ctx=fake();ctx.state.tutorApproves();

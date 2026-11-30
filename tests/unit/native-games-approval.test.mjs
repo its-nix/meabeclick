@@ -116,3 +116,19 @@ test('sync copies on approval, reports rejection, and withdraws on revoke or can
  await S.syncNativeGameApprovals({sheet:sheetDouble(snapshotFor(b),true),drive:d});assert.equal(G.approvedGamesForStudent(student.id,b).length,2);
  r=await S.syncNativeGameApprovals({sheet:sheetDouble(snapshotFor(b,{assignment:'cancelled'})),drive:d});assert.equal(r.withdrawn.length,1);assert.deepEqual(G.approvedGamesForStudent(student.id,b),[]);
 });
+test('only the site column and the delivery approval columns are writable',()=>{
+ const ok=[{table:'Materials',row:1,column:5,key:'review_status',value:'approved'},{table:'Materials',row:1,column:6,key:'publication_status',value:'published'},
+  {table:'Materials',row:1,column:11,key:'release_id',value:'rel'},{table:'Materials',row:1,column:14,key:'site_status',value:'approved'},
+  {table:'Assignments',row:2,column:5,key:'status',value:'assigned'}];
+ S.assertWritableCells(ok);
+ for(const bad of [{table:'Materials',row:1,column:4,key:'url',value:'https://evil.example'},{table:'Materials',row:1,column:7,key:'audience',value:'student'},
+  {table:'Materials',row:1,column:12,key:'content_sha256',value:'0'.repeat(64)},{table:'Assignments',row:1,column:3,key:'material_id',value:'x'},
+  {table:'Students',row:1,column:0,key:'status',value:'active'},{table:'Materials',row:0,column:5,key:'review_status',value:'approved'}])
+  assert.throws(()=>S.assertWritableCells([...ok,bad]),/column_not_writable/,JSON.stringify(bad));
+});
+test('the sync reports which material was rejected and why',async()=>{
+ handle().exec('DELETE FROM native_games');
+ const b=lesson(),broken=fileFor(b,f=>{f.games[1].rounds=[];});
+ const r=await S.syncNativeGameApprovals({sheet:sheetDouble(snapshotFor(b,{sha256:sha(broken)})),drive:drive({[FID]:{revisionId:'v',text:broken}})});
+ assert.equal(r.rejected,1);assert.equal(r.rejections[0].materialId,'native-1-game-abc');assert.match(r.rejections[0].code,/games_file_invalid/);
+});

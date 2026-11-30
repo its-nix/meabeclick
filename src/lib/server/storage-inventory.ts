@@ -99,6 +99,7 @@ export const STORAGE: Record<string, TableFact> = {
   native_games: { status: 'live', note: 'Validated copies of tutor-approved Drive game files, written by the Sheet sync; students read only these.' },
   native_results: { status: 'live', note: 'Runtime store for native game results; Progress rows are appended from it.' },
   native_homework_delivery: { status: 'live', note: 'Approved homework Docs, the access mode confirmed by the Drive reconciliation worker, and the homework row made for each delivered Doc (homework_id).' },
+  lesson_deliveries: { status: 'live', note: 'One delivery intent per reported lesson: which student materials the report confirmation releases, and whether that applied (native-learning/delivery.ts).' },
   native_homework_grants: { status: 'live', note: 'Homework grants managed by the site, including writes whose Google response may have been lost.' },
   native_homework_shares: { status: 'draining', note: 'Legacy grant history imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_homework_revocations: { status: 'draining', note: 'Legacy revoke retries imported by migration 053. Remove only after the migration and rollback window are complete.' },

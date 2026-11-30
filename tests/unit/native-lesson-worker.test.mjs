@@ -115,6 +115,11 @@ function registerDouble(){
    if(request.addSheet)sheets.push({properties:{...request.addSheet.properties},developerMetadata:[],rows:[]});
    if(request.createDeveloperMetadata){const d=request.createDeveloperMetadata.developerMetadata;sheets.find(s=>s.properties.sheetId===d.location.sheetId).developerMetadata.push(d);}
    if(request.appendDimension){const s=sheets.find(s=>s.properties.sheetId===request.appendDimension.sheetId);assert.equal(request.appendDimension.dimension,'COLUMNS');s.properties.gridProperties.columnCount+=request.appendDimension.length;}
+   if(request.insertDimension){
+    const range=request.insertDimension.range,tab=sheets.find(s=>s.properties.sheetId===range.sheetId);
+    tab.properties.gridProperties.columnCount++;
+    for(const row of tab.rows){if(range.startIndex<row.length)row.splice(range.startIndex,0,'');}
+   }
    if(request.updateCells){const u=request.updateCells,s=sheets.find(s=>s.properties.sheetId===u.start.sheetId);u.rows.forEach((r,i)=>r.values.forEach((c,j)=>{s.rows[u.start.rowIndex+i][u.start.columnIndex+j]=c.userEnteredValue.stringValue;}));}
    if(request.appendCells){const u=request.appendCells,s=sheets.find(s=>s.properties.sheetId===u.sheetId);u.rows.forEach(r=>{s.rows.push(r.values.map(c=>c.userEnteredValue.stringValue??c.userEnteredValue.boolValue));});}
   }return{};}
@@ -139,8 +144,9 @@ test('an existing Materials register gains site_status once, without touching tu
  d.batches.length=0;
  await appendNativeDraftRecords(d.api,'native-index-id',records);
  assert.equal(m.rows[0].at(-1),SITE_HEADER);assert.equal(m.rows[1][1],'Human corrected title');
- assert.deepEqual(m.rows.slice(1),before,'data rows are untouched');
- assert.equal(m.properties.gridProperties.columnCount,m.rows[0].length);
+ assert.deepEqual(m.rows.slice(1).map(row=>row.slice(0,14)),before.map(row=>row.slice(0,14)),'tutor data is untouched');
+ assert.equal(d.batches.flat().filter(r=>r.addNamedRange?.namedRange?.name==='MeaNativeMaterialStatusColumn').length,1,'concurrent legacy upgrades have a unique atomic guard');
+ assert.ok(m.properties.gridProperties.columnCount>=m.rows[0].length);
  d.batches.length=0;await appendNativeDraftRecords(d.api,'native-index-id',records);
  assert.equal(d.batches.length,0,'a second run writes nothing');
 });

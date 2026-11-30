@@ -292,6 +292,8 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
   await expect(parent.locator('.pay-sum-card.pending .psc-amount')).toHaveText('₪0');
   await expect(parent.locator('.pay-sum-card.paid .psc-amount')).toHaveText('₪120');
   await qa.evidence(parent, 'parent-paid');
+  const webhook = await qa.request('/api/payments/webhook', { cookie: '', method: 'POST', json: {} });
+  expect(webhook.status).toBe(404);
 });
 
 test('payments: a self-learner has one home with progress, lessons, payments and booking', async ({ qa }) => {

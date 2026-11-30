@@ -22,8 +22,10 @@ function decode(row: Record<string, unknown> | undefined): NativeLessonJob | nul
  reason:row.reason as string|null,bundle:row.bundle ? JSON.parse(String(row.bundle)):null,
  createdAt:String(row.created_at),updatedAt:String(row.updated_at)};
 }
-export function getNativeLessonJob(bookingId: number): NativeLessonJob | null {
- return decode(handle().prepare('SELECT * FROM native_lesson_jobs WHERE booking_id=?').get(bookingId));
+export function getNativeLessonJob(bookingId: number, teacherId: number | null = null): NativeLessonJob | null {
+ return decode(handle().prepare(`SELECT j.* FROM native_lesson_jobs j
+ JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+ WHERE j.booking_id=? AND ${BOOKING_TEACHER_SCOPE}`).get(bookingId,teacherId,teacherId));
 }
 export function enqueueNativeLesson(input: {bookingId: number; studentId: number}): NativeLessonJob {
  const db=handle();

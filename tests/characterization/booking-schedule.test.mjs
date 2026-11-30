@@ -88,6 +88,32 @@ test('a stored booking extending past year 9999 still blocks tutor and learner o
   }
 });
 
+test('fractional endpoint ordering preserves overlaps and exact adjacency', async () => {
+  const { slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
+  const { student } = family('fraction');
+  const tutor = createTeacher({ name: 'Tutor' });
+  const id = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  db.prepare('UPDATE bookings_v2 SET "end"=? WHERE id=?').run('2099-03-22T10:45:00.0004000000001+02:00', id);
+  const end = '2099-03-22T09:30:00Z';
+  for (const [fraction, overlaps] of [['000', true], ['0004', true], ['00040000000010', false], ['001', false]]) {
+    const start = '2099-03-22T08:45:00.' + fraction + 'Z';
+    assert.equal(slotTakenFor(tutor.id, start, end), overlaps);
+    assert.equal(learnerSlotTaken(student.id, start, end), overlaps);
+  }
+});
+
+test('upcoming lessons include expanded years and sort their starts as instants', async () => {
+  const { listUpcomingForAccount } = await import('../../src/lib/server/booking-schedule.ts');
+  const { account, student } = family('expanded-list');
+  const teacherId = createTeacher({ name: 'Tutor' }).id;
+  const book = () => reserveBooking({ studentId: student.id, teacherId, ...hour });
+  const far = book();
+  db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?')
+    .run('+010000-01-01T00:00:00Z', '+010000-01-01T00:45:00Z', far);
+  const near = book();
+  assert.deepEqual(listUpcomingForAccount(account.id).map(b => b.bookingId), [near, far]);
+});
+
 test('a live hold midway through a series leaves zero occurrences', async () => {
   const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
   const { holdBooking } = await import('../../src/lib/server/pending-bookings.ts');

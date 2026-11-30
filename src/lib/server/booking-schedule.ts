@@ -141,8 +141,8 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
     FROM students_v2 s JOIN bookings_v2 b ON b.student_id = s.id
     LEFT JOIN teachers t ON t.id = b.teacher_id
     WHERE s.account_id = ? AND b.status IN ('confirmed', 'cancelled')
-      AND julianday(b.start) > julianday(?)
-    ORDER BY julianday(b.start), b.id
+      AND booking_instant(b.start) > booking_instant(?)
+    ORDER BY booking_instant(b.start), b.id
   `).all(accountId, now.toISOString()) as UpcomingRow[];
   return rows.map(({ end, ...booking }) => ({
     ...booking,

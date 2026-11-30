@@ -72,11 +72,18 @@ mkdirSync(dirname(DB_PATH), { recursive: true });
 // running them there would leave every test on an unmigrated database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
-  // An expanded year or UTC offset can place a historical ISO timestamp outside SQLite's range.
-  handle.function('legacy_iso_julian_day', { deterministic: true }, value => {
-    if (typeof value !== 'string' || !/^(?:\d{4}|[+-]\d{6})-/.test(value)) return null;
-    const ms = Date.parse(value);
-    return Number.isFinite(ms) ? ms / 86_400_000 + 2_440_587.5 : null;
+  // Sort by UTC second, then by the original fractional digits. Date and
+  // julianday alone lose precision at the half-open ends of old bookings.
+  handle.function('booking_instant', { deterministic: true }, value => {
+    if (typeof value !== 'string') return null;
+    const iso = /^((?:\d{4}|[+-]\d{6})-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value.trim());
+    if (!iso) return null;
+    const [, date, time = '00:00:00', fraction = '', zone = 'Z'] = iso;
+    const ms = Date.parse(date + 'T' + time + zone);
+    if (!Number.isFinite(ms)) return null;
+    // Bias by the JS Date epoch limit so fixed-width seconds sort across year zero.
+    const seconds = String(ms / 1000 + 8_640_000_000_000).padStart(14, '0');
+    return seconds + '.' + fraction.replace(/0+$/, '');
   });
   // SQLite ignores FOREIGN KEY declarations unless this is on, per
   // connection. Without it every constraint in 001_entities.sql is a comment.

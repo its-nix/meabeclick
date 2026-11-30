@@ -385,12 +385,11 @@ const OVERLAP_SOURCE = `
 
 // Older callers stored ISO offsets as supplied. Compare instants, including
 // when one side is a canonical UTC timestamp from the scheduling module.
-const storedDay = (column: string) => `COALESCE(julianday(${column}), legacy_iso_julian_day(${column}))`;
-const OVERLAPS = `${storedDay('finish')} > julianday(?) AND ${storedDay('start')} < julianday(?)`;
+const OVERLAPS = `booking_instant(finish) > booking_instant(?) AND booking_instant(start) < booking_instant(?)`;
 
 // Invalid operands make SQLite overlap predicates NULL, even on an empty roster.
 function validBookingInterval(start: string, end: string): boolean {
-  return handle().prepare('SELECT julianday(?) < julianday(?) AS valid').get(start, end)?.valid === 1;
+  return handle().prepare('SELECT julianday(s) IS NOT NULL AND julianday(e) IS NOT NULL AND booking_instant(s) < booking_instant(e) AS valid FROM (SELECT ? AS s, ? AS e)').get(start, end)?.valid === 1;
 }
 
 /** Whether any confirmed booking overlaps [start, end).
@@ -425,7 +424,7 @@ export function learnerSlotTaken(studentId: number, start: string, end: string, 
   return !!handle().prepare(`
     SELECT 1 FROM bookings_v2
     WHERE student_id = ? AND status = 'confirmed' AND id IS NOT ?
-      AND ${storedDay('"end"')} > julianday(?) AND ${storedDay('start')} < julianday(?)
+      AND booking_instant("end") > booking_instant(?) AND booking_instant(start) < booking_instant(?)
     LIMIT 1
   `).get(studentId, exceptBookingId ?? null, start, end);
 }
@@ -513,7 +512,7 @@ export function nextBookingForStudent(studentId: number, nowIso: string = new Da
   return (handle().prepare(`
     SELECT id, start, "end" AS end, duration, teacher_id AS teacherId
     FROM bookings_v2
-    WHERE student_id = ? AND status = 'confirmed' AND start > ?
-    ORDER BY start ASC LIMIT 1
+    WHERE student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
+    ORDER BY booking_instant(start), id LIMIT 1
   `).get(studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
 }

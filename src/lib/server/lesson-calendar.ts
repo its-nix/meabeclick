@@ -189,6 +189,17 @@ async function changeLessonEvent(
     // An event DELETE has no sync token. A 410 means already deleted.
     // A 404 can also mean access to the calendar was lost.
     if (method === 'DELETE' && r.status === 410) return { ok: true };
+    if (method === 'DELETE' && r.status === 404) {
+      // An absent event and an inaccessible calendar both return 404. Confirm we can
+      // still see and edit the calendar before discarding the local reference.
+      const access = await fetchImpl(eventUrl(calendarId) + '?maxResults=1&fields=accessRole', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (access.ok) {
+        const { accessRole } = await access.json();
+        if (accessRole === 'writer' || accessRole === 'owner') return { ok: true };
+      }
+    }
     if (method === 'PATCH' && (r.status === 404 || r.status === 410)) return { ok: false, reason: 'not-found' };
     throw new Error(`Calendar error ${r.status}: ${(await r.text()).slice(0, 300)}`);
   } catch (err) {

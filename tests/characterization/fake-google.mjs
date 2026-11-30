@@ -20,6 +20,9 @@ let events = 0;
 const calendarEvents = new Set();
 let patchFailures = Number(process.env.FAKE_BOOKING_PATCH_FAILURES ?? 0);
 let deleteFailures = Number(process.env.FAKE_BOOKING_DELETE_FAILURES ?? 0);
+const deletedEvents = new Set();
+let forgetEvent = !!process.env.FAKE_BOOKING_EVENT_DISAPPEARED;
+let failReplacement = !!process.env.FAKE_BOOKING_FAIL_BEFORE_INSERT;
 let loseReplacementResponse = !!process.env.FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE;
 
 globalThis.fetch = async (input, init = {}) => {
@@ -55,6 +58,10 @@ globalThis.fetch = async (input, init = {}) => {
     const id = requested ?? `fake-event-${++events}`;
     const path = url.pathname + '/' + id;
     if (calendarEvents.has(path)) return answer(409, { error: 'duplicate' });
+    if (requested && failReplacement) {
+      failReplacement = false;
+      return answer(503, { error: 'insert failed' });
+    }
     calendarEvents.add(path);
     if (requested && loseReplacementResponse) {
       loseReplacementResponse = false;
@@ -71,7 +78,12 @@ globalThis.fetch = async (input, init = {}) => {
         deleteFailures--;
         return answer(503, { error: 'backendError' });
       }
-      if (!calendarEvents.delete(url.pathname)) return answer(410, { error: 'deleted' });
+      if (forgetEvent) {
+        forgetEvent = false;
+        calendarEvents.delete(url.pathname);
+      }
+      if (!calendarEvents.delete(url.pathname)) return answer(deletedEvents.has(url.pathname) ? 410 : 404, {});
+      deletedEvents.add(url.pathname);
       return new Response(null, { status: 204 });
     }
     if (!calendarEvents.has(url.pathname)) return answer(404, { error: 'notFound' });
@@ -80,6 +92,9 @@ globalThis.fetch = async (input, init = {}) => {
       return answer(503, { error: 'backendError' });
     }
     if (init.method === 'PATCH') return answer(200, { id: url.pathname.split('/').at(-1) });
+  }
+  if ((!init.method || init.method === 'GET') && url.pathname.endsWith('/events') && url.searchParams.get('fields') === 'accessRole') {
+    return answer(200, { accessRole: process.env.FAKE_BOOKING_ACCESS_ROLE ?? 'writer' });
   }
   return answer(404, { error: 'not faked' });
 };

@@ -3,6 +3,10 @@ import{mkdtemp,rm}from'node:fs/promises';
 import{tmpdir}from'node:os';
 import{join}from'node:path';
 import{handle}from'../db.ts';
+import{VISUAL_LESSON_SCHEMA}from'../../learning/deck/schema.ts';
+import type{OutputSchema}from'../lesson/structured-output.ts';
+import { tutorAlignment, hasAlignmentEvidence } from './review-alignment.ts';
+import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
@@ -23,11 +27,52 @@ function validReport(report:NativeValidation,candidate:AuthoredLesson,images?:Re
  if(!report||report.version!==1||!['pass','revise','blocked'].includes(report.status)||report.contentHash!==candidate.version||report.model!==candidate.model||report.provider!=='openai'||report.session!=='fresh'||![report.contentHash,report.rulesHash,report.evidenceHash].every(digest)||!Array.isArray(report.findings)||!Array.isArray(report.reviewedImages)||new Set(report.reviewedImages).size!==report.reviewedImages.length||!report.checks||checks.some(k=>typeof report.checks[k]!=='boolean'))throw Error('native_review_invalid');
  if(report.status==='pass'&&(checks.some(k=>!report.checks[k])||report.findings.some(f=>f.severity!=='minor')||!report.reviewedImages.length||images&&(images.length!==report.reviewedImages.length||images.some(i=>!report.reviewedImages.includes(i.name)))))throw Error('native_review_invalid');
 }
+// Cached lessons predate strict model output. Reject extra nested metadata before rendering
+// or serializing, while keeping the exact candidate and its content hash intact.
+function allowedReviewValue(value:unknown,schema:OutputSchema):boolean{
+ if(schema.anyOf)return schema.anyOf.some(branch=>allowedReviewValue(value,branch));
+ if(Array.isArray(value))return !!schema.items&&value.every(item=>allowedReviewValue(item,schema.items!));
+ if(value!==null&&typeof value==='object'){
+  const properties=schema.properties;
+  return !!properties&&Object.entries(value).every(([key,item])=>Object.hasOwn(properties,key)&&allowedReviewValue(item,properties[key]));
+ }
+ if(typeof value==='string')return schema.type==='string'&&!/(?:[a-z][a-z0-9+.-]*:\/\/|\bwww\.)/i.test(value);
+ if(value===null)return schema.type==='null';
+ return typeof value===schema.type||(schema.type==='integer'&&Number.isInteger(value));
+}
+function bookingContext(brief: NativeLessonJob['snapshot']['brief']){
+ const level=brief?.level;
+ const knownLevel=/^(?:כיתה (?:א–ב|ג–ד|ה–ו|[א-ט]|י[אב]?)(?: · [345] יחידות)?|[345] יחידות)$/u;
+ return {subject:brief?.subject===SUBJECT?SUBJECT:null,
+  level:typeof level==='string'&&knownLevel.test(level)?level:null,
+  durationMin:[45,90,135].includes(brief?.durationMin??0)?brief!.durationMin:null};
+}
 function submission(current:NativeLessonJob,candidate:AuthoredLesson){
- const snapshot=current.snapshot as any,repair=snapshot.reviewRepair;
- const feedback=repair?.parentVersion&&repair.parentVersion!==candidate.version?(repair.findings??[]):[];
- const context={brief:snapshot.brief??null,acceptedGuidance:snapshot.authoringPolicy??null};
- return{context,feedback,contextHash:hash(JSON.stringify({context,feedback}))};
+ const snapshot=current.snapshot as typeof current.snapshot & {
+  reviewRepair?:NativeRepairFeedback; reviewParentValidation?:NativeValidation
+ };
+ const repair=snapshot.reviewRepair;
+ const findings=repair && repair.parentVersion!==candidate.version && Array.isArray(repair.findings) ? repair.findings : [];
+ const context={...bookingContext(snapshot.brief),alignment:tutorAlignment(snapshot.brief)};
+ // Historical findings can contain private text in EVERY field, including target and severity.
+ // Return candidate-relative positions and exact server-defined check names only.
+ const sections={slides:candidate.bundle.slides,tasks:candidate.bundle.tasks,homework:candidate.bundle.homework,games:candidate.bundle.games};
+ const feedback=findings.map(finding=>{
+  for(const [section,items] of Object.entries(sections)){
+   const index=items.findIndex(item=>item.id===finding?.target);
+   if(index>=0)return{section,position:index+1};
+  }
+  return{section:'lesson'};
+ });
+ const parent=snapshot.reviewParentValidation;
+ const failedChecks=findings.length && parent?.contentHash===repair?.parentVersion
+  ? checks.filter(key=>parent?.checks?.[key]===false):[];
+ const reviewContext={...context,failedChecks};
+ // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
+ // pass even when their public vocabulary projections happen to be identical.
+ const contextHash=hash(JSON.stringify({context:reviewContext,feedback,request:snapshot.brief?.request,
+  priorKnowledge:snapshot.brief?.priorKnowledge,findings}));
+ return{context:reviewContext,feedback,contextHash};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
 function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding){
@@ -52,17 +97,33 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   if(report)validReport(report,candidate);
   const bound=report&&bindingMatches(binding,report,submitted.contextHash);
   // An upgrade may re-render an unpublished candidate, but must never approve new visuals for already sealed old files.
-  if(pending){if(report?.status==='pass'&&bound)return{...candidate,validation:report};throw Error('native_review_blocked');}
+  if(pending){
+   if(report?.status==='pass'){
+    if(bound)return{...candidate,validation:report};
+    // Previously sealed files retain their exact historical receipt. This compatibility hash stays local.
+    const snapshot=current.snapshot as any,repair=snapshot.reviewRepair;
+    const context={brief:snapshot.brief??null,acceptedGuidance:snapshot.authoringPolicy??null};
+    const feedback=repair?.parentVersion&&repair.parentVersion!==candidate.version?(repair.findings??[]):[];
+    if(bindingMatches(binding,report,hash(JSON.stringify({context,feedback}))))return{...candidate,validation:report};
+    // The intermediate privacy format projected booking fields but kept finding prose.
+    const oldFeedback=feedback.map(({severity,target,issue,requestedChange}:NativeValidation['findings'][number])=>({severity,target,issue,requestedChange}));
+    if(bindingMatches(binding,report,hash(JSON.stringify({context:bookingContext(snapshot.brief),feedback:oldFeedback}))))return{...candidate,validation:report};
+   }
+   throw Error('native_review_blocked');
+  }
   if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash)report=undefined;
   if(!report){
+   if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
    const directory=await mkdtemp(join(tmpdir(),'mea-preparation-review-'));
    try{
-    const render=deps.render??(async(bundle,dir)=>{const{exportNativeBundle}=await import('./bundle.ts');const{renderStudentEvidence}=await import('./player-evidence.ts');const native=await exportNativeBundle({bundle,activityBaseUrl:new URL(`/app/native-review-activities/${job.bookingId}`,process.env.SITE_URL).href},{evidenceDirectory:join(dir,'native')});return[...native.reviewImages,...await renderStudentEvidence(bundle,join(dir,'student'))];});
+    const render=deps.render??(async(bundle,dir)=>{const{exportNativeBundle}=await import('./bundle.ts');const{renderStudentEvidence}=await import('./player-evidence.ts');const native=await exportNativeBundle({bundle,activityBaseUrl:'https://review.invalid/app/activities'},{evidenceDirectory:join(dir,'native')});return[...native.reviewImages,...await renderStudentEvidence(bundle,join(dir,'student'))];});
     const images=await render(candidate.bundle,directory);
     current=currentAuthoringJob(job);
     if(submission(current,candidate).contextHash!==submitted.contextHash)throw Error('paused');
     report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback});
-    validReport(report,candidate,images);if(report.rulesHash!==reviewRulesHash)throw Error('native_review_invalid');
+    validReport(report,candidate,images);
+    if(report.status==='pass'&&!hasAlignmentEvidence(submitted.context.alignment,candidate.bundle))throw Error('native_review_blocked');
+    if(report.rulesHash!==reviewRulesHash)throw Error('native_review_invalid');
     if(submission(currentAuthoringJob(job),candidate).contextHash!==submitted.contextHash)throw Error('paused');
     saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash});
    }catch(e){

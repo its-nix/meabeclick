@@ -2,6 +2,21 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {D, H, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
 
+test('a pending material grant follows the booking tutor when another tutor teaches the enrollment', () => {
+  const db = handle();
+  const addTeacher = db.prepare('INSERT INTO teachers (name, active) VALUES (?, 1)');
+  const bookingTutor = Number(addTeacher.run('Booking tutor').lastInsertRowid);
+  const enrollmentTutor = Number(addTeacher.run('Enrollment tutor').lastInsertRowid);
+  const f = lesson('', { bookingTutor, enrollmentTutor });
+  D.recordDeliveryIntent({bookingId:f.bookingId, reportId:fileManual(f.bookingId), materialIds:[f.prefix+'-homework']});
+  const pending = teacher => D.deliveriesAwaitingRetry(teacher, f.student.id).map(row => row.bookingId);
+  assert.deepEqual(pending(bookingTutor), [f.bookingId]);
+  assert.deepEqual(pending(enrollmentTutor), []);
+  db.prepare('UPDATE bookings_v2 SET teacher_id=NULL WHERE id=?').run(f.bookingId);
+  assert.deepEqual(pending(enrollmentTutor), [f.bookingId]);
+  assert.deepEqual(pending(bookingTutor), []);
+});
+
 test('the owner gate is checked again after the Sheet read before persisting authorization',async()=>{
  const f=lesson();let enabled=true;
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[f.prefix+'-homework']});

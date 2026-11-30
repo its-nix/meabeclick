@@ -133,6 +133,8 @@ export const MIGRATIONS: Migration[] = [
   { version: 55, name: '055_booking_intake', sql: sql055 },
   { version: 56, name: '056_booking_schedule', sql: sql056 },
   { version: 59, name: '059_teacher_identity', sql: sql059 },
+  // pending() in index.ts checks each schema_version row. A database with 062
+  // recorded still runs missing 061 and backfills its pending reservation slots.
   { version: 61, name: '061_booking_hold_slots', sql: sql061 },
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
 ];

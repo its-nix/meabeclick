@@ -12,7 +12,7 @@ import {
 import type { FamilyIdentity } from './family-auth.ts';
 import { assignTutor, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
 import { bookingCandidatesFor, heldCandidates, type Candidates } from './tutor-candidates.ts';
-import { clashes, ilMinutesToUTC, withinHours } from './tutor-slots.ts';
+import { buildBookingWindow, clashes, ilMinutesToUTC, pickTutor, tutorSlots, unionSlots, withinHours, type Slot } from './tutor-slots.ts';
 import { teachingHours } from './tutor-settings.ts';
 
 type SeriesReservation = Omit<Parameters<typeof reserveBooking>[0], 'end' | 'durationMin' | 'teacherId'>
@@ -208,7 +208,7 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
       ...booking,
       start: bookingIso(booking.start)!,
       durationMin: duration.ms / MINUTE_MS,
-      mode: booking.mode === 'in_person' ? 'in-person' : 'online',
+      mode: booking.mode === 'in_person' ? 'in-person' : booking.mode,
       canCancel: cancellationPolicy(booking, now).allowed,
       canMove: booking.status === 'confirmed' && duration.wholeMilliseconds && duration.ms > 0,
     };
@@ -283,13 +283,59 @@ export function cancelBooking(input: BookingAction): CancelOutcome {
 type MoveRequest = BookingAction & { newStart: string };
 type MoveFailure = Extract<MoveOutcome, { ok: false }>['reason'];
 
-function moveDenial(booking: ScopedBooking, input: MoveRequest, startMs: number): MoveFailure | null {
+function moveDenial(booking: ScopedBooking, input: BookingAction, startMs?: number): MoveFailure | null {
   if (!isPayer(booking, input)) return 'not-allowed';
   if (booking.status === 'cancelled') return 'cancelled';
   if (booking.status !== 'confirmed') return 'not-allowed';
   const now = new Date();
-  if (!bookingStartsAfter(booking.start, now) || startMs <= +now) return 'started';
+  if (!bookingStartsAfter(booking.start, now) || (startMs !== undefined && startMs <= +now)) return 'started';
   return null;
+}
+
+function moveCandidates(booking: ScopedBooking, accountId: number) {
+  const { tutors } = bookingCandidatesFor(booking.studentId, accountId, booking.subject ?? SUBJECT);
+  const original = lessonTeacher(booking.teacherId);
+  const preferred = original?.active ? [original] : [];
+  const all = [...new Map([...preferred, ...tutors].map(t => [t.id, t])).values()];
+  return { preferred, tutors, all };
+}
+
+// Read local conflicts synchronously so the final move can recheck them inside its transaction.
+function moveSchedule(candidates: ReturnType<typeof moveCandidates>, calendar: Map<number, BusyInterval[]>,
+  studentId: number, bookingId: number, from: string, to: string) {
+  const days = new Map(candidates.all.map(t => [t.id, {
+    hours: teachingHours(t), calendar: calendar.get(t.id) ?? [],
+    bookings: readBookingsFor(t.id, from, to, bookingId),
+  }]));
+  const dayOf = (t: { id: number }) => days.get(t.id)!;
+  const tutorFor = (start: string, end: string) => {
+    if (learnerSlotTaken(studentId, start, end, bookingId)) return null;
+    return pickTutor(candidates.preferred, start, end, dayOf)
+      ?? pickTutor(candidates.tutors, start, end, dayOf);
+  };
+  return { days, tutorFor };
+}
+
+export async function moveAvailability(input: BookingAction): Promise<
+  { ok: true; slots: Slot[] } | { ok: false; reason: MoveFailure }
+> {
+  const booking = scopedBooking(input);
+  if (!booking) return { ok: false, reason: 'not-found' };
+  const denied = moveDenial(booking, input);
+  if (denied) return { ok: false, reason: denied };
+  const duration = durationOf(booking);
+  const minutes = duration.ms / MINUTE_MS;
+  if (!duration.wholeMilliseconds || !planFor(minutes)) return { ok: false, reason: 'not-allowed' };
+
+  const { days, timeMin, timeMax } = buildBookingWindow();
+  if (!timeMin || !timeMax) return { ok: true, slots: [] };
+  const candidates = moveCandidates(booking, input.accountId);
+  const calendar = await calendarBusyAround(candidates.all, timeMin, timeMax, calendarOccurrence(booking));
+  const schedule = moveSchedule(candidates, calendar, booking.studentId, input.bookingId,
+    new Date(Date.parse(timeMin) - DAY_MS).toISOString(), timeMax);
+  const slots = unionSlots([...schedule.days.values()].map(day => tutorSlots(days, day, minutes)));
+  return { ok: true, slots: slots.filter(slot => Date.parse(slot.start) > Date.now()
+    && Date.parse(slot.start) !== Date.parse(booking.start) && schedule.tutorFor(slot.start, slot.end)) };
 }
 
 export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
@@ -306,11 +352,8 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
   if (bookingInstant(original.start) === bookingInstant(start)) return { ok: true, bookingId, start, teacherId: original.teacherId };
   const end = new Date(endMs).toISOString();
 
-  const candidates = bookingCandidatesFor(original.studentId, accountId, original.subject ?? SUBJECT);
-  const teacher = lessonTeacher(original.teacherId);
-  const preferred = teacher?.active ? heldCandidates(teacher.id) : null;
-  const tutors = [...new Map([...candidates.tutors, ...(preferred?.tutors ?? [])].map(t => [t.id, t])).values()];
-  const calendar = await calendarBusyAround(tutors, start, end, calendarOccurrence(original));
+  const candidates = moveCandidates(original, accountId);
+  const calendar = await calendarBusyAround(candidates.all, start, end, calendarOccurrence(original));
 
   return inTransaction(() => {
     const booking = scopedBooking(input);
@@ -318,15 +361,13 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
     const denied = moveDenial(booking, input, startMs);
     if (denied) return { ok: false, reason: denied };
     // Do not overwrite a move that completed while the calendars were read.
-    if (booking.start !== original.start || booking.teacherId !== original.teacherId
-      || learnerSlotTaken(booking.studentId, start, end, bookingId)) {
+    if (booking.start !== original.start || booking.teacherId !== original.teacherId) {
       return { ok: false, reason: 'slot-taken' };
     }
 
-    // Same picker as previewAssignment, with the original tutor tried first
-    // and the occurrence being moved excluded from the local busy times.
-    const tutor = (preferred && assignTutor(preferred, start, end, calendar, bookingId).tutor)
-      || assignTutor(candidates, start, end, calendar, bookingId).tutor;
+    const schedule = moveSchedule(candidates, calendar, booking.studentId, bookingId,
+      new Date(startMs - DAY_MS).toISOString(), new Date(Date.parse(end) + DAY_MS).toISOString());
+    const tutor = schedule.tutorFor(start, end);
     if (!tutor) return { ok: false, reason: 'slot-taken' };
 
     const db = handle();

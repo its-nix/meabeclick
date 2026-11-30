@@ -21,7 +21,10 @@ function book(baseUrl) {
 
 test('approved homework and games reach the correct family sessions until withdrawal', async t => {
   const google = await simulatedGoogle(t);
-  const { baseUrl, dbPath, dataDir, stop } = await startServer({ env: google.env });
+  const { baseUrl, dbPath, dataDir, stop } = await startServer({
+    // The review fixture books next week's Monday and exercises the release flow immediately.
+    env: { ...google.env, NATIVE_PREP_HORIZON_HOURS: String(14 * 24) },
+  });
   const localLink = link => link.replace(google.env.SITE_URL, baseUrl);
   try {
     const first = await (await book(baseUrl)).json();

@@ -9,11 +9,13 @@
 <svelte:head><title>מרחב ההוראה — מאה בקליק</title></svelte:head>
 
 {#if data.nativeWorkspace}
-  <DriveWorkspace workspace={data.nativeWorkspace}/>
+  <DriveWorkspace workspace={data.nativeWorkspace} isOwner={data.isOwner}/>
 {:else}
   <main class="workspace-page" id="workspace-content" tabindex="-1">
     <TutorPageHeader title="מרחב ההוראה">
-      {#snippet actions()}<a class="workspace-button workspace-button-primary" href="/app/library/connection">מרחב Google</a>{/snippet}
+      {#snippet actions()}
+        {#if data.isOwner}<a class="workspace-button workspace-button-primary" href="/app/library/connection">מרחב Google</a>{/if}
+      {/snippet}
     </TutorPageHeader>
     <p class="note" role="status">מרחב ההוראה עדיין לא הוקם.</p>
   </main>

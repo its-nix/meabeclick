@@ -91,9 +91,13 @@ function publishHomework(target:Target,resourceKey:string|null) {
   const delivery=db.prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
    .get(target.materialId,target.studentId,target.docId);
   if(!delivery)throw Error('homework_delivery_changed');
-  const homeworkId=delivery.homework_id??addHomework({
+  const previous=db.prepare('SELECT homework_id FROM native_homework_documents WHERE student_id=? AND material_id=? AND doc_id=?')
+   .get(target.studentId,target.materialId,target.docId);
+  const homeworkId=previous?.homework_id??delivery.homework_id??addHomework({
    studentId:target.studentId,task:target.title,bookingId:target.bookingId,nodeId:homeworkSkillNode(target),
   });
+  if(!previous)db.prepare('INSERT INTO native_homework_documents(student_id,material_id,doc_id,homework_id) VALUES (?,?,?,?)')
+   .run(target.studentId,target.materialId,target.docId,homeworkId);
   db.prepare(`UPDATE native_homework_delivery SET homework_id=?,resource_key=?,
    ready=EXISTS(SELECT 1 FROM homework WHERE id=? AND student_id=?)
    WHERE material_id=?`).run(homeworkId,resourceKey,homeworkId,target.studentId,target.materialId);
@@ -103,7 +107,7 @@ function publishHomework(target:Target,resourceKey:string|null) {
 
 /** Homework rows that stand for a native Doc: the student page shows these through the Doc card, not as written tasks. */
 export function nativeHomeworkIds(studentId:number):number[] {
- return handle().prepare('SELECT homework_id FROM native_homework_delivery WHERE student_id=? AND homework_id IS NOT NULL ORDER BY homework_id').all(studentId).map(r=>Number(r.homework_id));
+ return handle().prepare('SELECT homework_id FROM native_homework_documents WHERE student_id=? UNION SELECT homework_id FROM native_homework_delivery WHERE student_id=? AND homework_id IS NOT NULL ORDER BY homework_id').all(studentId,studentId).map(r=>Number(r.homework_id));
 }
 
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,80)||'error';
@@ -131,8 +135,10 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
  const bind=db.prepare(`UPDATE native_homework_grants SET permission_id=? WHERE material_id=? AND doc_id=? AND grantee=?`);
  const forget=db.prepare(`DELETE FROM native_homework_grants WHERE material_id=? AND doc_id=? AND grantee=?`);
  const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) VALUES (?,?,?,0,?)
-   ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
-    AND native_homework_delivery.access_mode=excluded.access_mode THEN native_homework_delivery.ready ELSE 0 END,
+   ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,
+   homework_id=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id AND native_homework_delivery.student_id=excluded.student_id THEN native_homework_delivery.homework_id END,
+   ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
+    AND native_homework_delivery.student_id=excluded.student_id AND native_homework_delivery.access_mode=excluded.access_mode THEN native_homework_delivery.ready ELSE 0 END,
    access_mode=excluded.access_mode`);
  const hide=db.prepare('UPDATE native_homework_delivery SET ready=0 WHERE material_id=?');
  const grantRows=db.prepare('SELECT grantee,role,permission_id FROM native_homework_grants WHERE material_id=? AND doc_id=?');
@@ -144,7 +150,7 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
   if(!desired.has(String(old.material_id)))hide.run(old.material_id);
  }
  async function revoke(id:string,doc:string,grantee:string,grant:HomeworkGrant){
-  if(!registeredDoc(id,doc))throw Error('unverified_homework_grant');
+  if(!registeredDoc(id,doc)&&!db.prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND doc_id=?').get(id,doc))throw Error('unverified_homework_grant');
   if(await input.api.revoke(doc,grantee,grant))out.revoked++;
   forget.run(id,doc,grantee);
  }

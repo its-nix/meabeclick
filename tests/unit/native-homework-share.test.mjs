@@ -80,7 +80,7 @@ function fixture(){
  const sync=()=>H.syncHomeworkShares({sheet,api:{...acl,async place(t){assert.equal(t.docId,docId);await placeHomeworkDoc(api,t.docId,t.reviewFolderId,target);return target;}}});
  const approve=()=>{Object.assign(material,{review_status:'approved',publication_status:'published',release_id:'rel-1'});assignment.status='assigned';};
  const edit=(text,email)=>{const grant=permissions.find(p=>p.type==='anyone'||p.emailAddress===email);if(!['writer','owner'].includes(grant?.role))return false;value=text;return true;};
- return {student,account,material,assignment,permissions,writes,file,api,approve,sync,edit,get value(){return value;},unlinkAccount(){handle().prepare('DELETE FROM google_identities WHERE subject=?').run(`google-${serial}`);},linkAccount(){handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES (?,'student',?,?,?)").run(`google-${serial}`,student.id,writer,new Date().toISOString());},onCreate(callback){afterCreate=callback;},inheritedOnDelete(active){keepPermissionOnDelete=active;},inheritGrant(active){inherited=active;},conflictingFolders(){differentFolders=true;},failCreate(){failCreate=true;},failDelete(){failDelete=true;}};
+ return {sheet,student,account,material,assignment,permissions,writes,file,api,approve,sync,edit,get value(){return value;},unlinkAccount(){handle().prepare('DELETE FROM google_identities WHERE subject=?').run(`google-${serial}`);},linkAccount(){handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES (?,'student',?,?,?)").run(`google-${serial}`,student.id,writer,new Date().toISOString());},onCreate(callback){afterCreate=callback;},inheritedOnDelete(active){keepPermissionOnDelete=active;},inheritGrant(active){inherited=active;},conflictingFolders(){differentFolders=true;},failCreate(){failCreate=true;},failDelete(){failDelete=true;}};
 }
 
 test('an approved anonymous editor can edit through the exact unlisted file grant until withdrawal',async()=>{
@@ -320,6 +320,31 @@ test('the first delivery of a Doc creates exactly one homework row; repeated pas
  assert.equal(hwRows(f.student.id).length,1);
 });
 
+test('replacing a graded Doc gives the new Doc its own assignment and retains the old evidence',async()=>{
+ const f=fixture();f.approve();await f.sync();
+ const [old]=hwRows(f.student.id);
+ L.gradeHomework(old.id,'ok');
+ const replacement='replacementDocBBB';
+ handle().prepare("UPDATE native_lesson_jobs SET bundle=json_set(bundle,'$.homework.id',?) WHERE student_id=?").run(replacement,f.student.id);
+ f.material.url='https://docs.google.com/document/d/'+replacement+'/edit';
+ f.material.title='Replacement assignment';
+ const revoked=[];
+ const sync=()=>H.syncHomeworkShares({sheet:f.sheet,api:{
+  async place(){return target;},async restrictSharing(){},async ensure(){return {created:false,permissionId:'replacement-grant'};},
+  async verifyDelivery(){return null;},async revoke(doc){revoked.push(doc);return true;},
+ }});
+ assert.equal((await sync()).failed,0);
+ assert.deepEqual(revoked,[docId]);
+ const [link]=H.studentHomeworkLinks(studentAccess(f),f.student.id);
+ assert.notEqual(link.homeworkId,old.id);
+ const rows=L.homeworkForStudent(f.student.id);
+ assert.deepEqual(H.accessibleHomework(studentAccess(f),f.student.id,rows).map(r=>r.id),[link.homeworkId]);
+ const fresh=rows.find(r=>r.id===link.homeworkId);
+ assert.equal(fresh.task,'Replacement assignment');assert.equal(fresh.submitted,false);assert.equal(fresh.graded,false);
+ assert.equal(rows.find(r=>r.id===old.id).grade,'ok');
+ await sync();assert.equal(hwRows(f.student.id).length,2);
+});
+
 test('a failed delivery creates no homework row',async()=>{
  const f=fixture();f.approve();f.failCreate();
  assert.equal((await f.sync()).failed,1);
@@ -492,4 +517,8 @@ test('family portal and submission return counts for accessible work and retain 
  assert.deepEqual((await read(student)).homework.map(h=>h.task),['legacy','Written']);
  const migrated=L.addHomework({studentId:f.student.id,task:'legacy'});
  assert.deepEqual((await read(student)).homework.filter(h=>h.task==='legacy').map(h=>h.id),[migrated]);
+ L.deleteHomework(migrated);
+ assert.deepEqual((await read(student)).homework.map(h=>h.task),['Written']);
+ L.deleteHomework(written);
+ assert.deepEqual((await read(student)).homework,[]);
 });

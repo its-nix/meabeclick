@@ -48,6 +48,8 @@ export interface BookingEmailInput {
   place?: LessonPlace | null;
   /** Who teaches it: named in the tutor's copy when their Meet room is missing. */
   tutorName?: string | null;
+  /** Every weekly lesson of a series, when there is more than one. */
+  occurrences?: { start: string }[];
 }
 
 export interface EnrolledForEmail {
@@ -231,12 +233,15 @@ export async function sendBookingEmail(
   const to = process.env.BOOKING_EMAIL_TO || 'mea.beclick@gmail.com';
   const place = b.place ?? { mode: null, label: 'לא צוין', where: null, href: null };
 
+  const series = b.occurrences && b.occurrences.length > 1 ? b.occurrences : null;
   const rows: [string, string][] = [
     ['👤 שם',           b.name],
     ['📖 מקצוע',        b.subject],
     ['🎓 כיתה / רמה',   b.level],
     ['❓ בקשה לשיעור',   b.request || '—'],
-    ['📅 מועד',         whenLabel(b.start)],
+    ['📅 מועד',         series
+      ? `${series.length} שיעורים שבועיים: ${series.map(o => whenLabel(o.start)).join(' · ')}`
+      : whenLabel(b.start)],
     ['📍 איפה',         placeLine(place)],
     ['💳 שיעור',        planLabel(b.durationMin)],
     ['📱 טלפון',        b.phone],
@@ -291,7 +296,7 @@ export async function sendBookingEmail(
   await tx.sendMail({
     from: process.env.GMAIL_USER,
     to,
-    subject: `📚 שיעור חדש — ${b.name} — ${b.subject}${place.mode ? ` — ${MODE_LABEL[place.mode]}` : ''}${inCalendar ? '' : ' (להוסיף ליומן!)'}`,
+    subject: `📚 ${series ? `${series.length} שיעורים חדשים` : 'שיעור חדש'} — ${b.name} — ${b.subject}${place.mode ? ` — ${MODE_LABEL[place.mode]}` : ''}${inCalendar ? '' : ' (להוסיף ליומן!)'}`,
     text,
     html,
   });

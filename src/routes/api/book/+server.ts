@@ -1,54 +1,36 @@
-/**
- * Direct port of api/book.js, wired into the same race defense
- * server/app.mjs used to bolt on from outside: enrolment and
- * reserveBooking() both run SYNCHRONOUSLY, before any of book()'s async
- * calendar/email work starts — that (not this file) is what stops two
- * parents booking the same hour at once (see reserveBooking's doc comment
- * in src/lib/server/entities.ts). A taken hour returns 409 with the frozen
- * Hebrew message and book() is never called at all.
- *
- * The order is enrol → reserve → charge → book(). A booking row names a
- * student, so the family has to exist before the hour can be claimed, and
- * the charge has to be written while the request still owns the hour —
- * never after an await on Google or on SMTP.
- *
- * Express's version needed a `res.on('finish')` hook to observe book()'s
- * outcome from OUTSIDE the ported (req, res) handler, because that handler
- * owned res and nothing else could see what it decided. Owning the whole
- * request here, the outcome is just book()'s return value — the hook has
- * no equivalent and is not reproduced.
- *
- * Native preparation is durably enqueued after booking succeeds. The worker
- * prepares review drafts separately and never blocks this response.
- */
 import { json, type Cookies } from '@sveltejs/kit';
-import { flagCalendarFailure } from '$server/db.ts';
-import { reserveBooking, slotTakenFor, cancelBooking, findAccountByEmail, type AccountRow, type TeacherRow } from '$server/entities.ts';
-import { bookingCandidates, heldCandidates, type Candidates } from '$server/tutor-candidates.ts';
-import { assignTutor, calendarBusyAround, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
-import type { BusyInterval } from '$server/calendar.ts';
-import { holdBooking, pendingById, claimPending, confirmLink } from '$server/pending-bookings.ts';
+import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
+import { reserveBooking, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { heldCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
+import { type Assignment } from '$server/tutor-assign.ts';
+import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { HEARD_DETAIL_MAX, HEARD_FROM_VALUES } from '$lib/marketing-labels.ts';
-import { addPayment, lessonDateInIsrael, voidChargeForBooking } from '$server/payments.ts';
-import { enrollFromBooking, EnrollError, type EnrollResult } from '$server/enroll.ts';
-import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, type EnrolledForEmail } from '$server/email.ts';
+import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
+import { enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
+import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, esc, shell, type EnrolledForEmail } from '$server/email.ts';
 import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
 import { addLessonRequest } from '$server/requests.ts';
 import { readJson } from '$server/http.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
+import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
 import type { RequestHandler } from './$types';
 import { SUBJECT } from '$lib/subjects.ts';
 import { isLessonMode, lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { bookingEvent } from '$server/booking-event.ts';
-import { serviceAccount, insertLessonEvent } from '$server/lesson-calendar.ts';
+import { serviceAccount, createLessonEvent } from '$server/lesson-calendar.ts';
 import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
+import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
+import { seriesWindowFits, weeklyOccurrences, seriesCalendar, assignSeries } from '$server/booking-schedule.ts';
+import { sendBookingMessages, seriesBookedEmail } from '$server/booking-messages.ts';
 import { familyAcquisitionSource, recordFamilyAcquisitionSource } from '$server/acquisition-source.ts';
 
 interface BookBody {
   name?: string;
+  weeks?: number;
+  intake?: unknown;
   subject?: string;
   /** The parent's optional note toward this lesson — a request, never a
    *  diagnosis. `topic` is the pre-rename field name, accepted only so a
@@ -96,7 +78,7 @@ interface BookBody {
  */
 type ConfirmedBookBody = BookBody & {
   name: string; subject: string; phone: string;
-  level: string; start: string; end: string;
+  level: string; start: string; end: string; durationMin: number;
 };
 
 /* durationMin is checked through planFor, not for mere presence: it is what
@@ -201,86 +183,18 @@ function sanitizeHeardDetail(raw: unknown, heardFrom: string | null): string | n
 const resolveRequest = (b: BookBody): string =>
   String(b.request ?? b.topic ?? '').trim().slice(0, MAX_REQUEST_LEN);
 
-interface BookResult {
-  status: number;
-  responseBody: unknown;
-  enrolledCode: string | null;
-  /**
-   * The account to sign in, or null to sign nobody in.
-   *
-   * Set ONLY when this booking created the account. Not a caution — a
-   * necessity: enrollFromBooking matches an existing family by EMAIL ALONE
-   * (findAccountByEmail), and this endpoint is unauthenticated and
-   * CORS-open. Signing in whoever booked would mean anyone who knows a
-   * family's email address can book a lesson and land inside that family's
-   * portal, reading their children's homework and their outstanding
-   * balance. A brand-new account has nothing to leak: the session grants
-   * access to exactly the data the booker just created about themselves.
-   *
-   * Returning families are unaffected in practice. Their session already
-   * lasts six months, so a device they have used before is still signed in;
-   * a genuinely new device uses the short-lived, single-use link.
-   */
-  signInAccountId: number | null;
-}
+type Occurrence = { id: number | null; start: string; end: string };
+type Reservation = {
+  enrolled: EnrollResult | null;
+  tutor: TeacherRow;
+  occurrences: Occurrence[];
+};
 
-/**
- * What the success screen needs to hand the family their portal on the spot,
- * rather than telling them to wait for an email that may be slow, filtered,
- * or typo'd into someone else's inbox. The email is the durable copy; this
- * is the immediate one.
- */
-interface PortalHandoff {
-  link: string;
-  code: string;
-  studentName: string;
-  isNewFamily: boolean;
-}
-
-/**
- * Ported from api/book.js's default export, minus the (req, res)/CORS/
- * OPTIONS/method-check plumbing SvelteKit's routing already handles.
- * Returns the outcome instead of writing to a response object, so the
- * caller (POST below) can decide what to do next — that's the whole reason
- * the res.on('finish') hook doesn't need porting.
- */
-async function book(
-  body: ConfirmedBookBody, enrolled: EnrollResult | null,
-  /** The family account this request is signed in as, if any. */
-  sessionAccountId: number | null,
-  /** Who teaches it: the tutor completeBooking assigned (migration 029). */
-  tutor: TeacherRow,
-): Promise<BookResult> {
-  /* Takes the narrowed body: POST has already checked these with
-     isComplete() and enrolled the family — see the comment on
-     ConfirmedBookBody. Re-checking here would be a second answer to the
-     question of what a booking needs. */
-  const { name, subject, phone, email, level, start, end, durationMin } = body;
-  const requestText = resolveRequest(body);
-
-  /* Their room, their name, their lesson calendar: all the booking
-     tutor's, never the student's tutor of the moment (spec D6). */
+function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences }: Reservation, sessionAccountId: number | null) {
+  const { name, subject, phone, email, level, durationMin } = body;
+  const request = resolveRequest(body);
   const place = lessonPlace(body.mode ?? null, tutor.meet_url ?? null);
-  // Use the assigned tutor's permanent room immediately, including when
-  // the calendar write needs manual follow-up. Never hand out a room for
-  // an enrolment that was not recorded.
-  const responsePlace = enrolled ? place : null;
-  const sa = serviceAccount();
-
-  const booking = { name, subject, request: requestText, phone, email, level, start, durationMin, place, tutorName: tutor.name };
-
-  /* Enrolment used to happen here. It now happens in POST, ahead of the
-     reservation, because a booking row names a student — so the family has
-     to exist before the hour can be claimed. What arrives here is its
-     result, or null when enrolment failed for an unexpected reason: a
-     booking that could not be enrolled is still a booking, and is never
-     lost over it. */
-  const enrolledCode = enrolled?.student?.code ?? null;
-
-  /* The link is minted once and used three ways: the tutor's record, the
-     family's email, and the success screen's copy button. Minting it here
-     rather than in each sender is what guarantees all three are the same
-     link. */
+  const booking = { name, subject, request, phone, email, level, start: body.start, durationMin, place, tutorName: tutor.name };
   const forEmail: EnrolledForEmail | null = enrolled ? {
     created: enrolled.created,
     accountCreated: enrolled.accountCreated,
@@ -288,82 +202,75 @@ async function book(
     portalLink: issueAccountCredential(enrolled.account.id, { type: 'system' }).link,
     teacherName: enrolled.teacherName,
   } : null;
+  const mayHandOver = enrolled && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
+  const series = occurrences.length > 1;
+  const response = {
+    place: enrolled ? place : null,
+    portal: forEmail && mayHandOver ? {
+      link: forEmail.portalLink, code: forEmail.student.code,
+      studentName: forEmail.student.name, isNewFamily: forEmail.accountCreated,
+    } : null,
+    linkEmailed: !!forEmail && !mayHandOver,
+    ...(!enrolled ? { pending: true } : {}),
+    ...(series ? { seriesId: occurrences[0].id, occurrences: occurrences.map(o => ({ start: o.start })) } : {}),
+  };
+  const fallback = { ...response, ok: false, fallback: true, emailed: false, familyEmailed: false };
 
-  /* Only a family this booking brought into existence. See BookResult. */
-  const signInAccountId = enrolled?.accountCreated ? enrolled.account.id : null;
+  async function deliver() {
+    let inCalendar = true;
+    let eventId: string | undefined;
+    const sa = serviceAccount();
+    if (!sa) inCalendar = false;
+    else for (const occurrence of occurrences) {
+      try {
+        if (!tutor.calendar_id) throw new Error(`no lesson calendar for ${tutor.name}`);
+        const { start, end, id } = occurrence;
+        const event = bookingEvent({ ...booking, start, end }, place);
+        const created = await createLessonEvent(sa, tutor.calendar_id, event);
+        eventId ??= created;
+        if (id !== null) {
+          handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ? WHERE id = ?').run(created, id);
+        }
+      } catch (err) {
+        inCalendar = false;
+        flagBookingFailure({ name, start: occurrence.start }, (err as Error).message);
+      }
+    }
 
-  /* Who may be handed this family's link and child code in the RESPONSE.
-     Only the family this booking created, or the same family signed in.
-
-     An existing family is found by the email typed into the form, and the
-     link used to come back to whoever typed it — previously valid for a year — so
-     anyone who knew a parent's email could book once and open their portal:
-     children, lessons, balance (found in the pre-launch review, 2026-09-28).
-     For everyone else the link goes only to the email on file, which the
-     family email below already does, and the page says so (linkEmailed). */
-  const mayHandOver = !!enrolled
-    && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
-
-  const handoff: PortalHandoff | null = forEmail && mayHandOver ? {
-    link: forEmail.portalLink,
-    code: forEmail.student.code,
-    studentName: forEmail.student.name,
-    isNewFamily: forEmail.accountCreated,
-  } : null;
-
-  /* Both messages, never one. A failure to reach the family must not cost
-     the tutor her record, and vice versa — so they settle independently
-     and neither can reject the other. */
-  const notify = async (inCalendar: boolean) => {
-    const [tutorEmailed, family] = await Promise.all([
-      sendBookingEmail(booking, inCalendar, forEmail).catch(err => {
-        console.error('[book] tutor email failed:', (err as Error).message);
+    const familyMessage = series && forEmail ? seriesBookedEmail({
+      student: forEmail.student, family: { email }, tutor, subject, durationMin, place, occurrences,
+    }) : null;
+    const [emailed, familyEmailed] = await Promise.all([
+      sendBookingEmail({ ...booking, occurrences: occurrences.map(({ start }) => ({ start })) }, inCalendar, forEmail).catch(err => {
+        flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`);
         return false;
       }),
-      forEmail
-        ? sendFamilyBookingEmail(booking, forEmail).catch(err => {
+      familyMessage && forEmail
+        ? sendBookingMessages([{
+            ...familyMessage,
+            text: `${familyMessage.text}\n\nהדף האישי: ${forEmail.portalLink}`,
+            html: familyMessage.html + shell(`<p><a href="${esc(forEmail.portalLink)}">פתיחת הדף האישי</a></p>`),
+          }]).then(result => result.sent === 1)
+        : forEmail ? sendFamilyBookingEmail(booking, forEmail).catch(err => {
             console.error('[book] family email failed:', (err as Error).message);
             return false;
-          })
-        : Promise.resolve(false),
+          }) : false,
     ]);
-    return { emailed: tutorEmailed, familyEmailed: family };
-  };
-
-  // Without a service account there is no calendar write, but the booking
-  // must not be lost — the email is the record, and the tutor adds it by
-  // hand.
-  if (!sa) {
-    const sent = await notify(false);
-    return { status: 200, responseBody: { ok: false, fallback: true, ...sent, place: responsePlace, portal: handoff, linkEmailed: !!forEmail && !mayHandOver }, enrolledCode, signInAccountId };
+    return {
+      ...response, emailed, familyEmailed,
+      ...(inCalendar ? { ok: true, eventId } : { ok: false, fallback: true }),
+    };
   }
+  return { fallback, deliver };
+}
 
-  let created: { id: string };
+function flagBookingFailure(booking: { name: string; start: string }, message: string) {
+  console.error('[book]', message);
   try {
-    /* No fallback calendar. Only a tutor with one is ever assigned
-       (takesBookings), so reaching here without one means it was cleared
-       after this booking was held: the booking stands, and is flagged like
-       any write that failed. */
-    if (!tutor.calendar_id) throw new Error(`no lesson calendar for ${tutor.name}`);
-    const event = bookingEvent({ name, subject, request: requestText, level, phone, email, start, end, durationMin }, place);
-    created = await insertLessonEvent(sa, tutor.calendar_id, event);
+    flagCalendarFailure(booking, message);
   } catch (err) {
-    /* A service account that's *configured but broken* (expired creds, or
-       the documented PEM-mangled-by-env-file bug) must fail exactly like
-       no service account at all — never lose the booking, and never fail
-       silently. flagCalendarFailure() gives the dashboard something to
-       alert on, since the parent-facing email alone is easy to miss. */
-    console.error('[book] calendar write failed:', (err as Error).message);
-    flagCalendarFailure(booking, (err as Error).message);
-    const sent = await notify(false);
-    return { status: 200, responseBody: { ok: false, fallback: true, ...sent, place: responsePlace, portal: handoff, linkEmailed: !!forEmail && !mayHandOver }, enrolledCode, signInAccountId };
+    console.error('[book] flagCalendarFailure failed:', err);
   }
-
-  // Previously only the fallback path notified the tutor, so a successful
-  // booking arrived silently in the calendar. Now every booking emails.
-  const sent = await notify(true);
-
-  return { status: 200, responseBody: { ok: true, eventId: created.id, ...sent, place: responsePlace, portal: handoff, linkEmailed: !!forEmail && !mayHandOver }, enrolledCode, signInAccountId };
 }
 
 export const POST: RequestHandler = async ({ request, cookies, locals }) => {
@@ -400,7 +307,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   /* Real times, the start before the end, checked before anything reads
      them: an unparseable time used to reach a server error inside the
      tutor choice, and an end before the start booked a nonsense lesson. */
-  if (!(Date.parse(body.start) < Date.parse(body.end))) {
+  if (Date.parse(body.end) - Date.parse(body.start) !== body.durationMin * 60_000) {
     return json({ error: 'המועד שנבחר לא תקין' }, { status: 400 });
   }
 
@@ -413,6 +320,14 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   if (body.mode !== undefined && !isLessonMode(body.mode)) {
     return json({ error: 'בחרו אם השיעור אונליין או פנים מול פנים' }, { status: 400 });
   }
+
+  if (body.weeks !== undefined && (!Number.isInteger(body.weeks) || body.weeks < 1 || body.weeks > 12)) {
+    return json({ error: 'בחרו בין שיעור אחד ל-12 שיעורים שבועיים' }, { status: 400 });
+  }
+  if (!seriesWindowFits(Date.parse(body.start), body.durationMin, body.weeks ?? 1)) {
+    return json({ error: 'המועד שנבחר לא תקין' }, { status: 400 });
+  }
+
 
   // Sanitized once, up front, and reused both for the booking row's own
   // source_utm/heard_from columns (reserveBooking, below) and for the
@@ -446,11 +361,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
  *  busy, while another tutor is free, is told so and handed their tutor's
  *  id, so the page can reload that tutor's hours — never offered the other
  *  tutor (spec D3). The id reveals nothing the tutors' public page doesn't. */
-function noTutorFree(c: Candidates, a: Assignment): Response {
-  if (a.tutorBusy) {
-    return json({ code: 'TUTOR_BUSY', error: 'השעה הזאת לא פנויה אצל המורה שלכם', tutorId: c.familyTutorId }, { status: 409 });
-  }
-  return json({ error: 'השעה הזו כבר תפוסה' }, { status: 409 });
+const slotTaken = { status: 409, body: { error: 'השעה הזו כבר תפוסה' } };
+function noTutorFree(c: Candidates, a: Assignment): ConfirmationOutcome {
+  return a.tutorBusy ? {
+    status: 409,
+    body: { code: 'TUTOR_BUSY', error: 'השעה הזאת לא פנויה אצל המורה שלכם', tutorId: c.familyTutorId },
+  } : slotTaken;
 }
 
 interface CompleteCtx {
@@ -459,20 +375,17 @@ interface CompleteCtx {
   sessionAccountId: number | null;
   /** The tutor booking for a family: not a step in anyone's funnel. */
   byTutor: boolean;
+  intake?: ValidIntake;
   attribution: Attribution | null;
   heardFrom: string | null;
   heardFromDetail: string | null;
-  /** A confirmed hold's tutor (pending_bookings.teacher_id): it books with
-   *  them, and only their hour is checked again. */
-  heldTutorId?: number | null;
-  /** The candidates' calendars, already read — by confirmHeld, which must
-   *  read them before it claims the hold (see there). */
-  calendar?: Map<number, BusyInterval[]>;
+  hold?: { id: number; teacherId: number | null };
 }
 
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
-const candidatesFor = (body: ConfirmedBookBody, heldTutorId?: number | null): Candidates =>
-  heldTutorId != null ? heldCandidates(heldTutorId) : bookingCandidates(body);
+function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'hold'> = {}): Candidates {
+  return ctx.hold?.teacherId != null ? heldCandidates(ctx.hold.teacherId) : bookingCandidates(body);
+}
 
 /** Holds the hour for a known family and asks the address on file. Nothing
  *  is awaited between the check and the hold, as with reserveBooking. */
@@ -484,19 +397,32 @@ async function holdForConfirmation(
      the booking will be. Calendars first; from the choice to holdBooking
      nothing is awaited, as with reserveBooking. */
   const candidates = bookingCandidates(body);
-  const calendar = await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
-  const assigned = assignTutor(candidates, body.start, body.end, calendar);
-  if (!assigned.tutor) return noTutorFree(candidates, assigned);
-  const id = holdBooking({
-    accountId: account.id, teacherId: assigned.tutor.id,
-    body: {
-      ...body,
-      attribution: extra.attribution,
-      heardFrom: extra.heardFrom,
-      heardDetail: extra.heardFromDetail,
-    },
+  const slots = weeklyOccurrences(body.start, body.durationMin, body.weeks ?? 1);
+  const calendar = await seriesCalendar(candidates, slots);
+  const result = inTransaction(() => {
+    const student = findStudentInAccountByName(account.id, body.name);
+    const intake = parseBookingIntake(body, student?.id ?? null);
+    if (!intake.ok) return { error: intakeError(intake.errors) };
+    const payload = {
+      ...body, attribution: extra.attribution,
+      heardFrom: extra.heardFrom, heardDetail: extra.heardFromDetail,
+    };
+    const existing = handle().prepare(`
+      SELECT id FROM pending_bookings WHERE account_id = ? AND body = ? AND status = 'pending'
+        AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `).get(account.id, JSON.stringify(payload)) as { id: number } | undefined;
+    if (existing) return { id: existing.id };
+    const current = candidatesFor(body);
+    const assigned = assignSeries(current, slots, calendar, student?.id ?? null);
+    if (!assigned.tutor) return { error: slots.length > 1 ? seriesConflict(assigned.conflictDate) : slotTaken };
+    const id = holdBooking({ accountId: account.id, teacherId: assigned.tutor.id, body: payload });
+    handle().prepare('UPDATE pending_bookings SET validated_intake = ? WHERE id = ?').run(JSON.stringify(intake), id);
+    const insert = handle().prepare('INSERT INTO booking_hold_slots (hold_id, student_id, start, "end") VALUES (?, ?, ?, ?)');
+    for (const slot of slots) insert.run(id, student?.id ?? null, slot.start, slot.end);
+    return { id };
   });
-  const held = pendingById(id);
+  if (result.error) return json(result.error.body, { status: result.error.status });
+  const held = pendingById(result.id);
   const emailed = held && account.email
     ? await sendConfirmBookingEmail({
         to: account.email, studentName: body.name, subject: body.subject,
@@ -509,310 +435,222 @@ async function holdForConfirmation(
   return json({ ok: true, awaitingConfirmation: true, emailed });
 }
 
-/** The family's answer: the held booking, booked the ordinary way. The
- *  click proves the inbox — what /enter accepts as proof too — so this
- *  device is signed in to that family. */
+// Requests for the same token share the first delivery attempt. The durable
+// receipt also covers a restart after the reservation has committed.
+const confirming = new Map<number, Promise<ConfirmationOutcome>>();
+
 async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   const id = verifyPendingToken(token);
-  /* The held tutor's calendars are read BEFORE the hold is claimed.
-     Claiming frees the hour, so from the claim to reserveBooking nothing may
-     be awaited — or another family's booking could take the hour this
-     family was holding (final review, 2026-10-18). */
-  const peek = id === null ? null : pendingById(id);
-  const calendar = peek
-    ? await calendarBusyAround(
-        tutorsToAsk(candidatesFor(peek.body as unknown as ConfirmedBookBody, peek.teacherId)),
-        peek.body.start, peek.body.end)
-    : undefined;
-  const held = id === null ? null : claimPending(id);
-  if (!held) {
-    return json({ error: 'הקישור לאישור לא תקף — ייתכן שפג תוקפו או שהשיעור כבר אושר' }, { status: 410 });
+  if (id === null) return json(expiredHold.body, { status: expiredHold.status });
+
+  let pending = confirming.get(id);
+  if (!pending) {
+    const saved = confirmedOutcome(id);
+    if (saved) {
+      if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId);
+      return json(saved.outcome.body, { status: saved.outcome.status });
+    }
+    const held = pendingById(id);
+    if (!held) return json(expiredHold.body, { status: expiredHold.status });
+    const { attribution, heardFrom, heardDetail, ...booking } = held.body as unknown as ConfirmedBookBody & {
+      attribution?: Attribution | null; heardFrom?: string | null; heardDetail?: string | null;
+    };
+    pending = completeBooking(booking as ConfirmedBookBody, {
+      cookies, sessionAccountId: held.accountId, byTutor: false,
+      attribution: attribution ?? null,
+      heardFrom: heardFrom ?? null,
+      heardFromDetail: sanitizeHeardDetail(heardDetail, heardFrom ?? null),
+      hold: { id, teacherId: held.teacherId }, intake: held.intake ?? undefined,
+    }).then(async response => ({ status: response.status, body: await response.json() }))
+      .finally(() => confirming.delete(id));
+    confirming.set(id, pending);
   }
-  const { attribution, heardFrom, heardDetail, ...booking } = held.body as unknown as ConfirmedBookBody & {
-    attribution?: Attribution | null; heardFrom?: string | null; heardDetail?: string | null;
-  };
-  const confirmedHeardFrom = heardFrom ?? null;
-  const res = await completeBooking(booking as ConfirmedBookBody, {
-    cookies, sessionAccountId: held.accountId, byTutor: false,
-    attribution: attribution ?? null,
-    heardFrom: confirmedHeardFrom,
-    heardFromDetail: sanitizeHeardDetail(heardDetail, confirmedHeardFrom),
-    heldTutorId: held.teacherId, calendar,
-  });
-  if (res.status === 200) setFamilySession(cookies, { kind: 'account', id: held.accountId }, { persistent: false });
-  return res;
+
+  const outcome = await pending;
+  const saved = confirmedOutcome(id);
+  if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId);
+  return json(outcome.body, { status: outcome.status });
 }
 
-/** Everything after the decision to book: enrolment, the hour, the charge,
- *  calendar and email (book()), generation, and the response. */
+function signInConfirmed(cookies: Cookies, accountId: number) {
+  setFamilySession(cookies, { kind: 'account', id: accountId }, { persistent: false });
+}
+
+const expiredHold = { status: 410, body: { error: 'הקישור לאישור לא תקף — ייתכן שפג תוקפו או שהשיעור כבר אושר' } };
+
+function parseBookingIntake(body: ConfirmedBookBody, studentId: number | null) {
+  const existing = studentId === null ? null : getLearnerIntake(studentId);
+  return parseIntakeForm(body.intake === undefined ? body : body.intake, { grade: body.level, existing });
+}
+
+type ValidIntake = Extract<ReturnType<typeof parseBookingIntake>, { ok: true }>;
+
+function intakeError(errors: Record<string, string | undefined>) {
+  return { status: 400, body: { error: 'בדקו את הפרטים בשאלון ההכנה לשיעור', intakeErrors: errors } };
+}
+
+function seriesConflict(date: string): ConfirmationOutcome {
+  const label = date.split('-').reverse().join('.');
+  return { status: 409, body: { error: `השיעור בתאריך ${label} אינו פנוי. בחרו מועד אחר לסדרה.` } };
+}
+
+class BookingRejected extends Error {
+  constructor(readonly outcome: ConfirmationOutcome) {
+    super('Booking rejected');
+  }
+}
+
 async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promise<Response> {
-  const { attribution, heardFrom, heardFromDetail, cookies } = ctx;
-  let bookingSource = heardFrom ?? 'unknown';
-  const sourceUtm = attribution
-    ? JSON.stringify({
-        utm: attribution.utm,
-        visitorId: attribution.visitorId ?? null,
-        ...(attribution.referrer ? { referrer: attribution.referrer } : {}),
-      })
-    : null;
+  const { hold, cookies, attribution, heardFrom, heardFromDetail } = ctx;
+  const weeks = body.weeks ?? 1;
+  const slots = weeklyOccurrences(body.start, body.durationMin, weeks);
+  let candidates: Candidates;
+  try { candidates = candidatesFor(body, ctx); } catch (err) {
+    if (err instanceof BookingRejected) return json(err.outcome.body, { status: err.outcome.status });
+    throw err;
+  }
+  const calendar = await seriesCalendar(candidates, slots);
+  const account = findAccountByEmail(body.email);
+  if (!hold && account && account.id !== ctx.sessionAccountId && !ctx.byTutor) {
+    return holdForConfirmation(body, account, ctx);
+  }
+  if (hold && account?.id !== ctx.sessionAccountId) return json(expiredHold.body, { status: expiredHold.status });
 
-  /* Who may teach this lesson (tutor-candidates.ts), and when each of them
-     is busy in their own calendars. These are the only awaits before the
-     hour is claimed, and they come BEFORE the synchronous block below, so
-     they open no race: the choice is made against the database as it is
-     when the block runs. A confirmed hold keeps the tutor it was held with. */
-  const candidates = candidatesFor(body, ctx.heldTutorId);
-  const calendar = ctx.calendar ?? await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
-
-  /* ── Synchronous from here to reserveBooking's return. ── The tutor is
-     chosen, the family enrolled with them, and the hour claimed for them,
-     with nothing awaited between: two families at one hour can land with
-     two tutors, never with one. */
-  const assigned = assignTutor(candidates, body.start, body.end, calendar);
-  const tutor = assigned.tutor;
-  if (!tutor) return noTutorFree(candidates, assigned);
-
-  /* Enrolment moved AHEAD of the reservation so the booking row can name a
-     student. Both are synchronous — enrollFromBooking uses the sync
-     node:sqlite and fs APIs throughout — so the race defense is unchanged:
-     the check-and-insert still completes before the event loop yields, and
-     two concurrent requests still cannot both win the hour. Nothing may be
-     awaited between here and reserveBooking's return.
-
-     The cost: a request that loses the race has already created the account
-     and student. That is benign, because enrolment is idempotent — the same
-     email resolves to the same account, the same name to the same student —
-     so the family's retry reuses the record instead of duplicating it.
-
-     EMAIL_REQUIRED is still a 400: without an address the family can never
-     be handed what was just created for them. Any other enrolment failure
-     is logged, flagged for the tutor the same way a broken calendar write
-     is (flagCalendarFailure — it already feeds /api/calendar-failures and
-     the dashboard banner), and the booking continues without one — but
-     `enrollmentFailed` below is what stops the response from telling the
-     family they're confirmed when nothing was actually recorded for them. */
-  let enrolled: EnrollResult | null = null;
-  let enrollmentFailed = false;
+  const portalWrites: (() => void)[] = [];
+  let prepared: ReturnType<typeof prepareDelivery>;
+  let reservation: Reservation;
   try {
-    enrolled = enrollFromBooking(body, tutor);
+    ({ prepared, reservation } = inTransaction(() => {
+      if (hold && !claimPending(hold.id)) throw new BookingRejected(expiredHold);
+
+      // The claim, assignment, bookings and ledger writes run without an
+      // await so another request cannot take the held hour between them.
+      const student = account && findStudentInAccountByName(account.id, body.name);
+      candidates = candidatesFor(body, ctx);
+      const assigned = assignSeries(candidates, slots, calendar, student?.id ?? null);
+      const tutor = assigned.tutor;
+      if (!tutor) {
+        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(candidates, assigned));
+      }
+
+      const intake = ctx.intake ?? parseBookingIntake(body, student?.id ?? null);
+      if (!intake.ok) throw new BookingRejected(intakeError(intake.errors));
+      // The chosen booking grade is also the grade fallback for older clients.
+      intake.value.grade ??= body.level;
+
+      const bookingSource = heardFrom ?? (account && familyAcquisitionSource(account.id)) ?? 'unknown';
+      const common = {
+        start: body.start,
+        durationMin: body.durationMin,
+        sourceUtm: attribution ? JSON.stringify({
+          utm: attribution.utm, visitorId: attribution.visitorId ?? null,
+          ...(attribution.referrer ? { referrer: attribution.referrer } : {}),
+        }) : null,
+        heardFrom: bookingSource,
+        heardFromDetail,
+        mode: body.mode ?? null,
+        teacherId: tutor.id,
+      };
+      const enrolled = enrollFromBooking(body, tutor, write => { portalWrites.push(write); });
+      const occurrences = slots.map(slot => {
+        const start = weeks === 1 ? body.start : slot.start!;
+        const end = weeks === 1 ? body.end : slot.end!;
+        const id = reserveBooking({ ...common, start, end, studentId: enrolled.student.id, enrollmentId: enrolled.enrollment?.id });
+        if (id === null) throw new BookingRejected(weeks > 1 ? seriesConflict(slot.date) : slotTaken);
+        return { id, start, end };
+      });
+      if (weeks > 1) {
+        const link = handle().prepare('UPDATE bookings_v2 SET series_id = ? WHERE id = ?');
+        for (const row of occurrences) link.run(occurrences[0].id, row.id);
+      }
+      const booking = { enrolled, tutor, occurrences };
+      writeBookingDetails(body, enrolled, occurrences, intake, bookingSource, ctx);
+      const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
+      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: delivery.fallback });
+      return { prepared: delivery, reservation: booking };
+    }));
   } catch (err) {
-    if (err instanceof EnrollError && err.code === 'EMAIL_REQUIRED') {
-      return json({ error: err.message }, { status: 400 });
+    if (!(err instanceof BookingRejected)) throw err;
+    const { outcome } = err;
+    if (hold && outcome.status !== 410) {
+      inTransaction(() => {
+        if (claimPending(hold.id)) saveConfirmationOutcome(hold.id, outcome);
+      });
     }
-    const message = (err as Error).message;
-    console.error('[book] enrolment failed:', message);
-    enrollmentFailed = true;
-    /* Guarded: flagCalendarFailure does its own unguarded INSERT (see the
-       comment on the book() catch below), and the fault that just broke
-       enrollFromBooking — disk full, SQLITE_BUSY, SQLITE_IOERR — is exactly
-       the kind of fault likely to break this INSERT too. Without this guard
-       that throw would escape POST as a 500, and the tutor would get no
-       dashboard flag, no email and no calendar event — the very
-       notification path this branch exists to guarantee. */
+    return json(outcome.body, { status: outcome.status });
+  }
+
+  for (const write of portalWrites) {
     try {
-      flagCalendarFailure(
-        { name: body.name, start: body.start },
-        `רישום המשפחה נכשל — ההזמנה צריכה השלמה ידנית: ${message}`,
-      );
-    } catch (flagErr) {
-      console.error('[book] flagCalendarFailure failed:', flagErr);
+      write();
+    } catch (err) {
+      flagBookingFailure({ name: body.name, start: body.start }, `portal page not written: ${(err as Error).message}`);
     }
   }
 
-  /* Reserve the hour synchronously, before any of book()'s async calendar/
-     email work starts — that's what stops two parents booking the same
-     hour at once. If it's already taken, never even call book().
-
-     The CHECK is unconditional; only the INSERT is gated on `enrolled`.
-     Folding both into `if (enrolled)` meant a failed enrolment never asked
-     whether the hour was free, so the request went on to a 200, a calendar
-     event and two emails on top of an hour another family already held.
-     Still no `await` between the check and the insert — that gap is the
-     race this whole ordering exists to close. */
-  if (slotTakenFor(tutor.id, body.start, body.end)) {
-    return json({ error: 'השעה הזו כבר תפוסה' }, { status: 409 });
+  const ids = reservation.occurrences.flatMap(({ id }) => id === null ? [] : [id]);
+  const response = await withBookingSideEffects(ids, prepared.deliver).catch(err => {
+    console.error('[book] delivery failed:', err);
+    return prepared.fallback;
+  });
+  if (hold) {
+    saveConfirmationOutcome(hold.id, { status: 200, body: response });
+  } else if (reservation.enrolled?.accountCreated) {
+    signInConfirmed(cookies, reservation.enrolled.account.id);
   }
+  return json(response);
+}
 
-  let bookingId: number | null = null;
-  if (enrolled) {
-    bookingSource = heardFrom ?? familyAcquisitionSource(enrolled.account.id) ?? 'unknown';
-    bookingId = reserveBooking({
-      studentId: enrolled.student.id,
-      // Without this the row never says which enrollment it was for, and a
-      // lesson report (which resolves its plan through this same column)
-      // could never be filed against it.
-      enrollmentId: enrolled.enrollment?.id ?? null,
-      start: body.start,
-      end: body.end,
-      durationMin: body.durationMin ?? null,
-      sourceUtm,
-      heardFrom: bookingSource,
-      heardFromDetail,
-      mode: isLessonMode(body.mode) ? body.mode : null,
-      teacherId: tutor.id,
-    });
-    if (bookingId == null) {
-      return json({ error: 'השעה הזו כבר תפוסה' }, { status: 409 });
-    }
-  }
-
-  /* The debt is created here, not inside book(): book() does async calendar
-     and email work that must never sit between claiming the hour and
-     recording what it costs.
-
-     A failure to charge must not lose the booking — the same rule enrolment
-     already follows. A booking with no charge is a bookkeeping gap the tutor
-     can fix; a lost booking is a family who thinks they have a lesson. */
-  if (enrolled && bookingId != null) {
+function writeBookingDetails(
+  body: ConfirmedBookBody, enrolled: EnrollResult, occurrences: Occurrence[],
+  intake: Extract<ReturnType<typeof parseBookingIntake>, { ok: true }>, source: string, ctx: CompleteCtx,
+) {
+  const { account, student } = enrolled;
+  saveLearnerIntake(student.id, intake.value, intake.clear);
+  const plan = planFor(body.durationMin)!;
+  const kind = kindFor(body.durationMin)!;
+  const request = resolveRequest(body);
+  for (const { id, start } of occurrences) {
+    if (id === null) continue;
+    snapshotIntakeForBooking(id, student.id);
     try {
-      const plan = planFor(body.durationMin);
-      const kind = kindFor(body.durationMin);
-      if (plan && kind) {
-        addPayment({
-          accountId: enrolled.account.id,
-          studentId: enrolled.student.id,
-          bookingId,
-          date: lessonDateInIsrael(body.start),
-          kind,
-          amountAgorot: agorot(plan.shekels),
-          status: 'owed',
-        });
-      } else {
-        console.error('[book] no plan for duration, no charge written:', body.durationMin);
+      addPayment({
+        accountId: account.id, studentId: student.id, bookingId: id,
+        date: lessonDateInIsrael(start), kind, amountAgorot: agorot(plan.shekels), status: 'owed',
+      });
+    } catch (err) {
+      // A live charge already recorded for this occurrence is sufficient.
+      const liveCharge = handle().prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status != 'void'").get(id);
+      if (!liveCharge) throw err;
+    }
+    if (request) {
+      try {
+        addLessonRequest({ bookingId: id, studentId: student.id, source: 'parent', text: request });
+      } catch (err) {
+        console.error('[book] addLessonRequest failed:', err);
       }
-    } catch (e) {
-      console.error('[book] charge failed:', (e as Error).message);
     }
   }
 
-  let result: BookResult;
+  const bookingId = occurrences[0].id;
+  if (bookingId === null) return;
+  // Later occurrences are queued by the preparation horizon near their dates.
+  const job = enqueueNativeLessonForBooking({ bookingId, studentId: student.id });
+  if (!job) console.error('[book] native lesson enqueue failed; tutor preparation required');
+
   try {
-    result = await book(body, enrolled, ctx.sessionAccountId, tutor);
-  } catch (e) {
-    /* book() can throw synchronously — flagCalendarFailure does an unguarded
-       INSERT from inside the calendar-failure catch. Without this, the throw
-       escapes as a 500 while the hour stays confirmed and its charge stays
-       owed: a debt with no lesson behind it. */
-    if (bookingId != null) {
-      try {
-        cancelBooking(bookingId);
-        voidChargeForBooking(bookingId);
-      } catch (releaseErr) {
-        console.error('booking release', releaseErr);
-      }
-    }
-    throw e;
+    recordFamilyAcquisitionSource(account.id, source, ctx.heardFrom !== null);
+  } catch (err) {
+    console.error('[book] could not save family acquisition source:', err);
   }
-
-  /* No name/subject re-check: isComplete() above already guarantees both.
-     The only question left is whether book() succeeded. */
-  if (result.status === 200) {
-    if (enrolled && bookingId != null) {
-      try {
-        recordFamilyAcquisitionSource(enrolled.account.id, bookingSource, heardFrom !== null);
-      } catch (e) {
-        // Measurement must not undo a successfully booked lesson.
-        console.error('[book] could not save family acquisition source:', e);
-      }
-    }
-    const requestText = resolveRequest(body);
-
-
-    /* Guarded like flagCalendarFailure above: a failure to record the
-       parent's note must never retroactively fail a booking that already
-       succeeded, and an unguarded INSERT inside this route is a known
-       hazard in this file (see the comment on flagCalendarFailure's other
-       callers). Only written when there is actually something to write and
-       the booking enrolled a real student — see lesson_requests's `text`
-       and `student_id` columns, both NOT NULL. */
-    if (enrolled && bookingId != null && requestText) {
-      try {
-        addLessonRequest({
-          bookingId, studentId: enrolled.student.id, source: 'parent', text: requestText,
-        });
-      } catch (e) {
-        console.error('[book] addLessonRequest failed:', e);
-      }
-    }
-
-    if (enrolled && bookingId != null) {
-      const job = enqueueNativeLessonForBooking({ bookingId, studentId: enrolled.student.id });
-      if (!job) console.error('[book] native lesson enqueue failed; tutor preparation required');
-    }
-
-    /* The funnel's booking-count event (marketing.ts's funnel(), migration
-       016) — written for EVERY successful booking, not only ones carrying
-       attribution, so an organic/untagged booking still counts under the
-       "direct / untagged" bucket funnel() reports (a NULL utm_source is
-       its own GROUP BY key, see marketing.ts's funnel() doc comment).
-
-       Not wrapped in the same SQL transaction as reserveBooking()'s own
-       INSERT: reserveBooking() is a single atomic statement on its own
-       (see its doc comment) — there was never a BEGIN left open to join —
-       and book()'s async calendar/email work runs between reserving the
-       hour and here. Guarded exactly like addLessonRequest just above
-       instead: a failure to record this event must never retroactively
-       fail a booking that has already succeeded and already been emailed
-       to the family — measurement can never break the site.
-
-       Skipped when the tutor is the one booking (`locals.authenticated`):
-       this is Nicole booking for a family herself (phone/in person), not a
-       visitor's own funnel step, and counting it would inflate `bookings`/
-       `lessonsHeld` with lessons that were never "scheduled" through any
-       marketing surface at all — the same reason /api/events (task 2)
-       already drops every beacon from her admin session. */
-    if (bookingId != null && !ctx.byTutor) {
-      try {
-        recordEvent({
-          event: 'lesson_scheduled',
-          bookingId,
-          visitorId: attribution?.visitorId,
-          utm: attribution?.utm,
-          referrer: attribution?.referrer,
-        });
-      } catch (e) {
-        console.error('[book] recordEvent(lesson_scheduled) failed:', e);
-      }
-    }
-  } else if (bookingId != null) {
-    /* Calendar/email step failed downstream — release the hour, and the
-       debt with it. The booking row is only marked cancelled (its charge
-       points at it), and a voided charge keeps the history without being
-       owed. */
+  if (!ctx.byTutor) {
     try {
-      cancelBooking(bookingId);
-      voidChargeForBooking(bookingId);
-    } catch (e) {
-      console.error('booking release', e);
+      recordEvent({
+        event: 'lesson_scheduled', bookingId,
+        visitorId: ctx.attribution?.visitorId, utm: ctx.attribution?.utm, referrer: ctx.attribution?.referrer,
+      });
+    } catch (err) {
+      console.error('[book] recordEvent(lesson_scheduled) failed:', err);
     }
   }
-
-  /* Sign the family in here rather than making them click the link they are
-     holding. Whoever just completed this booking typed the name, phone and
-     email the account was created FROM, seconds ago, on this device — asking
-     them to prove that again through an inbox was the single step every new
-     family met, and the reason signing up felt like work.
-
-     Only when this booking created the account; see BookResult for why that
-     restriction is load-bearing rather than cautious. */
-  if (result.signInAccountId !== null) {
-    setFamilySession(cookies, { kind: 'account', id: result.signInAccountId }, { persistent: false });
-  }
-
-  /* enrollmentFailed means enrollFromBooking threw. Its DB writes (account,
-     student, enrollment) are all-or-nothing — inTransaction guarantees that,
-     see db.ts — but the portal-file write happens after that commit, outside
-     the transaction (enroll.ts:264-271), so a filesystem failure there
-     (EACCES, ENOSPC) can still throw with a fully committed enrolment
-     already in the database and no booking row to go with it. Either way —
-     nothing recorded, or a committed enrolment with no booking — the
-     response must not look like the normal success shape, or the client
-     shows the "your lesson is booked" screen for a family Nicole still has
-     to sort out by hand. Only added here, never on the ordinary success
-     path. */
-  const responseBody = enrollmentFailed
-    ? { ...(result.responseBody as Record<string, unknown>), pending: true }
-    : result.responseBody;
-
-  return json(responseBody, { status: result.status });
-};
+}

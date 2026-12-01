@@ -27,7 +27,7 @@ export interface PortalSummary {
   lessonCount: number;
 }
 
-export function readPortalSummary(code: string): PortalSummary | null {
+function readPortalFile(code: string): Record<string, unknown> | null {
   // This builds a filesystem path. The code always arrives from a
   // session-scoped student row today, but the guard is one line and it
   // stops that from being load-bearing.
@@ -36,13 +36,23 @@ export function readPortalSummary(code: string): PortalSummary | null {
   const file = join(portalDir(), `${code}.json`);
   if (!existsSync(file)) return null;
 
-  let data: Record<string, unknown>;
   try {
-    data = JSON.parse(readFileSync(file, 'utf8'));
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
   } catch {
     return null;
   }
+}
 
+export function readPortalLessonSlugs(code: string): string[] {
+  const lessons = readPortalFile(code)?.lessons;
+  return Array.isArray(lessons) ? lessons.flatMap(lesson =>
+    typeof lesson?.slug === 'string' && lesson.slug ? [lesson.slug] : []) : [];
+}
+
+export function readPortalSummary(code: string): PortalSummary | null {
+  const data = readPortalFile(code);
+  if (!data) return null;
   const homework = Array.isArray(data.homework) ? data.homework : [];
   const lessons = Array.isArray(data.lessons) ? data.lessons : [];
   const next = (data.nextLesson ?? null) as { date?: string; time?: string } | null;

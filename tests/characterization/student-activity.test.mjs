@@ -11,6 +11,8 @@
 // localStorage stays empty across a reload. These pin the contract that
 // makes that true, plus the two authorization properties the browser check
 // cannot see.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
@@ -137,6 +139,31 @@ test('a lesson is attributed by booking, never by the student\'s name', async ()
 
     const viewB = await (await activity(baseUrl, b.portal.code, cookie)).json();
     assert.ok(viewB.lessons.some(l => l.slug === 'belongs-to-b'));
+  } finally { await stop(); }
+});
+
+test('owner history recovers unassigned lessons explicitly linked in the learner portal', async () => {
+  const { baseUrl, dbPath, dataDir, stop } = await startServer();
+  try {
+    const a = await book(baseUrl);
+    const b = await book(baseUrl, SIBLINGLESS_B);
+    const cookie = await login(baseUrl);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const other = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    for (const slug of ['old-lesson', 'unlinked', 'already-assigned']) {
+      db.prepare('INSERT INTO lessons (slug, student, at, lesson_at, status) VALUES (?, ?, ?, ?, ?)')
+        .run(slug, 'same name', other.start, other.start, 'ready');
+    }
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('already-assigned', other.student_id, other.id);
+    db.close();
+    await writeFile(join(dataDir, 'portal', a.portal.code + '.json'), JSON.stringify({
+      lessons: [{ slug: 'old-lesson' }, { slug: 'already-assigned' }, { slug: 'old-lesson' }],
+    }));
+    const history = async code => (await (await activity(baseUrl, code, cookie)).json()).lessons.map(l => l.slug);
+    assert.deepEqual(await history(a.portal.code), ['old-lesson']);
+    assert.deepEqual(await history(b.portal.code), ['already-assigned']);
   } finally { await stop(); }
 });
 

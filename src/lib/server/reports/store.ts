@@ -135,6 +135,11 @@ export function coveredSkillsForReport(planId: number, reportId: number) {
   ).all(planId, reportId) as { id: number; node_id: number }[];
 }
 
+export function reportMatchesBooking(report: ReportRow, booking: BookingRow): boolean {
+  return report.booking_id === booking.id && report.student_id === booking.student_id &&
+    report.enrollment_id === booking.enrollment_id;
+}
+
 export function reportForBooking(bookingId: number): ReportRow | null {
   return (handle().prepare(`SELECT * FROM lesson_reports WHERE booking_id = ?`).get(bookingId) as ReportRow) ?? null;
 }
@@ -195,7 +200,7 @@ export function fileReport(input: {
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
     const existing = reportForBooking(input.bookingId);
-    if (existing && existing.student_id !== booking.student_id) throw new ReportConflict();
+    if (existing && !reportMatchesBooking(existing, booking)) throw new ReportConflict();
     const priorFiling = existing ? latestFiling(existing.id) : null;
     const currentFiling = Number(priorFiling?.id ?? 0);
     const priorCoverage = decodeCoverage(priorFiling?.teaching_coverage);
@@ -241,8 +246,6 @@ export function fileReport(input: {
       }
     }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
-    if (existing && (skillIds.size || explicitSkills !== undefined) &&
-        existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();
     for (const id of skillIds) {
       if (!plan || nodeInPlan(plan.id, id)?.kind !== 'skill') {
         throw new Error(`node ${id} is not a skill in this lesson's plan`);

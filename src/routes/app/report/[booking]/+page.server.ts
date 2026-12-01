@@ -16,7 +16,7 @@ import { error } from '@sveltejs/kit';
 import { currentTutor, requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
-import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, reportMatchesBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
 import { planData, lastLessonAt } from '$server/plans/store.ts';
 import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
@@ -78,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 
   const plan = planForReport(booking, teacherId);
   const report = reportForBooking(booking.id);
-  if (report && report.student_id !== student.id) error(404, 'לא נמצא');
+  if (report && !reportMatchesBooking(report, booking)) error(404, 'לא נמצא');
 
   let tree: TopicView[] = [];
   // What THIS report actually recorded, for the correction view — resolved

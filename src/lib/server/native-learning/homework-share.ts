@@ -24,6 +24,12 @@ function homeworkId(url:unknown) {
  const match=String(url).match(/^https:\/\/docs\.google\.com\/document\/d\/([\w-]{10,200})(?:\/edit)?(?:[?#].*)?$/);
  return match?.[1]??null;
 }
+/** A pending named grant already reserves the document, including on a retry or after withdrawal. */
+export function homeworkDeliveryStarted(docId:string):boolean {
+ return Boolean(handle().prepare(`SELECT 1 FROM native_homework_delivery WHERE doc_id=?
+  UNION ALL SELECT 1 FROM native_homework_documents WHERE doc_id=?
+  UNION ALL SELECT 1 FROM native_homework_grants WHERE doc_id=? LIMIT 1`).get(docId,docId,docId));
+}
 function registeredDoc(materialId:string,docId:string){
  const id=/^native-(\d+)-homework$/.exec(materialId)?.[1];
  if(!id||!idPattern.test(docId))return false;
@@ -140,7 +146,8 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    ON CONFLICT(material_id,doc_id,grantee) DO NOTHING`);
  const bind=db.prepare(`UPDATE native_homework_grants SET permission_id=? WHERE material_id=? AND doc_id=? AND grantee=?`);
  const forget=db.prepare(`DELETE FROM native_homework_grants WHERE material_id=? AND doc_id=? AND grantee=?`);
- const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) VALUES (?,?,?,0,?)
+ const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) SELECT ?,?,?,0,? WHERE NOT EXISTS(
+     SELECT 1 FROM learning_feedback_runs WHERE file_id=? AND homework_edit_pending=1)
    ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,
    homework_id=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id AND native_homework_delivery.student_id=excluded.student_id THEN native_homework_delivery.homework_id END,
    ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
@@ -170,7 +177,9 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
  for(const [id,grants] of desired){
   if(failed.has(id))continue;
   const target=snapshot.targets.get(id)!;
-  pending.run(id,target.studentId,target.docId,grants.has(LINK)?'link':'named');
+  if(!pending.run(id,target.studentId,target.docId,grants.has(LINK)?'link':'named',target.docId).changes){
+   out.failed++;out.problems.push(`${id}: private feedback edit in progress`);continue;
+  }
   const checkCurrent=async()=>{
    // Read the approval again at the grant boundary, then check the current local identities.
    const current=eligibleHomework((await input.sheet.read()).grids).targets.get(id);

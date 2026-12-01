@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import machine
 import creative_verification
 import content_pipeline
 import idea_generation
@@ -38,7 +39,7 @@ def _idea_context(cfg,snapshot,weekly_target,store,queue):
         cfg.get('creative_preferences', context.get('active_rules', [])))
     evidence = dict(store.db.execute('SELECT artifact_id,concept_id FROM content_items WHERE artifact_id IS NOT NULL'))
     observations=[]
-    for record in ops.published_observations(queue.db, limit=40):
+    for record in machine.accepted_observations(queue,limit=40):
         concept_id = evidence.get(record['artifact_id'])
         if not concept_id:
             # The replacement workflow carries feedback aliases across successive revisions.
@@ -52,11 +53,11 @@ def _idea_context(cfg,snapshot,weekly_target,store,queue):
                 concept_id = origins.pop()
         concept_row = store.db.execute('SELECT payload_json FROM concepts WHERE id=?', (concept_id,)).fetchone()
         concept = json.loads(concept_row[0]) if concept_row else {}
-        observed=ops.summarize_results([record])['posts'][0]
+        observed=ops.summarize_results([record],verified=True)['posts'][0]
         observations.append({'concept_id':concept_id if concept_row else None,'audience':concept.get('audience'),'format':concept.get('format'),
                              'premise':str(concept.get('premise', ''))[:240],
                              'artifact_id':observed['artifact_id'],'window_start':observed['window_start'],'window_end':observed['window_end'],
-                             'metrics':observed['metrics'],'conversion_attribution':observed['conversion_attribution'],'gaps':observed['gaps']})
+                             'metrics':observed['metrics'],'conversion_attribution':observed['conversion_attribution'],'analytics_provenance':observed['analytics_provenance'],'gaps':observed['gaps']})
     context['outcome_summary']=observations
     try:
         rows=queue.db.execute("SELECT scope,format_id,count(*) AS n FROM feedback_rules WHERE state='active' GROUP BY scope,format_id ORDER BY scope,format_id").fetchall()

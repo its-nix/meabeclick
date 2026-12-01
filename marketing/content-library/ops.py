@@ -1,10 +1,13 @@
 """Pure operating gates and observation-window checks for organic publishing."""
 from datetime import datetime, timezone, timedelta
 import math
-import json
 from urllib.parse import urlparse
 
 PRIMARY_OUTCOMES = ('qualified_inquiries', 'converted_students')
+
+def valid_outcome_count(count):
+    return type(count) is int and count >= 0
+
 HISTORICAL_CAPACITY = {'total_hours': 31, 'occupied_hours': 5, 'observed_at': None}
 
 
@@ -17,10 +20,6 @@ def instant(value):
 
 def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
-
-
-def valid_outcome_count(count):
-    return type(count) is int and count >= 0
 
 
 def _fresh(value, now, days):
@@ -99,33 +98,7 @@ def window_rate(numerator, denominator, numerator_window, denominator_window):
     return numerator / denominator if denominator else None
 
 
-def publication_covers_window(sent_at, window_start):
-    try:
-        return instant(sent_at) <= instant(window_start)
-    except (TypeError, ValueError, OverflowError):
-        return False
-
-
-def published_observations(db, limit=None):
-    """Include historical observations only when confirmed by the bound publication."""
-    rows = db.execute("""
-        SELECT o.payload,json_extract(j.receipt,'$.sent_at') FROM observations o JOIN jobs j
-        ON j.artifact=json_extract(o.payload,'$.artifact_id')
-        AND j.network=json_extract(o.payload,'$.network') AND j.account=json_extract(o.payload,'$.account')
-        AND json_extract(j.receipt,'$.provider')=json_extract(o.payload,'$.provider')
-        AND json_extract(j.receipt,'$.id')=json_extract(o.payload,'$.provider_post_id')
-        WHERE j.status='published' ORDER BY julianday(json_extract(o.payload,'$.window_end')) DESC,o.id DESC""")
-    results = []
-    for payload, sent_at in rows:
-        record = json.loads(payload)
-        if publication_covers_window(sent_at, record['window_start']):
-            results.append(record)
-            if limit is not None and len(results) >= limit:
-                break
-    return results
-
-
-def summarize_results(records, now=None):
+def summarize_results(records, now=None, *, verified=False):
     """Validate per-post observations; do not pool different windows or infer conversions."""
     current = instant(now or datetime.now(timezone.utc))
     posts, seen = [], set()
@@ -146,23 +119,24 @@ def summarize_results(records, now=None):
             specific = row.get('metric_windows', {}).get(metric)
             if specific and _window((specific.get('start'), specific.get('end'))) != window:
                 raise ValueError('Metric observation windows must match the post window exactly')
-        attributed = row.get('utm_content') == row['artifact_id']
-        for metric in (*PRIMARY_OUTCOMES, 'conversions'):
-            metrics.setdefault(metric, None)
-            if not attributed or (metric in PRIMARY_OUTCOMES and not valid_outcome_count(metrics[metric])):
-                metrics[metric] = None
+        metrics.setdefault('conversions',None)
+        attributed = verified and row.get('conversion_attribution') == 'verified_artifact_events'
+        for metric in (*PRIMARY_OUTCOMES,'conversions'):
+            if metric in metrics and (not attributed or metric in PRIMARY_OUTCOMES and not valid_outcome_count(metrics[metric])):metrics[metric]=None
         posts.append({'provider_post_id': row['provider_post_id'], 'artifact_id': row['artifact_id'],
                       'window_start': window[0].isoformat(), 'window_end': window[1].isoformat(),
                       'provider': row.get('provider'), 'network': row.get('network'), 'account': row.get('account'),
-                      'metrics': metrics, 'conversion_attribution': 'artifact_utm' if attributed else 'unknown',
+                      'metrics': metrics, 'conversion_attribution': 'verified_artifact_events' if attributed else 'unknown',
+                      'evidence_kind': 'verified-analytics' if verified else 'caller-declared',
+                      'analytics_provenance': row.get('analytics_provenance') if verified else None,
                       'gaps': [] if attributed else ['Per-post conversions unknown; generic bio traffic is unattributed.']})
     return {'posts': posts, 'winner': None, 'note': 'Observations are descriptive; these records do not establish a winner.'}
 
 
-def next_experiment(records):
-    observations = summarize_results(records)
+def next_experiment(records, *, verified=False):
+    observations = summarize_results(records, verified=verified)
     return {'status': 'proposal', 'winner': None, 'observed_posts': len(observations['posts']),
-            'primary_metrics': list(PRIMARY_OUTCOMES),
+            'primary_metrics':list(PRIMARY_OUTCOMES),
             'hypothesis': 'A more specific opening question may attract families seeking tutoring and increase qualified inquiries and converted students.',
             'change': 'Vary only the opening question across two approved educational posts.',
             'measurement': 'Compare the same seven-day observation window after publication using provider post IDs; keep missing values unknown.',

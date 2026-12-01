@@ -1065,8 +1065,16 @@ Every daily check (`/api/health/ops`) and the host-side alert share one set of c
   periodically restricts, so expect outages. Use a personal number, not the
   WhatsApp Business one families know.
 
+`OPS_ALERT_EMAIL` adds one approved mailbox through the app's existing
+`GMAIL_USER` / `GMAIL_APP_PASSWORD` transport. It must be a single ordinary
+address (no display name or recipient list); no recipient is defaulted.
+It receives the same existing ops summary, with escaped HTML, without adding
+learner data. Responses/logs label it `email (OPS_ALERT_EMAIL)` and use a
+fixed send-error message, never the recipient or SMTP error body.
+
 With no ops channel it falls back to the tutor's `CALLMEBOT_*` channel.
-With nothing at all, a half-set pair, or an invalid webhook, it answers 503.
+With nothing at all, a half-set pair, an invalid webhook/address, or email
+without Gmail credentials, it answers 503 (even on a healthy day).
 If any configured channel can't be reached it answers 502. Either way the
 unit fails (`systemctl --user --failed`), so the check is never silently
 mute. A failure of the unit (503/502, or the app not answering) also
@@ -1091,6 +1099,58 @@ To look without sending:
 
     curl -sS -H "X-Cron-Key: $CRON_KEY" http://127.0.0.1:3000/api/health/ops
 
+For a scoped observer, `GET /api/health/ops` also accepts
+`X-Ops-Observer-Key` against `OPS_OBSERVER_KEY`. This returns **only** `runtime`,
+without live probes or channel configuration. Configure it independently of
+`CRON_KEY`; the observer GET refuses a key equal to the cron key. The observer
+key cannot authorize POST or other timer routes. No credential is provisioned
+by this source change. Keep the cron key private to existing timer callers.
+Both GET responses use `Cache-Control: no-store`.
+
+The runtime projection accepts only a full 40-character lowercase build SHA,
+the application's exact GHCR image repository with a full SHA256 digest, and
+the HTTP(S) site origin (credentials, path, query and fragment removed).
+Missing identities remain null. Worker `lastQueueRequestedAt` values record
+process-local timer queue requests, including disabled/busy workers; they do
+not prove completion or progress. Unavailable queue counts are null, with
+`available=false`, rather than an empty queue.
+
+#### Marketing status mount contract (requires deployment)
+
+The existing content worker exports only `checked_at`, fixed `status`, nullable
+`ready`, and allowlisted `blocker_codes` into a dedicated directory. It writes
+via a temporary file and atomic rename on each existing heartbeat; no new
+scheduler is added. Error messages, configuration, feedback and credentials
+stay in the private worker state. Unknown blocker codes become `unknown`.
+
+Before an operator deploys the updated worker and application images:
+
+1. Create `/home/meabeclick/content-machine/health` as a **dedicated empty real
+   directory**, owned by worker UID/GID 1002, mode 0755. Do not symlink or bind
+   it to `state`, `secrets`, or the knowledge volume.
+2. The worker compose binds `./health` read-write at
+   `/run/content-machine-health`, sets `CONTENT_MACHINE_HEALTH_DIR`, and writes
+   the single sanitized `worker-health.json` mode 0644.
+3. Production and staging compose bind the **directory** read-only at the same
+   path. `CONTENT_MACHINE_HEALTH_HOST_DIR` can select that dedicated host
+   directory when the topology differs; both consumers must select the same
+   export as the producer. `create_host_path: false` intentionally refuses a
+   missing path. Never mount a single file: atomic rename replaces its inode.
+4. Recreate the existing containers through the approved deployment process,
+   using the intended source/image identity; do not start another worker.
+   An existing running container cannot acquire a new bind mount in place.
+5. Verify a fresh observer GET reports the producer's current heartbeat and
+   that the app mount is read-only. The reader opens only the dedicated export,
+   refuses symlinks/non-files, reads at most 4097 bytes (4096-byte JSON limit),
+   validates the root, and returns fixed `unavailable` for missing/malformed
+   files or invalid/future timestamps. After 3900 seconds the observation is
+   historical: `healthy=false`, `ready=null`. A running heartbeat has unknown
+   readiness until a completed tick reports it.
+
+This contract is source-verified; the live producer export, mounts, observer
+credential and endpoint remain **unverified until deployment**. It does not
+identify a canonical Hermes dispatcher or prove venture-wide loop acceptance.
+
 **When the app itself is down** it cannot send anything, so both health
 units carry `OnFailure=meabeclick-health-alert@%n.service`. That runs
 `server/health-alert.sh` on the host, which sends one message through the
@@ -1099,6 +1159,52 @@ same `OPS_DISCORD_WEBHOOK_URL` / existing `OPS_SLACK_WEBHOOK_URL` /
 the webhook goes to curl on stdin, not argv) with the failed unit's last log
 lines. At most one per hour, so two units failing together is one message.
 If it cannot send either, it fails itself and says so in the journal.
+
+### Completing email alert activation
+
+After independent review, as the existing `meabeclick` service user in
+`/home/meabeclick/mea-beclick`:
+
+1. Edit the private `.env` to set `OPS_ALERT_EMAIL=<approved-owner-address>`
+   to the address approved for this rollout. Keep the existing `GMAIL_USER`,
+   `GMAIL_APP_PASSWORD`, `CRON_KEY` and `.cron-key.env`; no new credentials,
+   provider, timer or framework is needed. Do not print the environment or
+   copy the address into source control. Every configured ops channel gets
+   the summary; an invalid channel still fails the whole run.
+2. Promote the reviewed commit and staging-verified image digest through
+   the existing production deploy workflow (`server/deploy-production.sh`).
+   It recreates the existing Node app container with `.env`, pins the image
+   to the verified digest and checks readiness. Editing `.env` or merely
+   restarting the old container does not activate the new environment.
+3. From the host, inspect configuration through the existing cron auth
+   **inside the running container**, without printing credentials or the
+   recipient (the observer key cannot inspect channels):
+
+   ```bash
+   docker exec -i mea-beclick-app-1 node --input-type=module - <<'JS'
+   const response = await fetch('http://127.0.0.1:3000/api/health/ops', {
+     headers: { 'X-Cron-Key': process.env.CRON_KEY },
+   });
+   const body = await response.json();
+   console.log({ status: response.status, ok: body.ok,
+     alertChannels: body.alertChannels, alertChannelProblem: body.alertChannelProblem });
+   if (!response.ok || !body.alertChannels?.includes('email (OPS_ALERT_EMAIL)')) process.exitCode = 1;
+   JS
+   ```
+
+4. Confirm the existing `meabeclick-ops-health.timer` is active. A normal
+   POST via `systemctl --user start meabeclick-ops-health.service` uses the
+   existing cron-key file: healthy is 200 with no email; missing/invalid
+   config is 503; a send failure is 502. Review the unit result without
+   dumping environment values. A healthy POST alone does **not** prove
+   notification delivery. Keep the audit open until an authorized failing
+   check has produced the single summary and its arrival in the approved
+   mailbox has been verified; do not break production probes to force it.
+
+Email depends on the app and its Gmail transport. It cannot report an app
+outage or broken Gmail transport independently. `server/health-alert.sh`
+still supports only Discord/Slack/WhatsApp; retain an independently working
+host channel if required. This change does not close that outage coverage gap.
 
 ### Completing Discord alert activation
 
@@ -1180,10 +1286,13 @@ systemctl --user daemon-reload
 systemctl --user enable --now meabeclick-report-prompt.timer meabeclick-remind.timer meabeclick-remind-family.timer meabeclick-ops-health.timer meabeclick-central-drive-sync.timer
 systemctl --user list-timers
 
-The POST units send `Origin: https://meabeclick.com` because SvelteKit rejects
-timer POSTs without it. On a staging host, edit that header to the staging
-origin before enabling the units.
 ```
+
+The POST units include `Origin: https://meabeclick.com` for compatibility.
+The inspected deployed CSRF check excludes `application/json`; a missing Origin
+on these JSON timer requests was **not** established as a cause of the earlier
+failures. The shared cron key still authorizes these calls. On staging, match
+the Origin header to the staging origin before enabling the units.
 
 **Retired units (2026-11-18).** The per-student Drive sync and the daily
 generation health check no longer exist: their endpoints answer 404, so a timer

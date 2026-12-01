@@ -14,6 +14,13 @@ services:
       CODEX_HOME: /app/data/codex-home
       STAGING_IMAGE: ${STAGING_IMAGE}
     volumes:
+      # Dedicated sanitized export only. Directory mount follows atomic renames.
+      - type: bind
+        source: ${CONTENT_MACHINE_HEALTH_HOST_DIR:-/home/meabeclick/content-machine/health}
+        target: /run/content-machine-health
+        read_only: true
+        bind:
+          create_host_path: false
       - ./data:/app/data
     logging:
       options:

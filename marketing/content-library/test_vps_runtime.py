@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 
@@ -37,6 +38,18 @@ class ContextTests(unittest.TestCase):
             files={p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file()}
             self.assertEqual(files, set(builder.REQUIRED_FILES))
             self.assertFalse(any(b'SECRET' in p.read_bytes() for p in dest.rglob('*') if p.is_file()))
+
+    def test_compose_mounts_only_the_shared_health_directory_into_apps(self):
+        root=HERE.parent.parent
+        for app in ('docker-compose.yml','server/staging/compose.yml'):
+            text=(root/app).read_text()
+            self.assertIn('target: /run/content-machine-health',text)
+            self.assertIn('read_only: true',text)
+            self.assertIn('CONTENT_MACHINE_HEALTH_HOST_DIR',text)
+            self.assertNotIn('target: /state',text)
+        worker=(HERE/'vps/compose.yaml').read_text()
+        self.assertIn('CONTENT_MACHINE_HEALTH_DIR: /run/content-machine-health',worker)
+        self.assertIn('source: ./health',worker)
 
     def test_document_sources_match_machine_contract(self):
         tree=ast.parse((HERE/'machine.py').read_text())
@@ -88,6 +101,24 @@ class RunnerTests(unittest.TestCase):
             self.assertFalse(runner.healthy(state))
             (state/'worker-health.json').write_text(json.dumps({'status':'ok','checked_at':(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()}))
             self.assertFalse(runner.healthy(state))
+
+    def test_shared_health_is_atomic_sanitized_and_separate_from_private_state(self):
+        runner=module('run-worker')
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)/'private'; state.mkdir()
+            public=Path(tmp)/'health'; public.mkdir()
+            cfg=state/'config.json'; cfg.write_text(json.dumps({'state_dir':str(state)}))
+            with patch.dict('os.environ', {'CONTENT_MACHINE_HEALTH_DIR':str(public)}):
+                self.assertEqual(runner.run_once(cfg,tick=lambda _: {
+                    'ready':False,'blocker_codes':['buffer_rate_limited','private token'],
+                    'problems':['private learner feedback'], 'token':'secret'}),0)
+            exported=json.loads((public/'worker-health.json').read_text())
+            self.assertEqual(set(exported),{'checked_at','status','ready','blocker_codes'})
+            self.assertEqual(exported['blocker_codes'],['buffer_rate_limited','unknown'])
+            self.assertFalse(exported['ready'])
+            self.assertEqual(len(list(public.iterdir())),1)
+            self.assertNotIn('private',json.dumps(exported))
+            self.assertEqual((public/'worker-health.json').stat().st_mode & 0o777,0o644)
 
     def test_once_cli_does_not_loop(self):
         runner=module('run-worker')

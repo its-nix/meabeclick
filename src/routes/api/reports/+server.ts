@@ -13,13 +13,14 @@
  * no re-filing, so no stale-form conflict, and idempotent.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied, currentTutor } from '$server/auth.ts';
-import { reportTeacherFilter } from '$server/reports/teacher-scope.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
+import { teacherFilter } from '$server/tutor-scope.ts';
+import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
 import { nativeReportSource } from '$server/reports/native-source.ts';
 import { coverageInput, ReportConflict } from '$server/reports/coverage.ts';
-import { fileReport, reportForBooking, bookingForReport, planForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, fileReport, reportForBooking, reportMatchesBooking, bookingForReport, planForReport } from '$server/reports/store.ts';
 import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
@@ -53,9 +54,9 @@ export const POST: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
-  const tutor = event.locals.tutor;
-  if (!tutor || !currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
-  const teacherId = reportTeacherFilter(event.locals);
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  const teacherId = teacherFilter(tutor);
   const booking = bookingForReport(Number(body.bookingId), teacherId);
   if (!booking) return json(NOT_FOUND, { status: 404 });
   if (booking.status !== 'confirmed') return json({ error: 'השיעור בוטל' }, { status: 400 });
@@ -69,13 +70,16 @@ export const POST: RequestHandler = async (event) => {
   }
 
   if (body.retryDelivery === true) {
-    if (!reportForBooking(booking.id)) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
+    const report = reportForBooking(booking.id);
+    if (!report) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
+    if (!reportMatchesBooking(report, booking)) return json(NOT_FOUND, { status: 404 });
     if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
     try {
       if (typeof body.revision !== 'string') throw new ReportConflict();
       const delivery = await runDelivery(booking.id, body.revision);
       if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
-      if (!bookingForReport(booking.id, teacherId)) return json(NOT_FOUND, { status: 404 });
+      const currentBooking = bookingForReport(booking.id, teacherId);
+      if (!currentBooking || !reportMatchesBooking(report, currentBooking)) return json(NOT_FOUND, { status: 404 });
       return json({ delivery });
     } catch (err) {
       if (err instanceof ReportConflict) return json({ error: 'בחירת החומרים השתנתה. רעננו את הדיווח לפני ניסיון חוזר.' }, { status: 409 });
@@ -169,16 +173,26 @@ export const POST: RequestHandler = async (event) => {
   if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
   const currentBooking = bookingForReport(booking.id, teacherId);
   if (!currentBooking) return json(NOT_FOUND, { status: 404 });
-  const currentPlan = planForReport(currentBooking, teacherId);
   const report = reportForBooking(currentBooking.id);
-  if (!currentPlan) return json({ report, delivery, plan: null, tree: [], events: [] });
+  if (!report || report.student_id !== currentBooking.student_id) return json(NOT_FOUND, { status: 404 });
+  if (report.enrollment_id !== currentBooking.enrollment_id) {
+    return json({ report, delivery, canOpenEnrollmentPlan: false, planTarget: null, plan: null, tree: [], events: [] });
+  }
+  const currentPlan = planForReport(currentBooking, teacherId);
+  const student = getStudentById(currentBooking.student_id);
+  if (!student) return json(NOT_FOUND, { status: 404 });
+  const directPlan = canOpenEnrollmentPlan(currentBooking, teacherId);
+  const enrollment = directPlan ? enrollmentsForStudent(student.id).find(e => e.id === currentBooking.enrollment_id) : null;
+  const planTarget = enrollment ? { code: student.code, subject: enrollment.subject } : null;
+  if (!currentPlan) return json({ canOpenEnrollmentPlan: directPlan, planTarget, report, delivery, plan: null, tree: [], events: [] });
 
   const fresh = planData(currentPlan.id);
   return json({
     report,
     delivery,
+    canOpenEnrollmentPlan: directPlan, planTarget,
     plan: fresh.plan,
-    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id)),
+    tree: buildTree(fresh.nodes, fresh.prereqs, fresh.events, lastLessonAt(currentBooking.student_id, undefined, teacherId)),
     events: fresh.events,
   });
 };

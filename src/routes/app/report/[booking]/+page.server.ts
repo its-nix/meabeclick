@@ -13,10 +13,10 @@
  * (native-learning/delivery.ts), with no Drive ids in the page.
  */
 import { error } from '@sveltejs/kit';
-import { requireAuth } from '$server/auth.ts';
-import { reportTeacherFilter } from '$server/reports/teacher-scope.ts';
+import { currentTutor, requireAuth } from '$server/auth.ts';
+import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
-import { bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, reportMatchesBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
 import { planData, lastLessonAt } from '$server/plans/store.ts';
 import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
@@ -31,12 +31,18 @@ import type { PageServerLoad } from './$types';
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
 export const load: PageServerLoad = async (event) => {
-  requireAuth(event);
-  const teacherId = reportTeacherFilter(event.locals);
+  const tutor = requireAuth(event);
+  const teacherId = teacherFilter(tutor);
 
-  const booking = bookingForReport(Number(event.params.booking), teacherId);
+  const initial = bookingForReport(Number(event.params.booking), teacherId);
+  if (!initial) error(404, 'לא נמצא');
+  const initialBundle = nativeReportBundle(initial);
+  const verified = initialBundle ? await nativeReportSource(initial).catch(() => null) : null;
+  if (!currentTutor(tutor)) error(401, 'unauthorized');
+  const booking = bookingForReport(initial.id, teacherId);
   if (!booking) error(404, 'לא נמצא');
 
+  if (booking.student_id !== initial.student_id || booking.enrollment_id !== initial.enrollment_id) error(409, 'השיעור השתנה');
   const student = getStudentById(booking.student_id);
   if (!student) error(404, 'לא נמצא');
 
@@ -72,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 
   const plan = planForReport(booking, teacherId);
   const report = reportForBooking(booking.id);
-  if (report && report.student_id !== student.id) error(404, 'לא נמצא');
+  if (report && !reportMatchesBooking(report, booking)) error(404, 'לא נמצא');
 
   let tree: TopicView[] = [];
   // What THIS report actually recorded, for the correction view — resolved
@@ -84,7 +90,7 @@ export const load: PageServerLoad = async (event) => {
   let filedEntries: { title: string; status: SkillStatus }[] = [];
   if (plan) {
     const { nodes, prereqs, events } = planData(plan.id);
-    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id));
+    tree = buildTree(nodes, prereqs, events, lastLessonAt(student.id, undefined, teacherId));
     if (report) {
       const titleById = new Map(nodes.map(n => [n.id, n.title]));
       filedEntries = events
@@ -95,7 +101,7 @@ export const load: PageServerLoad = async (event) => {
 
   const bundle = nativeReportBundle(booking);
   const hasNativeBundle = !!bundle;
-  const current = hasNativeBundle ? await nativeReportSource(booking).catch(() => null) : null;
+  const current = verified && verified.binding === bundle?.binding ? verified : null;
   const objectiveSkills = bundle && plan ? planObjectiveSkills(plan.id, bundle.objectives) : {};
   // A correction shows what was filed; a new report starts from the plan's objectives.
   const coveredSkillIds = report
@@ -139,7 +145,7 @@ export const load: PageServerLoad = async (event) => {
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,
-    canOpenEnrollmentPlan: teacherId === null || enrollment?.teacher_id === teacherId,
+    canOpenEnrollmentPlan: canOpenEnrollmentPlan(booking, teacherId),
     report,
     expectedFiling,
     coverageHistory: history,

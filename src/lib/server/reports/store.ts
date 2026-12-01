@@ -109,6 +109,11 @@ export function bookingForReport(bookingId: number, teacherId: number | null = n
   ).get(bookingId, teacherId, teacherId) as BookingRow) ?? null;
 }
 
+export function canOpenEnrollmentPlan(booking: BookingRow, teacherId: number | null): boolean {
+  return teacherId === null || enrollmentsForStudent(booking.student_id)
+    .some(e => e.id === booking.enrollment_id && e.teacher_id === teacherId);
+}
+
 export function planForReport(booking: BookingRow, teacherId: number | null = null) {
   const enrollment = enrollmentsForStudent(booking.student_id).find(e => e.id === booking.enrollment_id);
   if (!enrollment) return null;
@@ -128,6 +133,11 @@ export function coveredSkillsForReport(planId: number, reportId: number) {
       WHERE pe.plan_id = ? AND pe.report_id = ? AND pe.type = 'covered' AND pe.corrects IS NULL
         AND NOT EXISTS (SELECT 1 FROM plan_events correction WHERE correction.corrects = pe.id)`
   ).all(planId, reportId) as { id: number; node_id: number }[];
+}
+
+export function reportMatchesBooking(report: ReportRow, booking: BookingRow): boolean {
+  return report.booking_id === booking.id && report.student_id === booking.student_id &&
+    report.enrollment_id === booking.enrollment_id;
 }
 
 export function reportForBooking(bookingId: number): ReportRow | null {
@@ -190,7 +200,7 @@ export function fileReport(input: {
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
     const existing = reportForBooking(input.bookingId);
-    if (existing && existing.student_id !== booking.student_id) throw new ReportConflict();
+    if (existing && !reportMatchesBooking(existing, booking)) throw new ReportConflict();
     const priorFiling = existing ? latestFiling(existing.id) : null;
     const currentFiling = Number(priorFiling?.id ?? 0);
     const priorCoverage = decodeCoverage(priorFiling?.teaching_coverage);
@@ -236,8 +246,6 @@ export function fileReport(input: {
       }
     }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
-    if (existing && (skillIds.size || explicitSkills !== undefined) &&
-        existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();
     for (const id of skillIds) {
       if (!plan || nodeInPlan(plan.id, id)?.kind !== 'skill') {
         throw new Error(`node ${id} is not a skill in this lesson's plan`);

@@ -8,6 +8,7 @@
  *   2. Nothing here derives anything. Current status, counts and blocking are
  *      plans/view.ts's job, so they stay testable without a database.
  */
+import { BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle } from '../db.ts';
 import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';
@@ -289,12 +290,12 @@ export function updateGoal(planId: number, goal: string, examDate: string | null
 
 /** The start of the student's most recent confirmed lesson that has already
  *  begun — the boundary plans/view.ts marks "changed since" against. */
-export function lastLessonAt(studentId: number, nowIso: string = now()): string | null {
+export function lastLessonAt(studentId: number, nowIso: string = now(), teacherId: number | null = null): string | null {
   const row = handle().prepare(
-    `SELECT start FROM bookings_v2
-     WHERE student_id = ? AND status = 'confirmed' AND start <= ?
+    `SELECT start FROM bookings_v2 b
+     WHERE ${BOOKING_TEACHER_SCOPE} AND student_id = ? AND status = 'confirmed' AND start <= ?
      ORDER BY start DESC LIMIT 1`
-  ).get(studentId, nowIso) as { start: string } | undefined;
+  ).get(teacherId, teacherId, studentId, nowIso) as { start: string } | undefined;
   return row?.start ?? null;
 }
 

@@ -7,8 +7,8 @@
  * for a subject that has none.
  */
 import { error } from '@sveltejs/kit';
+import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { requireAuth } from '$server/auth.ts';
-import { getStudentByCode, enrollmentsForStudent } from '$server/entities.ts';
 import { templatesForSubject, templateById, templateFitsLevel } from '$server/plans/templates.ts';
 import { planForEnrollment, planData, lastLessonAt, foundationContext } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
@@ -16,17 +16,17 @@ import { FILTER_VALUES, type FilterKind } from '$lib/plan-status.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-  requireAuth(event);
+  const tutor = requireAuth(event);
 
-  const student = getStudentByCode(event.params.code);
+  const student = scopedStudent(tutor, event.params.code);
   if (!student) error(404, 'לא נמצא');
 
-  const enrollments = enrollmentsForStudent(student.id);
+  const enrollments = scopedEnrollments(tutor, student.id);
   const wanted = event.url.searchParams.get('subject');
   const current = enrollments.find(e => e.subject === wanted) ?? enrollments[0] ?? null;
 
   const plan = current ? planForEnrollment(current.id) : null;
-  const lesson = lastLessonAt(student.id);
+  const lesson = lastLessonAt(student.id, undefined, teacherFilter(tutor));
 
   // The report form navigates here with ?filter=changed so the tutor lands
   // on exactly what her report just moved (design spec §6, "after

@@ -159,3 +159,59 @@ test('dotted native comments collected by Google enter the durable review queue'
  assert.equal(run.comments[0].id,'qa.comment-123');assert.equal(run.comments[0].replies[0].id,'qa.reply-456');
  for(const unsafe of ['.','..','../other','a/b','a?b','a%2Fb'])assert.throws(()=>S.ingestFeedbackComments(id,[{id:unsafe,content:'Bad ID'}]),/feedback_schema/);
 });
+
+test('shareable evidence retains rejected retries, records current rule provenance and excludes private data',()=>{
+ const id=file(),privateText='Private lesson for Ada, ada@example.invalid';
+ S.ingestFeedbackComments(id,[{id:'comment1',content:privateText}]);
+ const q=ready(id),c=S.claimFeedbackReview({id:q.id});
+ const version={...proposal,topic:'worked-example',summary:privateText,policySuggestion:privateText,sourceSnapshot:{notes:privateText}};
+ const validation={status:'pass',checks:{mathCorrect:true},reviewedImages:[privateText]};
+ S.completeFeedbackReview({id:q.id,attempt:c.attempts,proposal:version,validation});
+ S.rejectFeedbackReview(q.id);
+ S.queueFeedbackReview(id,q.sourceRevision,q.contentHash,{retry:true});
+ const next=S.claimFeedbackReview({id:q.id});
+ const accepted=S.completeFeedbackReview({id:q.id,attempt:next.attempts,proposal:version,validation});
+ const apply=S.beginFeedbackApply({id:q.id,sourceRevision:accepted.sourceRevision,contentHash:accepted.contentHash});
+ S.finishFeedbackApply({id:q.id,attempt:apply.attempts,result:{validation}});
+ S.approveFeedbackPolicy(q.id);
+ const evidence=S.learningFeedbackEvidence(),past=evidence.previousAttempts.find(r=>r.review===q.id);
+ assert.equal(past.state,'rejected');assert.equal(past.attempt,c.attempts);
+ const current=evidence.reviews.find(r=>r.review===q.id),rule=evidence.rules.find(r=>r.review===q.id);
+ assert.equal(current.state,'accepted');assert.equal(current.proposalReview.imagesReviewed,1);assert.equal(current.appliedReview.status,'pass');
+ assert.equal(rule.state,'active');assert.equal(rule.topic,'worked-example');assert.equal(rule.ruleHash,current.suggestedRuleHash);
+ assert.equal(rule.sourceFingerprint,current.sourceFingerprint);
+ assert.ok(evidence.openFeedback.some(row=>row.kind==='slides'&&row.threads>0));
+ assert.equal(evidence.policyHash,S.acceptedFeedbackRules().hash);
+ for(const secret of [id,privateText,'content-hash1','source-v1',proposal.patches[0].newText])assert.ok(!JSON.stringify(evidence).includes(secret));
+ S.revokeFeedbackPolicy(q.id);
+ assert.equal(S.learningFeedbackEvidence().rules.find(r=>r.review===q.id).state,'revoked');
+});
+
+test('edited feedback retains the original failure and resumed application retains the failed verification', () => {
+ const id=file(), queued=ready(id), attempt=S.claimFeedbackReview({id:queued.id});
+ S.failFeedbackReview({id:queued.id,attempt:attempt.attempts,code:'engine-quota'});
+ S.ingestFeedbackComments(id,[{id:'comment1',content:'Please clarify the middle step.'}]);
+ const superseded=S.learningFeedbackEvidence().reviews.find(r=>r.review===queued.id);
+ assert.equal(superseded.state,'stale');
+ assert.equal(superseded.failure,'engine-quota');
+
+ const next=reviewed(id);
+ const apply=()=>S.beginFeedbackApply({id:next.id,sourceRevision:next.sourceRevision,contentHash:next.contentHash});
+ const first=apply();
+ S.recordFeedbackEvidence({id:next.id,attempt:first.attempts,result:{validation:{status:'revise',checks:{mathCorrect:false}}}});
+ S.failFeedbackReview({id:next.id,attempt:first.attempts,code:'feedback_validation'});
+ const retry=apply();
+ S.finishFeedbackApply({id:next.id,attempt:retry.attempts,result:{validation:{status:'pass'}}});
+ const report=S.learningFeedbackEvidence();
+ assert.deepEqual(report.previousAttempts.filter(r=>r.review===next.id).map(r=>[r.attempt,r.appliedReview.failedChecks]),[[first.attempts,['mathCorrect']]]);
+ assert.equal(report.reviews.find(r=>r.review===next.id).appliedReview.status,'pass');
+});
+
+test('requesting changes on a blocked review preserves its failure category', () => {
+ const id=file(), q=ready(id), active=S.claimFeedbackReview({id:q.id});
+ S.failFeedbackReview({id:q.id,attempt:active.attempts,code:'engine-quota'});
+ S.rejectFeedbackReview(q.id);
+ const review=S.learningFeedbackEvidence().reviews.find(r=>r.review===q.id);
+ assert.equal(review.state,'rejected');
+ assert.equal(review.failure,'engine-quota');
+});

@@ -26,7 +26,7 @@ test('a child in a family account gets nothing: parents pay, the child does not 
 test('the portal API offers money to a student only through that helper, and never to the tutor path', () => {
   const api = readFileSync('src/routes/api/portal/[code]/+server.ts', 'utf8');
   assert.match(api, /selfPayerFinance\(/);
-  assert.match(api, /kind === 'student' && !locals\.authenticated/);
+  assert.match(api, /kind === 'student' && !locals\.tutor/);
 });
 
 test('the student page shows the payment card only when the server sent a balance', () => {

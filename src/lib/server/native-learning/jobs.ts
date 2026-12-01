@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
 
@@ -21,8 +22,10 @@ function decode(row: Record<string, unknown> | undefined): NativeLessonJob | nul
  reason:row.reason as string|null,bundle:row.bundle ? JSON.parse(String(row.bundle)):null,
  createdAt:String(row.created_at),updatedAt:String(row.updated_at)};
 }
-export function getNativeLessonJob(bookingId: number): NativeLessonJob | null {
- return decode(handle().prepare('SELECT * FROM native_lesson_jobs WHERE booking_id=?').get(bookingId));
+export function getNativeLessonJob(bookingId: number, teacherId: number | null = null): NativeLessonJob | null {
+ return decode(handle().prepare(`SELECT j.* FROM native_lesson_jobs j
+ JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+ WHERE j.booking_id=? AND ${BOOKING_TEACHER_SCOPE}`).get(bookingId,teacherId,teacherId));
 }
 /** Snapshot keys enqueue writes. A snapshot with any other key holds authored or tutor-review state. */
 const ENQUEUED_SNAPSHOT_KEYS=new Set(['bookingId','studentId','enrollmentId','teacherId','subject','level','start','durationMin','brief']);
@@ -142,9 +145,13 @@ function recordFailure(input:{bookingId:number;attempt:number;code:string;retrya
  AND EXISTS (SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed') RETURNING *`)
  .get(input.code,retryAt,now,input.bookingId,input.attempt,now));
 }
-export function listNativeLessonJobs(input: {studentId?: number} = {}): NativeLessonJob[] {
- return handle().prepare(`SELECT * FROM native_lesson_jobs WHERE (? IS NULL OR student_id=?) ORDER BY id DESC`)
- .all(input.studentId??null,input.studentId??null).map(row=>decode(row)!);
+export function listNativeLessonJobs(input: {studentId?: number; teacherId?: number | null} = {}): NativeLessonJob[] {
+ return handle().prepare(`SELECT j.* FROM native_lesson_jobs j
+ JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+ WHERE (? IS NULL OR j.student_id=?)
+ AND ${BOOKING_TEACHER_SCOPE}
+ ORDER BY j.id DESC`)
+ .all(input.studentId??null,input.studentId??null,input.teacherId??null,input.teacherId??null).map(row=>decode(row)!);
 }
 /** Booking has already succeeded. Preparation failure must never roll it back. */
 export function enqueueNativeLessonForBooking(input: {bookingId:number;studentId:number}): NativeLessonJob | null {

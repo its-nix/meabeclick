@@ -6,6 +6,7 @@
  * that same student.
  */
 import { handle } from '../db.ts';
+import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { nativeResultsForStudent, recordTutorReviewOutcome, type NativeOutcome, type NativeResult } from './results.ts';
 
 export interface TutorRoundResult {
@@ -15,10 +16,12 @@ export interface TutorRoundResult {
 export interface TutorGameResults { key: string; bookingId: number | null; gameId: string; gameTitle: string; rounds: TutorRoundResult[] }
 
 /** Latest result per round, grouped by lesson and game, newest game first. No answers, hints or solutions are read. */
-export function tutorNativeResults(studentId: number): TutorGameResults[] {
+export function tutorNativeResults(studentId: number, teacherId: number | null = null): TutorGameResults[] {
   const db = handle();
   const titles = new Map<string, string>(), prompts = new Map<string, string>();
-  for (const row of db.prepare('SELECT booking_id, game_id, content_json FROM native_games WHERE student_id=?').all(studentId)) {
+  for (const row of db.prepare(`SELECT g.booking_id, g.game_id, g.content_json FROM native_games g
+    JOIN bookings_v2 b ON b.id=g.booking_id AND b.student_id=g.student_id
+    WHERE g.student_id=? AND ${BOOKING_TEACHER_SCOPE}`).all(studentId, teacherId, teacherId)) {
     try {
       const game = JSON.parse(String(row.content_json)) as { title?: string; rounds?: Array<{ id?: string; prompt?: string }> };
       titles.set(`${row.booking_id}/${row.game_id}`, String(game.title ?? ''));
@@ -28,7 +31,7 @@ export function tutorNativeResults(studentId: number): TutorGameResults[] {
   const skills = new Map<string, string>(db.prepare(`SELECT pn.id, pn.title FROM plan_nodes pn JOIN plans p ON p.id=pn.plan_id WHERE p.student_id=?`)
     .all(studentId).map(n => [String(n.id), String(n.title)] as [string, string]));
   const games = new Map<string, { game: TutorGameResults; latest: Map<string, NativeResult> }>();
-  for (const r of nativeResultsForStudent(studentId)) {
+  for (const r of nativeResultsForStudent(studentId, teacherId)) {
     const key = `${r.bookingId}/${r.gameId}`;
     const g = games.get(key) ?? { game: { key, bookingId: r.bookingId, gameId: r.gameId, gameTitle: titles.get(key) || r.gameId, rounds: [] }, latest: new Map() };
     g.latest.set(r.roundId, r); games.set(key, g);
@@ -43,10 +46,12 @@ export function tutorNativeResults(studentId: number): TutorGameResults[] {
 export class TutorResultError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s; } }
 
 /** Records the tutor's final outcome for one awaiting-review result of this student. */
-export function decideTutorReview(studentId: number, resultId: unknown, outcome: unknown): NativeResult {
+export function decideTutorReview(studentId: number, resultId: unknown, outcome: unknown, teacherId: number | null): NativeResult {
   if (!Number.isInteger(resultId) || typeof outcome !== 'string') throw new TutorResultError('בקשה לא תקינה', 400);
-  const row = handle().prepare('SELECT student_id FROM native_results WHERE id=?').get(resultId as number);
-  if (!row || Number(row.student_id) !== studentId) throw new TutorResultError('התוצאה לא נמצאה', 404);
+  const row = handle().prepare(`SELECT 1 FROM native_results r
+    LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id
+    WHERE r.id=? AND r.student_id=? AND (r.booking_id IS NULL OR b.id IS NOT NULL) AND ${BOOKING_TEACHER_SCOPE}`).get(resultId as number, studentId, teacherId, teacherId);
+  if (!row) throw new TutorResultError('התוצאה לא נמצאה', 404);
   try { return recordTutorReviewOutcome({ resultId: resultId as number, outcome }); }
   catch (e) {
     const m = e instanceof Error ? e.message : '';

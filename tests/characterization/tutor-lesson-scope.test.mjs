@@ -1,0 +1,170 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture, assertHidden, now, sample, tutorCookie } from './tutor-scope-fixture.mjs';
+
+test('native lesson and activity routes scope the saved booking, including when the body names an assigned student', async t => {
+  const f = await fixture(t);
+  const path = `/api/native-lessons/${f.bBooking}`;
+  const prep = { request: 'Study geometry', priorKnowledge: 'Knows basic shapes' };
+  await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
+  await assertHidden(f, 'POST', path, {}, '/api/native-lessons/-1');
+  await assertHidden(f, 'POST', path, { studentId: f.students['scope-a'].id, preparation: prep }, '/api/native-lessons/-1');
+  assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
+  assert.equal((await f.request(f.owner, 'POST', path, { studentId: f.students['scope-b'].id, preparation: prep })).status, 200);
+  const review = `/app/native-review-activities/${f.bReview}?view=homework`;
+  await assertHidden(f, 'GET', review, undefined, '/app/native-review-activities/-1?view=homework');
+  const preview = await f.request(f.owner, 'GET', review);
+  assert.equal(preview.status, 200);
+  const cookie = preview.headers.getSetCookie().find(c => c.startsWith('mea_visual_preview=')).split(';')[0];
+  const action = `/api/native-activities/${f.bReview}`;
+  const task = sample.bundle.homework[0];
+  const body = { version: sample.version, taskId: task.id, action: 'attempt', input: '1', eventId: 'scope-test-event' };
+  await assertHidden(f, 'POST', action, body, '/api/native-activities/-1');
+  const tutorB = tutorCookie(3);
+  for (const [method, url] of [['GET','/app/native-review-activities/sample?view=homework'], ['POST','/api/native-activities/sample']]) {
+    assert.equal((await f.request(tutorB, method, url, method === 'POST' ? body : undefined)).status, 403);
+  }
+  assert.equal((await f.request(f.owner, 'GET', '/app/native-review-activities/sample?view=homework')).status, 200);
+  const assignedPreview = await f.request(tutorB, 'GET', review);
+  assert.equal(assignedPreview.status, 200);
+  const assignedCookie = assignedPreview.headers.getSetCookie().find(c => c.startsWith('mea_visual_preview=')).split(';')[0];
+  assert.equal((await f.request(tutorB + '; ' + assignedCookie, 'POST', action, body)).status, 200);
+  assert.equal((await f.request(f.owner + '; ' + cookie, 'POST', action, body)).status, 200);
+});
+
+test('two tutors sharing a learner see and change only their assigned lessons', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-b'];
+  f.db.prepare("INSERT INTO enrollments (student_id, subject, teacher_id) VALUES (?, 'English', 2)")
+    .run(student.id).lastInsertRowid;
+  const own = f.booking(student, 2, 'needs-preparation');
+  const mark = f.db.prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.request',?) WHERE booking_id=?");
+  mark.run('own-preparation-marker', own);
+  mark.run('foreign-preparation-marker', f.bBooking);
+  const result = f.db.prepare(`INSERT INTO native_results (student_id, booking_id, game_id, round_id, outcome, at)
+    VALUES (?, ?, ?, 'round', 'awaiting-review', ?)`);
+  const ownResult = Number(result.run(student.id, own, 'own-game', now).lastInsertRowid);
+  const legacyResult = Number(result.run(student.id, null, 'unlinked-game', now).lastInsertRowid);
+  const results = '/api/students/scope-b/native-results';
+  const prep = { studentId: student.id, preparation: { request: 'Own lesson request', priorKnowledge: 'Basic shapes' } };
+
+  for (const path of ['/app/dashboard', '/app/students/scope-b']) {
+    const response = await f.request(f.tutor, 'GET', path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('own-preparation-marker'));
+    assert.ok(!html.includes('foreign-preparation-marker'));
+    assert.ok(html.includes(`/app/report/${own}`));
+    assert.ok(!html.includes(`/app/report/${f.bBooking}`));
+    if (path.endsWith('scope-b')) {
+      assert.ok(html.includes('own-game'));
+      assert.doesNotMatch(html, /scope-game|unlinked-game/);
+    }
+  }
+
+  const games = async cookie => (await (await f.request(cookie, 'GET', results)).json()).games.map(g => g.gameId).sort();
+  assert.deepEqual(await games(f.tutor), ['own-game']);
+  assert.deepEqual(await games(f.owner), ['own-game', 'scope-game', 'unlinked-game']);
+  for (const resultId of [f.result, legacyResult]) {
+    await assertHidden(f, 'POST', results, { resultId, outcome: 'correct' }, results, { resultId: -1, outcome: 'correct' });
+  }
+  assert.equal((await f.request(f.tutor, 'POST', results, { resultId: ownResult, outcome: 'correct' })).status, 200);
+  assert.equal((await f.request(f.owner, 'POST', results, { resultId: legacyResult, outcome: 'correct' })).status, 200);
+
+  const path = `/api/native-lessons/${f.bBooking}`;
+  await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
+  await assertHidden(f, 'POST', path, prep, '/api/native-lessons/-1');
+  await assertHidden(f, 'GET', `/app/native-review-activities/${f.bReview}?view=homework`);
+  await assertHidden(f, 'POST', `/api/native-activities/${f.bReview}`, {});
+  assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
+  assert.equal((await f.request(f.tutor, 'POST', `/api/native-lessons/${own}`, prep)).status, 200);
+  assert.equal((await f.request(f.tutor, 'GET', `/app/report/${own}`)).status, 200);
+});
+
+test('a legacy booking can use only its linked enrollment for the same learner', async t => {
+  const f = await fixture(t);
+  const path = `/api/native-lessons/${f.ownBooking}`;
+  f.db.prepare('UPDATE bookings_v2 SET teacher_id=NULL WHERE id=?').run(f.ownBooking);
+  assert.equal((await f.request(f.tutor, 'GET', path)).status, 200);
+  const alien = f.db.prepare("INSERT INTO enrollments (student_id, subject, teacher_id) VALUES (?, 'English', 2)")
+    .run(f.students['scope-b'].id).lastInsertRowid;
+  for (const enrollmentId of [alien, null]) {
+    f.db.prepare('UPDATE bookings_v2 SET enrollment_id=? WHERE id=?').run(enrollmentId, f.ownBooking);
+    await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
+    await assertHidden(f, 'GET', `/app/report/${f.ownBooking}`);
+    assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
+    assert.equal((await f.request(f.owner, 'GET', `/app/report/${f.ownBooking}`)).status, 200);
+  }
+});
+
+
+test('rosters and dashboard queues show only assigned students to a tutor', async t => {
+  const f = await fixture(t);
+  const ownerCodes = Object.keys(f.students).sort();
+  for (const route of ['/api/students', '/api/portal-students']) {
+    for (const [cookie, codes] of [[f.tutor, ['scope-a']], [f.owner, ownerCodes]]) {
+      const response = await f.request(cookie, 'GET', route);
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).students.map(s => s.code).sort(), codes);
+    }
+  }
+  const dashboard = await f.request(f.tutor, 'GET', '/app/dashboard');
+  assert.equal(dashboard.status, 200);
+  const html = await dashboard.text();
+  assert.match(html, /scope-a/);
+  assert.doesNotMatch(html, /scope-b|scope-none|scope-delete/);
+  assert.ok(html.includes(`/app/report/${f.ownBooking}`));
+  assert.ok(!html.includes(`/app/report/${f.bBooking}`));
+  assert.doesNotMatch(html, /מעקב תשלומים|הגדרות הזמנה|שליחת קישור הגדרה/);
+  assert.equal((await f.request(f.owner, 'GET', '/app/dashboard')).status, 200);
+});
+
+test('workspace marks a skill changed since the viewing tutor’s last lesson', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-a'];
+  f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,'English',3)").run(student.id);
+  const { plan, tree } = await (await f.request(f.tutor, 'POST', '/api/plans', {
+    code: student.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'Practice',
+  })).json();
+  const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString();
+  f.db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run(daysAgo(3), f.ownBooking);
+  f.booking(student, 3, 'needs-preparation');
+  const id = tree[0].branches[0].skills[0].id;
+  f.db.prepare("INSERT INTO plan_events(plan_id,node_id,type,status,at) VALUES (?,?,'status','guided',?)")
+    .run(plan.id, id, daysAgo(2));
+  for (const [cookie, changed] of [[f.tutor,true],[f.owner,false]]) {
+    const res = await f.request(cookie, 'GET', '/app/dashboard/__data.json');
+    assert.equal(res.status, 200);
+    const { unflatten } = await import('devalue');
+    const nodes = (await res.json()).nodes.filter(node => node?.data).map(node => unflatten(node.data));
+    const preview = nodes.find(node => node.learningPlans).learningPlans[student.code];
+    const skill = preview.topics.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === id);
+    assert.equal(skill.changed, changed);
+  }
+});
+
+test('a booking cannot serve or edit a job linked to another learner', async t => {
+  const f = await fixture(t);
+  const foreign = f.students['scope-b'].id;
+  f.db.prepare('UPDATE native_lesson_jobs SET student_id=? WHERE booking_id=?').run(foreign,f.ownBooking);
+  const url = '/api/native-lessons/' + f.ownBooking;
+  await assertHidden(f,'GET',url,undefined,'/api/native-lessons/-1');
+  await assertHidden(f,'POST',url,{studentId:foreign,preparation:{request:'Synthetic',priorKnowledge:'Synthetic'}},'/api/native-lessons/-1');
+});
+
+test('an owner can review unlinked results but cannot read or grade a broken learner/booking link', async t => {
+  const f = await fixture(t), path = '/api/students/scope-b/native-results';
+  f.db.prepare('UPDATE native_results SET booking_id=? WHERE id=?').run(f.ownBooking,f.result);
+  const get = async () => {
+    const res = await f.request(f.owner,'GET',path);
+    assert.equal(res.status,200);
+    return (await res.json()).games.map(game => game.gameId);
+  };
+  assert.deepEqual(await get(),[]);
+  const grade = () => f.request(f.owner,'POST',path,{resultId:f.result,outcome:'correct'});
+  assert.equal((await grade()).status,404);
+  assert.equal(f.db.prepare('SELECT outcome FROM native_results WHERE id=?').get(f.result).outcome,'awaiting-review');
+  f.db.prepare('UPDATE native_results SET booking_id=NULL WHERE id=?').run(f.result);
+  assert.deepEqual(await get(),['scope-game']);
+  assert.equal((await grade()).status,200);
+});

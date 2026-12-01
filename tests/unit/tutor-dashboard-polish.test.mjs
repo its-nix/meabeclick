@@ -88,3 +88,9 @@ test('five learner destinations wrap on phones and use native named buttons', ()
   assert.match(d, /\.students-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(d, /font-size: 16px; width: 100%/);
 });
+
+test('the dashboard only loads legacy browser profiles for the owner', () => {
+  const d = dash();
+  assert.match(d, /function loadData\(\): Store \{\s*if \(pageData\.role !== 'owner'/);
+  assert.match(d, /function save\(\) \{\s*if \(pageData\.role === 'owner'\) localStorage\.setItem/);
+});

@@ -49,8 +49,8 @@ for (const role of ['parent', 'self']) {
     await location.scrollIntoViewIfNeeded();
     await qa.evidence(page, `${role}-next`);
 
-    const lesson = page.locator('[data-booking]').first();
-    const id = Number(await lesson.getAttribute('data-booking'));
+    const id = Number(await page.locator('[data-booking]').first().getAttribute('data-booking'));
+    const lesson = page.locator(`[data-booking="${id}"]`);
     const start = () => qa.row('SELECT start FROM bookings_v2 WHERE id = ?', id).start;
     if (role === 'self') {
       const charge = qa.row('SELECT id FROM payments WHERE booking_id = ?', id);
@@ -61,13 +61,17 @@ for (const role of ['parent', 'self']) {
     }
     const before = start();
     await lesson.getByRole('button', { name: 'שינוי מועד' }).click();
-    const slot = lesson.getByRole('button', { name: /בשעה/ }).first();
+    const originalTime = await lesson.locator('.time').innerText();
+    const slot = lesson.getByRole('button', { name: /בשעה/ }).filter({ hasNotText: originalTime }).first();
+    const selectedTime = await slot.innerText();
     await slot.click();
     await qa.evidence(page, `${role}-reschedule`);
     await lesson.getByRole('button', { name: 'אישור מועד חדש' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'השיעור הועבר' })).toBeVisible();
     expect(start()).not.toBe(before);
-    await expect(page.locator(role === 'self' ? '.next-meta' : '.nl-meta')).toContainText(await lesson.locator('.time').innerText());
+    // The success notice can appear before either view has refreshed.
+    await expect(lesson.locator('.time')).toHaveText(selectedTime);
+    await expect(page.locator(role === 'self' ? '.next-meta' : '.nl-meta')).toContainText(selectedTime);
 
     await lesson.getByRole('button', { name: 'ביטול' }).click();
     await page.getByRole('button', { name: 'לא, להשאיר' }).click();

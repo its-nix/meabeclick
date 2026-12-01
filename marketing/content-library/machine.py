@@ -465,13 +465,14 @@ def tick(config):
 
 
 def import_results(queue,records):
-    result=ops.summarize_results(records)
-    normalized=[]
     for record in records:
         for metric in ops.PRIMARY_OUTCOMES:
             count = (record.get('metrics') or {}).get(metric)
-            if count is not None and type(count) is not int:
+            if count is not None and not ops.valid_outcome_count(count):
                 raise ValueError('Business outcome counts must be nonnegative integers or unknown')
+    result=ops.summarize_results(records)
+    normalized=[]
+    for record in records:
         value=dict(record)
         for k in ('window_start','window_end'):value[k]=ops.instant(value[k]).isoformat()
         identity={k:value.get(k) for k in ('provider','network','account','provider_post_id','artifact_id','window_start','window_end')}

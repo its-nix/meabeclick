@@ -261,7 +261,7 @@ class QueueTests(unittest.TestCase):
                'provider_post_id': 'remote', 'artifact_id': self.bundle.name, 'utm_content': self.bundle.name,
                'window_start': '2026-11-01T00:00:00Z', 'window_end': '2026-11-08T00:00:00Z'}
         for metric in ('qualified_inquiries', 'converted_students'):
-            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, 'nonnegative'):
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, 'Business outcome counts must be nonnegative'):
                 machine.import_results(self.q, [{**row, 'metrics': {metric: -1}}])
         self.assertEqual(self.q.db.execute('SELECT count(*) FROM observations').fetchone()[0], 0)
         counts = {'qualified_inquiries': 0, 'converted_students': 0}

@@ -19,6 +19,10 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
 
 
+def valid_outcome_count(count):
+    return type(count) is int and count >= 0
+
+
 def _fresh(value, now, days):
     try:
         age = now - instant(value)
@@ -145,7 +149,7 @@ def summarize_results(records, now=None):
         attributed = row.get('utm_content') == row['artifact_id']
         for metric in (*PRIMARY_OUTCOMES, 'conversions'):
             metrics.setdefault(metric, None)
-            if not attributed or (metric in PRIMARY_OUTCOMES and type(metrics[metric]) is not int):
+            if not attributed or (metric in PRIMARY_OUTCOMES and not valid_outcome_count(metrics[metric])):
                 metrics[metric] = None
         posts.append({'provider_post_id': row['provider_post_id'], 'artifact_id': row['artifact_id'],
                       'window_start': window[0].isoformat(), 'window_end': window[1].isoformat(),

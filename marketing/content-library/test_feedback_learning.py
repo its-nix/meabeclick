@@ -34,6 +34,18 @@ class LearningTests(unittest.TestCase):
         first=feedback_learning.review(self.q,self.root,interpreter=model);second=feedback_learning.review(self.q,self.root,interpreter=model)
         self.assertTrue(first['agent_called']);self.assertFalse(second['agent_called']);self.assertEqual(model.call_count,1)
         self.assertEqual(len(feedback.rules(self.q,'add18-v2')),1);self.assertIn('COMPLETED',model.call_args.kwargs['feedback_text']);self.assertIn('Please center',model.call_args.kwargs['feedback_text']);self.assertIn('Add light music',model.call_args.kwargs['feedback_text'])
+    def test_external_status_has_decisions_and_exact_lineage_without_private_feedback(self):
+        rule = {'scope':'format','format_id':'add18-v2','rule':feedback_repair.CENTER_RULE,'supersedes':[]}
+        feedback_learning.review(self.q,self.root,interpreter=lambda **_:self.proposal([rule]))
+        status = machine.venture_status(self.root)
+        self.assertEqual(status['base_rules']['idea-prompt.md'], engine.sha(Path(__file__).with_name('idea-prompt.md')))
+        self.assertEqual(status['rules'][0]['rule'], feedback_repair.CENTER_RULE)
+        self.assertEqual(len(status['rules'][0]['source_feedback']), 2)
+        self.assertEqual(status['scope_reviews'][0]['rule_ids'], [status['rules'][0]['id']])
+        self.assertTrue(all(job['related_revisions'] for job in status['feedback']))
+        for private in ['Please center', 'Add light music to the short', 'https://', str(self.root)]:
+            self.assertNotIn(private, json.dumps(status))
+
     def test_specific_change_can_conclude_without_general_rule(self):
         result=feedback_learning.review(self.q,self.root,interpreter=lambda **_:self.proposal([]))
         self.assertEqual(result['status'],'completed');self.assertEqual(feedback.rules(self.q,'add18-v2'),[])

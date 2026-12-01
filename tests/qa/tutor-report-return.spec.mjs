@@ -17,8 +17,25 @@ for (const transfer of [false,true]) test(
   } finally { db.close(); }
   const page = await qa.page('anonymous');
   await page.context().addCookies([{ name: 'maab_session', value: tutorCookie(2).split('=')[1], url: qa.browserUrl }]);
-  await page.goto('/app/report/' + booking.id);
-  await page.getByPlaceholder('הערה על השיעור (לא חובה)').fill('Substitute report');
+  const note = page.getByPlaceholder('הערה על השיעור (לא חובה)');
+  const reportUrl = '/app/report/' + booking.id;
+  if (transfer) {
+    await page.goto(reportUrl);
+  } else {
+    // Hold hydration so the SSR form cannot accept a note that initialization would erase.
+    let resume;
+    const scripts = new Promise(resolve => { resume = resolve; });
+    await page.route('**/_app/immutable/**/*.js', async route => {
+      await scripts;
+      await route.fallback();
+    });
+    await page.goto(reportUrl, { waitUntil: 'commit' });
+    try {
+      await expect(note).toBeVisible();
+      await expect(note).toBeDisabled();
+    } finally { resume(); }
+  }
+  await note.fill('Substitute report');
   const destinations = [];
   page.on('request', req => destinations.push(new URL(req.url()).pathname));
   await page.getByRole('button', { name: 'שליחת הדיווח' }).click();

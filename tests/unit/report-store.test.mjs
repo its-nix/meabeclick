@@ -101,6 +101,30 @@ test('a lesson recorded with a non-UTC offset is correctly seen as finished', ()
   assert.ok(candidates.includes(s.bookingId), 'a prompt candidate despite the +03:00 offset');
 });
 
+test('a substitute files the lesson note while its enrollment plan stays with the assigned tutor', () => {
+  const { bookingId, enrollment, planId, skills } = scenario(past);
+  const db = handle();
+  const teacher = db.prepare('INSERT INTO teachers (name, active) VALUES (?, 1)');
+  const substitute = Number(teacher.run('Substitute').lastInsertRowid);
+  const assigned = Number(teacher.run('Assigned').lastInsertRowid);
+  db.prepare('UPDATE bookings_v2 SET teacher_id=? WHERE id=?').run(substitute, bookingId);
+  db.prepare('UPDATE enrollments SET teacher_id=? WHERE id=?').run(assigned, enrollment.id);
+  const booking = R.bookingForReport(bookingId, substitute);
+  assert.ok(booking);
+  assert.equal(R.bookingForReport(bookingId, assigned), null);
+  assert.equal(R.planForReport(booking, substitute), null);
+  assert.equal(R.planForReport(booking, assigned), null);
+  const input = { bookingId, note: 'Lesson note', entries: [{ nodeId: skills[0].id, status: 'guided' }] };
+  assert.throws(() => R.fileReport({ ...input, teacherId: substitute }), /require a plan/);
+  assert.throws(() => R.fileReport({ ...input, teacherId: assigned }), /no booking/);
+  assert.equal(R.reportForBooking(bookingId), null);
+  R.fileReport({ ...input, teacherId: substitute, entries: [] });
+  assert.equal(R.reportForBooking(bookingId).note, input.note);
+  assert.equal(P.planData(planId).events.filter(e => e.type === 'status').length, 0);
+  R.fileReport({ ...input, teacherId: null });
+  assert.equal(P.planData(planId).events.filter(e => e.type === 'status').length, 1);
+});
+
 test('a note-only report is valid and moves nothing', () => {
   const s = scenario(past);
   R.fileReport({ bookingId: s.bookingId, note: 'שיחה על חרדת מבחנים', entries: [] });

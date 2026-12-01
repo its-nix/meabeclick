@@ -103,6 +103,8 @@ export const STORAGE: Record<string, TableFact> = {
   homework_portal_authority: { status: 'live', note: 'Learners whose written homework table already superseded the portal file at upgrade.' },
   deleted_written_homework: { status: 'live', note: 'Deleted written tasks whose legacy portal copies must stay hidden.' },
   native_homework_delivery: { status: 'live', note: 'Approved homework Docs, the access mode confirmed by the Drive reconciliation worker, and the homework row made for each delivered Doc (homework_id).' },
+  report_material_authorizations: { status: 'live', note: 'Report-confirmed material and assignment identities, bound to a workspace, receipt and the tutor decision at confirmation.' },
+  lesson_deliveries: { status: 'live', note: 'One delivery intent per reported lesson: which student materials the report confirmation releases, and whether that applied (native-learning/delivery.ts).' },
   native_homework_grants: { status: 'live', note: 'Homework grants managed by the site, including writes whose Google response may have been lost.' },
   native_homework_shares: { status: 'draining', note: 'Legacy grant history imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_homework_revocations: { status: 'draining', note: 'Legacy revoke retries imported by migration 053. Remove only after the migration and rollback window are complete.' },

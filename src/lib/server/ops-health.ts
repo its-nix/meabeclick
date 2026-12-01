@@ -282,6 +282,11 @@ export function formatOpsAlert(h: OpsHealth): string | null {
   return lines.join('\n');
 }
 
+import * as RuntimeHealth from './runtime-health.ts';
+export const sanitizedRuntimeHealth = RuntimeHealth.sanitizedRuntimeHealth;
+export const markNativeLessonWorkerCycle = RuntimeHealth.markNativeLessonWorkerCycle;
+export const markLearningFeedbackWorkerCycle = RuntimeHealth.markLearningFeedbackWorkerCycle;
+
 /** The morning run, minus HTTP: what POST /api/health/ops answers. Same
  *  503/502/200 rules as the generation check (deliverAlert). */
 export async function runOpsHealthCheck({ health, channels, send, log = console }: {

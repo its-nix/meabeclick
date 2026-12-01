@@ -40,6 +40,7 @@ import { getStudentByCode, nextBookingForStudent } from '$server/entities.ts';
 import { lessonWhen, israelDay, israelToday } from '$lib/dates.ts';
 import { toFamilyLesson } from '$lib/family-lesson.ts';
 import { planFor } from '$lib/plans.ts';
+import { lessonPlace } from '$lib/lesson-mode.ts';
 import { deletedWrittenTasks, homeworkForStudent, usesLegacyHomeworkFile } from '$server/lessons.ts';
 import { accessibleHomework, nativeHomeworkIds } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
@@ -150,7 +151,9 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
        when the family booked: that one never changed, so after the lesson
        both boards kept announcing a date in the past as «השיעור הבא». */
     const next = student ? nextBookingForStudent(student.id) : null;
-    data.nextLesson = next ? { ...lessonWhen(next.start), type: planFor(next.duration)?.name ?? '' } : null;
+    data.nextLesson = next
+      ? { ...lessonWhen(next.start), type: planFor(next.duration)?.name ?? '', place: lessonPlace(next.mode, next.meetUrl) }
+      : null;
 
     /* Balance is a parent-facing concern, not the student's. It used to come
        from a Markdown table keyed on the student's display name — Latin in

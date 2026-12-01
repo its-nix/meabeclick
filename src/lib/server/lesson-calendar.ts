@@ -97,6 +97,14 @@ export async function getAccessToken(sa: ServiceAccount, fetchImpl: typeof fetch
   return data.access_token ?? '';
 }
 
+export class CalendarInsertError extends Error {
+  readonly status: number;
+  constructor(status: number, body: string) {
+    super(`Calendar error ${status}: ${body.slice(0, 300)}`);
+    this.status = status;
+  }
+}
+
 /** Writes the event into `calendarId` and returns it. Throws with Google's
  *  answer on any failure, for the caller to flag (flagCalendarFailure). */
 export async function insertLessonEvent(
@@ -114,7 +122,7 @@ export async function insertLessonEvent(
   );
   if (!r.ok) {
     const errBody = await r.text();
-    throw new Error(`Calendar error ${r.status}: ${errBody.slice(0, 300)}`);
+    throw new CalendarInsertError(r.status, errBody);
   }
   return await r.json();
 }
@@ -178,8 +186,21 @@ async function changeLessonEvent(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (r.ok) return { ok: true };
-    // 404: never there. 410: already deleted. Either way nothing is left to change.
-    if (r.status === 404 || r.status === 410) return { ok: false, reason: 'not-found' };
+    // An event DELETE has no sync token. A 410 means already deleted.
+    // A 404 can also mean access to the calendar was lost.
+    if (method === 'DELETE' && r.status === 410) return { ok: true };
+    if (method === 'DELETE' && r.status === 404) {
+      // An absent event and an inaccessible calendar both return 404. Confirm we can
+      // still see and edit the calendar before discarding the local reference.
+      const access = await fetchImpl(eventUrl(calendarId) + '?maxResults=1&fields=accessRole', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (access.ok) {
+        const { accessRole } = await access.json();
+        if (accessRole === 'writer' || accessRole === 'owner') return { ok: true };
+      }
+    }
+    if (method === 'PATCH' && (r.status === 404 || r.status === 410)) return { ok: false, reason: 'not-found' };
     throw new Error(`Calendar error ${r.status}: ${(await r.text()).slice(0, 300)}`);
   } catch (err) {
     return { ok: false, reason: 'failed', detail: err instanceof Error ? err.message : 'Calendar request failed' };

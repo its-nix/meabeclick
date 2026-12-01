@@ -1177,6 +1177,10 @@ cp server/meabeclick-*.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now meabeclick-report-prompt.timer meabeclick-remind.timer meabeclick-remind-family.timer meabeclick-ops-health.timer meabeclick-central-drive-sync.timer
 systemctl --user list-timers
+
+The POST units send `Origin: https://meabeclick.com` because SvelteKit rejects
+timer POSTs without it. On a staging host, edit that header to the staging
+origin before enabling the units.
 ```
 
 **Retired units (2026-11-18).** The per-student Drive sync and the daily

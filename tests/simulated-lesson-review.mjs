@@ -33,8 +33,8 @@ function connectFixture(dataDir) {
   }));
 }
 
-async function until(check, description) {
-  const deadline = Date.now() + 60_000;
+async function until(check, description, ms = 60_000) {
+  const deadline = Date.now() + ms;
   do {
     const result = await check();
     if (result) return result;
@@ -131,7 +131,7 @@ export async function simulatedGoogle(t) {
       SITE_URL: site, NATIVE_LESSON_AUTHORING_ENABLED: 'true', CRON_KEY: cronKey,
       LEARNING_GOOGLE_CLIENT_ID: clientId, LEARNING_GOOGLE_CLIENT_SECRET: 'synthetic', LEARNING_GOOGLE_TOKEN_KEY: tokenKey.toString('hex'),
       LESSON_PROVIDER_URL: 'http://127.0.0.1:' + server.address().port },
-    async review({ baseUrl, dataDir, dbPath, bookingId, studentId }) {
+    async review({ baseUrl, dataDir, dbPath, bookingId, studentId, publicationMs = 60_000 }) {
       connectFixture(dataDir);
       const db = new DatabaseSync(dbPath);
       try {
@@ -151,7 +151,7 @@ export async function simulatedGoogle(t) {
         const { job } = await (await fetch(jobUrl, { headers: { cookie } })).json();
         assert.ok(['queued','preparing','review'].includes(job.state), JSON.stringify([job.state,job.reason,job.errorCode,errors,google.calls.at(-1)?.url]));
         return job.state === 'review';
-      }, 'worker publication');
+      }, 'worker publication', publicationMs);
       const materials = records('Materials');
       for (const [kind, mime] of [['presentation','presentation'],['homework','document']]) {
         const url = materials.find(m => m.get('kind') === kind).get('url');

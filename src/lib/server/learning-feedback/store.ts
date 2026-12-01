@@ -1,11 +1,14 @@
 import {createHash} from 'node:crypto';
+import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {handle,inTransaction} from '../db.ts';
+import manifest from '../native-learning/authoring-manifest.json' with {type:'json'};
 
 export type FeedbackState='collecting'|'queued'|'working'|'awaiting-review'|'applying'|'accepted'|'blocked'|'stale'|'rejected'|'cancelled';
 export interface FeedbackArtifact {fileId:string;title:string;mimeType:string;kind:'slides'|'homework'|'sheet';bookingId:number|null;sourceVersion:string;state:FeedbackState;feedbackHash:string;createdAt:string;updatedAt:string}
 export interface FeedbackReply {id:string;content:string;author?:string;deleted?:boolean;agent?:boolean}
 export interface FeedbackComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved?:boolean;deleted?:boolean;replies?:FeedbackReply[]}
-export interface FeedbackProposal {patches:Array<{targetId:string;oldText:string;newText:string}>;summary:string;policySuggestion?:string;scope?:'artifact'|'future-guidance'|'generator-change';sourceSnapshot?:unknown;reviewBundle?:unknown}
+export const feedbackTopics=['wording','worked-example','independent-practice','pacing','mathematical-notation','visual-layout','tutor-notes','homework','game-behavior','other'] as const;
+export interface FeedbackProposal {topic?:typeof feedbackTopics[number];patches:Array<{targetId:string;oldText:string;newText:string}>;summary:string;policySuggestion?:string;scope?:'artifact'|'future-guidance'|'generator-change';sourceSnapshot?:unknown;reviewBundle?:unknown}
 export interface FeedbackRun {id:number;fileId:string;state:Exclude<FeedbackState,'collecting'>;attempts:number;leaseUntil:string|null;sourceRevision:string;contentHash:string;sourceVersion:string;feedbackHash:string;fingerprint:string;comments:FeedbackComment[];proposal:FeedbackProposal|null;validation:Record<string,unknown>|null;result:unknown|null;errorCode:string|null;acceptedAt:string|null;createdAt:string;updatedAt:string}
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
 const EMPTY=hash('[]');
@@ -17,7 +20,7 @@ function lease(ms=15*60_000){if(!Number.isFinite(ms)||ms<=0||ms>2*60*60_000)thro
 function artifact(row:Record<string,unknown>|undefined):FeedbackArtifact|null {return row?{fileId:String(row.file_id),title:String(row.title),mimeType:String(row.mime_type),kind:row.kind as FeedbackArtifact['kind'],bookingId:row.booking_id==null?null:Number(row.booking_id),sourceVersion:String(row.source_version),state:row.state as FeedbackState,feedbackHash:String(row.feedback_hash),createdAt:String(row.created_at),updatedAt:String(row.updated_at)}:null;}
 function run(row:Record<string,unknown>|undefined):FeedbackRun|null {return row?{id:Number(row.id),fileId:String(row.file_id),state:row.state as FeedbackRun['state'],attempts:Number(row.attempts),leaseUntil:row.lease_until as string|null,sourceRevision:String(row.source_revision),contentHash:String(row.content_hash),sourceVersion:String(row.source_version),feedbackHash:String(row.feedback_hash),fingerprint:String(row.fingerprint),comments:JSON.parse(String(row.comments)),proposal:row.proposal?JSON.parse(String(row.proposal)):null,validation:row.validation?JSON.parse(String(row.validation)):null,result:row.result?JSON.parse(String(row.result)):null,errorCode:row.error_code as string|null,acceptedAt:row.accepted_at as string|null,createdAt:String(row.created_at),updatedAt:String(row.updated_at)}:null;}
 function bookingCurrent(a:FeedbackArtifact){return a.state!=='cancelled'&&(a.bookingId===null||handle().prepare("SELECT 1 FROM bookings_v2 WHERE id=? AND status='confirmed'").get(a.bookingId));}
-function invalidate(id:string,now:string){handle().prepare("UPDATE learning_feedback_runs SET state='stale',lease_until=NULL,error_code='feedback_changed',updated_at=? WHERE file_id=? AND state IN ('queued','working','awaiting-review','applying','blocked')").run(now,id);}
+function invalidate(id:string,now:string){handle().prepare("UPDATE learning_feedback_runs SET state='stale',lease_until=NULL,error_code=COALESCE(error_code,'feedback_changed'),updated_at=? WHERE file_id=? AND state IN ('queued','working','awaiting-review','applying','blocked')").run(now,id);}
 function requireArtifact(id:string){const a=getFeedbackArtifact(id);if(!a)throw Error('feedback_not_found');if(!bookingCurrent(a))throw Error('feedback_cancelled');return a;}
 export function getFeedbackArtifact(id:string):FeedbackArtifact|null{return artifact(handle().prepare('SELECT * FROM learning_feedback_artifacts WHERE file_id=?').get(id));}
 export function listFeedbackArtifacts():FeedbackArtifact[]{return handle().prepare('SELECT * FROM learning_feedback_artifacts ORDER BY created_at,file_id').all().map(r=>artifact(r)!);}
@@ -64,7 +67,10 @@ export function queueFeedbackReview(id:string,sourceRevision:string,contentHash:
   if(!comments.length)throw Error('feedback_empty');
   const fingerprint=hash(json([a.sourceVersion,a.feedbackHash,sourceRevision,contentHash]));
   const old=run(handle().prepare('SELECT * FROM learning_feedback_runs WHERE file_id=? AND fingerprint=?').get(id,fingerprint));
-  if(old){if(options.retry&&['blocked','rejected'].includes(old.state)){if(old.acceptedAt)throw Error('feedback_apply_pending');handle().prepare("UPDATE learning_feedback_runs SET state='queued',error_code=NULL,accepted_at=NULL,updated_at=? WHERE id=?").run(now,old.id);handle().prepare("UPDATE learning_feedback_artifacts SET state='queued',updated_at=? WHERE file_id=?").run(now,id);}return getFeedbackReview(old.id)!;}
+  if(old){if(options.retry&&['blocked','rejected'].includes(old.state)){if(old.acceptedAt)throw Error('feedback_apply_pending');handle().prepare(`UPDATE learning_feedback_runs
+   SET prior_reviews=json_insert(prior_reviews,'$[#]',json(?)),state='queued',
+       error_code=NULL,proposal=NULL,validation=NULL,result=NULL,accepted_at=NULL,updated_at=? WHERE id=?`)
+   .run(JSON.stringify(feedbackReviewEvidence(old.id)[0]),now,old.id);handle().prepare("UPDATE learning_feedback_artifacts SET state='queued',updated_at=? WHERE file_id=?").run(now,id);}return getFeedbackReview(old.id)!;}
   invalidate(id,now);
   const r=handle().prepare(`INSERT INTO learning_feedback_runs(file_id,state,source_revision,content_hash,source_version,feedback_hash,fingerprint,comments,created_at,updated_at) VALUES(?,'queued',?,?,?,?,?,?,?,?)`).run(id,sourceRevision,contentHash,a.sourceVersion,a.feedbackHash,fingerprint,json(comments),now,now);
   handle().prepare("UPDATE learning_feedback_artifacts SET state='queued',updated_at=? WHERE file_id=?").run(now,id);
@@ -78,7 +84,7 @@ export function claimFeedbackReview(input:{id?:number;leaseMs?:number}={}):Feedb
  return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='working',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=(SELECT id FROM learning_feedback_runs WHERE (? IS NULL OR id=?) AND (state='queued' OR state='working' AND lease_until<=?) AND ${CURRENT} ORDER BY id LIMIT 1) RETURNING *`).get(until,now,input.id??null,input.id??null,now));return r?stateArtifact(r):null;});
 }
 function checkedProposal(p:FeedbackProposal):string {
- if(!p||!Array.isArray(p.patches)||p.patches.length>50||p.scope!==undefined&&!['artifact','future-guidance','generator-change'].includes(p.scope))throw Error('feedback_schema');limited(p.summary,6000);
+ if(!p||p.topic!==undefined&&!feedbackTopics.includes(p.topic)||!Array.isArray(p.patches)||p.patches.length>50||p.scope!==undefined&&!['artifact','future-guidance','generator-change'].includes(p.scope))throw Error('feedback_schema');limited(p.summary,6000);
  const keys=new Set<string>();for(const patch of p.patches){limited(patch.targetId,300);limited(patch.oldText,12000);limited(patch.newText,12000);const key=json([patch.targetId,patch.oldText]);if(patch.oldText===patch.newText||keys.has(key))throw Error('feedback_schema');keys.add(key);}
  if(p.policySuggestion!==undefined)limited(p.policySuggestion,1000);return json(p);
 }
@@ -91,23 +97,49 @@ export function completeFeedbackReview(input:{id:number;attempt:number;proposal:
 }
 export function failFeedbackReview(input:{id:number;attempt:number;code:string}):FeedbackRun|null {
  if(!/^[a-z0-9_-]{1,80}$/.test(input.code))throw Error('feedback_schema');const now=stamp();
- return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='blocked',error_code=?,lease_until=NULL,updated_at=? WHERE id=? AND attempts=? AND state IN ('working','applying') AND lease_until>? AND ${CURRENT} RETURNING *`).get(input.code,now,input.id,input.attempt,now));return r?stateArtifact(r):null;});
+ return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='blocked',error_code=?,lease_until=NULL,updated_at=? WHERE id=? AND attempts=? AND ((state IN ('working','applying') AND lease_until>?) OR
+    (state='awaiting-review' AND ?='feedback_assigned_material')) AND ${CURRENT} RETURNING *`).get(input.code,now,input.id,input.attempt,now,input.code));return r?stateArtifact(r):null;});
 }
 /** Call only for an explicit human acceptance. A resumed expired application must reconcile original/new text before further Google writes. */
 export function beginFeedbackApply(input:{id:number;sourceRevision:string;contentHash:string;leaseMs?:number}):FeedbackRun|null {
  const now=stamp(),until=lease(input.leaseMs);
  return inTransaction(()=>{const prior=getFeedbackReview(input.id);if(!prior)return null;
+  if(homeworkDeliveryStarted(prior.fileId))throw Error('feedback_assigned_material');
   if(prior.sourceRevision!==input.sourceRevision||prior.contentHash!==input.contentHash)throw Error('feedback_conflict');
   if(prior.validation?.status!=='pass')throw Error('feedback_validation');
-  const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='applying',attempts=attempts+1,lease_until=?,accepted_at=COALESCE(accepted_at,?),updated_at=? WHERE id=? AND (state='awaiting-review' OR state='applying' AND lease_until<=? OR state='blocked' AND accepted_at IS NOT NULL) AND ${CURRENT} RETURNING *`).get(until,now,now,input.id,now));return r?stateArtifact(r):null;
+  const archive=prior.state==='blocked'||(prior.state==='applying'&&prior.result!=null);
+  const previous=archive?JSON.stringify(feedbackReviewEvidence(prior.id)[0]):null;
+  const r=run(handle().prepare(`UPDATE learning_feedback_runs SET
+   prior_reviews=CASE WHEN ? IS NULL THEN prior_reviews ELSE json_insert(prior_reviews,'$[#]',json(?)) END,
+   homework_edit_pending=CASE WHEN json_array_length(proposal,'$.patches')>0 AND EXISTS(
+     SELECT 1 FROM learning_feedback_artifacts a WHERE a.file_id=learning_feedback_runs.file_id AND a.kind='homework')
+     THEN 1 ELSE homework_edit_pending END,
+   error_code=NULL,result=NULL,state='applying',attempts=attempts+1,lease_until=?,accepted_at=COALESCE(accepted_at,?),updated_at=? WHERE id=? AND (state='awaiting-review' OR state='applying' AND lease_until<=? OR state='blocked' AND accepted_at IS NOT NULL) AND ${CURRENT} RETURNING *`).get(previous,previous,until,now,now,input.id,now));return r?stateArtifact(r):null;
  });
 }
-export function finishFeedbackApply(input:{id:number;attempt:number;result:unknown}):FeedbackRun|null {
+/** Older uncertain edits must accompany the next full homework document review. */
+export function pendingHomeworkReviews(fileId:string){
+ return handle().prepare(`SELECT id,attempts,comments,proposal FROM learning_feedback_runs
+  WHERE file_id=? AND homework_edit_pending=1 ORDER BY id`).all(fileId).map(row=>({
+  id:Number(row.id),attempt:Number(row.attempts),comments:JSON.parse(String(row.comments)) as FeedbackComment[],
+  patches:(JSON.parse(String(row.proposal)) as FeedbackProposal).patches
+ }));
+}
+export function finishFeedbackApply(input:{id:number;attempt:number;result:unknown;reviewedHomework?:Array<{id:number;attempt:number}>}):FeedbackRun|null {
  const result=json(input.result),now=stamp();
- return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='accepted',result=?,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND attempts=? AND state='applying' AND accepted_at IS NOT NULL AND lease_until>? AND ${CURRENT} RETURNING *`).get(result,now,input.id,input.attempt,now));return r?stateArtifact(r):null;});
+ return inTransaction(()=>{
+  const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='accepted',result=?,lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND attempts=? AND state='applying' AND accepted_at IS NOT NULL AND lease_until>? AND ${CURRENT} RETURNING *`).get(result,now,input.id,input.attempt,now));
+  if(!r)return null;
+  if(r.proposal?.patches.length&&(input.result as {validation?:{status?:string}})?.validation?.status==='pass'){
+   const clear=handle().prepare('UPDATE learning_feedback_runs SET homework_edit_pending=0 WHERE file_id=? AND id=? AND attempts=?');
+   for(const verified of input.reviewedHomework??[])clear.run(r.fileId,verified.id,verified.attempt);
+   clear.run(r.fileId,r.id,r.attempts);
+  }
+  return stateArtifact(r);
+ });
 }
 export function rejectFeedbackReview(id:number):FeedbackRun|null {
- const now=stamp();return inTransaction(()=>{const prior=getFeedbackReview(id);if(prior?.acceptedAt&&['blocked','applying'].includes(prior.state))throw Error('feedback_apply_pending');const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='rejected',lease_until=NULL,error_code=NULL,updated_at=? WHERE id=? AND state IN ('queued','working','awaiting-review','blocked') AND ${CURRENT} RETURNING *`).get(now,id));return r?stateArtifact(r):null;});
+ const now=stamp();return inTransaction(()=>{const prior=getFeedbackReview(id);if(prior?.acceptedAt&&['blocked','applying'].includes(prior.state))throw Error('feedback_apply_pending');const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='rejected',lease_until=NULL,updated_at=? WHERE id=? AND state IN ('queued','working','awaiting-review','blocked') AND ${CURRENT} RETURNING *`).get(now,id));return r?stateArtifact(r):null;});
 }
 /** Separate human action; accepting a deck does not silently change future lessons. */
 export function approveFeedbackPolicy(id:number):{guidance:string[];hash:string} {
@@ -149,4 +181,68 @@ export function listPendingFeedbackNotifications(limit=50):Array<{runId:number;p
 }
 export function listFeedbackPolicies():Array<{runId:number;guidance:string;revokedAt:string|null}> {
  return handle().prepare('SELECT run_id,guidance,revoked_at FROM learning_feedback_policies ORDER BY id').all().map(row=>({runId:Number(row.run_id),guidance:String(row.guidance),revokedAt:row.revoked_at as string|null}));
+}
+
+const reviewChecks=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'] as const;
+export function feedbackFailureCategory(code:string|null){
+ if(!code)return null;
+ if(['conflict','feedback_changed','feedback_conflict','feedback_stale_approval'].includes(code))return 'source-changed';
+ if(['engine-auth','engine-quota','engine-timeout','engine-missing','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
+ if(['feedback_validation','native_review_invalid','native_review_evidence'].includes(code))return 'verification';
+ if(code==='feedback_assigned_material')return 'released-material';
+ if(code==='feedback_proposal_invalid')return 'invalid-proposal';
+ return 'operational-failure';
+}
+/** Read bounded fields for all attempts without loading native snapshots, text or reviewer findings. */
+function feedbackReviewEvidence(id?:number){
+ const validation=(path:string)=>`json_object('status',json_extract(${path},'$.status'),
+  'checks',json_extract(${path},'$.checks'),'imageCount',json_array_length(${path},'$.reviewedImages'))`;
+ const rows=handle().prepare(`SELECT id,attempts,state,fingerprint,error_code,
+  json_extract(proposal,'$.scope') AS scope,json_extract(proposal,'$.topic') AS topic,
+  json_array_length(proposal,'$.patches') AS patches,json_extract(proposal,'$.policySuggestion') AS suggestion,
+  json_extract(validation,'$.kind') AS kind,${validation('validation')} AS before,
+  ${validation("json_extract(result,'$.validation')")} AS after
+  FROM learning_feedback_runs ${id===undefined?'':'WHERE id=?'} ORDER BY id DESC`).all(...(id===undefined?[]:[id]));
+ function verification(raw:unknown){
+  const v=JSON.parse(String(raw));
+  if(!v.status)return null;
+  return {status:['pass','revise','blocked'].includes(v.status)?String(v.status):'unknown',
+   failedChecks:reviewChecks.filter(key=>v.checks?.[key]===false),imagesReviewed:Number(v.imageCount??0)};
+ }
+ return rows.map(row=>({
+  review:Number(row.id),attempt:Number(row.attempts),state:String(row.state),sourceFingerprint:String(row.fingerprint),
+  scope:row.scope??(row.patches?'artifact':row.suggestion?'future-guidance':row.patches===null?null:'generator-change'),
+  topic:feedbackTopics.find(topic=>topic===row.topic)??'unclassified',proposedPatches:Number(row.patches??0),suggestedRuleHash:row.suggestion?hash(String(row.suggestion)):null,
+  proposalReview:verification(row.before),appliedReview:verification(row.after),
+  failure:row.kind==='requires-generator-change'?'requires-generator-change':feedbackFailureCategory(row.error_code as string|null),
+ }));
+}
+
+/** Projection for sharing outside the private teaching workspace. Free-form text never leaves it. */
+export function learningFeedbackEvidence(){
+ const db=handle();
+ const reviews=feedbackReviewEvidence();
+ const byId=new Map(reviews.map(r=>[r.review,r]));
+ const previousAttempts=db.prepare("SELECT prior_reviews FROM learning_feedback_runs WHERE prior_reviews<>'[]' ORDER BY id").all()
+  .flatMap(row=>JSON.parse(String(row.prior_reviews)) as typeof reviews);
+ const rules=listFeedbackPolicies().map(p=>{
+  const source=byId.get(p.runId)!;
+  return {review:p.runId,sourceFingerprint:source.sourceFingerprint,topic:source.topic,ruleHash:hash(p.guidance),state:p.revokedAt?'revoked':'active'};
+ });
+ const failures:Record<string,number>={};
+ for(const review of [...previousAttempts,...reviews]){
+  for(const reason of new Set([review.failure,...(review.proposalReview?.failedChecks??[]),...(review.appliedReview?.failedChecks??[])])){
+   if(reason)failures[reason]=(failures[reason]??0)+1;
+  }
+ }
+ const openFeedback=db.prepare(`SELECT a.kind,a.state,count(*) AS threads FROM learning_feedback_comments c
+  JOIN learning_feedback_artifacts a ON a.file_id=c.file_id WHERE a.state<>'cancelled'
+  AND NOT json_extract(c.content,'$.resolved') AND NOT json_extract(c.content,'$.deleted')
+  GROUP BY a.kind,a.state ORDER BY a.kind,a.state`).all();
+ const delivery=db.prepare('SELECT state,count(*) AS notifications FROM learning_feedback_notifications GROUP BY state ORDER BY state').all();
+ const policyHash=acceptedFeedbackRules().hash;
+ const use=db.prepare("SELECT count(*) AS lessons FROM native_lesson_jobs WHERE json_extract(snapshot,'$.authored.feedbackPolicyHash')=?").get(policyHash);
+ const baseRules=['src/lib/learning/deck/rules.ts','src/lib/learning/deck/model.ts','src/lib/learning/deck/review-rules.ts'] as const;
+ const held=db.prepare('SELECT count(DISTINCT file_id) AS count FROM learning_feedback_runs WHERE homework_edit_pending=1').get();
+ return {homeworkHeldForVerification:Number(held?.count??0),baseRules:baseRules.map(path=>({path,sha256:manifest.files[path]})),openFeedback,reviews,previousAttempts,failures,rules,policyHash,lessonsWithCurrentPolicy:Number(use?.lessons??0),delivery};
 }

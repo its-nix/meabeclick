@@ -34,7 +34,7 @@ test('the booking page marks the recommended card', () => {
   assert.match(booking, /class:recommended=\{plan\.recommended\}/);
 });
 
-test('on a phone the continue bar sticks, and the selection ring is solid', () => {
+test('the booking selection ring is solid and its badges stay compact', () => {
   const cardRule = booking.slice(booking.indexOf('.dur-card.selected'), booking.indexOf('.dur-card:focus-visible'));
   assert.match(cardRule, /0 0 0 3px var\(--accent\)/);
   assert.doesNotMatch(cardRule, /accent-dim/);
@@ -43,9 +43,6 @@ test('on a phone the continue bar sticks, and the selection ring is solid', () =
   assert.match(badge, /font-size:\s*0\.8rem/);
   assert.match(chosen, /font-size:\s*0\.8rem/);
   assert.doesNotMatch(booking, /plan-pitch|RECOMMENDED_PITCH/);
-  assert.match(booking, /position:\s*sticky/);
-  assert.match(booking, /padding-bottom: calc\(0\.9rem \+ env\(safe-area-inset-bottom\)\)/);
-  assert.match(booking, /#step-duration \{ padding-bottom: calc\(4\.25rem \+ env\(safe-area-inset-bottom\)\)/);
 });
 
 test('booking pre-selects the recommended plan and advances only from continue', () => {

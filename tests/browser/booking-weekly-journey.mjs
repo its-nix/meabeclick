@@ -45,6 +45,20 @@ async function newPage(context) {
   return page;
 }
 
+async function assertFrequencyReachable(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.goto(`${server.baseUrl}/booking`);
+  const frequency = page.getByLabel('תדירות השיעורים');
+  const reachable = await frequency.evaluate(async select => {
+    await document.fonts.ready;
+    const bounds = select.getBoundingClientRect();
+    window.scrollBy(0, Math.max(0, bounds.bottom - innerHeight + 8));
+    const { left, top, width, height } = select.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + height / 2) === select;
+  });
+  assert.ok(reachable, `frequency selector accepts taps at ${viewport.width}×${viewport.height}`);
+}
+
 async function chooseSeries(page, weeks, when) {
   offered = [slot(when)];
   await page.goto(`${server.baseUrl}/booking`);
@@ -127,6 +141,11 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true, args: ['--no-sandbox'] });
   const desktop = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   const phone = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce', isMobile: true, hasTouch: true });
+
+  const frequencyPage = await newPage(phone);
+  await assertFrequencyReachable(frequencyPage, PHONE);
+  await assertFrequencyReachable(frequencyPage, { width: 320, height: 568 });
+  await frequencyPage.close();
 
   const desktopRun = await guestWeekly(desktop, {
     viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, weeks: 3, when: '2099-03-22T10:00:00+02:00',

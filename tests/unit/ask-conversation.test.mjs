@@ -33,12 +33,10 @@ test('a second question cannot start while one is in flight', () => {
     'the disabled button does not cover Enter, which is how the double send happened');
 });
 
-test('the send button does not pass its click event as the question', () => {
-  // ask() takes an optional question now, so `onclick={ask}` would hand it
-  // a MouseEvent and .trim() it. svelte-check caught this; the assertion
-  // keeps it caught if the signature changes again.
+test('the composer handles click and Enter as form submissions', () => {
   assert.doesNotMatch(page, /onclick=\{ask\}/);
-  assert.match(page, /onclick=\{\(\)\s*=>\s*ask\(\)\}/);
+  assert.match(page, /onsubmit=\{\(event\) => \{ event\.preventDefault\(\); ask\(\); \}\}/);
+  assert.match(page, /class="chat-send" type="submit"/);
 });
 
 test('failures are told apart rather than collapsed into one sentence', () => {
@@ -62,7 +60,7 @@ test('retry is offered only where trying again could work', () => {
 test('the retry control resends the question it belongs to', () => {
   assert.match(page, /onclick=\{\(\)\s*=>\s*ask\(m\.retry\)\}/,
     'it must resend that message\'s question, not whatever is in the box now');
-  assert.match(page, /class="retry"[^>]*disabled=\{sending\}/s,
+  assert.match(page, /class="chat-retry"[^>]*disabled=\{sending\}/s,
     'and it must not be pressable while another request is running');
 });
 

@@ -449,7 +449,7 @@
 {:else if CURRENT}
 
 
-  <main class="page parent-page" id="parent-content" tabindex="-1">
+  <main class="page parent-page parent-board" id="parent-content" tabindex="-1">
     <div class="student-header">
       <div class="sh-avatar">{CURRENT.emoji || '👩‍🎓'}</div>
       <div>
@@ -653,7 +653,8 @@
   .nav-logout:hover { color: var(--accent); border-color: var(--accent-soft); }
 
   /* ── MAIN ── */
-  .page { max-width:var(--content-width);margin:0 auto;padding:32px 24px calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
+  .page { max-width:var(--content-width);margin:0 auto;padding:32px 24px 24px; }
+  .parent-board { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
 
   .student-header { display:flex;align-items:center;gap:14px;margin-bottom:12px; }
   .sh-avatar { width:44px;height:44px;border-radius:14px;background:var(--control-bg);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0; }
@@ -705,7 +706,7 @@
        in the switcher when there is more than one), so it is the safe thing
        to drop when the nav runs out of room. */
 
-    .page { padding:24px 20px calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
+    .page { padding-block-start:24px;padding-inline:20px; }
   }
 
   /* ── Boot, day one, sharing ── */

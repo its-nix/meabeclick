@@ -5,6 +5,8 @@ Queue scheduling adapter have been reviewed. This module never logs payloads.
 """
 import copy
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
 import json
 import os
 import re
@@ -90,7 +92,13 @@ class BufferMCP:
         response_headers = {k.lower(): v for k, v in response_headers.items()}
         if status != 200 and not (notification and status == 202):
             retry = str(response_headers.get('retry-after', ''))
-            retry = int(retry) if retry.isascii() and retry.isdigit() and len(retry) < 10 else None
+            if retry.isascii() and retry.isdigit() and len(retry) < 10:
+                retry = int(retry)
+            else:
+                try:
+                    retry = max(1, ceil((parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds()))
+                except (TypeError, ValueError, OverflowError):
+                    retry = None
             raise BufferError('Buffer HTTP request rejected', status=status, retry_after=retry)
         session = response_headers.get('mcp-session-id')
         if session:

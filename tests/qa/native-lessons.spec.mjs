@@ -1,23 +1,30 @@
 import {test,expect} from './fixtures.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {seedRetired} from '../learning-archive-fixture.mjs';
+import {formatDateTime} from '../../src/lib/dates.ts';
 const PREPARATION={request:'להבין שטחים בעקומה',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'};
+// The server's preparation horizon is 72h (NATIVE_PREP_HORIZON_HOURS is unset here). Near is claimed by the worker; distant is never claimed.
+const NEAR_HOURS=24,DISTANT_HOURS=24*10;
 
-async function book(qa,level='כיתה יא · 3 יחידות'){
- const response=await qa.request('/api/book',{method:'POST',cookie:'',json:{name:'כיול נורמלית',subject:'מתמטיקה',level,phone:'0505551212',email:'native-calibration@example.test',durationMin:90,start:'2028-08-10T10:00:00+03:00',end:'2028-08-10T11:30:00+03:00'}});
+async function book(qa,{hoursAhead=DISTANT_HOURS,email='native-calibration@example.test',level='כיתה יא · 3 יחידות'}={}){
+ const start=new Date(Date.now()+hoursAhead*3_600_000),end=new Date(start.getTime()+90*60_000);
+ const response=await qa.request('/api/book',{method:'POST',cookie:'',json:{name:'כיול נורמלית',subject:'מתמטיקה',level,phone:'0505551212',email,durationMin:90,start:start.toISOString(),end:end.toISOString()}});
  expect(response.status,await response.clone().text()).toBe(200);
- const result=await response.json(),student=qa.row('SELECT id FROM students_v2 WHERE code=?',result.portal.code),booking=qa.row('SELECT id FROM bookings_v2 WHERE student_id=?',student.id);
- return{bookingId:booking.id,studentId:student.id,code:result.portal.code};
+ const result=await response.json(),student=qa.row('SELECT id FROM students_v2 WHERE code=?',result.portal.code),booking=qa.row('SELECT id FROM bookings_v2 WHERE student_id=? ORDER BY id DESC LIMIT 1',student.id);
+ return{bookingId:booking.id,studentId:student.id,code:result.portal.code,start:start.toISOString()};
 }
 function mutate(qa,callback){const db=new DatabaseSync(qa.dbPath);try{db.exec('PRAGMA busy_timeout=5000');return callback(db);}finally{db.close();}}
 async function bind(qa,booking){return qa.request(`/api/native-lessons/${booking.bookingId}`,{method:'POST',json:{studentId:booking.studentId,preparation:PREPARATION}});}
 
 test('native-lessons: a real booking is durable and flag-off authoring stays tutor-visible and private',async({qa})=>{
- mutate(qa,db=>seedRetired(db));const booking=await book(qa);
- expect(qa.row('SELECT count(*) n FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).n).toBe(1);
+ mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS}),later=await book(qa,{hoursAhead:DISTANT_HOURS,email:'native-later@example.test'});
+ for(const b of [booking,later])expect(qa.row('SELECT count(*) n FROM native_lesson_jobs WHERE booking_id=?',b.bookingId).n).toBe(1);
+ expect((await bind(qa,later)).status).toBe(200);
  expect((await bind(qa,booking)).status).toBe(200);
  expect((await qa.request(`/api/native-lessons/${booking.bookingId}`,{method:'POST',json:null})).status).toBe(400);
  await expect.poll(()=>qa.row('SELECT state FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).state).toBe('needs-preparation');
+ expect(qa.row('SELECT state FROM native_lesson_jobs WHERE booking_id=?',later.bookingId).state).toBe('queued');
+ const waiting=await(await qa.request(`/api/native-lessons/${later.bookingId}`)).json();expect(waiting.job.reason).toBeNull();expect(waiting.job.bundle).toBeNull();
  const job=await(await qa.request(`/api/native-lessons/${booking.bookingId}`)).json();expect(job.job.reason).toBe('authoring_disabled');expect(job.job.bundle).toBeNull();
  const page=await qa.page('tutor');await page.goto('/app/dashboard');
  await expect(page.getByRole('heading',{name:'הכנת שיעורים',exact:true})).toBeVisible();await expect(page.getByText('היצירה האוטומטית כבויה כרגע.')).toBeVisible();
@@ -30,7 +37,7 @@ test('native-lessons: a real booking is durable and flag-off authoring stays tut
 test.describe('explicit tutor context',()=>{
  test.use({nativeAuthoring:true});
  test('native-lessons: tutor confirms the brief for any booking and a booking of another student cannot be bound',async({qa})=>{
-  mutate(qa,db=>seedRetired(db));const booking=await book(qa);
+  mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS});
   const page=await qa.page('tutor');
   const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});
   const goal=panel.getByLabel('מה מטרת השיעור?');
@@ -42,7 +49,7 @@ test.describe('explicit tutor context',()=>{
    await expect(goal).toBeVisible();
   }
   await openBrief(()=>page.goto(`/app/students/${booking.code}`));
-  await expect(panel).toContainText('10/08/2028 10:00');
+  await expect(panel).toContainText(formatDateTime(booking.start));
   const button=panel.getByRole('button',{name:'הכנת טיוטה לבדיקה',exact:true});await expect(button).toBeDisabled();
   await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('מבין ממוצע ומתקשה באחוזים');
   await panel.getByRole('checkbox').check();const binding=page.waitForResponse(r=>r.url().endsWith(`/api/native-lessons/${booking.bookingId}`)&&r.request().method()==='POST');await button.click();expect((await binding).status()).toBe(200);

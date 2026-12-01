@@ -15,6 +15,8 @@ import { requireAuth } from '$server/auth.ts';
 import { roster, enrollmentsForStudent, listTeachers } from '$server/entities.ts';
 import { tutorCardView } from '$server/tutor-settings.ts';
 import { webClientFromEnv } from '$server/google-meet-setup.ts';
+import { reportTeacherFilter } from './reports/teacher-scope.ts';
+import { deliveriesAwaitingRetry } from './native-learning/delivery.ts';
 import { lessonsAwaitingReport } from '$server/reports/store.ts';
 import { planForEnrollment, planData, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
@@ -62,7 +64,8 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
   return {
     selectedStudentCode,
     roster: rows, learningPlans,
-    pendingReports: lessonsAwaitingReport(since, now.toISOString()).filter(l => !selected || l.studentId === selected.id),
+    pendingDeliveries: deliveriesAwaitingRetry(reportTeacherFilter(event.locals), selected?.id ?? null),
+    pendingReports: lessonsAwaitingReport(since, now.toISOString(), reportTeacherFilter(event.locals)).filter(l => !selected || l.studentId === selected.id),
     /* Null while the engine is up; see engine-health.ts. */
     engineAlert: engineAlert(now),
     /* The "מורים" card: each tutor's room and booking settings — the busy

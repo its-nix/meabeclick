@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import creative_verification
 import content_pipeline
 import idea_generation
 import planner
@@ -33,13 +34,27 @@ def _idea_context(cfg,snapshot,weekly_target,store,queue):
     ]
     rows=snapshot.get('ideas',[])
     context['historical_ideas']=[{'hook_he':str(row[2])[:100]} for row in rows if isinstance(row,list) and len(row)>2 and row[2]]
-    context['active_rules']=cfg.get('creative_preferences',context.get('active_rules',[]))
-    evidence={row['artifact_id']:{**json.loads(row['payload_json']),'concept_id':row['concept_id']} for row in store.db.execute('SELECT concept_id,artifact_id,payload_json FROM content_items WHERE artifact_id IS NOT NULL')}
+    context['active_rules'] = creative_verification._public_rules(
+        cfg.get('creative_preferences', context.get('active_rules', [])))
+    evidence = dict(store.db.execute('SELECT artifact_id,concept_id FROM content_items WHERE artifact_id IS NOT NULL'))
     observations=[]
-    for row in queue.db.execute('SELECT payload FROM observations ORDER BY id DESC LIMIT 40'):
-        record=json.loads(row['payload']);lineage=evidence.get(record.get('artifact_id'),{})
+    for record in ops.published_observations(queue.db, limit=40):
+        concept_id = evidence.get(record['artifact_id'])
+        if not concept_id:
+            # The replacement workflow carries feedback aliases across successive revisions.
+            parents = queue.db.execute(
+                '''SELECT DISTINCT f.artifact_id FROM jobs j
+                   JOIN feedback_aliases a ON a.release_id=j.id JOIN feedback_jobs f ON f.id=a.feedback_id
+                   WHERE j.artifact=? AND j.network=? AND j.account=? AND j.status='published'
+                   AND f.status='completed' ''', (record['artifact_id'], record.get('network'), record.get('account')))
+            origins = {evidence[parent[0]] for parent in parents if parent[0] in evidence}
+            if len(origins) == 1:
+                concept_id = origins.pop()
+        concept_row = store.db.execute('SELECT payload_json FROM concepts WHERE id=?', (concept_id,)).fetchone()
+        concept = json.loads(concept_row[0]) if concept_row else {}
         observed=ops.summarize_results([record])['posts'][0]
-        observations.append({'concept_id':lineage.get('concept_id'),'audience':lineage.get('audience'),'format':lineage.get('format'),
+        observations.append({'concept_id':concept_id if concept_row else None,'audience':concept.get('audience'),'format':concept.get('format'),
+                             'premise':str(concept.get('premise', ''))[:240],
                              'artifact_id':observed['artifact_id'],'window_start':observed['window_start'],'window_end':observed['window_end'],
                              'metrics':observed['metrics'],'conversion_attribution':observed['conversion_attribution'],'gaps':observed['gaps']})
     context['outcome_summary']=observations

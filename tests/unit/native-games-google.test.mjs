@@ -66,7 +66,7 @@ function fake({file={...{id:FILE,mimeType:'application/json',size:String(text.le
     if(state.editDuringRead)state.version='changed';
     return {valueRanges};
    }
-   if(url.endsWith('/values:batchUpdate')){const body=JSON.parse(init.body);for(const d of body.data){const [,c,r]=d.range.match(/!([A-Z]+)(\d+)$/);const g=state.grids.Materials;g[Number(r)-1][c.charCodeAt(0)-65]=d.values[0][0];state.writes.push(d);}return {};}
+   if(url.endsWith('/values:batchUpdate')){const body=JSON.parse(init.body);for(const d of body.data){const [,name,c,r]=d.range.match(/^'Native (\w+)'!([A-Z]+)(\d+)$/);const g=state.grids[name];g[Number(r)-1][c.charCodeAt(0)-65]=d.values[0][0];state.writes.push(d);}state.version=state.version+'+';return {};}
    throw Error('unexpected '+url);
   },
   async request(url){if(url.includes(`/files/${FILE}?alt=media`))return new Response(text);throw Error('unexpected '+url);}};
@@ -112,6 +112,27 @@ test('approval refuses a snapshot that changed while Sheets read both release ta
  await assert.rejects(A.googleApprovalSheet(ctx.api,INDEX).read(),/conflict/);
  assert.deepEqual(ctx.state.writes,[]);
 });
+test('the Google adapter refuses positional authorization writes even at the current revision',async()=>{
+ const ctx=fake(),sheet=A.googleApprovalSheet(ctx.api,INDEX);
+ const {revision,grids}=await sheet.read();
+ const col=(g,key)=>g[0].findIndex(h=>String(h).includes(`[${key}]`));
+ const m=grids.Materials,a=grids.Assignments,mr=m.findIndex(r=>String(r[0]).endsWith('-games-file')),ar=a.findIndex(r=>String(r[col(a,'material_id')]).endsWith('-games-file'));
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'url'),key:'url',value:'https://evil.example/'}],revision),/column_not_writable/);
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'url'),key:'review_status',value:'approved'}],revision),/column_not_writable/);
+ await assert.rejects(sheet.update([{table:'Students',row:1,column:0,key:'status',value:'x'}],revision),/column_not_writable/);
+ assert.equal(ctx.state.writes.length,0);
+ await assert.rejects(sheet.update([{table:'Materials',row:mr,column:col(m,'review_status'),key:'review_status',value:'approved'},
+  {table:'Assignments',row:ar,column:col(a,'status'),key:'status',value:'assigned'}],revision),/column_not_writable/);
+ assert.equal(ctx.state.writes.length,0);
+});
+test('wait mode runs a fresh pass after the one in flight instead of skipping',async()=>{
+ const ctx=fake();let calls=0;
+ const slow=A.runNativeGameApprovals({api:async()=>{calls++;await new Promise(r=>setTimeout(r,20));return {api:ctx.api,indexId:INDEX};}});
+ assert.equal(await A.runNativeGameApprovals({api:async()=>{calls++;return {api:ctx.api,indexId:INDEX};}}),null,'default stays single-flight');
+ const waited=await A.runNativeGameApprovals({wait:true,api:async()=>{calls++;return {api:ctx.api,indexId:INDEX};}});
+ await slow;assert.ok(waited);assert.equal(calls,2);
+});
+
 
 test('a reorder after preflight cannot attach a game status to the row that took its place',async()=>{
  const ctx=fake();ctx.state.tutorApproves();
@@ -120,6 +141,13 @@ test('a reorder after preflight cannot attach a game status to the row that took
  assert.notEqual(game,other);
  ctx.state.beforeMaterialStatusWrite=()=>{const i=grid.indexOf(game),j=grid.indexOf(other);[grid[i],grid[j]]=[grid[j],grid[i]];};
  const out=await run(ctx);assert.equal(out.approved,1);
+ const batch=ctx.state.writes.at(-1);
+ const destination=batch.find(r=>r.addSheet)?.addSheet.properties;
+ assert.equal(destination?.title,'Native Status Events');
+ const append=batch.find(r=>r.appendCells)?.appendCells;
+ assert.equal(append?.sheetId,destination.sheetId);
+ assert.deepEqual(append.rows.at(-1).values.map(cell=>cell.userEnteredValue.stringValue),[game[0],'approved']);
+ assert.ok(!batch.some(r=>r.updateCells?.start.rowIndex>0),'no status literal is written by material row number');
  assert.equal(siteStatus(ctx.state),'approved');
  assert.equal(other[grid[0].findIndex(h=>h.endsWith('[site_status]'))],'withdrawn','unrelated legacy status survives migration and reorder');
  ctx.state.tutorWithdraws();await run(ctx);

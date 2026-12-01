@@ -19,6 +19,10 @@ export async function fakeLearningGoogle(url,init){
  if(url.pathname==='/drive/v3/about')return disabledDrive?Response.json({error:{message:'private-provider-detail',details:[{reason:'SERVICE_DISABLED',metadata:{service:'drive.googleapis.com'}}]}},{status:403}):{user:{emailAddress:workspace.ownerEmail}};
  if(url.pathname.startsWith('/drive/v3/files/')){
   const id=url.pathname.split('/').at(-1);
+  if (id === 'report-synthetic-slides' && process.env.FAKE_REPORT_SLIDES_PORT) {
+   const response = await fetch('http://127.0.0.1:' + process.env.FAKE_REPORT_SLIDES_PORT);
+   return response.json();
+  }
   if (id === 'report-synthetic-slides' && process.env.FAKE_REPORT_SLIDES_FILE) {
    return JSON.parse(readFileSync(process.env.FAKE_REPORT_SLIDES_FILE, 'utf8'));
   }

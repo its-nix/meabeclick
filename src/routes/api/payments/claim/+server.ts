@@ -8,11 +8,13 @@
  * inside a family account is refused, and so is a charge of another family.
  */
 import { json } from '@sveltejs/kit';
+import { teacherFilter } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
-import { paymentById } from '$server/payments.ts';
+import { inTransaction } from '$server/db.ts';
+import { paymentById, paymentsExist } from '$server/payments.ts';
 import { claimPayment, clearClaims, allowClaimAttempt } from '$server/payments/claim.ts';
 import type { RequestHandler } from './$types';
 
@@ -47,5 +49,10 @@ export const DELETE: RequestHandler = async (event) => {
   if (parsed instanceof Response) return parsed;
   const ids = paymentBatchIds((parsed as { ids?: unknown } | null)?.ids);
   if (ids instanceof Response) return ids;
-  return json({ cleared: clearClaims(ids) });
+  return inTransaction(() => {
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+    if (tutor.role === 'tutor' && !paymentsExist(ids, teacherFilter(tutor))) return json({ error: 'לא נמצא' }, { status: 404, headers: NO_STORE });
+    return json({ cleared: clearClaims(ids) });
+  });
 };

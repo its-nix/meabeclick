@@ -351,16 +351,16 @@ export function roster(teacherId: number | null = null): RosterRow[] {
            a.email AS email,
            a.phone AS account_phone,
            (SELECT GROUP_CONCAT(e.subject, ', ')
-              FROM enrollments e WHERE e.student_id = s.id) AS subjects,
+              FROM enrollments e WHERE e.student_id = s.id AND (? IS NULL OR e.teacher_id = ?)) AS subjects,
            (SELECT json_group_array(json_object('id', e.id, 'subject', e.subject, 'teacherId', e.teacher_id))
-              FROM enrollments e WHERE e.student_id = s.id) AS enrollments_json
+              FROM enrollments e WHERE e.student_id = s.id AND (? IS NULL OR e.teacher_id = ?)) AS enrollments_json
     FROM students_v2 s
     JOIN accounts a ON a.id = s.account_id
     WHERE (? IS NULL OR EXISTS (
       SELECT 1 FROM enrollments e WHERE e.student_id = s.id AND e.teacher_id = ?
     ))
     ORDER BY s.created_at DESC
-  `).all(teacherId, teacherId) as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
+  `).all(teacherId, teacherId, teacherId, teacherId, teacherId, teacherId) as (Omit<RosterRow, 'enrollments'> & { enrollments_json: string })[];
   return rows.map(({ enrollments_json, ...r }) => ({
     ...r,
     enrollments: (JSON.parse(enrollments_json) as RosterRow['enrollments']).sort((a, b) => a.id - b.id),
@@ -525,11 +525,19 @@ export function readBookingsFor(teacherId: number, fromIso: string, toIso: strin
  * is who teaches it (migration 029). */
 export function nextBookingForStudent(studentId: number, nowIso: string = new Date().toISOString()): {
   id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+  /** How the family chose to meet; null for a booking that predates the choice. */
+  mode: LessonMode | null;
+  /** The teacher's fixed Meet room, as stored (not yet checked by meetUrl()). */
+  meetUrl: string | null;
 } | null {
   return (handle().prepare(`
-    SELECT id, start, "end" AS end, duration, teacher_id AS teacherId
-    FROM bookings_v2
-    WHERE student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
-    ORDER BY booking_instant(start), id LIMIT 1
-  `).get(studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
+    SELECT b.id, b.start, b."end" AS end, b.duration, b.teacher_id AS teacherId,
+           b.mode, t.meet_url AS meetUrl
+    FROM bookings_v2 b LEFT JOIN teachers t ON t.id = b.teacher_id
+    WHERE b.student_id = ? AND b.status = 'confirmed' AND booking_instant(b.start) > booking_instant(?)
+    ORDER BY booking_instant(b.start), b.id LIMIT 1
+  `).get(studentId, nowIso) as {
+    id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+    mode: LessonMode | null; meetUrl: string | null;
+  } | undefined) ?? null;
 }

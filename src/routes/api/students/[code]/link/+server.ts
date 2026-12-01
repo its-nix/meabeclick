@@ -15,8 +15,10 @@
  * does not sign out a device that is already using the portal.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
-import { getStudentByCode, accountForStudent } from '$server/entities.ts';
+import { canIssueStudentLink, scopedStudent } from '$server/tutor-scope.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
+import { inTransaction } from '$server/db.ts';
+import { studentsForAccount, accountForStudent } from '$server/entities.ts';
 import { issueAccountCredential, issueStudentCredentials } from '$server/access-credentials.ts';
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
@@ -25,34 +27,39 @@ export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
 
-  const student = getStudentByCode(event.params.code);
-  if (!student) return json({ error: 'student not found' }, { status: 404 });
-
-  const account = accountForStudent(student.id);
-  if (!account) return json({ error: 'student has no account' }, { status: 500 });
-
   const parsed = await readJson(event.request);
-  if (parsed instanceof Response) return parsed;
-  const scope = (parsed as Record<string, unknown>)?.scope;
+  return inTransaction(() => {
+    const tutor = currentTutor(event.locals.tutor!);
+    if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+    const student = scopedStudent(tutor, event.params.code);
+    if (!student || !canIssueStudentLink(tutor, student.id)) return json({ error: 'student not found' }, { status: 404 });
+    if (parsed instanceof Response) return parsed;
 
-  if (scope === 'account') {
-    const credential = issueAccountCredential(account.id, { type: 'admin' });
+    const account = accountForStudent(student.id);
+    if (!account) return json({ error: 'student has no account' }, { status: 500 });
+
+    const scope = (parsed as Record<string, unknown>)?.scope;
+
+    if (scope === 'account') {
+      if (tutor.role !== 'owner' && !studentsForAccount(account.id).every(s => canIssueStudentLink(tutor, s.id))) return json({ error: 'student not found' }, { status: 404 });
+      const credential = issueAccountCredential(account.id, { type: 'admin' });
+      return json({
+        scope,
+        accountName: account.name,
+        link: credential.link,
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    if (scope !== 'student') {
+      return json({ error: 'invalid access scope' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    const credential = issueStudentCredentials(student.id, { type: 'admin' });
+
     return json({
       scope,
-      accountName: account.name,
+      name: student.name,
       link: credential.link,
     }, { headers: { 'Cache-Control': 'no-store' } });
-  }
-
-  if (scope !== 'student') {
-    return json({ error: 'invalid access scope' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
-  }
-
-  const credential = issueStudentCredentials(student.id, { type: 'admin' });
-
-  return json({
-    scope,
-    name: student.name,
-    link: credential.link,
-  }, { headers: { 'Cache-Control': 'no-store' } });
+  });
 };

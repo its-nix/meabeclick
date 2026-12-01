@@ -10,13 +10,26 @@ import*as J from'../../src/lib/server/native-learning/jobs.ts';
 import{bindNativePreparation}from'../../src/lib/server/native-learning/context.ts';
 import{authorNativeLesson}from'../../src/lib/server/native-learning/authoring.ts';
 import{prepareReviewedNativeLesson}from'../../src/lib/server/native-learning/preparation-review.ts';
-process.env.NATIVE_PREP_HORIZON_HOURS=String(24*365*30); // fixtures book years ahead; read per claim
+delete process.env.NATIVE_PREP_HORIZON_HOURS; // Exercise the production default of 72 hours.
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
 import*as F from'../../src/lib/server/learning-feedback/store.ts';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let serial=0;
-function booking(){serial++;const account=E.createAccount({name:'Synthetic',credential:'review-account-'+serial}),student=E.createStudent({code:'review-'+serial,name:'Private synthetic name',accountId:account.id,credential:'review-'+serial}),enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'3 יחידות',teacherId:null});const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(Date.UTC(2028,10,serial,10)).toISOString(),end:new Date(Date.UTC(2028,10,serial,11,30)).toISOString(),durationMin:90});J.enqueueNativeLesson({bookingId,studentId:student.id});bindNativePreparation({bookingId,studentId:student.id,request:'להבין את השטח והאחוזים',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'});return J.claimNativeLessonJob({bookingId});}
+function booking({request='להבין את השטח והאחוזים',priorKnowledge='מבין ממוצע ומתקשה באחוזים'}={}) {
+ serial++;
+ const account=E.createAccount({name:'Synthetic',credential:'review-account-'+serial});
+ const student=E.createStudent({code:'review-'+serial,name:'Private synthetic name',accountId:account.id,credential:'review-'+serial});
+ const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'3 יחידות',teacherId:null});
+ const teacher=E.createTeacher({name:'Synthetic reviewer fixture '+serial});
+ const start=Date.now()+24*3600_000;
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,teacherId:teacher.id,start:new Date(start).toISOString(),end:new Date(start+90*60_000).toISOString(),durationMin:90});
+ J.enqueueNativeLesson({bookingId,studentId:student.id});
+ bindNativePreparation({bookingId,studentId:student.id,request,priorKnowledge});
+ const job=J.claimNativeLessonJob({bookingId});
+ assert.ok(job,'next-day lesson is claimable under the default preparation horizon');
+ return job;
+}
 const fields=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'];
 function report(input,status='pass'){return{version:1,status,model:input.model,provider:'openai',session:'fresh',contentHash:hash(JSON.stringify(input.bundle)),rulesHash:hash(nativeReviewRules()),evidenceHash:hash('rendered-evidence'),findings:status==='pass'?[]:[{severity:'major',target:'lesson',issue:'המעבר לאחוזים אינו מוסבר.',requestedChange:'הוסיפו דוגמה פתורה לפני התרגול.'}],checks:Object.fromEntries(fields.map(k=>[k,status==='pass'])),reviewedImages:input.images.map(i=>i.name)};}
 function dependencies(overrides={}){let authored=0,reviewed=0,rendered=0;const dirs=[];const deps={generate:(job,feedback)=>authorNativeLesson(job,async input=>{authored++;assert.doesNotMatch(JSON.stringify(input.context),/Private synthetic name/);const bundle=structuredClone(visualDeckFixture());if(feedback)bundle.title+=' · מתוקן';return bundle;},()=>({model:'same-model',cliVersion:'fixture'}),feedback),render:async(_bundle,dir)=>{rendered++;dirs.push(dir);const path=join(dir,'slide.png');const bytes=Buffer.from('synthetic rendered evidence');await writeFile(path,bytes);return[{name:'slide.png',path,sha256:hash(bytes)}];},review:async input=>{reviewed++;return report(input);},...overrides};return{deps,dirs,counts:()=>({authored,reviewed,rendered})};}
@@ -116,7 +129,7 @@ test('repair-child review context remains stable when a registration retry reuse
 
 test('deterministic player failures retain safe target diagnostics without claiming an agent review',async()=>{const job=booking(),d=dependencies();d.deps.render=async()=>{throw Object.assign(Error('private renderer detail'),{kind:'native_player_layout',meta:{taskId:'question-one',state:'initial',viewport:390}});};await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/private renderer detail/);const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;assert.equal(snapshot.validation,undefined);assert.equal(snapshot.validationDiagnostics.kind,'native_player_layout');assert.equal(snapshot.validationDiagnostics.target,'question-one');assert.equal(snapshot.validationDiagnostics.checkedBy,'deterministic-renderer');assert.doesNotMatch(JSON.stringify(snapshot.validationDiagnostics),/private renderer/);});
 
-test('only allowlisted booking context reaches the serialized independent prompt',async()=>{
+test('historical repair quotes stay out of the serialized independent prompt after a preparation claim',async()=>{
  const job=booking(),d=dependencies();
  await d.deps.generate(job);
  const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;
@@ -126,9 +139,10 @@ test('only allowlisted booking context reaches the serialized independent prompt
   bookingRequest:{text:'PRIVATE_BOOKING'},reports:[{lessonAt:'PRIVATE_DATE'}],profileGoals:{text:'PRIVATE_PROFILE'},
   futureField:{value:'PRIVATE_FUTURE'}
  });
+ const privateQuote='My family asked that this detail stay between us.';
  snapshot.reviewRepair={parentVersion:hash('private parent'),count:1,findings:[
   {severity:'PRIVATE_SEVERITY',target:'PRIVATE_TARGET',issue:'PRIVATE_ISSUE',requestedChange:'PRIVATE_CHANGE',extra:'PRIVATE_EXTRA'},
-  {severity:'major',target:'slide-2',issue:'PRIVATE_REPORT',requestedChange:'PRIVATE_FAMILY'}
+  {severity:'major',target:'slide-2',issue:privateQuote,requestedChange:'Teach using this quote: '+privateQuote}
  ]};
  snapshot.reviewParentValidation={contentHash:snapshot.reviewRepair.parentVersion,checks:{mathCorrect:'PRIVATE_CHECK',teachingClear:false}};
  snapshot.authoringPolicy={hash:'PRIVATE_HASH',guidance:['PRIVATE_POLICY']};
@@ -146,6 +160,7 @@ test('only allowlisted booking context reaches the serialized independent prompt
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
    failedChecks:['teachingClear']});
   assert.deepEqual(data.feedback,[{section:'lesson'},{section:'slides',position:2}]);
+  assert.ok(!prompt.includes(privateQuote));
   assert.doesNotMatch(prompt,/PRIVATE_|8473001|https?:\/\/|familyReported|Private synthetic name|acceptedGuidance/);
   calls++;
   const {status,findings,checks,reviewedImages}=report(input);
@@ -158,10 +173,13 @@ test('only allowlisted booking context reaches the serialized independent prompt
 });
 
 test('a candidate covering only one of two confirmed goals cannot pass, even after a reviewer pass',async()=>{
- const job=booking(),d=dependencies();
+ const job=booking({
+  request:'לתרגל אחוזים ושברים',
+  priorKnowledge:'knows addition but struggles with fractions',
+ });
+ const d=dependencies();
+ // Review the candidate against the tutor context bound before the evidence refresh at claim.
  await d.deps.generate(job); // The candidate teaches percentages but leaves out fractions.
- handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.request',?,
-  '$.brief.priorKnowledge',?) WHERE id=?`).run('לתרגל אחוזים ושברים','knows addition but struggles with fractions',job.id);
  let inspected=false;
  d.deps.review=async input=>{
   assert.deepEqual(input.context.alignment.goal.clauses,[{action:'practice',concept:'percentages'},{action:'practice',concept:'fractions'}]);
@@ -175,27 +193,121 @@ test('a candidate covering only one of two confirmed goals cannot pass, even aft
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
 });
 
-test('the independent reviewer can distinguish an assumed prerequisite from one needing instruction',async()=>{
- const job=booking(),d=dependencies(),candidate=await d.deps.generate(job);
- candidate.bundle.slides[0].prompt='חשבו ממוצע בעצמכם ללא הסבר.';
+test('a title alone cannot establish a second lesson goal',async()=>{
+ const job=booking({request:'לתרגל אחוזים ושברים',priorKnowledge:'knows addition but struggles with fractions'});
+ const d=dependencies(), candidate=await d.deps.generate(job);
+ candidate.bundle.title+=' · fractions';
  candidate.version=hash(JSON.stringify(candidate.bundle));
- const update=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,
-  '$.authored',json(?),'$.brief.request','אחוזים','$.brief.priorKnowledge',?) WHERE id=?`);
- let calls=0;
- d.deps.review=async input=>{
-  calls++;
-  assert.deepEqual(input.context.alignment.goal.clauses,[{action:'teach',concept:'percentages'}]);
-  const prior=input.context.alignment.priorKnowledge.clauses;
-  assert.deepEqual(prior,[{action:calls===1?'knows':'not-understood',concept:'mean'}]);
-  const assumesMean=input.bundle.slides[0].prompt.includes('חשבו ממוצע בעצמכם ללא הסבר');
-  return report(input,assumesMean && prior[0].action==='not-understood'?'blocked':'pass');
- };
- update.run(JSON.stringify(candidate),'יודע ממוצע',job.id);
- assert.equal((await prepareReviewedNativeLesson(job,d.deps)).validation.status,'pass');
- update.run(JSON.stringify(candidate),'אינו מבין ממוצע',job.id);
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+  .run(JSON.stringify(candidate),job.id);
  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
- assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation.status,'blocked');
- assert.equal(calls,2);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+});
+
+test('scope notes and unrelated percentage operations cannot satisfy teaching requirements',async()=>{
+ for(const scenario of ['scope note','successive discounts']){
+  const job=scenario==='scope note'
+   ? booking({request:'לתרגל אחוזים ושברים',priorKnowledge:'knows addition but struggles with fractions'})
+   : booking({request:'אחוזים',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'});
+  const d=dependencies(),candidate=await d.deps.generate(job),deck=candidate.bundle;
+  if(scenario==='scope note'){
+   deck.slides[0].blocks[0].text+=' Fractions are outside the scope of this lesson.';
+  }else{
+   deck.slides[0].blocks[0].text='10% + 5% = 15%.';
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt='Calculate the percentages after successive discounts of 20% and 10%.';
+  }
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+ }
+});
+
+test('independent fraction addition requires a demonstrated method for unlike denominators',async()=>{
+ for(const [example,valid] of [
+  ['To find fractions, add the numerators.',false],
+  ['1/2 + 1/3 = 3/6 + 1/6 = 4/6',false],
+  ['1/2 + 1/3 = 3/6 + 2/6 = 5/6',true],
+ ]){
+  const job=booking({request:'אחוזים',priorKnowledge:'knows addition but struggles with fractions'});
+  const d=dependencies(),candidate=await d.deps.generate(job),deck=candidate.bundle;
+  deck.slides[0].blocks[0].text=example;
+  deck.slides[1].taskId=deck.tasks[0].id;
+  deck.tasks[0].prompt='Add the fractions.';
+  deck.tasks[0].givens='1/4 + 1/3';
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  const result=prepareReviewedNativeLesson(job,d.deps);
+  if(valid)assert.equal((await result).validation.status,'pass');
+  else{
+   await assert.rejects(result,/native_review_blocked/);
+   assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+  }
+ }
+});
+
+test('a fully covered goal cannot pass with an explicit unsupported prerequisite at lesson entry',async()=>{
+ for (const [priorKnowledge, practiceIndex, shouldPass, standalone] of [
+  ['יודע ממוצע',0,true], ['אינו מבין ממוצע',0,false], ['אינו מבין ממוצע',1,true],
+  ['יודע ממוצע',0,true,true], ['אינו מבין ממוצע',1,true,true],
+ ]) {
+  const job=booking({request:'אחוזים',priorKnowledge});
+  const d=dependencies(),candidate=await d.deps.generate(job);
+  const openingTask=candidate.bundle.tasks[0];
+  openingTask.support='independent';
+  openingTask.prompt='חשבו ממוצע בעצמכם ללא הסבר.';
+  if (practiceIndex>0) candidate.bundle.slides[0].blocks[0].text='כדי למצוא ממוצע מחברים את הערכים ומחלקים במספרם. לדוגמה: (2+4)/2=3.';
+  candidate.bundle.slides[practiceIndex].taskId=standalone ? null : openingTask.id;
+  candidate.bundle.slides[practiceIndex].prompt=standalone ? 'על התלמיד לחשב את הממוצע.' : openingTask.prompt;
+  candidate.version=hash(JSON.stringify(candidate.bundle));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  const result=prepareReviewedNativeLesson(job,d.deps); // The independent reviewer returns pass in every case.
+  if(shouldPass)assert.equal((await result).validation.status,'pass');
+  else {
+   await assert.rejects(result,/native_review_blocked/);
+   assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+  }
+ }
+});
+
+test('naming a missing prerequisite cannot authorize independent practice on any lesson surface',async t=>{
+ const standalonePrompts = new Map([
+  ['standalone slide prompt','חשבו את הממוצע בעצמכם.'],
+  ['standalone calculation directive','יש לחשב את הממוצע.'],
+  ['instruction addressed to the learner','על התלמיד לחשב את הממוצע.'],
+  ['instruction with an intervening phrase','בשלב הבא מתבקשת כל קבוצה לחשב את הממוצע.'],
+ ]);
+ for(const surface of ['slide',...standalonePrompts.keys(),'incomplete mean procedure','unlinked task','homework','game']) await t.test(surface,async()=>{
+  const job=booking({request:'אחוזים',priorKnowledge:'אינו מבין ממוצע'});
+  const d=dependencies(),candidate=await d.deps.generate(job);
+  const deck=candidate.bundle;
+  deck.slides[0].blocks[0].text='ממוצע';
+  deck.slides[0].presenterNotes.explanation='ממוצע';
+  const prompt='חשבו את הממוצע.';
+  if(standalonePrompts.has(surface)) {
+   assert.equal(deck.slides[0].taskId,null);
+   deck.slides[0].prompt=standalonePrompts.get(surface);
+  } else if(surface==='incomplete mean procedure') {
+   deck.slides[0].blocks[0].text='כדי למצוא ממוצע מחברים את הערכים.';
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt=prompt;
+  } else if(surface==='slide') {
+   deck.slides[1].taskId=deck.tasks[0].id;
+   deck.tasks[0].prompt=prompt;
+  } else if(surface==='unlinked task') {
+   deck.tasks.push({...deck.tasks[0],id:'unlinked-mean',prompt});
+  } else if(surface==='homework') deck.homework[0].prompt=prompt;
+  else deck.games[0].rounds[0].prompt=prompt;
+  candidate.version=hash(JSON.stringify(deck));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?")
+   .run(JSON.stringify(candidate),job.id);
+  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);
+ });
 });
 
 test('sealed receipts from all three earlier context formats survive without resending private findings',async()=>{

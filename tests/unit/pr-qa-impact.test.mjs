@@ -132,3 +132,12 @@ test('a deleted route needs a declared removal, a live unmapped route still fail
   const undeclared = run(['src/routes/api/gone/+server.ts'], { ...before, 'src/routes/api/gone/+server.ts': 'x' }, after);
   assert.deepEqual(undeclared.unmappedRoutes, ['/api/gone']);
 });
+
+test('changes to either family move API select parent-history', () => {
+  for (const route of ['/api/bookings', '/api/availability']) {
+    const file = `src/routes${route}/+server.ts`;
+    const plan = run([file], {}, { [file]: 'export const GET=()=>new Response();' });
+    assert.equal(plan.mode, 'selected');
+    assert.ok(plan.journeys.includes('parent-history'), route);
+  }
+});

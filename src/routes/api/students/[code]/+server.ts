@@ -19,9 +19,10 @@
  * property enforced at the entities layer.
  */
 import { json } from '@sveltejs/kit';
-import { apiAuthDenied } from '$server/auth.ts';
-import { deleteStudentCascade, getStudentByCode, updateStudentProfile, type StudentProfileFields } from '$server/entities.ts';
-import { deleteStudent as deleteLegacyStudent } from '$server/db.ts';
+import { scopedStudent } from '$server/tutor-scope.ts';
+import { currentTutor, apiAuthDenied, ownerDenied } from '$server/auth.ts';
+import { deleteStudentCascade, updateStudentProfile, type StudentProfileFields } from '$server/entities.ts';
+import { deleteStudent as deleteLegacyStudent, inTransaction } from '$server/db.ts';
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
 
@@ -33,10 +34,11 @@ export const PATCH: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);
   if (denied) return denied;
 
-  const student = getStudentByCode(event.params.code);
-  if (!student) return json(NOT_FOUND, { status: 404 });
-
   const parsed = await readJson(event.request);
+  const tutor = currentTutor(event.locals.tutor!);
+  if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+  const student = scopedStudent(tutor, event.params.code);
+  if (!student) return json(NOT_FOUND, { status: 404 });
   if (parsed instanceof Response) return parsed;
   const body = parsed as Record<string, unknown>;
 
@@ -70,12 +72,11 @@ export const PATCH: RequestHandler = async (event) => {
 };
 
 export const DELETE: RequestHandler = async (event) => {
-  const denied = apiAuthDenied(event);
+  const denied = ownerDenied(event);
   if (denied) return denied;
-
   let deleted: boolean;
   try {
-    deleted = deleteStudentCascade(event.params.code);
+    deleted = inTransaction(() => deleteStudentCascade(event.params.code));
   } catch (err) {
     return json({
       error: 'לא ניתן למחוק — יש שיעורים, תשלומים, תכנית למידה או דיווח שמקושרים לתלמיד/ה הזה/ו',

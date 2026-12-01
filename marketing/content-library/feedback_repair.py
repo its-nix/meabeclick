@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 import audio_qa
 import creative_verification as cv
 import engine
+import feedback
 
 
 def digest(value):
@@ -154,7 +155,7 @@ def render_music(project,media,job=None):
 def _interpret(*,source,feedback_text,rules,package):
     with tempfile.TemporaryDirectory(prefix='feedback-producer-') as scratch:
         return cv._codex_review(role='feedback_producer',evidence={'_directory':scratch},
-            context={'source':source,'feedback':feedback_text,'rules':rules,'caption':package['caption'],'cta':package['cta'],'format_id':engine.verify(package['bundle'])['payload']['job'].get('factory',{}).get('template') or engine.verify(package['bundle'])['payload']['job'].get('post',{}).get('format','unknown')},
+            context={'source':source,'feedback':feedback_text,'rules':cv._public_rules(rules),'caption':package['caption'],'cta':package['cta'],'format_id':feedback._job_format(engine.verify(package['bundle'])['payload']['job']) or 'unknown'},
             policy=cv.policy_hash(),invocation_id=uuid.uuid4().hex,feedback_request=True)
 
 
@@ -189,7 +190,8 @@ def repair(package,feedback_text,rules,state_dir,*,feedback_id,interpreter=None,
             if not isinstance(learning,dict) or set(learning)-{'scope','format_id','rule','supersedes'}:raise ValueError('Invalid learning fields')
             if learning.get('scope')=='global':learning={k:v for k,v in learning.items() if k!='format_id'}
             if learning.get('scope') not in ('global','format') or not isinstance(learning.get('rule'),str) or not 1<=len(learning['rule'])<=2000:raise ValueError('Invalid learning scope')
-            if learning['scope']=='format' and not learning.get('format_id'):raise ValueError('Missing learning format')
+            if learning['scope']=='format' and (not learning.get('format_id') or learning['format_id']!=feedback._job_format(manifest['payload']['job'])):
+                raise ValueError('Learning must match the corrected format')
             supersedes=learning.get('supersedes',[])
             if not isinstance(supersedes,list) or any(not isinstance(r,str) for r in supersedes):raise ValueError('Invalid superseded rule IDs')
             learnings.append(learning)

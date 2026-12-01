@@ -250,6 +250,25 @@ class QueueTests(unittest.TestCase):
         with self.assertRaises(ValueError):machine.import_results(self.q,[dict(row,metrics={'views':20})])
         self.assertEqual(self.q.db.execute('SELECT count(*) FROM observations').fetchone()[0],1)
 
+    def test_negative_attributed_outcomes_never_enter_verified_evidence(self):
+        key = self.q.enqueue(self.package)
+        self.q.approve(key, 'owner')
+        self.q.begin_submission(key)
+        self.q.receipt(key, {'package_sha256': key, 'network': 'instagram', 'account': 'brand',
+                             'provider': 'test', 'id': 'remote', 'status': 'published',
+                             'sent_at': '2026-10-31T18:00:00Z'})
+        row = {'provider': 'test', 'network': 'instagram', 'account': 'brand',
+               'provider_post_id': 'remote', 'artifact_id': self.bundle.name, 'utm_content': self.bundle.name,
+               'window_start': '2026-11-01T00:00:00Z', 'window_end': '2026-11-08T00:00:00Z'}
+        for metric in ('qualified_inquiries', 'converted_students'):
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, 'nonnegative'):
+                machine.import_results(self.q, [{**row, 'metrics': {metric: -1}}])
+        self.assertEqual(self.q.db.execute('SELECT count(*) FROM observations').fetchone()[0], 0)
+        counts = {'qualified_inquiries': 0, 'converted_students': 0}
+        machine.import_results(self.q, [{**row, 'metrics': counts}])
+        observed, = machine.venture_status(self.root)['observations']
+        self.assertEqual({metric: observed[metric] for metric in counts}, counts)
+
     def test_results_require_publication_and_post_publication_window(self):
         key = self.q.enqueue(self.package)
         self.q.approve(key,'owner')

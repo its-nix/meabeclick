@@ -65,6 +65,7 @@ import { sql as sql063 } from './063_homework_history.ts';
 import { sql as sql064 } from './064_homework_portal_authority.ts';
 import { sql as sql065 } from './065_report_material_authorizations.ts';
 import { sql as sql066 } from './066_booking_event_calendar.ts';
+import { sql as sql067 } from './067_feedback_review_history.ts';
 
 export interface Migration {
   version: number;
@@ -153,4 +154,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 64, name: '064_homework_portal_authority', sql: sql064 },
   { version: 65, name: '065_report_material_authorizations', sql: sql065 },
   { version: 66, name: '066_booking_event_calendar', sql: sql066 },
+  { version: 67, name: '067_feedback_review_history', sql: sql067 },
 ];

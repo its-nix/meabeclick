@@ -318,19 +318,19 @@
    */
   function failureFor(status: number | null): { text: string; retry: boolean } {
     if (status === 429) {
-      return { text: 'שאלתם הרבה שאלות ברצף 🙂 אפשר להמשיך עוד כמה דקות — או לשאול את המורה עכשיו:', retry: false };
+      return { text: 'שאלתם הרבה שאלות ברצף. אפשר להמשיך בעוד כמה דקות.', retry: false };
     }
     if (status === 401 || status === 404) {
-      return { text: 'נראה שהחיבור לדף פג. רעננו את העמוד ונסו שוב, או פנו למורה:', retry: false };
+      return { text: 'החיבור לדף פג. רעננו את העמוד ונסו שוב.', retry: false };
     }
     if (status === 503 || status === 502) {
-      return { text: 'העוזר לא זמין כרגע — זו תקלה אצלנו, לא אצלכם. אפשר לשאול את המורה עכשיו:', retry: true };
+      return { text: 'העוזר לא זמין כרגע.', retry: true };
     }
     if (status === null) {
       // fetch itself rejected: no network, or the request was cut off.
-      return { text: 'אין חיבור לרשת כרגע 📡 בדקו את החיבור ונסו שוב:', retry: true };
+      return { text: 'אין חיבור לרשת כרגע. בדקו את החיבור ונסו שוב.', retry: true };
     }
-    return { text: 'העוזר לא הצליח לענות כרגע 😕 אפשר לשלוח את השאלה ישירות למורה:', retry: true };
+    return { text: 'לא התקבלה תשובה מהעוזר.', retry: true };
   }
 
   async function ask(text?: string) {
@@ -345,9 +345,9 @@
     if (!q || !DATA || !code) return;
 
     bubble('me', q);
-    question = '';
+    if (text === undefined) question = '';
     sending = true;
-    const thinking = bubble('bot', '⋯');
+    const thinking = bubble('bot', '');
 
     let status: number | null = null;
     try {
@@ -373,10 +373,6 @@
     } finally {
       sending = false;
     }
-  }
-
-  function onQKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') ask();
   }
 
   /** A first-day board has no lessons and no homework. Saying so
@@ -614,43 +610,70 @@
       {/if}
 
       {#if activeView === 'ask'}
-        <h1 class="view-title">עזרה בלמידה</h1>
-        <p class="hint">שאלו על מה שלא ברור. עוזר אוטומטי מבוסס בינה מלאכותית ויכול לטעות — הוא לא המורה.</p>
-        <div id="chat" bind:this={chatEl}>
-          {#each chat as m}
-            <!-- MathText lays out formulas and leaves prose alone. It
-                 renders text nodes only — there is no {@html} behind it —
-                 so an answer is no more able to inject markup than it was
-                 when this was a bare {m.text}. -->
-            <div class="msg {m.cls}"><MathText text={m.text} /></div>
-            {#if m.retry}
-              <!-- Offered only where trying again could work, and before
-                   the WhatsApp link: the cheaper remedy goes first. -->
-              <button class="retry" disabled={sending} onclick={() => ask(m.retry)}>
-                ↻ לנסות שוב
-              </button>
-            {/if}
-            {#if m.wa}
-              <a class="wa" target="_blank" rel="noopener" href={m.wa}><Icon name="message" size={17} /> שליחה למורה בוואטסאפ</a>
-            {/if}
-          {/each}
-        </div>
-        <div class="ask-row">
-          <input
-            aria-label="השאלה שלכם לעוזר"
-            placeholder="מה לא הבנתם?"
-            autocomplete="off"
-            bind:value={question}
-            onkeydown={onQKeydown}
-            onfocus={() => (composing = true)}
-            onblur={() => (composing = false)}
-          />
-          <!-- () => ask(), not `ask`: the handler is called with the
-               MouseEvent, which would arrive as the question text now that
-               ask() takes one. svelte-check caught it. -->
-          <button class="btn" disabled={sending} onclick={() => ask()}>שליחה</button>
-        </div>
-        <a class="wa" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}><Icon name="message" size={17} /> לשאול את המורה בוואטסאפ</a>
+        <section class="ask-panel" aria-labelledby="ask-title">
+          <div class="ask-heading">
+            <h1 id="ask-title">עזרה בלמידה</h1>
+            <a class="chat-contact" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}>
+              <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
+            </a>
+          </div>
+          <div class="chat-frame">
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach and scroll the transcript.) -->
+            <div class="chat-transcript" role="log" aria-label="שיחה עם העוזר" aria-relevant="additions text" tabindex={chat.length ? 0 : undefined} bind:this={chatEl}>
+              {#if !chat.length}
+                <div class="chat-welcome">
+                  <span class="chat-avatar"><Icon name="message" size={22} /></span>
+                  <div>
+                    <p class="chat-welcome-title">על מה תרצו עזרה?</p>
+                    <p>כתבו תרגיל או ספרו באיזה שלב נתקעתם.</p>
+                  </div>
+                </div>
+              {/if}
+              {#each chat as m (m)}
+                <div class="chat-message {m.cls}">
+                  {#if m.cls !== 'sys'}
+                    <p class="chat-speaker">{m.cls === 'me' ? 'השאלה שלכם' : 'עוזר הלמידה'}</p>
+                  {/if}
+                  <!-- MathText keeps formulas in their own LTR spans and renders text safely. -->
+                  <div class="chat-text" dir={m.cls === 'me' ? 'auto' : undefined} aria-atomic="true">
+                    {#if m.cls === 'bot' && !m.text}
+                      <span class="chat-thinking">העוזר מכין תשובה…</span>
+                    {:else}
+                      <MathText text={m.text} />
+                    {/if}
+                  </div>
+                  {#if m.retry || m.wa}
+                    <div class="chat-actions">
+                      {#if m.retry}
+                        <button class="chat-retry" type="button" disabled={sending} onclick={() => ask(m.retry)}>לנסות שוב</button>
+                      {/if}
+                      {#if m.wa}
+                        <a class="chat-contact" target="_blank" rel="noopener" href={m.wa}>
+                          <Icon name="whatsapp" size={16} /> שליחה למורה בוואטסאפ
+                        </a>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            <form class="ask-row" aria-label="כתיבת שאלה" onsubmit={(event) => { event.preventDefault(); ask(); }}>
+              <input
+                aria-label="השאלה שלכם לעוזר"
+                aria-describedby="chat-disclosure"
+                placeholder="השאלה שלכם"
+                dir={question ? 'auto' : 'rtl'}
+                autocomplete="off"
+                enterkeyhint="send"
+                bind:value={question}
+                onfocus={() => (composing = true)}
+                onblur={() => (composing = false)}
+              />
+              <button class="chat-send" type="submit" disabled={sending || !question.trim()}>שליחה</button>
+            </form>
+          </div>
+          <p class="chat-disclosure" id="chat-disclosure">התשובות ניתנות על ידי עוזר אוטומטי מבוסס בינה מלאכותית ועלולות לכלול טעויות.</p>
+        </section>
       {/if}
 
       <!-- Only for a parent viewing their child's board. A child's own
@@ -813,41 +836,170 @@
   .progress-outer { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; margin: .6rem 0 .3rem; }
   .progress-inner { height:100%;border-radius:5px;background:var(--action-fill);transition:width var(--motion-normal); }
 
-  /* ── Ask panel ──────────────────────────── */
-  #chat { max-height: 420px; overflow-y: auto; margin-bottom: .7rem; }
-  .msg { border-radius: 14px; padding: .75rem 1rem; margin-bottom: .55rem; font-size: .94rem; line-height: 1.65; white-space: pre-wrap; }
-  .msg.me { background: var(--action-fill); color: #fff; margin-right: 2.2rem; }
-  .msg.bot { background: var(--bg-card); border: 1.5px solid var(--border); margin-left: 2.2rem; }
-  .msg.sys { background: var(--accent2-dim); border: 1.5px solid var(--accent2-strong); color: var(--text-primary); font-size: .88rem; }
-  /* Same size and shape as the WhatsApp link it sits beside, so the two
-     remedies read as a pair rather than one being an afterthought. */
-  .retry {
-    display: inline-flex; align-items: center; gap: 6px;
-    min-height: 44px; padding: .5rem .9rem; margin-top: .4rem;
-    font-family: inherit; font-size: .9rem; font-weight: 700;
-    color: var(--accent); background: var(--bg-card);
-    border: 1px solid var(--border); border-radius: var(--radius-pill); cursor: pointer;
+  .ask-panel {
+    max-inline-size: 720px;
+    margin-inline: auto;
+    margin-block-end: var(--space-4);
   }
-  .retry:disabled { opacity: .55; cursor: default; }
+  .ask-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-3);
+    margin-block-end: var(--space-2);
+  }
+  .ask-heading h1 {
+    font-size: clamp(1.375rem, 4vw, 1.75rem);
+    line-height: 1.35;
+  }
+  .chat-contact {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 44px;
+    color: var(--text-muted-strong);
+    font-size: .8125rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .chat-contact:hover { color: var(--whatsapp-strong); }
 
-  .ask-row { display: flex; gap: .5rem; }
-  input {
-    /* min-width: 0 is load-bearing, not tidying. A flex item defaults to
-       min-width: auto, so this input refused to shrink below its content
-       width; the send button beside it sets flex-shrink: 0, so the row
-       stayed wider than the screen and the BUTTON was pushed off the edge.
-       Measured at 320px: 11px of it outside the viewport, and the page
-       scrolled sideways. Worst exactly when it matters — the keyboard is
-       open and the child is reaching for send. */
-    flex: 1; min-width: 0;
-    font-family: inherit; font-size: 1rem; padding: .75rem .9rem; min-height: 48px;
-    border: 2px solid var(--border); border-radius: 14px; background: var(--bg-card); color: var(--text-primary);
+  .chat-frame {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
   }
-  input:focus { outline: none; border-color: var(--accent); }
-  .btn { background:var(--action-fill);color:var(--action-text);font-family:inherit;font-weight:600;font-size:1rem;border:0;border-radius: var(--radius-pill);padding:12px 20px;min-height:48px;cursor:pointer;flex-shrink:0; }
-  .btn:disabled { opacity: .55; cursor: default; }
-  .wa { display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;background:transparent;color:var(--whatsapp-strong);text-decoration:none;border:1px solid var(--border);border-radius: var(--radius-pill);padding:12px;min-height:48px;font-weight:600; }
-  .hint { color:var(--text-muted);font-size:.875rem;margin:0 0 24px;line-height:1.7; }
+  .chat-transcript {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-block-size: 12rem;
+    max-block-size: clamp(13rem, 52dvh, 28rem);
+    padding: var(--space-4);
+    overflow-y: auto;
+    border-start-start-radius: var(--r-lg);
+    border-start-end-radius: var(--r-lg);
+  }
+  .chat-transcript:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: -3px;
+  }
+  .chat-welcome {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    max-inline-size: 36ch;
+    margin-block: auto;
+    color: var(--text-muted-strong);
+    font-size: .875rem;
+    line-height: 1.65;
+  }
+  .chat-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 44px;
+    block-size: 44px;
+    border-radius: var(--r-sm);
+    background: var(--accent-dim);
+    color: var(--accent-deep);
+  }
+  .chat-welcome-title {
+    margin-block-end: var(--space-1);
+    color: var(--text-primary);
+    font-size: 1.0625rem;
+    font-weight: 700;
+  }
+  .chat-message {
+    flex: none;
+    align-self: start;
+    max-inline-size: 100%;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--bg-subtle);
+    font-size: .9375rem;
+    line-height: 1.7;
+  }
+  .chat-message.me {
+    align-self: end;
+    max-inline-size: 88%;
+    border-end-end-radius: var(--space-1);
+    background: var(--accent-dim);
+  }
+  .chat-message.bot {
+    max-inline-size: min(94%, 64ch);
+    border-end-start-radius: var(--space-1);
+  }
+  .chat-message.sys {
+    align-self: stretch;
+    color: var(--text-muted-strong);
+    font-size: .875rem;
+  }
+  .chat-speaker {
+    font-size: .75rem;
+    font-weight: 700;
+    color: var(--text-muted-strong);
+  }
+  .chat-message.me .chat-speaker { color: var(--accent-deep); }
+  .chat-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+  .chat-thinking { color: var(--text-muted-strong); }
+  .chat-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-4); }
+  .chat-retry {
+    min-block-size: 44px;
+    padding-inline: var(--space-3);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    color: var(--accent-deep);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chat-retry:disabled { opacity: .55; cursor: default; }
+
+  .ask-row {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-block-start: 1px solid var(--border);
+  }
+  .ask-row input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 48px;
+    padding-inline: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 1rem;
+  }
+  .ask-row input::placeholder { color: var(--text-muted); opacity: 1; }
+  .chat-send {
+    flex: none;
+    min-block-size: 48px;
+    padding-inline: var(--space-4);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--action-fill);
+    color: var(--action-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chat-send:hover:enabled { background: var(--action-hover); }
+  .chat-send:disabled {
+    background: var(--control-bg);
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .chat-disclosure {
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    font-size: .8125rem;
+    line-height: 1.65;
+  }
   .msg-empty { text-align: center; color: var(--text-muted); padding: 2rem 1rem; font-size: .92rem; }
   .games-skeleton { display: grid; gap: 12px; padding: 16px; }
   .skeleton { background: var(--border); border-radius: 12px; opacity: .7; }

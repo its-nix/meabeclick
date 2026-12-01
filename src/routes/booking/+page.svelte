@@ -1816,18 +1816,9 @@
   @media (max-width: 600px) {
     h1 { font-size: 1.4rem; }
     .duration-grid { grid-template-columns: 1fr; }
-    .dur-card { flex-direction: row; flex-wrap: wrap; text-align: right; gap: 0.1rem 0.7rem; padding: 1rem; }
+    .dur-card { flex-direction: row; flex-wrap: wrap; text-align: start; gap: 0.1rem 0.7rem; padding: 0.7rem 0.8rem; }
     .dur-card .dur-icon { font-size: 1.4rem; }
     .dur-card .dur-desc { flex-basis: 100%; }
-    /* The continue bar stays on screen while the cards scroll, and the
-       step's own padding is the room that keeps the last card above it. */
-    #step-duration { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
-    .plan-continue {
-      position: sticky;
-      bottom: 0;
-      z-index: 4;
-      padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
-    }
 
     /* Full-screen, not a card inside a nested scroller. */
     .sheet-overlay { padding: 0; align-items: stretch; }

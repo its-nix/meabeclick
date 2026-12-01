@@ -64,6 +64,31 @@ try {
       }
     }
   }
+  if (!baseline) {
+    await page.setViewportSize({width: 1280, height: 800});
+    await page.goto(server.baseUrl + '/app/library');
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => document.body.style.getPropertyValue('--bottom-nav-height'));
+    const note = page.getByRole('status').filter({hasText: 'מרחב ההוראה עדיין לא הוקם.'});
+    const nav = page.getByRole('navigation', {name: 'ניווט ראשי', exact: true});
+    const lastContent = await note.boundingBox();
+    const bottomNav = await nav.boundingBox();
+    const contentBottom = lastContent.y + lastContent.height;
+    const fittingHeight = Math.ceil(contentBottom + 800 - bottomNav.y + 22);
+    const resize = async height => {
+      await page.setViewportSize({width: 1280, height});
+      await page.waitForFunction(expected => innerHeight === expected, height);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    await resize(fittingHeight);
+    const maxScroll = () => page.evaluate(() => document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight);
+    assert.equal(await maxScroll(), 0, 'no blank scroll when the library content fits above the bottom nav');
+    await resize(fittingHeight - 100);
+    assert.ok(await maxScroll() > 0, 'library content can scroll on shorter viewports');
+    await page.evaluate(() => window.scrollTo({top: document.scrollingElement.scrollHeight, behavior: 'instant'}));
+    const lastVisible = await note.boundingBox();
+    assert.ok(lastVisible.y + lastVisible.height <= (await nav.boundingBox()).y, 'the last content clears the fixed nav');
+  }
   await page.setViewportSize({width:390,height:844});
   await page.goto(server.baseUrl+'/app/dashboard');
   await page.getByRole('button',{name:/תלמיד חדש|תלמיד\/ה חדש\/ה/}).click();

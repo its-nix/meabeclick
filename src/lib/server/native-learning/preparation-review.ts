@@ -1,3 +1,4 @@
+import {commitNativePreparation} from './persistence.ts';
 import {assertNativeReviewRecheck,startNativeReviewRecheck} from './review-recheck.ts';
 import {traceNative,type NativeTracePhase} from './diagnostics.ts';
 import {curriculumForLevel,templateById,selectPrerequisiteDiagnostics} from '../plans/templates.ts';
@@ -15,7 +16,7 @@ import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
 import{authorNativeLesson,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
-import type{NativeLessonJob}from'./jobs.ts';
+import {nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,nativePreparationUnreleased,type NativeLessonJob}from'./jobs.ts';
 import{reviewNativeCandidate,type NativeValidation,type ReviewImage}from'./validation.ts';
 export interface PreparationReviewDependencies{
  generate?:(job:NativeLessonJob,reviewFeedback?:NativeRepairFeedback)=>Promise<AuthoredLesson>;
@@ -121,10 +122,17 @@ function submission(current:NativeLessonJob,candidate:AuthoredLesson){
   sealedV1Hash:()=>contextHashFor(sealedAlignmentV1(snapshot.brief),true),legacyHash:()=>contextHashFor(context.alignment,true)};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
-function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding){
+function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding,effectiveTeacher:number|null){
+ return commitNativePreparation(()=>{
+ const current=currentAuthoringJob(job);
+ if(!nativeLessonBookingCurrent(job)||!nativeLessonBookingCurrent(current)||!nativePreparationUnreleased(current)||
+  nativeLessonEffectiveTeacher(current)!==effectiveTeacher||JSON.stringify((current.snapshot as any).authored)!==JSON.stringify(candidate))throw Error('paused');
+ assertNativeReviewRecheck(current,binding.rendererHash,binding.reviewRulesHash);
+ if(submission(current,candidate).contextHash!==binding.contextHash)throw Error('paused');
  const now=new Date().toISOString();
  const saved=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.validation',json(?),'$.validationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND json_extract(snapshot,'$.authored.version')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(report),JSON.stringify(binding),now,job.id,job.attempts,now,candidate.version);
  if(!saved.changes)throw Error('paused');
+ });
 }
 /** Creator -> independent fresh reviewer -> at most one creator repair. No publication happens here. */
 export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:PreparationReviewDependencies={}):Promise<AuthoredLesson>{
@@ -132,6 +140,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  if(!digest(rendererHash)||!digest(reviewRulesHash))throw Error('native_review_invalid');
  const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback));
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
+ const effectiveTeacher=nativeLessonEffectiveTeacher(current);
  const reviewOnly=startNativeReviewRecheck(current,rendererHash,reviewRulesHash);
  if(!candidate){
   traceNative('generate','start',{attempt:job.attempts});
@@ -189,7 +198,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
     assertNativeReviewRecheck(currentAuthoringJob(job),rendererHash,reviewRulesHash);
     if(submission(currentAuthoringJob(job),candidate).contextHash!==submitted.contextHash)throw Error('paused');
     phase='saveReport';trace('start');
-    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash});
+    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash},effectiveTeacher);
     trace('completed');
    }catch(e){
     trace('failed',e);

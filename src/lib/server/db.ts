@@ -176,7 +176,8 @@ export function inTransaction<T>(fn: () => T, mode: 'deferred' | 'immediate' = '
       try {
         db.exec('ROLLBACK');
       } catch (rollbackErr) {
-        console.error('[db] ROLLBACK failed:', rollbackErr);
+        try { console.error('[db] ROLLBACK failed:', rollbackErr); }
+        catch { /* Logging must never replace the original transaction error. */ }
       }
     }
     throw err;

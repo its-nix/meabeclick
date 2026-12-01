@@ -1,3 +1,4 @@
+import {commitNativePreparation} from './persistence.ts';
 import {currentTutor,type TutorIdentity} from '../auth.ts';
 import {BOOKING_ASSIGNED_TEACHER} from '../booking-scope.ts';
 import { canAccessBooking, BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
@@ -132,7 +133,7 @@ export function cacheNativePublication(input:{bookingId:number;attempt:number;pu
 }
 /** Persist a safe error code, not upstream bodies that might contain private source material. */
 export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}}): NativeLessonJob | null {
- return recordFailure(input,new Date().toISOString());
+ return commitNativePreparation(()=>recordFailure(input,new Date().toISOString()));
 }
 function recordFailure(input:{bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}},now:string): NativeLessonJob | null {
  if (!/^[a-z0-9_-]{1,80}$/.test(input.code)) throw new Error('invalid native lesson error code');

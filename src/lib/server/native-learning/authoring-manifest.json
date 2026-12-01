@@ -15,14 +15,15 @@
     "src/lib/server/native-learning/authoring.ts": "697820065c02bbdfa3d10b1a995a5847ee8cf33d047af5e365a65faee5c01103",
     "src/lib/server/native-learning/context.ts": "2d28dc54c572e157f09ca10db1df0c3c087329c12ea11bf51c50efe72895e874",
     "src/lib/server/native-learning/coverage-practice.ts": "af71d4aebb37a0d9a50c350e0d74c9f7068e8fe08144475b3de477b5133bfab6",
-    "src/lib/server/native-learning/diagnostics.ts": "ac3d10904c179fccdbefbf50192758ddf481ad817a94e76dd370a64944dc7466",
+    "src/lib/server/native-learning/diagnostics.ts": "94c7704c3f5a13ee500ff2e985727465b76163521493fbe26d92524f58c73802",
     "src/lib/server/native-learning/homework-approval.ts": "6fea36a788cba8312835b08fe0fcb6f6536b5f33e3444fad9a4ff576d4db07a6",
+    "src/lib/server/native-learning/persistence.ts": "9695eacf8a329c49b6af3ddd41df2da9239d50d23dab2d4a49c40c334cd553d8",
     "src/lib/server/native-learning/preparation-brief.ts": "898ece9a635c3700b856ae2d1517cef49ec3dc2d3d330e1c011c130712c3d946",
-    "src/lib/server/native-learning/preparation-review.ts": "91d71761ac71716a510265be2fffb577e8070e5ca8eac49d1e043194d79b71da",
+    "src/lib/server/native-learning/preparation-review.ts": "8b8b070d720ed5779d3fa3ddfdb4cc3681ef245c6a5935a1fc41859e1486f339",
     "src/lib/server/native-learning/review-alignment.ts": "227040bf53623efd0b1bb5278a01575e0e77d100513a7c9c533cbd1dcdb94d49",
     "src/lib/server/native-learning/review-recheck.ts": "e8a075953b997d2400572d697f58e6a2c1959fabae43567c51c486c619aa44e0",
     "src/lib/server/native-learning/validation.ts": "d34f9ec6272d9c79205090c913a23af67708c065987c1a7d49bb88c82a96c031",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9"
   },
-  "fingerprint": "1a697895eea885befbb8453a07d855eec5533ea842472196c6e052fe4dc405a7"
+  "fingerprint": "c906dd57d81e69f5a0b662e6d871453f3a676584d73535eb535c69947ef5d697"
 }

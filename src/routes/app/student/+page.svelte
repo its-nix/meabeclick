@@ -1,4 +1,7 @@
 <script lang="ts">
+  import LessonLocation from '$lib/components/family/LessonLocation.svelte';
+  import UpcomingLessons from '$lib/components/family/UpcomingLessons.svelte';
+  import type { LessonPlace } from '$lib/lesson-mode.ts';
   import ConnectGoogle from '$lib/components/ConnectGoogle.svelte';
   import { GRADE_LABEL } from '$lib/homework-grade.ts';
   import type { FamilyLesson } from '$lib/family-lesson.ts';
@@ -50,7 +53,7 @@
   type LessonItem = FamilyLesson;
   interface StudentData {
     name: string; emoji?: string; subject?: string; level?: string; tutor?: string; tutorPhone?: string;
-    nextLesson?: { date?: string; time?: string; type?: string } | null;
+    nextLesson?: { date?: string; time?: string; type?: string; place?: LessonPlace } | null;
     /* Computed by the server (see src/lib/server/progress.ts), not a
        hand-typed integer — that one was 0 for every student, forever. */
     progress?: ProgressFacts;
@@ -148,8 +151,8 @@
     return () => removeEventListener('popstate', onPop);
   });
 
-  async function load() {
-    view = 'loading';
+  async function load(showLoading = true) {
+    if (showLoading) view = 'loading';
     loadError = '';
     try {
       const r = await fetch(`/api/portal/${encodeURIComponent(code)}`, { cache: 'no-store' });
@@ -427,8 +430,12 @@
           {#if DATA.nextLesson?.date}
             <strong>{fmtDate(DATA.nextLesson.date)}</strong>
             <span class="next-meta">{DATA.nextLesson.time ? 'בשעה ' + DATA.nextLesson.time : ''}{DATA.nextLesson.type ? ' · ' + DATA.nextLesson.type : ''}</span>
+            <LessonLocation place={DATA.nextLesson.place} />
           {:else}<strong>נקבע יחד בקרוב</strong>{/if}</div>
         </div>
+
+        <UpcomingLessons studentId={data.studentId} allowBooking={canBook} contactHref={canBook ? waLink('היי, יש לי שאלה על השיעור') : null}
+          onChanged={() => load(false)} />
 
         {#if isDayOne}
           <div class="dayone"><div class="dayone-title">הכל מוכן לשיעור הראשון</div><p class="dayone-sub">אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>{#if canBook && !data.isSelf}<a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור</a>{/if}</div>
@@ -659,7 +666,7 @@
   {:else if view === 'error'}
     <div class="msg-empty">
       {activeView === 'games' ? 'לא הצלחנו לטעון את המשחקים.' : loadError}<br />
-      <button class="retry" onclick={load}>{activeView === 'games' ? 'לנסות שוב' : 'נסו שוב'}</button>
+      <button class="retry" onclick={() => load()}>{activeView === 'games' ? 'לנסות שוב' : 'נסו שוב'}</button>
     </div>
   {:else}
     {#if activeView === 'games'}

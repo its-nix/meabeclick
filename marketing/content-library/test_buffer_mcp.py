@@ -98,6 +98,17 @@ class BufferMCPTests(unittest.TestCase):
                 if status == 429:
                     self.assertEqual(error.exception.retry_after, 12)
 
+    def test_http_date_retry_after_preserves_provider_deadline(self):
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+        deadline = format_datetime(datetime.now(timezone.utc) + timedelta(days=1), usegmt=True)
+        def limited(*args):
+            return 429, {'Retry-After': deadline}, b''
+        with self.assertRaises(buffer_mcp.BufferError) as error:
+            buffer_mcp.BufferMCP(self.key, transport=limited).tools()
+        self.assertGreater(error.exception.retry_after, 86000)
+        self.assertLessEqual(error.exception.retry_after, 86400)
+
     def test_transport_exception_is_sanitized_without_retry(self):
         calls = []
         def disconnected(*args):

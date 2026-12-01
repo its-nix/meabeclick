@@ -526,11 +526,19 @@ export function readBookingsFor(teacherId: number, fromIso: string, toIso: strin
  * is who teaches it (migration 029). */
 export function nextBookingForStudent(studentId: number, nowIso: string = new Date().toISOString(), teacherId: number | null = null): {
   id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+  /** How the family chose to meet; null for a booking that predates the choice. */
+  mode: LessonMode | null;
+  /** The teacher's fixed Meet room, as stored (not yet checked by meetUrl()). */
+  meetUrl: string | null;
 } | null {
   return (handle().prepare(`
-    SELECT id, start, "end" AS end, duration, teacher_id AS teacherId
-    FROM bookings_v2 b
-    WHERE ${BOOKING_TEACHER_SCOPE} AND student_id = ? AND status = 'confirmed' AND booking_instant(start) > booking_instant(?)
-    ORDER BY booking_instant(start), id LIMIT 1
-  `).get(teacherId, teacherId, studentId, nowIso) as { id: number; start: string; end: string; duration: number | null; teacherId: number | null } | undefined) ?? null;
+    SELECT b.id, b.start, b."end" AS end, b.duration, b.teacher_id AS teacherId,
+           b.mode, t.meet_url AS meetUrl
+    FROM bookings_v2 b LEFT JOIN teachers t ON t.id = b.teacher_id
+    WHERE ${BOOKING_TEACHER_SCOPE} AND b.student_id = ? AND b.status = 'confirmed' AND booking_instant(b.start) > booking_instant(?)
+    ORDER BY booking_instant(b.start), b.id LIMIT 1
+  `).get(teacherId, teacherId, studentId, nowIso) as {
+    id: number; start: string; end: string; duration: number | null; teacherId: number | null;
+    mode: LessonMode | null; meetUrl: string | null;
+  } | undefined) ?? null;
 }

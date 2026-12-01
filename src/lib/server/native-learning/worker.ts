@@ -8,6 +8,7 @@ import {type AuthoredLesson} from './authoring.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
 import {claimNativeLessonJob,cacheNativePublication,getNativeLessonJob,finishNativeLessonJob,failNativeLessonJob,reconcileNativeLessonJobs,type NativeLessonJob} from './jobs.ts';
 import {nativeStudentFolder,placeHomeworkDoc} from './homework-placement.ts';
+import {markNativeLessonWorkerCycle} from '../runtime-health.ts';
 import {nativeDraftRecords,appendNativeDraftRecords,validateNativeDraftFiles,writeNativeGamesFile} from './register.ts';
 
 interface Receipt {version:1;state:'draft';sourceHash:string;reviewFolderId:string;slides:{id:string;url:string;mimeType:string};notesLocation?:'slides';tutorNotes?:{id:string;url:string;mimeType:string};homework:{id:string;url:string;mimeType:string};activities:{id:string;title:string;url:string}[];provenance?:{kind:string;bundleVersion:string;sourceIds:string[];context:Record<string,unknown>;generation?:Omit<AuthoredLesson,'bundle'>}}
@@ -113,4 +114,4 @@ export function nativeLearningWorker(){return worker??=nativeLessonWorker({
 });}
 export function queueNativeLessonWork(){nativeLearningWorker().queue();}
 let timer:ReturnType<typeof setInterval>|undefined;
-export function startNativeLessonWorker(){if(timer)return;queueNativeLessonWork();timer=setInterval(queueNativeLessonWork,30_000);timer.unref();}
+export function startNativeLessonWorker(){if(timer)return;markNativeLessonWorkerCycle();queueNativeLessonWork();timer=setInterval(()=>{markNativeLessonWorkerCycle();queueNativeLessonWork();},30_000);timer.unref();}

@@ -22,7 +22,7 @@ const docType='application/vnd.google-apps.document';
 const hash='a'.repeat(64);
 let sequence=0;
 
-function fixture(){
+function fixture(docId='homeworkDocAAAA'){
  const serial=++sequence;
  const account=E.createAccount({name:'Parent',credential:'h'});
  const student=E.createStudent({code:`hw-share-${serial}`,name:'Learner',accountId:account.id,credential:'h'});
@@ -40,7 +40,8 @@ function fixture(){
  const writes=[];
  let failCreate=false,failDelete=false,afterCreate=()=>{},keepPermissionOnDelete=false,inherited=false,value='original worksheet',differentFolders=false;
  const api={scope:'fixture',ownerEmail:owner,
-  async json(raw,init){
+  async json(raw,init,beforeSend){
+   beforeSend?.();
    const url=new URL(raw),fileId=url.pathname.split('/')[4];
    if([review,target].includes(fileId)){
     assert.equal(init?.method,undefined);
@@ -80,7 +81,7 @@ function fixture(){
  const sync=()=>H.syncHomeworkShares({sheet,api:{...acl,async place(t){assert.equal(t.docId,docId);await placeHomeworkDoc(api,t.docId,t.reviewFolderId,target);return target;}}});
  const approve=()=>{Object.assign(material,{review_status:'approved',publication_status:'published',release_id:'rel-1'});assignment.status='assigned';};
  const edit=(text,email)=>{const grant=permissions.find(p=>p.type==='anyone'||p.emailAddress===email);if(!['writer','owner'].includes(grant?.role))return false;value=text;return true;};
- return {sheet,student,account,material,assignment,permissions,writes,file,api,approve,sync,edit,get value(){return value;},unlinkAccount(){handle().prepare('DELETE FROM google_identities WHERE subject=?').run(`google-${serial}`);},linkAccount(){handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES (?,'student',?,?,?)").run(`google-${serial}`,student.id,writer,new Date().toISOString());},onCreate(callback){afterCreate=callback;},inheritedOnDelete(active){keepPermissionOnDelete=active;},inheritGrant(active){inherited=active;},conflictingFolders(){differentFolders=true;},failCreate(){failCreate=true;},failDelete(){failDelete=true;}};
+ return {job,sheet,student,account,material,assignment,permissions,writes,file,api,approve,sync,edit,get value(){return value;},unlinkAccount(){handle().prepare('DELETE FROM google_identities WHERE subject=?').run(`google-${serial}`);},linkAccount(){handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES (?,'student',?,?,?)").run(`google-${serial}`,student.id,writer,new Date().toISOString());},onCreate(callback){afterCreate=callback;},inheritedOnDelete(active){keepPermissionOnDelete=active;},inheritGrant(active){inherited=active;},conflictingFolders(){differentFolders=true;},failCreate(){failCreate=true;},failDelete(){failDelete=true;}};
 }
 
 test('an approved anonymous editor can edit through the exact unlisted file grant until withdrawal',async()=>{
@@ -542,4 +543,45 @@ test('upgrading preserves table authority after an old deletion even after the r
  assert.deepEqual(await tasks(),['Remaining assignment']);
  L.deleteHomework(remaining);
  assert.deepEqual(await tasks(),[]);
+});
+
+test('an active correction holds homework delivery and a delivered worksheet stays protected after withdrawal',async()=>{
+ const S=await import('../../src/lib/server/learning-feedback/store.ts');
+ const {assertEditableBookingMaterial}=await import('../../src/lib/server/learning-feedback/worker.ts');
+ const fileId='protectedHomeworkBBBB', f=fixture(fileId);
+ const draft=async()=>assertEditableBookingMaterial((await f.sheet.read()).grids,f.job.id,'homework',fileId);
+ await draft();
+ S.registerFeedbackArtifact({fileId,title:'Synthetic homework',kind:'homework',mimeType:docType,bookingId:f.job.bookingId,sourceVersion:hash});
+ S.ingestFeedbackComments(fileId,[{id:'comment1',content:'Clarify the wording'}]);
+ function proposal(revision){
+  const r=S.queueFeedbackReview(fileId,revision,hash),work=S.claimFeedbackReview({id:r.id});
+  S.completeFeedbackReview({id:r.id,attempt:work.attempts,proposal:{scope:'artifact',patches:[{targetId:'line',oldText:'read',newText:'review'}],summary:'Wording'},validation:{status:'pass'}});
+  return ()=>S.beginFeedbackApply({id:r.id,sourceRevision:revision,contentHash:hash});
+ }
+ const apply=proposal('r1'),first=apply();
+ f.approve();f.linkAccount();
+ await assert.rejects(draft,/feedback_assigned_material/);
+ assert.equal((await f.sync()).shared,0);
+ assert.equal(f.writes.length,0);
+ S.failFeedbackReview({id:first.id,attempt:first.attempts,code:'feedback_validation'});
+ assert.equal((await f.sync()).shared,0);
+ S.ingestFeedbackComments(fileId,[{id:'comment1',content:'Clarify the updated wording too'}]);
+ const replacement=proposal('r2');
+ assert.equal((await f.sync()).shared,0);
+ assert.equal(f.writes.length,0);
+ Object.assign(f.material,{review_status:'review',publication_status:'draft',release_id:''});
+ f.assignment.status='draft';
+ await draft();
+ const retry=replacement(), pending=S.pendingHomeworkReviews(fileId);
+ assert.deepEqual(pending.map(r=>r.id),[first.id,retry.id]);
+ S.finishFeedbackApply({id:retry.id,attempt:retry.attempts,reviewedHomework:pending,result:{validation:{status:'pass'}}});
+ f.approve();
+ assert.equal((await f.sync()).shared,2);
+ assert.equal(f.edit('student answer',writer),true);
+ const next=proposal('r3');
+ assert.throws(next,/feedback_assigned_material/);
+ f.assignment.status='cancelled';await f.sync();
+ assert.ok(H.homeworkDeliveryStarted(fileId));
+ assert.throws(next,/feedback_assigned_material/);
+ assert.equal(f.value,'student answer');
 });

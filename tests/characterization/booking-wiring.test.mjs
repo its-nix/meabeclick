@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout } from 'node:timers/promises';
 import { startServer } from './harness.mjs';
 
 const first = { start: '2099-03-22T10:00:00+02:00', end: '2099-03-22T11:30:00+02:00' };
@@ -114,6 +115,34 @@ test('a charge failure after enrollment rolls back the series without publishing
   assert.deepEqual(mail(), []);
 });
 
+test('cancel deletes the stored calendar event without changing the paid charge', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  const cookie = session(await book());
+  const charge = db.prepare('SELECT id, booking_id FROM payments').get();
+  db.prepare("UPDATE payments SET status = 'paid' WHERE id = ?").run(charge.id);
+  const response = await post('bookings', { action: 'cancel', bookingId: charge.booking_id }, cookie);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).paidChargeIdsNeedingReview, [charge.id]);
+  assert.equal(db.prepare('SELECT status FROM payments').get().status, 'paid');
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-1')));
+  const notices = mail().filter(m => /בוטל/.test(m.subject));
+  assert.deepEqual(notices.map(m => m.to).sort(), ['learner@example.test', 'owner@example.test']);
+  assert.match(notices.find(m => m.to === 'owner@example.test').text, new RegExp(`#${charge.id}\\b`));
+});
+
+test('move patches the stored calendar event when the tutor stays the same', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  const cookie = session(await book());
+  const bookingId = db.prepare('SELECT id FROM bookings_v2').get().id;
+  const response = await post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+  assert.equal(response.status, 200);
+  const patch = calendar().find(r => r.method === 'PATCH' && r.url.endsWith('/events/fake-event-1'));
+  assert.ok(patch);
+  assert.equal(JSON.parse(patch.body).start.dateTime, '2099-03-29T07:00:00.000Z');
+  assert.deepEqual(mail().filter(m => /הועבר/.test(m.subject)).map(m => m.to).sort(),
+    ['learner@example.test', 'owner@example.test']);
+});
+
 test('assignment preview identifies continuity only in the matching family session', async t => {
   const { baseUrl, db, book, post } = await fixture(t);
   const cookie = session(await book());
@@ -128,6 +157,114 @@ test('assignment preview identifies continuity only in the matching family sessi
   assert.equal(guest.status, 200);
   assert.equal((await guest.json()).assignment.continuity, false);
 });
+
+test('move to a different tutor replaces the event in the new calendar', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true);
+  db.exec("UPDATE teachers SET calendar_id = 'other-calendar@example.test', busy_ics = 'http://127.0.0.1:1/other.ics', name = (SELECT name FROM teachers WHERE id = 1) WHERE id = 2");
+  const cookie = session(await book());
+  const bookingId = db.prepare('SELECT id FROM bookings_v2').get().id;
+  assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+  db.exec('UPDATE enrollments SET teacher_id = 2 WHERE student_id = (SELECT student_id FROM bookings_v2 WHERE id = 1)');
+
+  const response = await post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).teacherId, 2);
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-1')));
+  assert.match(calendar().at(-1).url, /other-calendar%40example.test\/events$/);
+  const current = db.prepare('SELECT calendar_event_id FROM bookings_v2 WHERE id = ?').get(bookingId);
+  assert.equal(current.calendar_event_id, JSON.parse(calendar().at(-1).body).id);
+  assert.ok(mail().some(m => /הועבר אליך/.test(m.subject)), 'teacher ids distinguish tutors sharing a name and mailbox');
+});
+
+test('retrying a shared-calendar tutor change restores the new Meet room after a failed PATCH', async t => {
+  const { db, book, post, calendar, mail } = await fixture(t, true, { FAKE_BOOKING_PATCH_FAILURES: '1' });
+  const room = 'https://meet.google.com/abc-defg-hij';
+  const cookie = session(await book());
+  const booking = db.prepare('SELECT id, student_id, event_calendar_id FROM bookings_v2').get();
+  db.prepare("UPDATE teachers SET busy_ics='http://127.0.0.1:1/other.ics', calendar_id=?, meet_url=? WHERE id=2").run(booking.event_calendar_id, room);
+  assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+  db.prepare('UPDATE enrollments SET teacher_id=2 WHERE student_id=?').run(booking.student_id);
+  const move = () => post('bookings', { action: 'move', bookingId: booking.id, newStart: second.start }, cookie);
+  assert.equal((await move()).status, 200);
+  assert.equal(db.prepare('SELECT teacher_id FROM bookings_v2 WHERE id=?').get(booking.id).teacher_id, 2);
+  assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+  const notices = mail().length;
+  assert.equal((await move()).status, 200);
+  const patches = calendar().filter(r => r.method === 'PATCH');
+  assert.equal(patches.length, 2);
+  assert.equal(patches[1].url, patches[0].url);
+  const retry = JSON.parse(patches[1].body);
+  assert.equal(retry.location, room);
+  assert.ok(retry.description.includes(room));
+  assert.ok(retry.summary);
+  assert.deepEqual(retry, JSON.parse(patches[0].body));
+  assert.equal(mail().length, notices);
+});
+
+for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
+  test(`cross-calendar move preserves family state and event identity: ${recovery}`, async t => {
+    const { db, book, post, calendar, mail } = await fixture(t, true, {
+      FAKE_BOOKING_DELETE_FAILURES: recovery === 'cancel' ? '2' : '1',
+      FAKE_BOOKING_LOSE_REPLACEMENT_RESPONSE: recovery === 'retry move' ? '1' : '',
+    });
+    db.exec("UPDATE teachers SET calendar_id='other-calendar@example.test', busy_ics='http://127.0.0.1:1/other.ics' WHERE id=2");
+    const cookie = session(await book());
+    const original = db.prepare('SELECT id, calendar_event_id, event_calendar_id FROM bookings_v2').get();
+    const bookingId = original.id;
+    const source = calendar()[0].url + '/' + original.calendar_event_id;
+    assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+    db.exec(`UPDATE enrollments SET teacher_id=2 WHERE student_id=(SELECT student_id FROM bookings_v2 WHERE id=1);
+      UPDATE teachers SET calendar_id='reconfigured@example.test' WHERE id=1`);
+    if (recovery === 'legacy unlinked') db.prepare('UPDATE bookings_v2 SET calendar_event_id=NULL, event_calendar_id=NULL WHERE id=?').run(bookingId);
+    const move = () => post('bookings', { action: 'move', bookingId, newStart: second.start }, cookie);
+    const cancel = () => post('bookings', { action: 'cancel', bookingId }, cookie);
+    const row = () => db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
+    const calls = calendar().length;
+    assert.equal((await move()).status, 200);
+    assert.equal(row().teacher_id, 2);
+    assert.equal(row().start, new Date(second.start).toISOString());
+    if (recovery === 'legacy unlinked') {
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().length, calls);
+      return;
+    }
+    assert.deepEqual(calendar().slice(calls).map(r => [r.method, r.url]), [['DELETE', source]]);
+    assert.equal(row().calendar_event_id, original.calendar_event_id);
+    assert.equal(row().event_calendar_id, original.event_calendar_id);
+    assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+    const notices = mail().length;
+    if (recovery === 'cancel') {
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().at(-1).url, source);
+      assert.equal(calendar().at(-1).method, 'DELETE');
+      assert.equal(row().calendar_event_id, original.calendar_event_id, 'failed cancellation also retains its link');
+      assert.equal(row().status, 'cancelled');
+      const cancellationNotices = mail().length;
+      assert.equal((await cancel()).status, 409, 'preserves the already-cancelled family outcome');
+      assert.equal(calendar().at(-1).url, source);
+      assert.equal(row().calendar_event_id, null);
+      assert.equal(mail().length, cancellationNotices);
+    } else {
+      assert.equal((await move()).status, 200);
+      const replacement = row().calendar_event_id;
+      assert.match(replacement, /^[a-f0-9]{32}$/);
+      assert.equal(row().event_create_pending, 1);
+      assert.equal((await move()).status, 200);
+      assert.equal(row().event_create_pending, 0);
+      assert.equal(row().calendar_event_id, replacement);
+      const writes = calendar().slice(calls + 1);
+      assert.deepEqual(writes.map(r => r.method), ['DELETE', 'POST', 'POST', 'PATCH']);
+      assert.equal(writes[0].url, source);
+      for (const request of writes.slice(1, 3)) {
+        assert.match(request.url, /other-calendar%40example.test\/events$/);
+        assert.equal(JSON.parse(request.body).id, replacement);
+      }
+      assert.equal(mail().length, notices, 'calendar retries never repeat family or tutor mail');
+      assert.equal((await cancel()).status, 200);
+      assert.equal(calendar().at(-1).url, writes[1].url + '/' + replacement);
+    }
+  });
+}
 
 test('a weekly hold discloses its scope after inbox proof and concurrent confirmations book it once', async t => {
   const { db, book, post, mail, calendar } = await fixture(t, true);
@@ -158,6 +295,22 @@ test('a weekly hold discloses its scope after inbox proof and concurrent confirm
   assert.equal(mail().filter(m => m.to === 'learner@example.test' && /3 שיעורים שבועיים/.test(m.subject)).length, 1);
 });
 
+
+test('a cancellation during calendar creation deletes the new event', async t => {
+  const { db, book, post, calendar } = await fixture(t, true, { FAKE_BOOKING_CALENDAR_DELAY_MS: '400' });
+  const cookie = session(await book());
+  const creating = book(second, cookie);
+  for (let i = 0; i < 50 && calendar().length < 2; i++) await setTimeout(10);
+  assert.equal(calendar().length, 2, 'the second calendar write is in flight');
+  const bookingId = db.prepare('SELECT MAX(id) AS id FROM bookings_v2').get().id;
+  const cancelling = post('bookings', { action: 'cancel', bookingId }, cookie);
+  const [created, cancelled] = await Promise.all([creating, cancelling]);
+  assert.equal(created.status, 200);
+  assert.equal(cancelled.status, 200);
+  assert.equal(db.prepare('SELECT status FROM bookings_v2 WHERE id = ?').get(bookingId).status, 'cancelled');
+  assert.ok(calendar().some(r => r.method === 'DELETE' && r.url.endsWith('/events/fake-event-2')));
+});
+
 test('confirmation of a legacy hold with an unusable enrollment email returns 400 and writes no charge', async t => {
   const { db, book, post, mail } = await fixture(t, true);
   assert.equal((await book()).status, 200);
@@ -174,4 +327,92 @@ test('confirmation of a legacy hold with an unusable enrollment email returns 40
   }
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
+});
+
+for (const action of ['cancel', 'move', 'cancel with read-only access']) {
+  test(`established event missing from its calendar: ${action}`, async t => {
+    const readOnly = action.includes('read-only');
+    const { db, book, post, calendar } = await fixture(t, true, {
+      FAKE_BOOKING_EVENT_DISAPPEARED: '1', FAKE_BOOKING_ACCESS_ROLE: readOnly ? 'reader' : 'owner',
+    });
+    const cookie = session(await book());
+    const original = db.prepare('SELECT * FROM bookings_v2').get();
+    assert.ok(original.calendar_event_id);
+    assert.equal(original.event_create_pending, 0);
+    if (action === 'move') {
+      // A reconfigured tutor calendar makes this move a cross-calendar transfer.
+      db.prepare('UPDATE teachers SET calendar_id=? WHERE id=?').run('new@example.test', original.teacher_id);
+    }
+    const before = calendar().length;
+    const result = await post('bookings', { action: action === 'move' ? 'move' : 'cancel',
+      bookingId: original.id, newStart: second.start }, cookie);
+    assert.equal(result.status, 200);
+    const row = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(original.id);
+    assert.deepEqual(calendar().slice(before).map(r => r.method), action === 'move' ? ['DELETE', 'GET', 'POST'] : ['DELETE', 'GET']);
+    if (action === 'move') {
+      assert.equal(row.event_calendar_id, 'new@example.test');
+      assert.equal(row.calendar_event_id, JSON.parse(calendar().at(-1).body).id);
+      assert.equal(row.event_create_pending, 0);
+    } else {
+      assert.equal(row.status, 'cancelled');
+      assert.equal(row.calendar_event_id, readOnly ? original.calendar_event_id : null);
+    }
+  });
+}
+
+for (const action of ['cancel', 'move', 'cancel with lost write access']) {
+  test(`a replacement that failed before insertion can reconcile on ${action}`, async t => {
+    const lostAccess = action.includes('lost write access');
+    const { db, book, post, calendar } = await fixture(t, true, {
+      FAKE_BOOKING_FAIL_BEFORE_INSERT: '1', FAKE_BOOKING_ACCESS_ROLE: lostAccess ? 'reader' : 'writer',
+    });
+    db.exec("UPDATE teachers SET calendar_id='other@example.test', busy_ics='http://127.0.0.1:1/other.ics' WHERE id=2");
+    const cookie = session(await book());
+    const booking = db.prepare('SELECT id, student_id FROM bookings_v2').get();
+    const row = () => db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(booking.id);
+    assert.equal((await book({ ...second, email: 'other@example.test' })).status, 200);
+    db.prepare('UPDATE enrollments SET teacher_id=2 WHERE student_id=?').run(booking.student_id);
+    const move = () => post('bookings', { action: 'move', bookingId: booking.id, newStart: second.start }, cookie);
+    assert.equal((await move()).status, 200);
+    const pending = row();
+    assert.equal(pending.event_create_pending, 1);
+    const before = calendar().length;
+    if (action === 'move') {
+      db.exec("UPDATE teachers SET calendar_id='third@example.test' WHERE id=2");
+      assert.equal((await move()).status, 200);
+      assert.equal(row().event_calendar_id, 'third@example.test');
+      assert.notEqual(row().calendar_event_id, pending.calendar_event_id);
+    } else {
+      assert.equal((await post('bookings', { action: 'cancel', bookingId: booking.id }, cookie)).status, 200);
+      assert.equal(row().calendar_event_id, lostAccess ? pending.calendar_event_id : null);
+    }
+    assert.equal(row().event_create_pending, lostAccess ? 1 : 0);
+    const calls = calendar().slice(before);
+    assert.deepEqual(calls.map(r => r.method), action === 'move' ? ['DELETE', 'GET', 'POST'] : ['DELETE', 'GET']);
+    assert.ok(calls[0].url.endsWith('/events/' + pending.calendar_event_id));
+    assert.ok(calls[1].url.startsWith(calls[0].url.split('/events/')[0] + '/events?'));
+  });
+}
+
+test('move availability uses the owned booking duration and excludes learner conflicts across tutors', async t => {
+  const { db, book, baseUrl } = await fixture(t);
+  const cookie = session(await book());
+  const booking = db.prepare('SELECT id,student_id FROM bookings_v2').get();
+  const foreign = session(await book({ ...second, email: 'foreign@example.test' }));
+  const slots = auth => fetch(`${baseUrl}/api/availability?bookingId=${booking.id}&duration=45`, {
+    headers: auth ? { Cookie: auth } : {},
+  });
+  assert.equal((await slots()).status, 401);
+  assert.equal((await slots(foreign)).status, 404);
+  const res = await slots(cookie);
+  assert.equal(res.status, 200);
+  const offered = (await res.json()).slots;
+  assert.ok(offered.length > 1);
+  assert.ok(offered.every(s => Date.parse(s.end) - Date.parse(s.start) === 90 * 60000));
+  const conflict = offered[0];
+  db.prepare(`INSERT INTO bookings_v2 (student_id, teacher_id, start, "end", duration, at, status)
+    VALUES (?, 2, ?, ?, 90, ?, 'confirmed')`).run(booking.student_id, conflict.start, conflict.end, conflict.start);
+  const remaining = (await (await slots(cookie)).json()).slots;
+  assert.ok(remaining.length);
+  assert.ok(remaining.every(s => Date.parse(s.end) <= Date.parse(conflict.start) || Date.parse(s.start) >= Date.parse(conflict.end)));
 });

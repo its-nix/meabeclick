@@ -31,6 +31,11 @@ const sign = (v: string, role: TeacherRole): string => createHmac('sha256', SECR
   (role === 'owner' ? 'tutor:' : 'assigned-tutor:') + v
 ).digest('base64url');
 
+export function currentTutor(tutor: TutorIdentity): TutorIdentity | null {
+  const teacher = getTeacher(tutor.teacherId);
+  return teacher?.active && teacher.role === tutor.role ? tutor : null;
+}
+
 export function makeToken(teacherId: number, role: TeacherRole = 'owner'): string {
   const payload = `${teacherId}.${Date.now() + MAX_AGE}`;
   return `${payload}.${sign(payload, role)}`;

@@ -50,7 +50,7 @@ export function decideTutorReview(studentId: number, resultId: unknown, outcome:
   if (!Number.isInteger(resultId) || typeof outcome !== 'string') throw new TutorResultError('בקשה לא תקינה', 400);
   const row = handle().prepare(`SELECT 1 FROM native_results r
     LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id
-    WHERE r.id=? AND r.student_id=? AND ${BOOKING_TEACHER_SCOPE}`).get(resultId as number, studentId, teacherId, teacherId);
+    WHERE r.id=? AND r.student_id=? AND (r.booking_id IS NULL OR b.id IS NOT NULL) AND ${BOOKING_TEACHER_SCOPE}`).get(resultId as number, studentId, teacherId, teacherId);
   if (!row) throw new TutorResultError('התוצאה לא נמצאה', 404);
   try { return recordTutorReviewOutcome({ resultId: resultId as number, outcome }); }
   catch (e) {

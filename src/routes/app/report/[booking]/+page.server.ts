@@ -5,17 +5,25 @@
  * which skills to put in front of her first — the ones the plan already
  * flags as recommended or in progress, because those are what a lesson
  * usually covers.
+ *
+ * A new report on a native lesson opens prepopulated: the authored
+ * objectives default to covered and each one's plan skill (objectiveSkillMap)
+ * is ticked, so the tutor only toggles exceptions. Assessments are never
+ * prefilled. The lesson's student-audience materials are listed for delivery
+ * (native-learning/delivery.ts), with no Drive ids in the page.
  */
 import { error } from '@sveltejs/kit';
-import { requireAuth } from '$server/auth.ts';
+import { currentTutor, requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
-import { bookingForReport, reportForBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
+import { canOpenEnrollmentPlan, bookingForReport, reportForBooking, reportMatchesBooking, coverageHistory, lastReportFiling, planForReport, coveredSkillsForReport } from '$server/reports/store.ts';
 import { planData, lastLessonAt } from '$server/plans/store.ts';
 import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
 import { buildTree, type TopicView } from '$server/plans/view.ts';
 import { templatesForSubject } from '$server/plans/templates.ts';
+import { planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
+import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
 import type { PageServerLoad } from './$types';
@@ -23,12 +31,14 @@ import type { PageServerLoad } from './$types';
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
 export const load: PageServerLoad = async (event) => {
-  const teacherId = teacherFilter(requireAuth(event));
+  const tutor = requireAuth(event);
+  const teacherId = teacherFilter(tutor);
 
   const initial = bookingForReport(Number(event.params.booking), teacherId);
   if (!initial) error(404, 'לא נמצא');
-  const hasNativeBundle = !!nativeReportBundle(initial);
-  const current = hasNativeBundle ? await nativeReportSource(initial).catch(() => null) : null;
+  const initialBundle = nativeReportBundle(initial);
+  const verified = initialBundle ? await nativeReportSource(initial).catch(() => null) : null;
+  if (!currentTutor(tutor)) error(401, 'unauthorized');
   const booking = bookingForReport(initial.id, teacherId);
   if (!booking) error(404, 'לא נמצא');
 
@@ -68,7 +78,7 @@ export const load: PageServerLoad = async (event) => {
 
   const plan = planForReport(booking, teacherId);
   const report = reportForBooking(booking.id);
-  if (report && report.student_id !== student.id) error(404, 'לא נמצא');
+  if (report && !reportMatchesBooking(report, booking)) error(404, 'לא נמצא');
 
   let tree: TopicView[] = [];
   // What THIS report actually recorded, for the correction view — resolved
@@ -89,7 +99,14 @@ export const load: PageServerLoad = async (event) => {
     }
   }
 
-  const coveredSkillIds = report && plan ? coveredSkillsForReport(plan.id, report.id).map(e => e.node_id) : [];
+  const bundle = nativeReportBundle(booking);
+  const hasNativeBundle = !!bundle;
+  const current = verified && verified.binding === bundle?.binding ? verified : null;
+  const objectiveSkills = bundle && plan ? planObjectiveSkills(plan.id, bundle.objectives) : {};
+  // A correction shows what was filed; a new report starts from the plan's objectives.
+  const coveredSkillIds = report
+    ? (plan ? coveredSkillsForReport(plan.id, report.id).map(e => e.node_id) : [])
+    : current ? prepopulatedSkillIds(objectiveSkills) : [];
   const covered = new Set(coveredSkillIds);
   const offerFirst = (s: { id: number; recommended: boolean; status: SkillStatus }) =>
     covered.has(s.id) || s.recommended || IN_PROGRESS.includes(s.status);
@@ -111,11 +128,16 @@ export const load: PageServerLoad = async (event) => {
     .filter(s => s.visibility !== 'hidden' || covered.has(s.id));
 
   const expectedFiling = report ? lastReportFiling(report.id) : 0;
-  const history = report ? coverageHistory(report.id).map(({ id, at, coverage }) => ({
+  const filings = report ? coverageHistory(report.id) : [];
+  const savedCoverage = filings.at(-1)?.coverage;
+  const savedObjectiveSkills = plan && savedCoverage?.source === 'native'
+    ? savedCoverage.objectiveSkills ?? {}
+    : {};
+  const history = filings.map(({ id, at, coverage }) => ({
     id, at, coverage: coverage.source === 'native'
       ? { source: coverage.source, topics: coverage.topics, bundle: { token: coverage.bundle.token, slides: coverage.bundle.slides } }
       : coverage,
-  })) : [];
+  }));
 
   return {
     reportable: true as const,
@@ -123,7 +145,7 @@ export const load: PageServerLoad = async (event) => {
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,
-    canOpenEnrollmentPlan: teacherId === null || enrollment?.teacher_id === teacherId,
+    canOpenEnrollmentPlan: canOpenEnrollmentPlan(booking, teacherId),
     report,
     expectedFiling,
     coverageHistory: history,
@@ -135,6 +157,17 @@ export const load: PageServerLoad = async (event) => {
     } : null,
     filedEntries,
     coveredSkillIds,
+    objectiveSkills,
+    savedObjectiveSkills,
+    legacySkillChecklist: !!plan && savedCoverage?.source === 'native' && !savedCoverage.objectiveSkills && coveredSkillIds.length > 0,
+    // The verified current deck is the default source of a new native report.
+    defaultMode: !report && current ? 'current' as const : '' as const,
+    delivery: bundle ? {
+      binding: bundle.binding,
+      enabled: studentDeliveryEnabled(),
+      materials: deliverableMaterials(booking),
+      intent: publicDelivery(lessonDelivery(booking.id)),
+    } : null,
     // Offered first, then everything else behind the search line.
     suggested: skills.filter(offerFirst),
     rest: skills.filter(s => !offerFirst(s)),

@@ -16,6 +16,7 @@ import { scopedRoster, teacherFilter } from '$server/tutor-scope.ts';
 import { enrollmentsForStudent, listTeachers } from '$server/entities.ts';
 import { tutorCardView } from '$server/tutor-settings.ts';
 import { webClientFromEnv } from '$server/google-meet-setup.ts';
+import { deliveriesAwaitingRetry } from './native-learning/delivery.ts';
 import { lessonsAwaitingReport } from '$server/reports/store.ts';
 import { planForEnrollment, planData, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
@@ -66,6 +67,7 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
   return {
     selectedStudentCode, role: tutor.role,
     roster: rows, learningPlans,
+    pendingDeliveries: deliveriesAwaitingRetry(teacherId, selected?.id ?? null),
     pendingReports: lessonsAwaitingReport(since, now.toISOString(), teacherId).filter(l => !selected || l.studentId === selected.id),
     /* Null while the engine is up; see engine-health.ts. */
     engineAlert: owner ? engineAlert(now) : null,

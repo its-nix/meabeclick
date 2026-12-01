@@ -19,7 +19,7 @@ def review(queue,root,*,interpreter=None):
         if saved['status'] not in ('completed','resolved'):continue
         item=saved['item'];frozen=engine.verify(item['bundle'])['payload']['job']
         if package is None:package=item
-        entries.append({'feedback_id':job['id'],'digest':job['digest'],'post_id':frozen['post']['id'],'comment':job['comment'],'format_id':frozen.get('factory',{}).get('template') or frozen['post'].get('format'),'verified_actions':frozen.get('constraints',{}).get('feedback_actions',{})})
+        entries.append({'feedback_id':job['id'],'digest':job['digest'],'post_id':frozen['post']['id'],'comment':job['comment'],'format_id':feedback._job_format(frozen),'verified_actions':frozen.get('constraints',{}).get('feedback_actions',{})})
     if not entries:return {'status':'idle','agent_called':False,'rules':[]}
     prompt=(Path(feedback_repair.__file__).parent/'feedback-repair-prompt.md').read_bytes()
     schema=(Path(feedback_repair.__file__).parent/'feedback-repair-schema.json').read_bytes()

@@ -1078,8 +1078,9 @@
     </div>
   {/if}
 
-  {#if pageData.pendingReports.length}<h2 class="operations-title">לטיפול היום</h2>{/if}
+  {#if pageData.pendingReports.length || pageData.pendingDeliveries.length}<h2 class="operations-title">לטיפול היום</h2>{/if}
   <ReportQueue lessons={pageData.pendingReports} />
+  <ReportQueue lessons={pageData.pendingDeliveries} forDelivery />
   {#if Object.values(activityError).some(Boolean) || Object.values(ledgerError).some(Boolean)}
     <p role="status">חלק מפרטי התיקים אינם מעודכנים. <button class="link-btn" onclick={loadActivities}>ניסיון עדכון נוסף</button></p>
   {/if}
@@ -1176,6 +1177,7 @@
     {#snippet actions()}<a class="workspace-button" href="/app/dashboard">כל התלמידים</a>{/snippet}
   </TutorPageHeader>
   <ReportQueue lessons={pageData.pendingReports} />
+  <ReportQueue lessons={pageData.pendingDeliveries} forDelivery />
   <div class="students-grid">
     {#if !realStudents.length}
       <div class="empty">אין תלמידים עדיין — לחצו ״תלמיד/ה חדש/ה״ כדי להתחיל</div>

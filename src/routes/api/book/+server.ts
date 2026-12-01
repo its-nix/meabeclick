@@ -1,7 +1,7 @@
-import type { TutorIdentity } from '$server/auth.ts';
+import { currentTutor, type TutorIdentity } from '$server/auth.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
-import { getTeacher, reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
+import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
@@ -230,7 +230,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
         const created = await createLessonEvent(sa, tutor.calendar_id, event);
         eventId ??= created;
         if (id !== null) {
-          handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ? WHERE id = ?').run(created, id);
+          handle().prepare('UPDATE bookings_v2 SET calendar_event_id = ?, event_calendar_id = ? WHERE id = ?').run(created, tutor.calendar_id, id);
         }
       } catch (err) {
         inCalendar = false;
@@ -384,18 +384,18 @@ interface CompleteCtx {
   hold?: { id: number; teacherId: number | null };
 }
 
+function bookingTarget(body: ConfirmedBookBody) {
+  const account = findAccountByEmail(body.email);
+  const student = account && findStudentInAccountByName(account.id, body.name);
+  return { account, student };
+}
+
 /** Who may teach this booking: a held booking's tutor, or the spec's rules 1–3. */
-function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}): Candidates {
+function candidatesFor(body: ConfirmedBookBody, ctx: Pick<CompleteCtx, 'tutor' | 'hold'> = {}, target = bookingTarget(body)): Candidates {
   const scoped = ctx.tutor;
-  if (scoped) {
-    const principal = getTeacher(scoped.teacherId);
-    if (!principal?.active || principal.role !== scoped.role) {
-      throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
-    }
-  }
+  if (scoped && !currentTutor(scoped)) throw new BookingRejected({ status: 401, body: { error: 'unauthorized' } });
   if (scoped?.role === 'tutor') {
-    const account = findAccountByEmail(body.email);
-    const student = account && findStudentInAccountByName(account.id, body.name);
+    const { student } = target;
     const enrollment = student && enrollmentsForStudent(student.id).find(e => e.subject === body.subject);
     if (enrollment?.teacher_id !== scoped.teacherId) {
       throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
@@ -522,8 +522,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   const { hold, cookies, attribution, heardFrom, heardFromDetail } = ctx;
   const weeks = body.weeks ?? 1;
   const slots = weeklyOccurrences(body.start, body.durationMin, weeks);
+  const initialTarget = bookingTarget(body);
   let candidates: Candidates;
-  try { candidates = candidatesFor(body, ctx); } catch (err) {
+  try { candidates = candidatesFor(body, ctx, initialTarget); } catch (err) {
     if (err instanceof BookingRejected) return json(err.outcome.body, { status: err.outcome.status });
     throw err;
   }
@@ -541,12 +542,16 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     ({ prepared, reservation } = inTransaction(() => {
       // Calendar I/O can outlive the assignment. Resolve the current subject
       // and teacher again inside the reservation transaction, before any write.
-      const currentCandidates = candidatesFor(body, ctx);
+      const target = bookingTarget(body);
+      if (target.account?.id !== account?.id || (ctx.tutor && target.student?.id !== initialTarget.student?.id)) {
+        throw new BookingRejected({ status: 404, body: { error: 'student not found' } });
+      }
+      const currentCandidates = candidatesFor(body, ctx, target);
       if (hold && !claimPending(hold.id)) throw new BookingRejected(expiredHold);
 
       // The claim, assignment, bookings and ledger writes run without an
       // await so another request cannot take the held hour between them.
-      const student = account && findStudentInAccountByName(account.id, body.name);
+      const { student } = target;
       const assigned = assignSeries(currentCandidates, slots, calendar, student?.id ?? null);
       const tutor = assigned.tutor;
       if (!tutor) {
@@ -558,7 +563,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       // The chosen booking grade is also the grade fallback for older clients.
       intake.value.grade ??= body.level;
 
-      const bookingSource = heardFrom ?? (account && familyAcquisitionSource(account.id)) ?? 'unknown';
+      const bookingSource = heardFrom ?? (target.account && familyAcquisitionSource(target.account.id)) ?? 'unknown';
       const common = {
         start: body.start,
         durationMin: body.durationMin,

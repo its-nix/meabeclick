@@ -118,7 +118,7 @@ def _receipt(result, package, key, payload, *, allow_terminal=False):
     if isinstance(data, dict) and set(data) == {'post'}:
         data = data['post']
     status = data.get('status') if isinstance(data, dict) else None
-    allowed = ('scheduled', 'sent', 'error') if allow_terminal else ('scheduled',)
+    allowed = ('scheduled', 'sending', 'sent', 'error') if allow_terminal else ('scheduled',)
     if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not _ID.fullmatch(data['id'])
             or status not in allowed or data.get('channelId') != payload['channelId']
             or data.get('text') != payload['text'] or _instant(data.get('dueAt')) != _instant(payload['dueAt'])
@@ -129,7 +129,9 @@ def _receipt(result, package, key, payload, *, allow_terminal=False):
         raise BufferError('Saved Buffer post does not verify exact approved package')
     receipt = {'provider': 'buffer', 'id': data['id'], 'status': status, 'package_sha256': key,
             'network': package['network'], 'account': package['account'], 'scheduled_at': package['scheduled_at']}
-    if status == 'sent':
+    if status == 'sending':
+        receipt['status'] = 'scheduled'
+    elif status == 'sent':
         receipt.update(status='published', sent_at=_instant(data.get('sentAt')).isoformat())
     elif status == 'error':
         receipt['status'] = 'failed'
@@ -159,7 +161,7 @@ def reconcile_saved_post(queue, key, cfg, *, client=None):
         raise BufferError('No saved create response to reconcile')
     package = job['package']
     payload = _payload(package, media_outbox.public_url(job, cfg['public_base_url']))
-    created = _receipt(json.loads(event[0]), package, key, payload)
+    created = _receipt(json.loads(event[0]), package, key, payload, allow_terminal=True)
     live = _client(cfg, client).get_post(created['id'])
     receipt = _receipt(live, package, key, payload, allow_terminal=True)
     if receipt['id'] != created['id']:
@@ -177,23 +179,14 @@ def verify_delivery(queue, key, cfg, *, client=None):
         raise BufferError('A scheduled Buffer release is required')
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Delivery lookup destination mismatch')
-    result = result_data(_client(cfg, client).get_post(receipt['id']))
-    if isinstance(result, dict) and set(result) == {'post'}:
-        result = result['post']
-    package = job['package']
-    if (not isinstance(result, dict) or result.get('id') != receipt['id']
-            or result.get('channelId') != job['account'] or result.get('text') != package['caption']
-            or _instant(result.get('dueAt')) != _instant(package['scheduled_at'])):
+    live = _client(cfg, client).get_post(receipt['id'])
+    payload = _payload(job['package'], media_outbox.public_url(job, cfg['public_base_url']))
+    verified = _receipt(live, job['package'], key, payload, allow_terminal=True)
+    if verified['id'] != receipt['id']:
         raise BufferError('Delivery record does not match the approved Buffer post')
-    status = result.get('status')
-    if status in ('scheduled', 'sending'):
+    if verified['status'] == 'scheduled':
         return None
-    if status == 'sent' and result.get('error') is None:
-        verified = {**receipt, 'status': 'published', 'sent_at': _instant(result.get('sentAt')).isoformat()}
-    elif status == 'error':
-        verified = {**receipt, 'status': 'failed'}
-    else:
-        raise BufferError('Buffer returned an unexpected delivery status')
+    verified = {**receipt, **verified, 'readback_verified': True}
     queue.receipt(key, verified)
     return verified
 

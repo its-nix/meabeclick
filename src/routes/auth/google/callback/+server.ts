@@ -39,7 +39,7 @@ export const GET: RequestHandler = async ({ url, cookies, locals, setHeaders }) 
     const profile = await exchangeGoogleCode(code, flow);
     if (flow.intent === 'tutor') {
       const teacher = tutorGoogleAllowed(profile) ? teacherByEmail(profile.email) : null;
-      if (!teacher?.active || teacher.role !== 'owner') throw new Error('tutor');
+      if (!teacher?.active) throw new Error('tutor');
       cookies.set(COOKIE_NAME, makeToken(teacher.id, teacher.role), { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 30 * 86400 });
       destination = flow.next_path.startsWith('/app/') ? flow.next_path : '/app/dashboard';
     } else {

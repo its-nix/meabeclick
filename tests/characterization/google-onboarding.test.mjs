@@ -171,9 +171,20 @@ test('Google tutor sessions require an allowed email assigned to a teacher', asy
     assert.equal(edit.status, 200);
     assert.equal((await edit.json()).tutor.email, 'tutor@gmail.com');
     const allowed = await finishGoogle(s, await beginGoogle(s, { intent: 'tutor', next: '/app/library' }), { email: 'tutor@gmail.com' });
-    assert.equal(allowed.headers.get('location'), '/login?authError=tutor');
-    assert.equal(cookieOf(allowed, 'maab_session'), undefined);
+    assert.equal(allowed.headers.get('location'), '/app/library');
+    assert.match(cookieOf(allowed, 'maab_session'), /^maab_session=2\.\d+\./);
     assert.equal(cookieOf(allowed, 'maab_family'), undefined);
+    const headers = { Cookie: cookieOf(allowed, 'maab_session') };
+    const roster = await fetch(s.baseUrl + '/api/students', { headers });
+    assert.equal(roster.status, 200);
+    assert.deepEqual((await roster.json()).students, []);
+    assert.equal((await fetch(s.baseUrl + '/api/payments/all', { headers })).status, 403);
+    const db = new DatabaseSync(s.dbPath);
+    try { db.prepare('UPDATE teachers SET active = 0 WHERE id = 2').run(); } finally { db.close(); }
+    assert.equal((await fetch(s.baseUrl + '/api/students', { headers })).status, 401);
+    const inactive = await finishGoogle(s, await beginGoogle(s, { intent: 'tutor' }), { email: 'tutor@gmail.com' });
+    assert.equal(inactive.headers.get('location'), '/login?authError=tutor');
+    assert.equal(cookieOf(inactive, 'maab_session'), undefined);
   } finally { await s.stop(); }
 });
 

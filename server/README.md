@@ -1000,8 +1000,10 @@ can override it; an explicit empty value disables Google on `/login`.
 Migration 059 assigns ownership to the lowest-ID active teacher. If the roster has no active teachers, it creates a new
 owner named מנהל המערכת with no linked Google email and keeps inactive staff disabled. Existing dashboard
 sessions require a fresh login. Use `ADMIN_PASSWORD` to sign in as the owner and
-set the owner's Google email under **מורים → הגדרות הזמנה**. The address must
-also appear on the allowlist. Rotate the password if it was shared with tutors. Family Google login is hidden
+set each teacher's Google email under **מורים → הגדרות הזמנה**. The address must
+also appear on the allowlist. Active tutors see assigned students and their own
+enrollments and bookings. An unassigned tutor starts with an empty roster.
+Disabling a teacher invalidates their current session. Rotate the password if it was shared with tutors. Family Google login is hidden
 until a complete dedicated or approved reused client configuration is present; email and student codes still work.
 No Google API permissions, refresh tokens, or WhatsApp API credentials are needed.
 The WhatsApp action opens a prepared message for the parent to send.

@@ -1,3 +1,4 @@
+import { readPortalLessonSlugs } from '$lib/server/portal-file';
 /** Server-backed activity for one tutor-dashboard student card. */
 import { json } from '@sveltejs/kit';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
@@ -38,7 +39,7 @@ function view(student: StudentRow, teacherId: number | null) {
     /* lessonsForStudent, not the old readLessons: that one read lessons_v2,
        which nothing writes, so this list was empty for every student while
        finished lessons sat in the legacy table. */
-    lessons: lessonsForStudent(student.id, teacherId).map(l => ({ id: l.id, slug: l.slug, title: l.title, topic: l.topic, status: l.status, lessonAt: l.lesson_at })),
+    lessons: lessonsForStudent(student.id, teacherId, teacherId === null ? readPortalLessonSlugs(student.code) : []).map(l => ({ id: l.id, slug: l.slug, title: l.title, topic: l.topic, status: l.status, lessonAt: l.lesson_at })),
   };
 }
 

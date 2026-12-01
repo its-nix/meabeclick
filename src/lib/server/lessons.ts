@@ -42,15 +42,20 @@ export type LessonForStudent = {
 
 /** The assignment identifies the learner. Tutor views also need a booking
  * for that learner to establish which teacher owns this lesson. */
-export function lessonsForStudent(studentId: number, teacherId: number | null = null): LessonForStudent[] {
+export function lessonsForStudent(studentId: number, teacherId: number | null = null, portalSlugs: string[] = []): LessonForStudent[] {
   return handle().prepare(`
     SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
     FROM learning_assignments a
     JOIN lessons l ON l.slug = a.lesson_slug
     LEFT JOIN bookings_v2 b ON b.id = a.booking_id AND b.student_id = a.student_id
     WHERE a.student_id = ? AND ${BOOKING_TEACHER_SCOPE}
-    ORDER BY l.lesson_at DESC, l.id DESC
-  `).all(studentId, teacherId, teacherId) as LessonForStudent[];
+    UNION ALL
+    SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
+    FROM lessons l
+    WHERE ? IS NULL AND l.slug IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM learning_assignments a WHERE a.lesson_slug = l.slug)
+    ORDER BY lesson_at DESC, id DESC
+  `).all(studentId, teacherId, teacherId, teacherId, JSON.stringify(portalSlugs)) as LessonForStudent[];
 }
 
 export function addHomework(h: {

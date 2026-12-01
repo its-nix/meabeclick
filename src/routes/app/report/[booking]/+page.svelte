@@ -71,7 +71,9 @@
   const startSelection = () => data.reportable ? [...(data.delivery?.intent?.materialIds ?? [])] : [];
   let deliverySelection = $state<string[]>(untrack(startSelection));
   let retrying = $state(false);
-  let saving = $state(false);
+  let submitting = $state(false);
+  let initialized = $state(false);
+  const controlsDisabled = $derived(!initialized || submitting);
   let formError = $state<string | null>(null);
   let searchOpen = $state(false);
   let searchTerm = $state('');
@@ -91,10 +93,11 @@
     note = data.report?.note ?? '';
     resetCoverage(startMode());
     deliverySelection = startSelection();
-    saving = false;
+    submitting = false;
     formError = null;
     searchOpen = false;
     searchTerm = '';
+    initialized = true;
   });
 
   function resetCoverage(selected: CoverageMode) {
@@ -133,7 +136,7 @@
   );
 
   let canSubmit = $derived(
-    !saving && !retrying &&
+    !controlsDisabled && !retrying &&
     (!data.reportable || !data.requiresCoverage || !!mode) &&
     (!data.reportable || !data.legacySkillChecklist || checklistConfirmed) &&
     (mode !== 'current' || confirmed) &&
@@ -157,7 +160,7 @@
 
   async function submit() {
     if (!canSubmit || !data.reportable) return;
-    saving = true;
+    submitting = true;
     formError = null;
     try {
       const res = await fetch('/api/reports', {
@@ -199,7 +202,7 @@
       // the tutor left it and shows the server's own message.
       formError = (err as Error).message;
     } finally {
-      saving = false;
+      submitting = false;
     }
   }
 </script>
@@ -228,7 +231,7 @@
       <legend class="section-title">נושאים שנלמדו</legend>
       <label class="field">
         <span>חומר השיעור</span>
-        <select value={mode} onchange={(event) => changeCoverage(event.currentTarget.value as CoverageMode)} disabled={saving}>
+        <select value={mode} onchange={(event) => changeCoverage(event.currentTarget.value as CoverageMode)} disabled={controlsDisabled}>
           <option value="" disabled={data.requiresCoverage}>{data.requiresCoverage ? 'בחרו חומר לשיעור' : 'דיווח ללא פירוט נושאים'}</option>
           <option value="manual">דיווח נושאים ידני</option>
           {#if pinned}<option value="saved">גרסת המצגת שנשמרה בדיווח</option>{/if}
@@ -244,7 +247,7 @@
         <p><a href={nativeSource.url} target="_blank" rel="noreferrer"><bdi>{nativeSource.slides.name}</bdi></a>
           · גרסה <bdi>{nativeSource.slides.version}</bdi> · {fmtDate(nativeSource.slides.modifiedAt)} {fmtTime(nativeSource.slides.modifiedAt)}</p>
         <label class="skill-check">
-          <input type="checkbox" bind:checked={confirmed} disabled={saving} />
+          <input type="checkbox" bind:checked={confirmed} disabled={controlsDisabled} />
           לימדתי מהגרסה הזו של המצגת
         </label>
         <p class="empty">הנושאים המוצעים מבוססים על התכנון המקורי של השיעור. אפשר להוסיף נושאים שעלו בשיעור.</p>
@@ -262,12 +265,12 @@
             {:else}
               <label class="field">
                 <span>שם הנושא</span>
-                <input type="text" maxlength="200" dir="auto" bind:value={topic.title} disabled={saving} />
+                <input type="text" maxlength="200" dir="auto" bind:value={topic.title} disabled={controlsDisabled} />
               </label>
             {/if}
             <label class="field">
               <span>כיסוי הנושא</span>
-              <select value={topic.covered} disabled={saving}
+              <select value={topic.covered} disabled={controlsDisabled}
                 onchange={(event) => setTopicCovered(topic, event.currentTarget.value)}>
                 <option value="">בחרו</option>
                 <option value={true}>נלמד</option>
@@ -276,10 +279,10 @@
             </label>
             <label class="field">
               <span>הערה פרטית למורה (לא חובה)</span>
-              <textarea rows="2" maxlength="2000" dir="auto" bind:value={topic.comment} disabled={saving}></textarea>
+              <textarea rows="2" maxlength="2000" dir="auto" bind:value={topic.comment} disabled={controlsDisabled}></textarea>
             </label>
             {#if !topic.objectiveId}
-              <button type="button" class="search-toggle" disabled={saving}
+              <button type="button" class="search-toggle" disabled={controlsDisabled}
                 onclick={() => topics.splice(i, 1)}>הסרת נושא</button>
             {/if}
           </div>
@@ -287,7 +290,7 @@
         {#if topics.length === 0}
           <p class="empty">הדיווח יישמר עם אפס נושאים שנלמדו.</p>
         {/if}
-        <button type="button" class="search-toggle" disabled={saving || topics.length >= 40}
+        <button type="button" class="search-toggle" disabled={controlsDisabled || topics.length >= 40}
           onclick={() => topics.push({ title: '', covered: '', comment: null })}>הוספת נושא</button>
       {/if}
       {#if history.length}
@@ -347,7 +350,7 @@
 
     {#if data.legacySkillChecklist}
       <LegacySkillConfirmation titles={data.coveredSkillIds.flatMap(id => skillTitle.get(id) ?? [])}
-        bind:confirmed={checklistConfirmed} disabled={saving} />
+        bind:confirmed={checklistConfirmed} disabled={controlsDisabled} />
     {/if}
     {#if suggested.length}
       <div class="skill-list">
@@ -355,16 +358,16 @@
           <div class="skill-row">
             <label class="skill-check">
               <input type="checkbox" checked={coveredSkillIds.includes(s.id)} onchange={() => toggleCovered(s.id)}
-                aria-label="נלמד בשיעור: {s.title}" disabled={saving} />
+                aria-label="נלמד בשיעור: {s.title}" disabled={controlsDisabled} />
               <span class="skill-text">
                 <span class="skill-title">{s.title}</span>
                 <span class="skill-branch">{s.branch}</span>
               </span>
             </label>
-            <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={saving} />
+            <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={controlsDisabled} />
             <select
               value={statusChoice[s.id] ?? ''}
-              disabled={saving}
+              disabled={controlsDisabled}
               onchange={(e) => setStatus(s.id, e)}
               aria-label="הערכת הבנה עבור {s.title}"
             >
@@ -384,7 +387,7 @@
               <span class="draft-label">הצעה לפי תרגול: <strong>{STATUS_LABEL[d.status]}</strong></span>
               <span class="draft-why">{d.why}</span>
               <button
-                type="button" class="draft-accept" disabled={saving}
+                type="button" class="draft-accept" disabled={controlsDisabled}
                 onclick={() => acceptDraft(s.id, d.status)}
               >אימוץ ההצעה</button>
             </div>
@@ -405,7 +408,7 @@
       {#if searchOpen}
         <input
           class="search-input" type="text" placeholder="חיפוש יכולת…"
-          bind:value={searchTerm} disabled={saving}
+          bind:value={searchTerm} disabled={controlsDisabled}
         />
         {#if searchTerm.trim() && filteredRest.length}
           <div class="skill-list">
@@ -413,16 +416,16 @@
               <div class="skill-row">
                 <label class="skill-check">
                   <input type="checkbox" checked={coveredSkillIds.includes(s.id)} onchange={() => toggleCovered(s.id)}
-                    aria-label="נלמד בשיעור: {s.title}" disabled={saving} />
+                    aria-label="נלמד בשיעור: {s.title}" disabled={controlsDisabled} />
                   <span class="skill-text">
                     <span class="skill-title">{s.title}</span>
                     <span class="skill-branch">{s.topic} · {s.branch}</span>
                   </span>
                 </label>
-                <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={saving} />
+                <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={controlsDisabled} />
                 <select
                   value={statusChoice[s.id] ?? ''}
-                  disabled={saving}
+                  disabled={controlsDisabled}
                   onchange={(e) => setStatus(s.id, e)}
                   aria-label="הערכת הבנה עבור {s.title}"
                 >
@@ -438,7 +441,7 @@
                   <span class="draft-label">הצעה לפי תרגול: <strong>{STATUS_LABEL[d.status]}</strong></span>
                   <span class="draft-why">{d.why}</span>
                   <button
-                    type="button" class="draft-accept" disabled={saving}
+                    type="button" class="draft-accept" disabled={controlsDisabled}
                     onclick={() => acceptDraft(s.id, d.status)}
                   >אימוץ ההצעה</button>
                 </div>
@@ -453,7 +456,7 @@
   {/if}
 
   {#if data.reportable && data.delivery}
-    <ReportDelivery offer={data.delivery} bookingId={data.booking.id} {saving}
+    <ReportDelivery offer={data.delivery} bookingId={data.booking.id} saving={controlsDisabled}
       bind:deliverySelection bind:retrying bind:formError />
   {/if}
 
@@ -462,7 +465,7 @@
       <span>הערה</span>
       <textarea
         rows="3" maxlength="2000" placeholder="הערה על השיעור (לא חובה)"
-        bind:value={note} disabled={saving}
+        bind:value={note} disabled={controlsDisabled}
       ></textarea>
     </label>
 
@@ -470,7 +473,7 @@
       <p class="empty">השליחה מאשרת שלימדתי מגרסה <bdi>{nativeSource.slides.version}</bdi> של המצגת <bdi>{nativeSource.slides.name}</bdi>.</p>
     {/if}
     <button class="submit-btn" disabled={!canSubmit} onclick={submit}>
-      {saving ? 'שולח…' : (data.report ? 'תיקון הדיווח' : 'שליחת הדיווח')}
+      {submitting ? 'שולח…' : (data.report ? 'תיקון הדיווח' : 'שליחת הדיווח')}
     </button>
   {/if}
 </main>

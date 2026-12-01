@@ -22,6 +22,7 @@ import { json } from '@sveltejs/kit';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { opsHealth, runOpsHealthCheck } from '$server/ops-health.ts';
 import { alertChannels, channelLabel, sendAlert } from '$server/ops-alert.ts';
+import { sanitizedRuntimeHealth } from '$server/ops-health.ts';
 import type { RequestHandler } from './$types';
 
 const denied = (key: string | null) =>
@@ -33,6 +34,7 @@ export const GET: RequestHandler = async ({ request }) => {
   const channels = alertChannels();
   return json({
     ...(await opsHealth()),
+    runtime: sanitizedRuntimeHealth(),
     alertChannels: channels.ok ? channels.channels.map(channelLabel) : [],
     ...(channels.ok ? {} : { alertChannelProblem: channels.reason }),
   }, { headers: { 'Cache-Control': 'no-store' } });

@@ -1,3 +1,4 @@
+import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 /**
  * Lessons and homework.
  *
@@ -39,39 +40,22 @@ export type LessonForStudent = {
   status: string; lesson_at: string | null;
 };
 
-/**
- * This student's generated lessons, from the table generation actually
- * writes.
- *
- * This used to read lessons_v2, which no production code has ever written
- * to — generation uses db.ts against the legacy `lessons`. So it answered
- * an empty list for every student, and an empty list reads as "no lessons
- * yet" rather than as a bug. The tutor's student card showed nothing while
- * four finished lessons sat in the database.
- *
- * The legacy table keys a lesson to a student by display NAME, which is not
- * safe to match on: production holds two different students called נוגה on
- * different accounts, so a name join would show one family another's
- * lessons. The booking is the unambiguous link — bookings_v2 carries
- * student_id, and a generated lesson carries the booked time it was
- * generated for.
- *
- * Lessons from before bookings_v2 have no row to join to and are not
- * returned. That is the honest outcome: there is no way to attribute them
- * to a student that is not a guess, and guessing here attributes one
- * child's work to another.
- *
- * See src/lib/server/storage-inventory.ts for why this reads `lessons` and
- * not the table that looks newer.
- */
-export function lessonsForStudent(studentId: number): LessonForStudent[] {
+/** The assignment identifies the learner. Tutor views also need a booking
+ * for that learner to establish which teacher owns this lesson. */
+export function lessonsForStudent(studentId: number, teacherId: number | null = null, portalSlugs: string[] = []): LessonForStudent[] {
   return handle().prepare(`
     SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
+    FROM learning_assignments a
+    JOIN lessons l ON l.slug = a.lesson_slug
+    LEFT JOIN bookings_v2 b ON b.id = a.booking_id AND b.student_id = a.student_id
+    WHERE a.student_id = ? AND ${BOOKING_TEACHER_SCOPE}
+    UNION ALL
+    SELECT l.id, l.slug, l.title, l.topic, l.status, l.lesson_at
     FROM lessons l
-    JOIN bookings_v2 b ON b.start = l.lesson_at
-    WHERE b.student_id = ?
-    ORDER BY l.lesson_at DESC
-  `).all(studentId) as LessonForStudent[];
+    WHERE ? IS NULL AND l.slug IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM learning_assignments a WHERE a.lesson_slug = l.slug)
+    ORDER BY lesson_at DESC, id DESC
+  `).all(studentId, teacherId, teacherId, teacherId, JSON.stringify(portalSlugs)) as LessonForStudent[];
 }
 
 export function addHomework(h: {
@@ -90,15 +74,16 @@ export function addHomework(h: {
   assignedAt?: string;
   /** The lesson (booking) this homework belongs to, when the caller knows it. */
   bookingId?: number | null;
+  assignedByTeacherId?: number;
 }): number {
   /* No submission and no grade: a task starts life as neither finished nor
      judged, which is the only honest state for work nobody has done yet. */
   const info = handle().prepare(`
-    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO homework (lesson_id, student_id, task, assigned_at, due_at, node_id, answer, booking_id, assigned_by_teacher_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(h.lessonId ?? null, h.studentId, h.task,
          h.assignedAt ?? new Date().toISOString(), h.dueAt ?? null,
-         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null);
+         h.nodeId ?? null, h.answer ?? null, h.bookingId ?? null, h.assignedByTeacherId ?? null);
   return Number(info.lastInsertRowid);
 }
 
@@ -177,7 +162,7 @@ export function deletedWrittenTasks(studentId: number): string[] {
  * it is submitted by hand, which is what setHomeworkSubmitted exists for.
  */
 export function homeworkForStudent(
-  studentId: number,
+  studentId: number, teacherId: number | null = null,
 ): (HomeworkRow & {
   submitted: boolean; graded: boolean;
   /** The skill it practises, by name. Null when none is linked, or when the
@@ -191,9 +176,13 @@ export function homeworkForStudent(
              WHERE pn.visibility != 'hidden' AND pn.id = h.node_id
            ) AS skill
     FROM homework h
-    WHERE h.student_id = ?
+    WHERE h.student_id = ? AND (? IS NULL OR
+      (h.booking_id IS NULL AND h.assigned_by_teacher_id = ?) OR EXISTS (
+        SELECT 1 FROM bookings_v2 b WHERE b.id = h.booking_id AND b.student_id = h.student_id
+          AND ${BOOKING_TEACHER_SCOPE}
+      ))
     ORDER BY h.assigned_at DESC, h.id ASC
-  `).all(studentId) as (HomeworkRow & { submitted_flag: number; skill: string | null })[];
+  `).all(studentId, teacherId, teacherId, teacherId, teacherId) as (HomeworkRow & { submitted_flag: number; skill: string | null })[];
 
   return rows.map(({ submitted_flag, ...row }) => ({
     ...row,

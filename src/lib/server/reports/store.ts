@@ -10,10 +10,12 @@
  * a lesson marked reported without the events it claims to have produced is
  * a record that lies.
  */
-import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
-import { handle } from '../db.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
+import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
+import { planObjectiveSkills } from './prepopulate.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
 import { nativeReportBundle, type NativeReportSource } from './native-source.ts';
 import type { SkillStatus } from '../../plan-status.ts';
@@ -107,9 +109,20 @@ export function bookingForReport(bookingId: number, teacherId: number | null = n
   ).get(bookingId, teacherId, teacherId) as BookingRow) ?? null;
 }
 
+export function canOpenEnrollmentPlan(booking: BookingRow, teacherId: number | null): boolean {
+  return teacherId === null || enrollmentsForStudent(booking.student_id)
+    .some(e => e.id === booking.enrollment_id && e.teacher_id === teacherId);
+}
+
 export function planForReport(booking: BookingRow, teacherId: number | null = null) {
   const enrollment = enrollmentsForStudent(booking.student_id).find(e => e.id === booking.enrollment_id);
-  if (!enrollment || (teacherId !== null && (enrollment.teacher_id ?? booking.teacher_id) !== teacherId)) return null;
+  if (!enrollment) return null;
+  if (teacherId !== null) {
+    // The booking tutor files the lesson. Plan entries also require authority over the enrollment.
+    const bookingTeacher = booking.teacher_id ?? enrollment.teacher_id;
+    if (bookingTeacher !== teacherId) return null;
+    if (enrollment.teacher_id !== null && enrollment.teacher_id !== teacherId) return null;
+  }
   const plan = planForEnrollment(enrollment.id);
   return plan?.student_id === booking.student_id ? plan : null;
 }
@@ -120,6 +133,11 @@ export function coveredSkillsForReport(planId: number, reportId: number) {
       WHERE pe.plan_id = ? AND pe.report_id = ? AND pe.type = 'covered' AND pe.corrects IS NULL
         AND NOT EXISTS (SELECT 1 FROM plan_events correction WHERE correction.corrects = pe.id)`
   ).all(planId, reportId) as { id: number; node_id: number }[];
+}
+
+export function reportMatchesBooking(report: ReportRow, booking: BookingRow): boolean {
+  return report.booking_id === booking.id && report.student_id === booking.student_id &&
+    report.enrollment_id === booking.enrollment_id;
 }
 
 export function reportForBooking(bookingId: number): ReportRow | null {
@@ -174,15 +192,15 @@ export function fileReport(input: {
   entries: { nodeId: number; status: SkillStatus }[];
   coveredSkillIds?: number[];
   expectedFiling?: unknown; coverage?: unknown; verifiedNative?: NativeReportSource;
+  recordDelivery?: (reportId: number) => void;
 }): number {
   const db = handle();
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  return inTransaction(() => {
     const booking = bookingForReport(input.bookingId, input.teacherId);
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
     const existing = reportForBooking(input.bookingId);
-    if (existing && existing.student_id !== booking.student_id) throw new ReportConflict();
+    if (existing && !reportMatchesBooking(existing, booking)) throw new ReportConflict();
     const priorFiling = existing ? latestFiling(existing.id) : null;
     const currentFiling = Number(priorFiling?.id ?? 0);
     const priorCoverage = decodeCoverage(priorFiling?.teaching_coverage);
@@ -193,11 +211,13 @@ export function fileReport(input: {
     if (!existing && input.coverage === undefined && nativeReportBundle(booking)) throw new ReportConflict();
 
     let bundle: NativeReportSource | undefined;
+    let usingSavedBundle = false;
     if (input.coverage !== undefined) {
       const { source, selection, token, confirmed } = coverageInput(input.coverage);
       if (source === 'native') {
         if (selection === 'saved' && priorCoverage?.source === 'native') {
           bundle = priorCoverage.bundle;
+          usingSavedBundle = true;
         } else if (selection === 'current' && confirmed === true && input.verifiedNative &&
             input.verifiedNative.binding === nativeReportBundle(booking)?.binding) {
           bundle = input.verifiedNative;
@@ -211,10 +231,21 @@ export function fileReport(input: {
     // Older callers that only send assessments retain their additive coverage.
     const coveredIds = new Set(explicitSkills ?? (coverage ? [] : input.entries.map(entry => entry.nodeId)));
     const skillIds = new Set([...coveredIds, ...input.entries.map(entry => entry.nodeId)]);
-    const plan = skillIds.size || explicitSkills !== undefined ? planForReport(booking, input.teacherId) : null;
+    const plan = skillIds.size || explicitSkills !== undefined || coverage?.source === 'native' ? planForReport(booking, input.teacherId) : null;
+    if (coverage?.source === 'native') {
+      if (usingSavedBundle && priorCoverage?.source === 'native') {
+        coverage.objectiveSkills = priorCoverage.objectiveSkills;
+      } else {
+        const { expectedObjectiveSkills } = coverageInput(input.coverage);
+        // Older clients did not attest a mapping. Preserve their explicit skill checklist.
+        if (expectedObjectiveSkills !== undefined) {
+          const mapping = plan ? planObjectiveSkills(plan.id, coverage.bundle.objectives) : {};
+          if (!isDeepStrictEqual(expectedObjectiveSkills, mapping)) throw new ReportConflict();
+          coverage.objectiveSkills = mapping;
+        }
+      }
+    }
     if (skillIds.size && !plan) throw new Error('report skills require a plan for this enrollment');
-    if (existing && (skillIds.size || explicitSkills !== undefined) &&
-        existing.enrollment_id !== booking.enrollment_id) throw new ReportConflict();
     for (const id of skillIds) {
       if (!plan || nodeInPlan(plan.id, id)?.kind !== 'skill') {
         throw new Error(`node ${id} is not a skill in this lesson's plan`);
@@ -271,10 +302,7 @@ export function fileReport(input: {
       }
     }
 
-    db.exec('COMMIT');
+    input.recordDelivery?.(reportId);
     return reportId;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  }, 'immediate');
 }

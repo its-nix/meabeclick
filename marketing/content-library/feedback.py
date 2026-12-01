@@ -264,7 +264,7 @@ def _semantic_rules(values):
 
 
 def _job_format(job):
-    return job.get('generated',{}).get('format') or job.get('factory',{}).get('template')
+    return job.get('generated',{}).get('format') or job.get('factory',{}).get('template') or job.get('post',{}).get('format')
 
 
 def stale_rules(queue, package):
@@ -438,3 +438,37 @@ def status_rows(queue):
         blocking=queue.db.execute("SELECT j.status,j.summary FROM feedback_jobs j WHERE j.status IN ('pending','running','held','resolved') AND (j.artifact_id=? OR (j.status='resolved' AND EXISTS (SELECT 1 FROM feedback_aliases a WHERE a.feedback_id=j.id AND a.release_id=?))) ORDER BY j.created DESC,j.id DESC LIMIT 1",(release['artifact'],release['id'])).fetchone()
         if blocking:result[release['id']]=[labels[blocking['status']],blocking['summary']]
     return result
+
+
+def improvement_evidence(db):
+    """Project owner-only rows to stable references, dispositions and safe rule descriptions."""
+    import feedback_repair
+    canonical = {feedback_repair.CENTER_RULE, feedback_repair.CAPTION_RULE, feedback_repair.MUSIC_RULE}
+    rules = []
+    for row in db.execute('SELECT * FROM feedback_rules ORDER BY revision,id'):
+        origin = json.loads(row['origin'])
+        rules.append({
+            'id': row['id'], 'revision': row['revision'], 'state': row['state'],
+            'scope': row['scope'], 'format_ref': _hash(row['format_id']) if row['format_id'] else None,
+            'rule': row['rule'] if row['rule'] in canonical else 'Private editorial guidance',
+            'rule_digest': _hash(row['rule']),
+            'source_feedback': origin.get('feedback_ids') or [origin['feedback_id']],
+        })
+    reviewed_releases = {}
+    for row in db.execute(
+            '''SELECT a.feedback_id,j.id,j.artifact,j.status,j.approval_sha FROM feedback_aliases a
+               JOIN feedback_jobs f ON f.id=a.feedback_id JOIN jobs j ON j.id=a.release_id
+               WHERE j.artifact!=f.artifact_id ORDER BY j.updated,j.id'''):
+        reviewed_releases.setdefault(row['feedback_id'], []).append({
+            'release_id': row['id'], 'artifact_ref': _hash(row['artifact']), 'status': row['status'],
+            'exact_approval': row['approval_sha'] == row['id']})
+    jobs = []
+    for row in db.execute('SELECT id,kind,status,attempts,artifact_id FROM feedback_jobs ORDER BY created,id'):
+        jobs.append({'feedback_id': row['id'], 'kind': row['kind'], 'status': row['status'],
+                     'attempts': row['attempts'], 'artifact_ref': _hash(row['artifact_id']),
+                     'related_revisions': reviewed_releases.get(row['id'], [])})
+    repeats = db.execute(
+        """SELECT COUNT(DISTINCT artifact_id) AS artifacts, digest FROM feedback_jobs
+           WHERE kind='owner' GROUP BY digest HAVING COUNT(DISTINCT artifact_id)>1 ORDER BY artifacts DESC,digest""")
+    return {'rules': rules, 'feedback': jobs, 'repeated_identical_feedback': [
+        {'pattern_ref': _hash(row['digest']), 'distinct_artifacts': row['artifacts']} for row in repeats]}

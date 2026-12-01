@@ -1,4 +1,3 @@
-import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 /**
  * Every SQL statement a learning plan needs.
  *
@@ -9,6 +8,7 @@ import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
  *   2. Nothing here derives anything. Current status, counts and blocking are
  *      plans/view.ts's job, so they stay testable without a database.
  */
+import { BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle } from '../db.ts';
 import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';

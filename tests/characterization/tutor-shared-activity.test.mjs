@@ -41,8 +41,10 @@ test('shared learner homework is scoped on every read, write and refreshed list'
     }
     await assertHidden(f, 'DELETE', activity + '?id=' + id);
   }
+  f.db.prepare('UPDATE students_v2 SET progress_note=? WHERE id=?').run('Family progress', student.id);
   const updated = await read(a, 'PATCH', portal + '/homework', { id: own, submitted: true });
   assert.deepEqual(ids(updated), [own, manual]);
+  assert.equal(updated.progress.note, null);
   assert.deepEqual([updated.progress.done, updated.progress.total], [1,2]);
   for (const update of [{ submitted:false }, { grade:'ok' }, { grade:null }]) {
     assert.deepEqual(ids(await read(a, 'PATCH', activity, { id: own, kind:'homework', ...update })), [own,manual]);
@@ -51,7 +53,9 @@ test('shared learner homework is scoped on every read, write and refreshed list'
   for (const cookie of [family, f.owner]) {
     const payload = await read(cookie, 'GET', portal);
     assert.deepEqual(payload.homework.map(h => h.task).sort(), ['foreign booking','historic file task','inconsistent booking','owned booking','unattributed task']);
-    assert.equal((await read(cookie, 'PATCH', portal + '/homework', { id: legacy })).homework.length, 4);
+    const refreshed = await read(cookie, 'PATCH', portal + '/homework', { id: legacy });
+    assert.equal(refreshed.homework.length, 4);
+    assert.equal(refreshed.progress.note, 'Family progress');
   }
   assert.equal((await read(f.owner, 'PATCH', activity, { id: legacy, kind: 'homework', grade:'redo' })).homework.find(h => +h.id === legacy).grade, 'redo');
   assert.equal((await f.request(family,'PATCH',activity,{ id: own, kind:'homework', grade:'ok' })).status, 401);
@@ -65,6 +69,9 @@ test('activity and portal restrict next lesson, history and session charges to t
     const at = start(days);
     f.db.prepare('UPDATE bookings_v2 SET start=?,end=? WHERE id=?').run(at, at, booking);
     f.db.prepare("INSERT INTO lessons(slug,student,topic,at,lesson_at,status) VALUES (?,?,?,?,?,'ready')").run(topic,student.name,topic,now,at);
+    if (topic !== 'ambiguous') {
+      f.db.prepare('INSERT INTO learning_assignments(lesson_slug,student_id,booking_id) VALUES (?,?,?)').run(topic,student.id,booking);
+    }
   };
   seed(f.ownBooking, 5, 'own');
   const foreign = f.booking(student, 3, 'needs-preparation');
@@ -109,9 +116,17 @@ test('shared-learner portal progress uses only the viewing tutor’s plan', asyn
   const { plan, tree } = await created.json();
   f.db.prepare("INSERT INTO plan_events(plan_id,node_id,type,status,at) VALUES (?,?,'status','independent',?)")
     .run(plan.id,tree[0].branches[0].skills[0].id,now);
-  for (const [cookie,kind] of [[f.tutor,'skills'],[tutorCookie(3),'none']]) {
+  const note = 'Learner-wide progress note';
+  f.db.prepare('UPDATE students_v2 SET progress_note=? WHERE id=?').run(note,student.id);
+  const link = await f.request(f.owner,'POST','/api/students/scope-a/link',{scope:'account'});
+  const family = await familySession((await link.json()).link);
+  for (const [cookie,kind,expectedNote] of [
+    [f.tutor,'skills',null],[tutorCookie(3),'none',null],[f.owner,'skills',note],[family,'skills',note],
+  ]) {
     const res = await f.request(cookie,'GET','/api/portal/scope-a');
     assert.equal(res.status,200);
-    assert.equal((await res.json()).progress.kind,kind);
+    const { progress } = await res.json();
+    assert.equal(progress.kind,kind);
+    assert.equal(progress.note,expectedNote);
   }
 });

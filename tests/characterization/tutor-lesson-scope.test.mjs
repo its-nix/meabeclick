@@ -151,3 +151,62 @@ test('a booking cannot serve or edit a job linked to another learner', async t =
   await assertHidden(f,'GET',url,undefined,'/api/native-lessons/-1');
   await assertHidden(f,'POST',url,{studentId:foreign,preparation:{request:'Synthetic',priorKnowledge:'Synthetic'}},'/api/native-lessons/-1');
 });
+
+test('shared learner activity follows homework authors and assigned bookings', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-b'];
+  f.db.prepare("INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?, 'English', 2)").run(student.id);
+  const bookings = [f.booking(student, 2, 'needs-preparation'), f.bBooking];
+  const insert = f.db.prepare("INSERT INTO lessons(slug,student,at,lesson_at,status) VALUES (?,?,?,?,'ready')");
+  const path = '/api/students/scope-b/activity';
+  const teachers = [f.tutor, tutorCookie(3)];
+  const ids = [];
+  const dates = ['2090-04-12','2090-04-13'];
+  for (const [i, id] of bookings.entries()) {
+    const start = dates[i] + 'T10:00:00Z';
+    f.db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?').run(start, dates[i]+'T10:45:00Z', id);
+    insert.run('assigned-'+i, student.name, now, start);
+    f.db.prepare('INSERT INTO learning_assignments(lesson_slug,student_id,booking_id) VALUES (?,?,?)')
+      .run('assigned-'+i, student.id, id);
+    insert.run('unlinked-'+i, 'Another learner', now, start);
+    const created = await f.request(teachers[i], 'POST', path, {kind:'homework', task:'task-'+i});
+    assert.equal(created.status, 200);
+    ids.push((await created.json()).homework[0].id);
+  }
+  // Another learner has a booking simultaneous with the first assigned lesson.
+  f.db.prepare('UPDATE bookings_v2 SET start=? WHERE id=?').run(dates[0]+'T10:00:00Z', f.ownBooking);
+  for (const [i, cookie] of teachers.entries()) {
+    const response = await f.request(cookie, 'GET', path);
+    assert.equal(response.status, 200);
+    const view = await response.json();
+    assert.equal(view.nextLesson.date, dates[i]);
+    assert.deepEqual(view.lessons.map(l=>l.slug), ['assigned-'+i]);
+    assert.deepEqual(view.homework.map(h=>h.id), [ids[i]]);
+    const grade = id => f.request(cookie, 'PATCH', path, {kind:'homework', id, grade:'ok'});
+    assert.equal((await grade(ids[1-i])).status, 404);
+    assert.equal((await f.request(cookie, 'DELETE', path+'?id='+ids[1-i])).status, 404);
+    const graded = await grade(ids[i]);
+    assert.equal((await graded.json()).homework[0].grade, 'ok');
+  }
+  for (const [i, cookie] of teachers.entries()) {
+    const deleted = await f.request(cookie, 'DELETE', path+'?id='+ids[i]);
+    assert.deepEqual((await deleted.json()).homework, []);
+  }
+});
+
+test('an owner can review unlinked results but cannot read or grade a broken learner/booking link', async t => {
+  const f = await fixture(t), path = '/api/students/scope-b/native-results';
+  f.db.prepare('UPDATE native_results SET booking_id=? WHERE id=?').run(f.ownBooking,f.result);
+  const get = async () => {
+    const res = await f.request(f.owner,'GET',path);
+    assert.equal(res.status,200);
+    return (await res.json()).games.map(game => game.gameId);
+  };
+  assert.deepEqual(await get(),[]);
+  const grade = () => f.request(f.owner,'POST',path,{resultId:f.result,outcome:'correct'});
+  assert.equal((await grade()).status,404);
+  assert.equal(f.db.prepare('SELECT outcome FROM native_results WHERE id=?').get(f.result).outcome,'awaiting-review');
+  f.db.prepare('UPDATE native_results SET booking_id=NULL WHERE id=?').run(f.result);
+  assert.deepEqual(await get(),['scope-game']);
+  assert.equal((await grade()).status,200);
+});

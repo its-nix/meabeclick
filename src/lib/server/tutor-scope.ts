@@ -1,4 +1,4 @@
-import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
+import { BOOKING_ASSIGNED_TEACHER, BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 export { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
 import type { TutorIdentity } from './auth.ts';
 import { handle } from './db.ts';
@@ -40,6 +40,15 @@ export function canAccessAccount(tutor: TutorIdentity, accountId: number): boole
   if (tutor.role === 'owner') return true;
   const students = studentsForAccount(accountId);
   return students.length > 0 && students.every(s => canAccessStudent(tutor, s.id));
+}
+
+/** A child link opens family-visible history for every subject and booking. */
+export function canIssueStudentLink(tutor: TutorIdentity, studentId: number): boolean {
+  if (tutor.role === 'owner') return true;
+  const enrollments = enrollmentsForStudent(studentId);
+  return enrollments.length > 0 && enrollments.every(e => e.teacher_id === tutor.teacherId)
+    && !handle().prepare(`SELECT 1 FROM bookings_v2 b WHERE b.student_id=?
+      AND ${BOOKING_ASSIGNED_TEACHER} IS NOT ? LIMIT 1`).get(studentId,tutor.teacherId);
 }
 
 export function canAccessBooking(tutor: TutorIdentity, bookingId: number): boolean {

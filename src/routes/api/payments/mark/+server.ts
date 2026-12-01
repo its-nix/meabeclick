@@ -9,7 +9,7 @@
 import { json } from '@sveltejs/kit';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
-import { apiAuthDenied } from '$server/auth.ts';
+import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { setPaymentStatus, paymentsExist, paymentById } from '$server/payments.ts';
 import { confirmPayment, manualPaymentDetails, PaymentConfirmationError } from '$server/payments/confirmation.ts';
@@ -36,10 +36,11 @@ export const POST: RequestHandler = async (event) => {
   if (ids instanceof Response) return ids;
   const status = String(body.status ?? '');
   if (!STATUSES.has(status)) return json({ error: 'unknown status' }, { status: 400 });
-  const tutor = event.locals.tutor!;
-  const teacherId = teacherFilter(tutor);
   try {
     return inTransaction(() => {
+      const tutor = currentTutor(event.locals.tutor!);
+      if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
+      const teacherId = teacherFilter(tutor);
       if (teacherId !== null && !paymentsExist(ids, teacherId)) return json({ error: 'unknown payment' }, { status: 404 });
       if (status !== 'paid') {
         if (!paymentsExist(ids)) return json({ code: 'unknown_charge', error: 'Charge not found' }, { status: 400 });

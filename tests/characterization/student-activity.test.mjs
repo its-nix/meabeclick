@@ -11,6 +11,8 @@
 // localStorage stays empty across a reload. These pin the contract that
 // makes that true, plus the two authorization properties the browser check
 // cannot see.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
@@ -88,20 +90,16 @@ test('the card lists the student\'s actual lessons', async () => {
     const a = await book(baseUrl);
     const cookie = await login(baseUrl);
 
-    /* Generation is off in the harness, so write the row the way generation
-       does — into the LEGACY `lessons` table, carrying the booked time.
-       That is the point of the test: this list used to be read from
-       lessons_v2, which nothing writes, so it was empty for every student
-       while finished lessons sat in the other table. An empty list is
-       indistinguishable from "no lessons yet", which is why it went
-       unnoticed. */
+    // Seed a generated lesson and its recorded assignment to the booked learner.
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
-    const booking = db.prepare('SELECT start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    const booking = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
     db.prepare(`INSERT INTO lessons (slug, student, subject, level, topic, title, at, lesson_at, status)
                 VALUES (?,?,?,?,?,?,?,?,?)`)
       .run('demo-lesson', 'יובל כהן', 'מתמטיקה', 'כיתה ט', 'שברים', 'חזרה על שברים',
            new Date().toISOString(), booking.start, 'ready');
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('demo-lesson', booking.student_id, booking.id);
     db.close();
 
     const view = await (await activity(baseUrl, a.portal.code, cookie)).json();
@@ -126,11 +124,13 @@ test('a lesson is attributed by booking, never by the student\'s name', async ()
 
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
-    const bookingB = db.prepare('SELECT start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    const bookingB = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
     db.prepare(`INSERT INTO lessons (slug, student, subject, level, topic, title, at, lesson_at, status)
                 VALUES (?,?,?,?,?,?,?,?,?)`)
       .run('belongs-to-b', 'יובל כהן', 'מתמטיקה', 'כיתה ט', 'שברים', 'של ב בלבד',
            new Date().toISOString(), bookingB.start, 'ready');
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('belongs-to-b', bookingB.student_id, bookingB.id);
     db.close();
 
     const viewA = await (await activity(baseUrl, a.portal.code, cookie)).json();
@@ -139,6 +139,31 @@ test('a lesson is attributed by booking, never by the student\'s name', async ()
 
     const viewB = await (await activity(baseUrl, b.portal.code, cookie)).json();
     assert.ok(viewB.lessons.some(l => l.slug === 'belongs-to-b'));
+  } finally { await stop(); }
+});
+
+test('owner history recovers unassigned lessons explicitly linked in the learner portal', async () => {
+  const { baseUrl, dbPath, dataDir, stop } = await startServer();
+  try {
+    const a = await book(baseUrl);
+    const b = await book(baseUrl, SIBLINGLESS_B);
+    const cookie = await login(baseUrl);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const other = db.prepare('SELECT id, student_id, start FROM bookings_v2 ORDER BY id DESC LIMIT 1').get();
+    for (const slug of ['old-lesson', 'unlinked', 'already-assigned']) {
+      db.prepare('INSERT INTO lessons (slug, student, at, lesson_at, status) VALUES (?, ?, ?, ?, ?)')
+        .run(slug, 'same name', other.start, other.start, 'ready');
+    }
+    db.prepare('INSERT INTO learning_assignments (lesson_slug, student_id, booking_id) VALUES (?, ?, ?)')
+      .run('already-assigned', other.student_id, other.id);
+    db.close();
+    await writeFile(join(dataDir, 'portal', a.portal.code + '.json'), JSON.stringify({
+      lessons: [{ slug: 'old-lesson' }, { slug: 'already-assigned' }, { slug: 'old-lesson' }],
+    }));
+    const history = async code => (await (await activity(baseUrl, code, cookie)).json()).lessons.map(l => l.slug);
+    assert.deepEqual(await history(a.portal.code), ['old-lesson']);
+    assert.deepEqual(await history(b.portal.code), ['already-assigned']);
   } finally { await stop(); }
 });
 

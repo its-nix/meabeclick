@@ -97,6 +97,17 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(result['status'], 'published')
         self.assertEqual(self.q.get(self.key)['status'], 'published')
 
+    def test_edited_provider_media_or_format_cannot_be_attributed_to_the_approved_release(self):
+        self.run_schedule()
+        for change in ({'assets': [{'video': {'url': 'https://media.example.test/other.mp4'}}]},
+                       {'metadata': {'instagram': {'type': 'story', 'shouldShareToFeed': True}}}):
+            with self.subTest(change=change):
+                self.client.readback_change = {'status': 'sent', 'sentAt': self.package['scheduled_at'], **change}
+                with self.assertRaisesRegex(ValueError, 'exact approved package'):
+                    buffer_scheduler.verify_delivery(self.q, self.key, self.cfg, client=self.client)
+                self.assertEqual(self.q.get(self.key)['status'], 'scheduled')
+                self.assertEqual(len(self.client.writes), 1)
+
     def test_wrong_identity_destination_and_public_hash_fail_before_intent(self):
         for change in ({'service': 'facebook'}, {'organizationId': '9' * 24}, {'isDisconnected': True}, {'isQueuePaused': True}, {'metadata': {'defaultToReminders': True}}):
             old = copy.deepcopy(self.client.channel)
@@ -146,6 +157,15 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.client.post_reads, [POST, POST])
         self.assertEqual(len(self.client.writes), 1)
         self.assertEqual(len(self.fetched), 1)
+
+    def test_sending_create_response_reconciles_without_claiming_publication(self):
+        self.client.change = {'status': 'sending'}
+        with self.assertRaisesRegex(ValueError, 'uncertain'):
+            self.run_schedule()
+        receipt = buffer_scheduler.reconcile_saved_post(self.q, self.key, self.cfg, client=self.client)
+        self.assertEqual(receipt['status'], 'scheduled')
+        self.assertIsNone(buffer_scheduler.verify_delivery(self.q, self.key, self.cfg, client=self.client))
+        self.assertEqual(len(self.client.writes), 1)
 
     def test_reconciliation_requires_proven_create_identity_and_matching_live_media(self):
         self.client.readback_change = {'assets': [{'video': {'url': 'https://example.test/other.mp4'}}]}

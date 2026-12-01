@@ -32,14 +32,15 @@ class PreferencesTests(unittest.TestCase):
         second=self.root/'same.wav';audio_qa.synthesize(second,2);self.assertEqual(engine.sha(second),asset['sha256'])
     def test_interpreter_receives_factory_or_post_format(self):
         media=self.root/'media.mp4';media.write_bytes(b'not-rendered')
-        for factory_template in (None,'rectangle-v2'):
+        for factory_template, generated_format in ((None,None),('rectangle-v2',None),(None,'original-creative')):
             job=copy.deepcopy(self.job);job['post']['format']='native-format'
             if factory_template:job['factory']={'template':factory_template}
+            if generated_format:job['generated']={'format':generated_format}
             bundle=engine.freeze(job,self.project,media,self.root/'artifacts')
             package={'bundle':str(bundle),'caption':'caption','cta':'educational'}
             with patch.object(cv,'_codex_review',return_value={'status':'held'}) as producer:
                 fr._interpret(source=[],feedback_text='feedback',rules=[],package=package)
-                self.assertEqual(producer.call_args.kwargs['context']['format_id'],factory_template or 'native-format')
+                self.assertEqual(producer.call_args.kwargs['context']['format_id'],generated_format or factory_template or 'native-format')
 
     def test_critic_rules_strip_origin_rationale(self):
         rules=[{'id':'r1','rule_id':'r1','scope':'global','rule':fr.CENTER_RULE,
@@ -139,6 +140,7 @@ class PreferencesTests(unittest.TestCase):
         engine.verify(bundle)
 
     def test_repair_child_caption_origin_and_two_correction_budget(self):
+        self.job['generated']={'format':'rectangle-v2'}
         media=self.root/'media.mp4';media.write_bytes(b'not-rendered');bundle=engine.freeze(self.job,self.project,media,self.root/'artifacts')
         package={'bundle':str(bundle),'caption':self.job['post']['caption'],'cta':'educational','approval':True,'preview_url':'old'}
         def render(project,output):output.write_bytes(b'new-render')

@@ -3,7 +3,7 @@ import type {CentralFile} from './api.ts';
 import type {HomeworkGrant} from '../native-learning/homework-share.ts';
 import {isValidEmailAddress,normalizeEmail} from '../email-address.ts';
 
-interface ShareApi {scope:string;ownerEmail:string;json:(url:string,init?:RequestInit)=>Promise<any>;request:(url:string,init?:RequestInit,allowed?:number[])=>Promise<Response>}
+interface ShareApi {scope:string;ownerEmail:string;json:(url:string,init?:RequestInit,beforeSend?:()=>void|Promise<void>)=>Promise<any>;request:(url:string,init?:RequestInit,allowed?:number[])=>Promise<Response>}
 interface Permission {id:string;type:string;role?:string;emailAddress?:string;allowFileDiscovery?:boolean}
 const API='https://www.googleapis.com/drive/v3/files',ID=/^[\w-]{10,}$/;
 const fail=(code:string):never=>{throw new CentralDriveError(code);};
@@ -85,7 +85,7 @@ export function homeworkDeliveryPermissions(api:ShareApi){
     if(updated.id!==docId||updated.writersCanShare!==false)fail('google_response');
    }
   },
-  async ensure(docId:string,parentId:string,grantee:string,role:'reader'|'writer',prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void){
+  async ensure(docId:string,parentId:string,grantee:string,role:'reader'|'writer',prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void|Promise<void>){
    const email=grantee==='*'?null:clean(grantee);
    const file=await homeworkDoc(api,docId);
    assertParent(file,parentId);
@@ -100,10 +100,9 @@ export function homeworkDeliveryPermissions(api:ShareApi){
     return {created:false,permissionId:existing.id};
    }
    if(email===api.ownerEmail.toLowerCase())fail('homework_role_conflict');
-   beforeWrite();
    const body=email===null?{type:'anyone',role,allowFileDiscovery:false}:{type:'user',role,emailAddress:email};
    const query=email===null?'':'&sendNotificationEmail=false';
-   const result=await api.json(`${API}/${docId}/permissions?supportsAllDrives=false&fields=id${query}`,jsonRequest('POST',body));
+   const result=await api.json(`${API}/${docId}/permissions?supportsAllDrives=false&fields=id${query}`,jsonRequest('POST',body),beforeWrite);
    if(typeof result.id!=='string')fail('google_response');
    permissionUrl(docId,result.id);
    return {created:true,permissionId:result.id as string};

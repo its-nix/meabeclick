@@ -40,6 +40,7 @@ export const load: PageServerLoad = ({ locals, url, setHeaders }) => {
     nativeHomeworkIds: nativeHomeworkIds(student.id),
     googleEnabled: googleEnabled(),
     googleLinked: hasGoogleIdentity(access.identity),
+    studentId: student.id,
     code: student.code,
     /** Whether to offer a way back to the parent view — a child's session
      *  has nowhere to go back to. */

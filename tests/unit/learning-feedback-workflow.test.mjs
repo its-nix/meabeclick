@@ -31,3 +31,97 @@ test('structural requests keep an actionable blocked proposal without a false fi
 test('accepted proof survives comment delivery failure without repeating the edit or model',async()=>{const h=harness();h.command('ready');await h.cycle();h.services.reply=async()=>{throw Error('google_response');};h.command('accept');await h.cycle();assert.equal(h.run().state,'accepted');assert.equal(h.run().result.validation.status,'pass');assert.notEqual(h.run().result.finalOutcome,'blocked');assert.equal(h.calls.applies,1);assert.equal(h.calls.reviews,2);});
 
 test('late accepted notification cannot resolve new human feedback or rerun a model',async()=>{const h=harness();h.command('ready');await h.cycle();h.services.reply=async()=>{throw Error('lost reply response');};h.command('accept');await h.cycle();assert.equal(h.run().state,'accepted');const run=h.run();handle().prepare("UPDATE learning_feedback_notifications SET lease_until='2000-01-01T00:00:00Z' WHERE run_id=? AND phase LIKE 'accepted-%'").run(run.id);h.setComment('הוספתי שאלה חדשה אחרי האישור');const resolved=[];h.services.reply=async(_s,_c,_r,_t,resolve)=>{resolved.push(resolve);};await h.cycle();assert.deepEqual(resolved,[false]);assert.equal(h.calls.reviews,2);assert.equal(h.calls.applies,1);});
+
+test('guidance-only acceptance is bound to the native revision reviewed', async () => {
+ const h = harness();
+ h.services.propose = async () => ({patches: [], summary: 'Clarify the opening question', policySuggestion: 'State the opening question explicitly'});
+ h.command('ready');
+ await h.cycle();
+ assert.equal(h.run().state, 'awaiting-review');
+ h.editNative();
+ h.command('accept');
+ await h.cycle();
+ assert.equal(h.run().state, 'blocked');
+ assert.equal(h.run().errorCode, 'feedback_conflict');
+ assert.equal(h.calls.applies, 0);
+ assert.equal(h.calls.reviews, 1);
+ assert.deepEqual(S.acceptedFeedbackRules().guidance, []);
+});
+
+test('correcting the current explanation and adopting it for future booking generation require separate decisions', async () => {
+ const E = await import('../../src/lib/server/entities.ts');
+ const J = await import('../../src/lib/server/native-learning/jobs.ts');
+ const {bindNativePreparation} = await import('../../src/lib/server/native-learning/context.ts');
+ const {authorNativeLesson} = await import('../../src/lib/server/native-learning/authoring.ts');
+ const h = harness();
+ const rule = 'פתחו בשאלה על משמעות השטח לפני הצגת החישוב.';
+ const beforeText = h.snapshot.targets[0].text;
+ h.proposal.policySuggestion = rule;
+ const info = () => ({model: 'cycle-fixture', cliVersion: 'fixture'});
+ const account = E.createAccount({name:'Synthetic', credential:'cycle-account'});
+ async function draft(day) {
+ const student = E.createStudent({name:'Synthetic', code:'cycle-student-'+day, accountId:account.id, credential:'cycle-student-'+day});
+ const enrollment = E.upsertEnrollment({studentId:student.id, subject:'מתמטיקה', level:'3 יחידות', teacherId:null});
+  const start = Date.now() + Number(day) * 8 * 3_600_000;
+  const bookingId = E.reserveBooking({studentId:student.id, enrollmentId:enrollment.id,
+   start:new Date(start).toISOString(), end:new Date(start + 90*60_000).toISOString(), durationMin:90});
+  J.enqueueNativeLesson({bookingId, studentId:student.id});
+  bindNativePreparation({bookingId, studentId:student.id, request:'הסתברות ושטח', priorKnowledge:'מכיר את הממוצע'});
+  const job = J.claimNativeLessonJob({bookingId});
+  let guidance;
+  const result = await authorNativeLesson(job, async ({context}) => {
+   guidance = context.history.find(entry => entry.kind === 'human-approved-generation-guidance')?.guidance ?? [];
+   return visualDeckFixture();
+  }, info);
+  return {guidance, result, job};
+ }
+ h.command('ready');
+ await h.cycle();
+ assert.equal(h.run().state,'awaiting-review');
+ assert.equal(h.snapshot.targets[0].text,beforeText);
+ h.command('accept');
+ await h.cycle();
+ assert.equal(h.run().state,'accepted');
+ assert.equal(h.run().result.validation.status,'pass');
+ assert.equal(h.snapshot.targets[0].text,'השטח מסביר על חלק מהקבוצה');
+ const baseline = await draft('01');
+ assert.deepEqual(baseline.guidance,[]);
+ h.command('accept-policy');
+ await h.cycle();
+ const future = await draft('02');
+ assert.deepEqual(future.guidance,[rule]);
+ assert.notEqual(future.result.feedbackPolicyHash,baseline.result.feedbackPolicyHash);
+ assert.notEqual(future.result.rulesHash,baseline.result.rulesHash);
+ h.command('revoke-policy');
+ await h.cycle();
+ assert.deepEqual((await draft('03')).guidance,[]);
+ for (const previous of [baseline, future]) {
+  const cached = await authorNativeLesson(previous.job, async () => assert.fail('previously authored content regenerated'));
+  assert.deepEqual(cached,previous.result);
+ }
+ assert.equal(h.calls.applies,1);
+ assert.equal(h.calls.reviews,2);
+});
+
+test('collector reports a processing failure even after it persisted the blocked review', async () => {
+ const h=harness();
+ h.services.propose=async()=>{throw Object.assign(Error('private provider detail'),{kind:'engine-quota'});};
+ h.command('ready');
+ await h.cycle();
+ assert.equal(h.run().state,'blocked');
+ assert.equal(h.flow.status().lastCycle.status,'partial');
+ assert.deepEqual(h.flow.status().lastCycle.errors,{'engine-quota':1});
+});
+
+test('a private correction stops when the tutor has released the exact material',async()=>{
+ const h=harness();
+ h.command('ready');await h.cycle();
+ h.services.assertEditable=async()=>{throw Error('feedback_assigned_material');};
+ // The guard consumes the obsolete acceptance before any native application.
+ h.services.ack=async()=>{};
+ h.command('accept');await h.cycle();
+ assert.equal(h.calls.applies,0);
+ assert.equal(h.run().state,'blocked');
+ assert.equal(h.run().acceptedAt,null);
+ assert.equal(h.run().errorCode,'feedback_assigned_material');
+});

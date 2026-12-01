@@ -22,13 +22,19 @@ interface Frame {label:string;file:string;width:number;height:number;taskId?:str
 export interface StudentEvidenceDependencies {launch?:()=>Promise<Browser>;staticRoot?:string}
 export function studentEvidencePlan(bundle:VisualLesson):StudentEvidenceTarget[]{
  if(!bundle||!Array.isArray(bundle.tasks)||!Array.isArray(bundle.homework)||!Array.isArray(bundle.games)||bundle.tasks.length>12||bundle.homework.length>6||bundle.games.length>2)fail('native_player_input');
- const targets:StudentEvidenceTarget[]=[];/* A practice game has 10-12 rounds: every round is captured on entry, but only the first walks every answer state, so a full lesson stays inside the frame budget. */const states=(t:DeckTask,brief=false)=>brief?['initial']:t.grading==='tutor-review'?['initial','tutor-attempt','hint','solution']:['initial','incorrect','hint','correct-assisted','solution'];
+ const targets:StudentEvidenceTarget[]=[];/* A practice game has 10-12 rounds: every round is captured on entry, but only the first walks every answer state, so a full lesson stays inside the frame budget. */const states=(t:DeckTask,brief=false)=>brief?['initial']:t.grading==='tutor-review'?['initial','solution-denied','tutor-attempt','hint','solution']:['initial','solution-denied','incorrect','hint','correct-assisted','solution'];
  for(const task of bundle.tasks){const slide=bundle.slides.find(s=>s.taskId===task.id);if(!slide)fail('native_player_missing_task');targets.push({task,surface:'lesson',slideId:slide.id,states:states(task)});}
  for(const task of bundle.homework)targets.push({task,surface:'homework',states:states(task)});
  for(const game of bundle.games){if(!Array.isArray(game.rounds)||game.rounds.length>12)fail('native_player_input');game.rounds.forEach((task,roundIndex)=>targets.push({task,surface:'game',gameId:game.id,roundIndex,states:states(task,roundIndex>0)}));}
  if(!targets.length||new Set(targets.map(t=>t.task.id)).size!==targets.length||targets.some(t=>!/^[-a-z0-9]{1,80}$/.test(t.task.id)))fail('native_player_input');
  const kinds=new Set(bundle.slides.flatMap(s=>s.blocks.flatMap(b=>b.model&&b.model.mode!=='partition'&&b.model.interactive!=='none'?[b.model.interactive]:[])));
- if(targets.reduce((n,t)=>n+t.states.length,0)*VIEWPORTS.length+kinds.size*2*VIEWPORTS.length+bundle.games.length*VIEWPORTS.length>MAX_FRAMES)fail('native_player_evidence_limit');
+ // Use the same phase/rounding guard before any directory or browser work.
+ const planned=VIEWPORTS.flatMap(()=>[
+  ...targets.flatMap(t=>t.states.map(state=>({state,surface:t.surface}))),
+  ...[...kinds].flatMap(()=>['initial','changed'].map(state=>({state,surface:'exploration'}))),
+  ...bundle.games.map(()=>({state:'completed',surface:'game'})),
+ ]);
+ studentEvidenceGroups(planned);
  return targets;
 }
 /** No key is supplied to the page; only this memory-side helper chooses test inputs. */
@@ -84,13 +90,26 @@ async function action(article:Locator,kind:string,result:string){
  await article.locator(`[data-task-action="${kind}"]`).click();await response;await article.locator('[data-task-action]:disabled').first().waitFor({state:'hidden'});await article.locator(`[data-task-feedback][data-result="${result}"]`).waitFor({state:'visible'});
 }
 const xml=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+export function studentEvidenceGroups<T extends {state:string;surface:string}>(frames:T[]):T[][]{
+ const pre:T[]=[],post:T[]=[];
+ if(frames.length>MAX_FRAMES)fail('native_player_evidence_limit');
+ for(const frame of frames){
+  if(frame.surface==='exploration'&&['initial','changed'].includes(frame.state)||['initial','solution-denied'].includes(frame.state))pre.push(frame);
+  else if(['incorrect','tutor-attempt','hint','correct-assisted','solution','completed'].includes(frame.state))post.push(frame);
+  else fail('native_player_evidence_state');
+ }
+ // Split only by phase: viewport/task remainders may share a sheet without mixing earned feedback into entry evidence.
+ const capacity=Math.ceil(pre.length/PER_PAGE)+Math.ceil(post.length/PER_PAGE);
+ if(capacity>30)fail('native_player_evidence_limit');
+ return [pre,post].flatMap(family=>Array.from({length:Math.ceil(family.length/PER_PAGE)},(_,i)=>family.slice(i*PER_PAGE,(i+1)*PER_PAGE)));
+}
 async function contacts(frames:Frame[],directory:string):Promise<ReviewImage[]>{
  const images:ReviewImage[]=[];
- for(let offset=0;offset<frames.length;offset+=PER_PAGE){const group=frames.slice(offset,offset+PER_PAGE),tiles:Array<{bytes:Buffer;width:number;height:number}>=[];
+ for(const group of studentEvidenceGroups(frames)){const tiles:Array<{bytes:Buffer;width:number;height:number}>=[];
   for(const frame of group){const source=await readFile(frame.file),width=Math.min(640,frame.width);const value=await sharp(source).resize({width,withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});tiles.push({bytes:value.data,width:value.info.width,height:value.info.height});}
   const heights=Array.from({length:Math.ceil(group.length/2)},(_,row)=>Math.max(...tiles.slice(row*2,row*2+2).map(t=>t.height))+55);const height=heights.reduce((a,b)=>a+b,0);if(height>12000||height*1280>20000000)fail('native_player_evidence_limit');
   const layers:Array<{input:Buffer;left:number;top:number}>=[];let y=0;const labels:string[]=[];
-  for(const [i,frame]of group.entries()){const row=Math.floor(i/2),col=i%2,top=heights.slice(0,row).reduce((a,b)=>a+b,0);layers.push({input:tiles[i].bytes,left:col*640+Math.floor((640-tiles[i].width)/2),top:top+50});labels.push(`<text x="${col*640+12}" y="${top+20}" font-family="Arial" font-size="17" fill="#172a3a">${xml(frame.label)}</text><text x="${col*640+12}" y="${top+40}" font-family="Arial" font-size="15" fill="#475569">${xml(frame.surface+' / '+frame.state+' / '+frame.viewport+'px')}</text>`);y=top;}
+  for(const [i,frame]of group.entries()){const row=Math.floor(i/2),col=i%2,top=heights.slice(0,row).reduce((a,b)=>a+b,0);layers.push({input:tiles[i].bytes,left:col*640+Math.floor((640-tiles[i].width)/2),top:top+50});labels.push(`<text x="${col*640+12}" y="${top+20}" font-family="Arial" font-size="17" fill="#172a3a">${xml(frame.label)}</text><text x="${col*640+12}" y="${top+40}" font-family="Arial" font-size="15" fill="#475569">${xml(path.basename(frame.file)+' / '+frame.surface+' / '+frame.state+' / '+frame.viewport+'px')}</text>`);y=top;}
   void y;layers.push({input:Buffer.from(`<svg width="1280" height="${height}">${labels.join('')}</svg>`),left:0,top:0});
   const bytes=await sharp({create:{width:1280,height,channels:3,background:'#e2e8f0'}}).composite(layers).png({palette:true,colors:192,compressionLevel:9}).toBuffer();if(bytes.length>8*1024*1024)fail('native_player_evidence_limit');
   const name=`student-player-${String(images.length+1).padStart(3,'0')}.png`,file=path.join(directory,name);await writeFile(file,bytes,{mode:0o600});images.push({name,path:file,sha256:digest(bytes)});
@@ -100,7 +119,7 @@ async function contacts(frames:Frame[],directory:string):Promise<ReviewImage[]>{
 export async function renderStudentEvidence(bundle:VisualLesson,directory:string,deps:StudentEvidenceDependencies={}):Promise<ReviewImage[]>{
  if(!path.isAbsolute(directory))fail('native_player_input');const plan=studentEvidencePlan(bundle);await mkdir(directory,{recursive:true,mode:0o700});await chmod(directory,0o700);const output=await mkdtemp(path.join(directory,'student-player-'));await chmod(output,0o700);
  const grader=isolatedPreviewGrader();
- const version=digest(JSON.stringify(bundle)),frames:Frame[]=[],blocked:string[]=[],runtimeErrors:string[]=[];let browser:Browser|undefined;let failure:string|undefined;let failureDetails:unknown;let cursor:{taskId?:string;state:string;surface:string;viewport:number}|undefined;
+ const version=digest(JSON.stringify(bundle)),frames:Frame[]=[],blocked:string[]=[],runtimeErrors:string[]=[];let sheets:ReviewImage[]=[];let browser:Browser|undefined;let failure:string|undefined;let failureDetails:unknown;let cursor:{taskId?:string;state:string;surface:string;viewport:number}|undefined;
  async function capture(page:Page,element:Locator,label:string,state:string,surface:string,viewport:number,taskId?:string){
   cursor={state,surface,viewport,...(taskId?{taskId}:{})};await healthy(page,taskId?element:undefined);const file=path.join(output,`raw-${String(frames.length+1).padStart(3,'0')}.png`);await element.screenshot({path:file,animations:'disabled',timeout:15000});await chmod(file,0o600);const info=await sharp(file).metadata();if(!info.width||!info.height||info.width*info.height>20000000)fail('native_player_evidence_limit');frames.push({label,file,width:info.width,height:info.height,state,surface,viewport,...(taskId?{taskId}:{})});if(frames.length>MAX_FRAMES)fail('native_player_evidence_limit');
  }
@@ -128,6 +147,7 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
      const article=page.locator(`[data-task="${target.task.id}"]:visible`);await article.waitFor();cursor={taskId:target.task.id,state:'initial',surface:target.surface,viewport:viewport.width};await initialSafety(page,article,target.task);const label=`${target.surface} ${target.task.id}`,surface=target.surface==='game'?page.locator('main.activities-page'):article;
      await capture(page,surface,label,'initial',target.surface,viewport.width,target.task.id);
      await action(article,'solution','help');if((await article.locator('[data-task-feedback]').innerText())!=='נסו קודם בעצמכם.')fail('native_player_privacy');
+     if(target.states.includes('solution-denied'))await capture(page,surface,label,'solution-denied',target.surface,viewport.width,target.task.id);
      if(target.surface==='game'&&(target.roundIndex??0)>0){/* later rounds of a 10-12 round game are captured on entry only (see states() in the plan) */}else{
      await input(page,article,target.task,false);await action(article,'attempt','retry');await capture(page,surface,label,target.task.grading==='tutor-review'?'tutor-attempt':'incorrect',target.surface,viewport.width,target.task.id);
      await action(article,'hint','help');await capture(page,surface,label,'hint',target.surface,viewport.width,target.task.id);
@@ -141,9 +161,9 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
     if(runtimeErrors.length)fail('native_player_runtime');
    }finally{await context.close();}
   }
-  const images=await contacts(frames,output);if(!images.length)fail('native_player_evidence');return images;
+  const images=await contacts(frames,output);sheets=images;if(!images.length)fail('native_player_evidence');return images;
  }catch(error){failure=typeof(error as {kind?:unknown})?.kind==='string'?(error as {kind:string}).kind:'native_player_runtime';failureDetails=(error as {details?:unknown})?.details;if(Buffer.isBuffer((error as {screenshot?:unknown})?.screenshot))await writeFile(path.join(output,'failure.png'),(error as {screenshot:Buffer}).screenshot,{mode:0o600});throw Object.assign(Error(failure),{kind:failure,meta:cursor});
  }finally{
-  await browser?.close();await writeFile(path.join(output,'report.json'),JSON.stringify({version:1,sourceVersion:version,storage:'memory-only previewAction; all network intercepted',states:frames.map(({file,...f})=>({...f,rawFile:path.basename(file)})),blockedRequests:blocked,runtimeErrors,...(failure?{failure,failureDetails,meta:cursor}:{})},null,2)+'\n',{mode:0o600});
+  await browser?.close();await writeFile(path.join(output,'report.json'),JSON.stringify({version:1,sourceVersion:version,storage:'memory-only previewAction; all network intercepted',states:frames.map(({file,...f})=>({...f,rawFile:path.basename(file)})),contactSheets:sheets.map((image,i)=>({name:image.name,sha256:image.sha256,rawFiles:studentEvidenceGroups(frames)[i].map(f=>path.basename(f.file))})),blockedRequests:blocked,runtimeErrors,...(failure?{failure,failureDetails,meta:cursor}:{})},null,2)+'\n',{mode:0o600});
  }
 }

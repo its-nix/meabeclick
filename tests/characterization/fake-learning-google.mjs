@@ -16,6 +16,7 @@ export async function fakeLearningGoogle(url,init){
   if(form.get('grant_type')==='authorization_code')disabledDrive=form.get('code')==='learning.api-disabled';
   return {access_token:'fake-learning-access',refresh_token:'fake-learning-refresh',scope:'https://www.googleapis.com/auth/drive.file'};
  }
+ if(url.hostname==='docs.googleapis.com'&&url.pathname==='/v1/documents/report-synthetic-homework')return {documentId:'report-synthetic-homework',revisionId:'1',body:{content:[]}};
  if(url.pathname==='/drive/v3/about')return disabledDrive?Response.json({error:{message:'private-provider-detail',details:[{reason:'SERVICE_DISABLED',metadata:{service:'drive.googleapis.com'}}]}},{status:403}):{user:{emailAddress:workspace.ownerEmail}};
  if(url.pathname.startsWith('/drive/v3/files/')){
   const id=url.pathname.split('/').at(-1);

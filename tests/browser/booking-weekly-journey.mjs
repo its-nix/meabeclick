@@ -61,9 +61,28 @@ async function guestDetails(page, { name, email }) {
   await dialog.locator('#inp-name').fill(name);
   await dialog.locator('#inp-level').selectOption('כיתה י');
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  // Hold the pane's deferred focus until the user has already entered email
+  // and moved to phone. This deterministically exercises slow-frame ordering.
+  await dialog.locator('.sheet-foot .btn-primary').evaluate(button => {
+    button.addEventListener('click', () => {
+      const original = window.requestAnimationFrame;
+      const pending = [];
+      window.requestAnimationFrame = callback => { pending.push(callback); return 0; };
+      window.releaseContactFocus = () => {
+        window.requestAnimationFrame = original;
+        for (const callback of pending) callback(performance.now());
+      };
+    }, { once: true, capture: true });
+  });
   await dialog.locator('.sheet-foot .btn-primary').click();
   await dialog.locator('#inp-email').fill(email);
-  await dialog.locator('#inp-phone').fill('0501234567');
+  await dialog.locator('#inp-phone').focus();
+  await page.evaluate(() => window.releaseContactFocus());
+  assert.equal(await page.locator('#inp-phone').evaluate(input => document.activeElement === input), true,
+    'deferred pane focus must not steal the phone field');
+  await page.keyboard.type('0501234567');
+  assert.equal(await dialog.locator('#inp-phone').inputValue(), '0501234567');
+  assert.equal(await dialog.locator('#inp-email').inputValue(), email);
   await dialog.locator('#intake-school-topics').fill('משוואות ריבועיות');
   await dialog.locator('#intake-goals').fill('הכנה למבחן');
   return dialog;
@@ -75,8 +94,19 @@ async function assignmentText(dialog) {
 }
 
 async function submit(page, dialog) {
-  await dialog.locator('.sheet-foot .btn-primary').click();
-  await page.locator('#confirmation-title').waitFor();
+  const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/book')
+    .then(result => ({ result }), error => ({ error }));
+  try {
+    await dialog.locator('.sheet-foot .btn-primary').click();
+    const outcome = await response;
+    if (outcome.error) throw outcome.error;
+    assert.equal(outcome.result.status(), 200, `booking failed: ${await outcome.result.text()}`);
+    await page.locator('#confirmation-title').waitFor();
+  } catch (error) {
+    await page.screenshot({ path: join(evidenceDir, 'submit-failure.png') });
+    console.error('Synthetic booking failure state:', await dialog.innerText());
+    throw error;
+  }
 }
 
 function assertDocumentFits(page, width) {

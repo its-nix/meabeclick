@@ -53,10 +53,10 @@ export function migrate(db: DatabaseSync, registry: readonly Migration[] = MIGRA
     }
     seen.set(m.version, m.name);
   }
-  for (const { version, name, sql } of pending(db, registry)) {
+  for (const { version, name, sql, apply } of pending(db, registry)) {
     db.exec('BEGIN');
     try {
-      db.exec(sql);
+      if(apply)apply(db);else db.exec(sql);
       db.prepare(`INSERT INTO schema_version (version, applied_at) VALUES (?, ?)`)
         .run(version, new Date().toISOString());
       db.exec('COMMIT');

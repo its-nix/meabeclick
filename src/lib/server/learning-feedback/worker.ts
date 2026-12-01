@@ -1,5 +1,4 @@
 import {googleApprovalSheet} from '../native-learning/approval-google.ts';
-import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {decodeWorkspaceRows,type WorkspaceCell} from '../../learning/workspace.ts';
 import {nativeStudentFolder} from '../native-learning/homework-placement.ts';
 import {getStudentById} from '../entities.ts';
@@ -38,7 +37,7 @@ const safeCode=(e:unknown)=>{const c=(e as {kind?:unknown;code?:unknown;message?
 const modelName=()=>process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra';
 const approvalToken=(run:S.FeedbackRun)=>run.id+'.'+run.attempts;
 function latest(fileId:string){return S.listFeedbackReviews(fileId)[0]??null;}
-const humanError=(code:string)=>code==='feedback_assigned_material'?'החומר אושר או הוקצה לתלמיד. לתיקון חומר שנמסר יש להשתמש בגרסה חדשה. אם השיתוף עדיין ממתין לבדיקה, החזירו את החומר וההקצאה לטיוטה ובקשו בדיקה מחדש.':code==='api_setup'?'יש להפעיל את ממשקי Google הנדרשים.':code==='feedback_stale_approval'?'האישור התייחס לבדיקה קודמת. יש לעיין בהצעה המעודכנת ולבחור אישור מחדש.':code==='feedback_conflict'?'הקובץ השתנה במהלך הבדיקה. יש להגיש את הגרסה המעודכנת לבדיקה.':code==='engine-quota'?'מכסת המנוע נוצלה. הבקשה נשמרה לניסיון נוסף.':code==='feedback_validation'?'הבודק ביקש תיקונים נוספים; השינוי טרם אושר.':'הטיפול לא הושלם. הבקשה נשמרה לבדיקה נוספת.';
+const humanError=(code:string)=>code==='feedback_assigned_material'?'החומר אושר או הוקצה לתלמיד. לתיקון חומר שנמסר יש להשתמש בגרסה חדשה.':code==='api_setup'?'יש להפעיל את ממשקי Google הנדרשים.':code==='feedback_stale_approval'?'האישור התייחס לבדיקה קודמת. יש לעיין בהצעה המעודכנת ולבחור אישור מחדש.':code==='feedback_conflict'?'הקובץ השתנה במהלך הבדיקה. יש להגיש את הגרסה המעודכנת לבדיקה.':code==='engine-quota'?'מכסת המנוע נוצלה. הבקשה נשמרה לניסיון נוסף.':code==='feedback_validation'?'הבודק ביקש תיקונים נוספים; השינוי טרם אושר.':'הטיפול לא הושלם. הבקשה נשמרה לבדיקה נוספת.';
 function verificationText(run:S.FeedbackRun|null){if(!run)return '';const final=run.result as any,validation=final?.validation??run.validation,outcome=final?.finalOutcome??validation?.status;return[(outcome==='pass'?'עבר בדיקה עצמאית':outcome==='blocked'||outcome==='revise'?'נדרשים תיקונים':'טרם אומת'),...(run.errorCode?[humanError(run.errorCode)]:[]),...(validation?.findings??[]).map((f:any)=>[f.issue,f.requestedChange].filter(Boolean).join(' — '))].join('\n');}
 const commentSignature=(c:S.FeedbackComment)=>hash([c.content,c.quotedText??'',c.location??'',c.author??'',(c.replies??[]).filter(r=>!r.agent).map(r=>({id:r.id,content:r.content,author:r.author??'',deleted:!!r.deleted})).sort((a,b)=>a.id.localeCompare(b.id))]);
 function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
@@ -48,15 +47,21 @@ function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
  return{artifacts,items};
 }
 /** Only the registered, unpublished draft can receive an in-place correction. */
-export function assertEditableBookingMaterial(grids:Record<string,WorkspaceCell[][]>,jobId:number,kind:'slides'|'homework',fileId:string){
+export function assertEditableBookingMaterial(grids:Record<string,WorkspaceCell[][]>,jobId:number,kind:'slides'|'homework',fileId:string,binding?:{studentId:number;bookingId:number;version:string}){
+ const decodedMaterials=decodeWorkspaceRows(grids,'Materials'),decodedAssignments=decodeWorkspaceRows(grids,'Assignments');
+ if(decodedMaterials.problems.length||decodedAssignments.problems.length)throw Error('feedback_assigned_material');
  const materialId=`native-${jobId}-${kind}`;
- const materials=decodeWorkspaceRows(grids,'Materials').rows.filter(row=>row.material_id===materialId);
+ const materials=decodedMaterials.rows.filter(row=>row.material_id===materialId);
  const material=materials[0];
  if(materials.length!==1||!['review','draft'].includes(String(material.review_status))||
     material.publication_status!=='draft'||material.release_id||
     centralFileUrl({id:fileId,name:'',mimeType:kind==='homework'?G.FEEDBACK_DOC:G.FEEDBACK_SLIDES})!==material.url)throw Error('feedback_assigned_material');
- const assigned=decodeWorkspaceRows(grids,'Assignments').rows.filter(row=>row.material_id===materialId);
- if(assigned.some(row=>row.status!=='draft')||(kind==='homework'&&assigned.length!==1))throw Error('feedback_assigned_material');
+ if(binding&&(material.student_id!==`student-${binding.studentId}`||material.content_sha256!==binding.version))throw Error('feedback_assigned_material');
+ const references=decodedMaterials.rows.filter(row=>{try{const url=new URL(String(row.url));return ['docs.google.com','drive.google.com'].includes(url.hostname)&&(url.pathname.match(/\/d\/([\w-]+)/)?.[1]??url.searchParams.get('id'))===fileId;}catch{return false;}});
+ const referenceIds=new Set(references.map(row=>row.material_id));
+ if(references.some(row=>!['review','draft'].includes(String(row.review_status))||row.publication_status!=='draft'||row.release_id||binding&&row.student_id!==`student-${binding.studentId}`)||decodedAssignments.rows.some(row=>referenceIds.has(row.material_id)&&row.status!=='draft'))throw Error('feedback_assigned_material');
+ const assigned=decodedAssignments.rows.filter(row=>row.material_id===materialId);
+ if(assigned.some(row=>row.status!=='draft'||binding&&(row.student_id!==`student-${binding.studentId}`||row.lesson_id!==`booking-${binding.bookingId}`))||(kind==='homework'&&assigned.length!==1))throw Error('feedback_assigned_material');
 }
 export function feedbackWorkflow(services:Services){
  let active:Promise<void>|null=null;let cursor=0;
@@ -181,11 +186,16 @@ export function feedbackWorkflow(services:Services){
 
 interface SampleRegistration {version:1;receipt:{reviewFolderId:string;slides:{id:string};homework:{id:string}};source:{bundle:VisualLesson;version:string;model?:string}}
 const samplePath=()=>join(process.env.DATA_DIR??'./data','learning-feedback','sample.json');
-async function registeredSources(workspace:NativeWorkspace,api?:ReturnType<typeof centralDriveApi>):Promise<FeedbackSource[]>{
+export async function registeredSources(workspace:NativeWorkspace,api?:ReturnType<typeof centralDriveApi>):Promise<FeedbackSource[]>{
  const sources:FeedbackSource[]=[];
+ const grids=api?(await googleApprovalSheet(api,workspace.indexId).read()).grids:null;
  for(const job of listNativeLessonJobs().filter(j=>j.state==='review')){
   const authored=(job.snapshot as any).authored,receipt=job.bundle as any;if(!authored?.bundle||!receipt?.reviewFolderId)continue;
-  for(const [kind,file]of [['slides',receipt.slides],['homework',receipt.homework]] as const)if(file?.id&&!(kind==='homework'&&homeworkDeliveryStarted(file.id)))sources.push({fileId:file.id,title:kind==='slides'?'מצגת למורה':'שיעורי בית',mimeType:kind==='slides'?G.FEEDBACK_SLIDES:G.FEEDBACK_DOC,kind,parentId:receipt.reviewFolderId,bookingId:job.bookingId,version:authored.version,model:authored.model??modelName(),bundle:authored.bundle});
+  for(const [kind,file]of [['slides',receipt.slides],['homework',receipt.homework]] as const){
+   if(!file?.id||!grids||kind==='homework'&&S.feedbackDeliveryStarted(file.id))continue;
+   try{assertEditableBookingMaterial(grids,job.id,kind,file.id,{studentId:job.studentId,bookingId:job.bookingId,version:receipt.sourceHash});}catch(e){if(safeCode(e)==='feedback_assigned_material')continue;throw e;}
+   sources.push({fileId:file.id,title:kind==='slides'?'מצגת למורה':'שיעורי בית',mimeType:kind==='slides'?G.FEEDBACK_SLIDES:G.FEEDBACK_DOC,kind,parentId:receipt.reviewFolderId,bookingId:job.bookingId,version:authored.version,model:authored.model??modelName(),bundle:authored.bundle});
+  }
  }
  let sample:SampleRegistration|null=null;try{const text=await readFile(samplePath(),'utf8');if(text.length>2_000_000)throw Error('source_limit');sample=JSON.parse(text);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  if(sample?.version===1)for(const[kind,file]of [['slides',sample.receipt.slides],['homework',sample.receipt.homework]] as const)sources.push({fileId:file.id,title:kind==='slides'?'נורמלית · מצגת לבדיקה':'נורמלית · שיעורי בית לבדיקה',mimeType:kind==='slides'?G.FEEDBACK_SLIDES:G.FEEDBACK_DOC,kind,parentId:sample.receipt.reviewFolderId,bookingId:null,version:sample.source.version,model:sample.source.model??modelName(),bundle:sample.source.bundle});
@@ -227,7 +237,7 @@ export function learningFeedbackWorker(){
    await api.privateFolder(workspace.reviewId,workspace.workspaceId);
    await api.privateFolder(parent,workspace.reviewId);
    if(source.kind==='homework'&&job){
-    if(homeworkDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
+    if(S.feedbackDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
     const meta=await api.json(`https://www.googleapis.com/drive/v3/files/${source.fileId}?fields=id,parents`);
     if(meta.parents?.length!==1)throw Error('conflict');
     if(meta.parents[0]!==parent){
@@ -241,21 +251,30 @@ export function learningFeedbackWorker(){
   }
   await G.verifyFeedbackFile(api,source.fileId,parent,access.config.ownerEmail);
  };
+ const assertEditable=async(source:FeedbackSource)=>{
+   if(source.bookingId===null||source.kind==='sheet')return;
+   const job=getNativeLessonJob(source.bookingId);
+   if(!job||job.state!=='review')throw Error('conflict');
+   const {grids}=await googleApprovalSheet(api,workspace.indexId).read();
+   assertEditableBookingMaterial(grids,job.id,source.kind,source.fileId,{studentId:job.studentId,bookingId:job.bookingId,version:(job.bundle as {sourceHash?:string})?.sourceHash??''});
+   if(getNativeLessonJob(source.bookingId)?.state!=='review'||S.feedbackDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
+ };
  singleton=feedbackWorkflow({
   enabled:()=>process.env.LEARNING_FEEDBACK_ENABLED==='true',assertCurrent(){access?.assertCurrent();if(workspace&&nativeWorkspace()?.archiveId!==workspace.archiveId)throw Error('paused');},
   async sources(){workspace=nativeWorkspace()!;if(!workspace)throw Error('workspace_unavailable');access=learningService().syncAccess();api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});await api.prepare();const sources=await registeredSources(workspace,api);const index=sources.find(s=>s.fileId===workspace.indexId&&s.kind==='sheet');if(!index)throw Error('conflict');await verify(index);return sources;},
   async comments(source){await verify(source);return G.listFeedbackComments(api,source.fileId);},async read(source){await verify(source);if(source.kind==='sheet'){const comments=await G.listFeedbackComments(api,source.fileId),targets=comments.filter(c=>!c.deleted&&!c.resolved&&c.quotedText).map(c=>({id:'comment-quote:'+c.id,text:c.quotedText!,kind:'cell' as const,editable:false}));const version=hash(targets);return{fileId:source.fileId,mimeType:source.mimeType,revision:version,contentHash:version,targets};}return G.readFeedbackSnapshot(api,source.fileId,source.mimeType);},
   sheet:(artifacts,items)=>G.syncFeedbackSheet(api,workspace.indexId,artifacts,items),ack:command=>G.ackFeedbackCommand(api,workspace.indexId,command),
   propose:proposeFeedbackFix,review:reviewNativeCandidate,evidence:async(source,snapshot,dir,targetIds)=>{await verify(source);if(source.kind==='sheet'){const text='Human-quoted feedback context; NOT a rendered Sheet. No spreadsheet data may be edited.\n'+snapshot.targets.map(t=>t.text).join('\n');const png=await sharp({text:{text:text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),font:'Heebo 24',fontfile:join(process.cwd(),'static/learning-assets/native-fonts/Heebo.ttf'),width:1200,rgba:true}}).png().toBuffer();const file=join(dir,'quoted-feedback-context.png');await writeFile(file,png,{mode:0o600});return[{name:'quoted-feedback-context-not-sheet-render.png',path:file,sha256:createHash('sha256').update(png).digest('hex')}];}return G.feedbackVisualEvidence(api,snapshot,dir,targetIds);},
-  async assertEditable(source){
-   if(source.bookingId===null||source.kind==='sheet')return;
-   const job=getNativeLessonJob(source.bookingId);
-   if(!job||job.state!=='review')throw Error('conflict');
-   const {grids}=await googleApprovalSheet(api,workspace.indexId).read();
-   assertEditableBookingMaterial(grids,job.id,source.kind,source.fileId);
-  },
-  async apply(snapshot,patches){const source=(await registeredSources(workspace,api)).find(s=>s.fileId===snapshot.fileId);if(!source)throw Error('feedback_assigned_material');await verify(source);return G.applyFeedbackPatches(api,snapshot,patches,()=>{
-   if(homeworkDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
+  assertEditable,
+  async apply(snapshot,patches){const applying=latest(snapshot.fileId);const source=(await registeredSources(workspace,api)).find(s=>s.fileId===snapshot.fileId);if(!source)throw Error('feedback_assigned_material');await verify(source);return G.applyFeedbackPatches(api,snapshot,patches,async()=>{
+   await verify(source);await assertEditable(source);
+   if(S.feedbackDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
+  },async()=>{
+   await assertEditable(source);
+   access.assertCurrent();
+   const artifact=S.getFeedbackArtifact(source.fileId),run=latest(source.fileId);
+   if(!run||run.id!==applying?.id||run.attempts!==applying.attempts||run.state!=='applying'||!run.leaseUntil||Date.parse(run.leaseUntil)<=Date.now()||artifact?.state!=='applying'||artifact.sourceVersion!==source.version||artifact.feedbackHash!==run.feedbackHash||source.bookingId!==null&&getNativeLessonJob(source.bookingId)?.state!=='review')throw Error('paused');
+   if(S.feedbackDeliveryStarted(source.fileId)||source.kind==='homework'&&!S.feedbackHomeworkHeld(source.fileId))throw Error('feedback_assigned_material');
   });},
   async reply(source,comment,run,text,resolve,phase){await verify(source);return G.appendReplyOnce(api,source.fileId,comment.id,String(run.id)+'.'+phase,text,{resolve});},
  });return singleton;

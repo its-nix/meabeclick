@@ -544,7 +544,7 @@ alongside the staging Compose file. Before deploying, pull the exact Squid image
 digest named in the overlay. The deploy script loads the learning overlay when
 both it and the HTTPS overlay are installed. The app uses the internal client
 bridge. Only the proxy has an outbound bridge and its ACL permits HTTPS CONNECT
-to the listed Google and lesson-authoring hosts.
+to the listed Google and lesson-authoring hosts. The exact `calendar.google.com` host is required for genuine private ICS availability reads; it remains behind the existing HTTPS CONNECT/443 restriction. A Google API grant alone does not make an omitted calendar host reachable through this proxy.
 
 Use a private staging Drive folder, a staging-owned workspace configuration and
 a web OAuth client from `meabeclick-stage` with the redirect URI above.
@@ -568,6 +568,8 @@ Doc, approve the bundle in its staging Sheet, and check release, student and
 parent access, and the tutor's filed Slides version.
 
 ## Deploy
+
+For the migration 059 rollout, verify the intended owner is the lowest-ID active teacher before upgrading. After the upgrade, sign in with the owner password, set each active teacher’s Google email to the matching allowlist entry, and verify tutor sign-in before handing over access. Rotate a previously shared owner password.
 
 CI (`.github/workflows/deploy.yml`) runs code checks (`verify-code`) and
 impact-selected Playwright browser suites (`verify-ui`) in parallel, cancelling

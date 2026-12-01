@@ -362,3 +362,12 @@ test('staging loads the learning overlay over HTTPS only with a proxy configurat
     assert.equal(run.code, 0, run.stderr);
     assert.match(await readFile(log, 'utf8'), /-f compose\.yml -f https\.compose\.yml -f learning\.compose\.yml up /);
   });
+
+test('staging learning proxy permits genuine Google calendar reads within the exact TLS allowlist',async()=>{
+ const config=await readFile(new URL('../../server/staging/learning-squid.conf',import.meta.url),'utf8');
+ const hosts=config.match(/^acl learning_hosts dstdomain -n (.+)$/m)?.[1].split(/\s+/).sort();
+ assert.deepEqual(hosts,['oauth2.googleapis.com','www.googleapis.com','sheets.googleapis.com','slides.googleapis.com','docs.googleapis.com','accounts.google.com','calendar.google.com'].sort());
+ assert.match(config,/^http_access allow tls https_port learning_hosts$/m);
+ assert.match(config,/^acl https_port port 443$/m);
+ assert.match(config,/^http_access deny all$/m);
+});

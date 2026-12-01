@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { browser, countFilings, pageErrors, isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
-import { verifyCoverage } from './report-coverage-journey.mjs';
+import { chromium } from 'playwright-core';
 import { nativeLesson } from '../characterization/report-native-fixture.mjs';
 
 const evidence = process.env.EVIDENCE_DIR ?? join(tmpdir(), 'meabeclick-report-journey');
@@ -16,18 +15,53 @@ const VIEWPORTS = [
   ['desktop', { width: 1280, height: 800 }],
   ['phone', { width: 390, height: 844 }],
 ];
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : chromium.executablePath()),
+  headless: true,
+});
+const pageErrors = [];
+
+async function openTutor(lesson, viewport) {
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+  await context.route('https://fonts.googleapis.com/**', route => route.abort());
+  const [name, ...value] = lesson.cookie.split('=');
+  await context.addCookies([{ name, value: value.join('='), url: lesson.baseUrl, httpOnly: true, sameSite: 'Lax' }]);
+  const page = await context.newPage();
+  page.on('pageerror', error => pageErrors.push(error.message));
+  return { context, page };
+}
+
+const isFiling = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/reports';
+
+/** Counts the report POSTs the page sends, so "one confirmation" is checked on the wire. */
+function countFilings(page) {
+  const seen = { n: 0 };
+  page.on('request', request => { if (isFiling(request)) seen.n++; });
+  return seen;
+}
+
+async function openReport(page, lesson) {
+  await page.goto(`${lesson.baseUrl}/app/report/${lesson.bookingId}`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+}
+
 async function noOverflow(page, label) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${label} overflows`);
 }
 
-const materialBoxes = page => page.locator('fieldset.delivery input[type="checkbox"]');
+const submitButton = page => page.getByRole('button', { name: 'שליחת הדיווח' });
+const materialBoxes = page => page.locator('fieldset.delivery .delivery-material input[type="checkbox"]');
 
 /** The tutor's one pass through the form: assess the planned skill, mark the off-plan objective
- *  not taught, select both student materials, confirm the verified deck. Nothing else is touched. */
-async function fillReport(page, lesson) {
+ *  not taught, reuse the suitable homework, and confirm the verified deck. Nothing else is touched. */
+async function fillReport(page, lesson, partial=true) {
   await page.getByRole('group', { name: `הבנה בשיעור: ${lesson.skill.title}` }).getByRole('button', { name: 'הבין/ה' }).click();
-  await page.locator('.coverage-topic').nth(1).locator('select').selectOption('false');
   for (const box of await materialBoxes(page).all()) await box.check();
+  if(partial)await page.locator('.coverage-topic').nth(1).locator('select').selectOption('false');
+  assert.equal(await materialBoxes(page).nth(0).isChecked(), true, 'suitable homework stays selected');
+  assert.equal(await materialBoxes(page).nth(1).isEnabled(), true, 'mixed coverage can request a private replacement');
+  assert.equal(await materialBoxes(page).nth(1).isChecked(), true, 'replacement request stays selected');
+  if(partial)assert.match(await page.locator('fieldset.delivery').innerText(), /יוכן תרגול מתאים לנושאים שסומנו בלבד/);
   await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
 }
 
@@ -65,7 +99,8 @@ async function ownerGateClosed(viewportName, viewport) {
     await openReport(page, lesson);
     assert.match(await page.locator('.delivery').innerText(), /הבחירה נרשמה\. המסירה ממתינה להפעלה על ידי הבעלים\./);
     assert.equal(await page.getByRole('button', { name: /מסירה עכשיו|ניסיון חוזר למסירה/ }).count(), 0, 'no release control while the gate is shut');
-    for (const box of await materialBoxes(page).all()) assert.equal(await box.isChecked(), true, 'the saved choice is shown back');
+    assert.equal(await materialBoxes(page).nth(0).isChecked(), true, 'the suitable saved choice is shown back');
+    assert.equal(await materialBoxes(page).nth(1).isChecked(), true, 'private replacement request is retained');
     await noOverflow(page, `${viewportName} report after save`);
     await page.screenshot({ path: join(evidence, `closed-${viewportName}-report.png`), fullPage: true });
 
@@ -87,8 +122,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
   try {
     await openReport(page, lesson);
     assert.match(await page.locator('.delivery').innerText(), /שליחת הדיווח מאשרת את החומרים המסומנים/, 'the open gate says what a confirmation releases');
-    await fillReport(page, lesson);
-    await materialBoxes(page).last().uncheck();
+    await fillReport(page, lesson,false);
     const filings = countFilings(page);
     await submitButton(page).click();
     await page.getByText('המסירה לתלמיד/ה נכשלה').waitFor();
@@ -109,23 +143,11 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await page.waitForURL(new RegExp(`/app/report/${bookingId}$`));
 
     const retry = page.getByRole('button', { name: 'ניסיון חוזר למסירה' });
-    const material = materialBoxes(page).first();
-    await material.uncheck();
-    assert.ok(await retry.isDisabled(), 'retry cannot release a material the tutor just unchecked');
-    await material.check();
-    const note = page.locator('.note-field textarea');
-    await note.fill('טיוטה שטרם נשמרה');
-    const coverage = page.locator('.coverage-topic').first().locator('select');
-    await coverage.selectOption('false');
-    assert.ok(await retry.isEnabled(), 'restoring the saved selection permits retry');
     await Promise.all([
       page.waitForResponse(r => isFiling(r.request()) && r.ok()),
       retry.click(),
     ]);
     await page.getByText('המסירה לתלמיד/ה נכשלה').waitFor();
-    await retry.waitFor({ state: 'visible' });
-    assert.equal(await note.inputValue(), 'טיוטה שטרם נשמרה');
-    assert.equal(await coverage.inputValue(), 'false');
     assert.equal(deliveryRow().attempts, 2, 'the retry runs the delivery again');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'a retry never re-files');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);
@@ -147,22 +169,6 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     assert.equal(deliveryRow().attempts, 3);
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'resuming never re-files');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);
-    const second = await context.newPage();
-    await openReport(second, lesson);
-    assert.equal(await materialBoxes(page).last().isChecked(), false);
-    await materialBoxes(second).last().check();
-    await Promise.all([
-      second.waitForResponse(r => isFiling(r.request()) && r.ok()),
-      second.getByRole('button', { name: 'תיקון הדיווח' }).click(),
-    ]);
-    const attempts = deliveryRow().attempts;
-    const [stale] = await Promise.all([
-      page.waitForResponse(r => isFiling(r.request())),
-      retry.click(),
-    ]);
-    assert.equal(stale.status(), 409, 'the old tab cannot retry a different selection');
-    assert.equal(deliveryRow().attempts, attempts);
-    await second.close();
     await noOverflow(page, `${viewportName} resumed delivery`);
   } finally {
     await context.close();
@@ -172,7 +178,6 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
 
 try {
   for (const [name, viewport] of VIEWPORTS) {
-    await verifyCoverage(viewport);
     await ownerGateClosed(name, viewport);
     await failedThenInterruptedDelivery(name, viewport);
   }

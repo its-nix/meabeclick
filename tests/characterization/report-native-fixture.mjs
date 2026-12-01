@@ -1,19 +1,11 @@
 // Synthetic report fixtures: a booked student with a plan, a past lesson, and a
 // native lesson whose draft sits in review behind a verifiable current deck
 // (fake Google). Shared by report-api.test.mjs and tests/browser/report-journey.mjs.
-import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login } from './harness.mjs';
-
-// The fixture shares this SQLite file with the running app.
-export function openReportDatabase(dbPath) {
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA busy_timeout=5000');
-  return db;
-}
 
 export const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -41,7 +33,8 @@ export async function pastLesson(baseUrl, dbPath) {
     code: booked.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות',
   }, cookie)).json();
 
-  const db = openReportDatabase(dbPath);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbPath, { timeout: 5000 });
   db.prepare(`UPDATE bookings_v2 SET start = '2026-01-05T10:00:00.000Z', "end" = '2026-01-05T11:30:00.000Z'`).run();
   const bookingId = Number(db.prepare(`SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1`).get().id);
   db.close();
@@ -52,7 +45,7 @@ export async function pastLesson(baseUrl, dbPath) {
 
 /** A past lesson with a native draft in review and a verifiable current deck (fake Google). */
 /** `env` overrides the owner gate only when a test asks for it: the gate stays shut by default, whatever the shell has. */
-export async function nativeLesson({ objectives, title = 'חזקות: חוקי חזקות', games = [{ id: 'g1' }], env = {} } = {}) {
+export async function nativeLesson({ objectives, title = 'חזקות: חוקי חזקות', games, env = {} } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'report-delivery-'));
   const workspacePath = join(dir, 'workspace.json');
   const slidesPath = join(dir, 'slides.json');
@@ -79,9 +72,12 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
     state, code: 'learning.synthetic-code', picked_file_ids: workspace.learningFolderId,
   }), { redirect: 'manual', headers: { Cookie: lesson.cookie + '; ' + browser } });
 
-  const db = openReportDatabase(dbPath);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbPath, { timeout: 5000 });
   const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(lesson.bookingId);
-  const bundle = { title, objectives: objectives ?? [{ id: 'planned', title: lesson.skill.title }, { id: 'extra', title: 'נושא מחוץ לתכנית' }], games };
+  const goals = objectives ?? [{ id: 'planned', title: lesson.skill.title }, { id: 'extra', title: 'נושא מחוץ לתכנית' }];
+  const bundle = { title, objectives: goals, homework: [{ objectiveId: goals[0].id }],
+    games: games ?? [{ id: 'g1', rounds: goals.map(o => ({ objectiveId: o.id })) }] };
   const version = sha(bundle);
   const receipt = { version: 1, state: 'draft', sourceHash: '9'.repeat(64),
     reviewFolderId: 'report-synthetic-folder', slides: { id: 'report-synthetic-slides' },
@@ -96,6 +92,6 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
     mimeType: 'application/vnd.google-apps.presentation', parents: [receipt.reviewFolderId],
     owners: [{ emailAddress: workspace.ownerEmail }], permissions: [{ type: 'user' }], trashed: false, version: '5',
     appProperties: { meaCentralScope: sha(['meabeclick-central-v1', workspace.ownerEmail, workspace.learningFolderId]) } }));
-  return { ...server, ...lesson, db, jobId, receipt, binding, token: sha([binding, '5']),
+  return { ...server, ...lesson, db, jobId, receipt, binding, token: sha([binding, '5']),homeworkToken:sha([receipt.homework.id,'1',sha([])]),
     async cleanup() { db.close(); await server.stop(); await rm(dir, { recursive: true, force: true }); } };
 }

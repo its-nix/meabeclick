@@ -385,3 +385,22 @@ test('mark returns a different code for each confirmation refusal', async () => 
     await refusal(await mark(second), 409, 'void_charge');
   } finally { await stop(); }
 });
+
+test('all payments retains the balance and adds a finance summary for the requested range', async () => {
+  const { baseUrl, stop } = await startServer();
+  try {
+    const cookie = await login(baseUrl);
+    const response = await fetch(`${baseUrl}/api/payments/all?from=2026-01-01&to=2026-01-31`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { balance, finance } = await response.json();
+    assert.equal(balance.dueAgorot, 0);
+    assert.deepEqual(finance, {
+      from: '2026-01-01', to: '2026-01-31',
+      collectedByMonth: [], dueAgorot: 0,
+      ageing: { days0To30: 0, days31To60: 0, daysOver60: 0 }, pendingClaims: 0, exceptions: [],
+    });
+  } finally { await stop(); }
+});

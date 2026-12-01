@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -158,6 +159,70 @@ test('dotted native comments collected by Google enter the durable review queue'
  const id=file();S.ingestFeedbackComments(id,native);const run=ready(id);
  assert.equal(run.comments[0].id,'qa.comment-123');assert.equal(run.comments[0].replies[0].id,'qa.reply-456');
  for(const unsafe of ['.','..','../other','a/b','a?b','a%2Fb'])assert.throws(()=>S.ingestFeedbackComments(id,[{id:unsafe,content:'Bad ID'}]),/feedback_schema/);
+});
+
+test('a pending or withdrawn delivery grant fences exact human acceptance before editing',()=>{
+ const id=file(),r=reviewed(id);
+ handle().prepare('INSERT INTO native_homework_grants(material_id,doc_id,grantee) VALUES(?,?,?)').run('synthetic-material',id,'synthetic@example.test');
+ assert.throws(()=>S.beginFeedbackApply({id:r.id,sourceRevision:r.sourceRevision,contentHash:r.contentHash}),/feedback_assigned_material/);
+ assert.equal(S.getFeedbackReview(r.id).acceptedAt,null);
+ assert.equal(S.getFeedbackReview(r.id).state,'awaiting-review');
+});
+
+function homework(){const id=file();handle().prepare("UPDATE learning_feedback_artifacts SET kind='homework',mime_type='application/vnd.google-apps.document' WHERE file_id=?").run(id);return id;}
+const begin=r=>S.beginFeedbackApply({id:r.id,sourceRevision:r.sourceRevision,contentHash:r.contentHash});
+test('homework hold survives expiry, uncertain writes, retry and failed verification until exact post-apply review',()=>{
+ const id=homework(),r=reviewed(id),a=begin(r);
+ assert.equal(S.feedbackHomeworkHeld(id),true);
+ handle().prepare("UPDATE learning_feedback_runs SET lease_until='2000-01-01T00:00:00Z' WHERE id=?").run(a.id);
+ assert.equal(S.feedbackHomeworkHeld(id),true);
+ const retry=begin(a);assert.ok(retry);assert.equal(S.feedbackHomeworkHeld(id),true);
+ S.recordFeedbackEvidence({id:retry.id,attempt:retry.attempts,result:{stage:'applied-native-feedback',validation:{status:'revise'},finalOutcome:'blocked'}});
+ S.failFeedbackReview({id:retry.id,attempt:retry.attempts,code:'feedback_validation'});
+ assert.equal(S.feedbackHomeworkHeld(id),true);
+ const final=begin(retry);assert.equal(S.feedbackHomeworkHeld(id),true);
+ assert.equal(JSON.parse(handle().prepare('SELECT prior_reviews FROM learning_feedback_runs WHERE id=?').get(final.id).prior_reviews).at(-1).result.validation.status,'revise');
+ S.finishFeedbackApply({id:final.id,attempt:final.attempts,result:{revision:'r2',contentHash:'h2',validation:{status:'pass'}}});
+ assert.equal(S.feedbackHomeworkHeld(id),false);
+});
+test('new feedback and failed or no-patch acceptance cannot release an unresolved homework edit',()=>{
+ const id=homework(),a=begin(reviewed(id));
+ S.ingestFeedbackComments(id,[{id:'comment1',content:'New concern after uncertain write'}]);
+ assert.equal(S.getFeedbackReview(a.id).state,'stale');assert.equal(S.feedbackHomeworkHeld(id),true);
+ const next=reviewed(id),b=begin(next);
+ S.finishFeedbackApply({id:b.id,attempt:b.attempts,result:{validation:{status:'revise'}}});
+ assert.equal(S.feedbackHomeworkHeld(id),true);
+ assert.ok(S.pendingHomeworkReviews(id).some(p=>p.id===a.id));
+});
+test('verified full-document follow-up clears only the exact reviewed homework attempts',()=>{
+ const id=homework(),a=begin(reviewed(id));
+ S.ingestFeedbackComments(id,[{id:'comment1',content:'Review full corrected document'}]);
+ const b=begin(reviewed(id));
+ S.finishFeedbackApply({id:b.id,attempt:b.attempts,reviewedHomework:[{id:a.id,attempt:a.attempts+1}],result:{validation:{status:'pass'}}});
+ assert.equal(S.feedbackHomeworkHeld(id),true,'stale attempt evidence cannot clear earlier edit');
+ const other=homework(),c=begin(reviewed(other));
+ S.finishFeedbackApply({id:c.id,attempt:c.attempts,reviewedHomework:[{id:a.id,attempt:a.attempts}],result:{validation:{status:'pass'}}});
+ assert.equal(S.feedbackHomeworkHeld(id),true,'another document cannot clear earlier edit');
+});
+
+test('future-guidance-only acceptance cannot release an earlier uncertain document edit',async()=>{
+ const id=homework(),a=begin(reviewed(id));
+ S.ingestFeedbackComments(id,[{id:'comment1',content:'Separate guidance decision'}]);
+ const q=ready(id),claim=S.claimFeedbackReview({id:q.id});
+ const r=S.completeFeedbackReview({id:claim.id,attempt:claim.attempts,proposal:{patches:[],summary:'Guidance only',policySuggestion:'Use a worked example.'},validation:{status:'pass'}}),b=begin(r);
+ const done=S.finishFeedbackApply({id:b.id,attempt:b.attempts,reviewedHomework:[{id:a.id,attempt:a.attempts}],result:{validation:{status:'pass'},revision:'r2',contentHash:'h2',homeworkReviewedRuns:[{id:a.id,attempt:a.attempts}]}});
+ assert.equal(S.feedbackHomeworkHeld(id),true);
+ assert.deepEqual(done.result.homeworkReviewedRuns,[],'no-patch acceptance cannot persist caller clearance receipts');
+ handle().prepare('UPDATE learning_feedback_runs SET homework_edit_pending=0 WHERE id=?').run(a.id);
+ handle().exec('DROP INDEX learning_feedback_homework_hold');
+ const {apply}=await import('../../src/lib/server/migrations/069_booking_event_calendar.ts');apply(handle());apply(handle());
+ assert.equal(S.feedbackHomeworkHeld(id),true,'legacy zero remains unknown after guidance-only acceptance');
+});
+test('a fresh process sees the same uncertain edit hold without an active lease',()=>{
+ const id=homework(),a=begin(reviewed(id));
+ handle().prepare("UPDATE learning_feedback_runs SET state='cancelled',lease_until=NULL WHERE id=?").run(a.id);
+ const child=spawnSync(process.execPath,['--input-type=module','-e',`import {feedbackHomeworkHeld} from ${JSON.stringify(new URL('../../src/lib/server/learning-feedback/store.ts',import.meta.url).href)};if(!feedbackHomeworkHeld(${JSON.stringify(id)}))process.exit(1);`],{env:process.env,encoding:'utf8'});
+ assert.equal(child.status,0,child.stderr);
 });
 
 test('shareable evidence retains rejected retries, records current rule provenance and excludes private data',()=>{

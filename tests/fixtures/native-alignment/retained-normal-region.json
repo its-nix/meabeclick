@@ -1,0 +1,124 @@
+{
+  "provenance": {
+    "kind": "unchanged-excerpts-of-retained-synthetic-booking-bundles",
+    "executionSource": "76ee24e9a6c1c34bad3dce8d93d8558f9026ffbf",
+    "note": "Extracted whole t3 objects without rewriting. Excerpt hashes are distinct from original full bundle version hashes. No second review report recovered."
+  },
+  "alignment": {
+    "goal": {
+      "status": "verified",
+      "clauses": [
+        {
+          "concept": "normal distribution",
+          "action": "teach"
+        }
+      ]
+    },
+    "priorKnowledge": {
+      "status": "verified",
+      "clauses": [
+        {
+          "concept": "readiness",
+          "action": "unassessed"
+        }
+      ]
+    },
+    "mode": "diagnostic-scaffolded"
+  },
+  "candidates": [
+    {
+      "retainedFile": "PARENT-CANDIDATE.json",
+      "retainedFileSha256": "45bea035b5b1d309e06dd9bb7d46e9ad0f31ab1adb7ba43f9d8ce8a4d9ac85e5",
+      "originalBundleVersion": "0ed0151972b7327da374d9122462d07e2c6e2ee3fe37d14b9f3629ceae724f5a",
+      "contextHash": "d765dc2e1ab81694e2fa5754342b8a09919e7b373515db8d4a5f8375fc02d787",
+      "taskSha256": "db71ebe9b69c2732f403e76c2ddc40655942b158e011ff3b7382f53ea3f17e2b",
+      "task": {
+        "id": "t3",
+        "title": "האזור של \\(68\\%\\)",
+        "prompt": "בנו בעקומה את האזור המרכזי שמכיל \\(68\\%\\) מן הקבוצה.",
+        "givens": "רצועות בית־ספריות: \\(15+19+19+15=68\\%\\)",
+        "objectiveId": "o2",
+        "support": "independent",
+        "grading": "checked",
+        "model": {
+          "mode": "bands",
+          "interactive": "none",
+          "showProbability": false,
+          "states": [
+            {
+              "mean": 65,
+              "sd": 10,
+              "lowerZ": null,
+              "upperZ": null,
+              "pointZ": null,
+              "hideZ": null
+            }
+          ]
+        },
+        "check": {
+          "kind": "region",
+          "answer": [
+            -1,
+            1
+          ],
+          "options": []
+        },
+        "hints": [
+          "התחום כולל ארבע רצועות סימטריות סביב המרכז.",
+          "מצאו את שני גבולות התקן שמקיפים את \\(15+19+19+15\\)."
+        ],
+        "solution": "האזור המרכזי של \\(68\\%\\) נמתח מ־\\(z=-1\\) עד \\(z=1\\).",
+        "success": "נכון. סימנתם את ארבע הרצועות המרכזיות.",
+        "retry": "בדקו שהאזור כולל ארבע רצועות, ולא רק את שתי הרצועות שליד המרכז.",
+        "difficulty": null
+      }
+    },
+    {
+      "retainedFile": "AUTHORED-CANDIDATE.json",
+      "retainedFileSha256": "6bf2978b06c1ac4981547d1dfc4bcef2b3625ac468f56423c92887e35099444a",
+      "originalBundleVersion": "6a1f151026df09e494309db7a72f1b770c8fb6113f07e8e8ebb1437be4ba0a17",
+      "contextHash": "fa91989452e6447cb4f816cc22a4b9193daedd9ac2612fd825603a7a13fc29dc",
+      "taskSha256": "030eb5277ee5f87cf5006236dd38a42d4c840ee3aab6cbc9ab66eabbbbf159b1",
+      "task": {
+        "id": "t3",
+        "title": "האזור של \\(68\\%\\)",
+        "prompt": "בנו בעקומה את האזור המרכזי שמכיל \\(68\\%\\) מן הקבוצה.",
+        "givens": "רצועות בית־ספריות: \\(15+19+19+15=68\\%\\)",
+        "objectiveId": "o2",
+        "support": "independent",
+        "grading": "checked",
+        "model": {
+          "mode": "bands",
+          "interactive": "none",
+          "showProbability": false,
+          "states": [
+            {
+              "mean": 65,
+              "sd": 10,
+              "lowerZ": null,
+              "upperZ": null,
+              "pointZ": null,
+              "hideZ": null
+            }
+          ]
+        },
+        "check": {
+          "kind": "region",
+          "answer": [
+            -1,
+            1
+          ],
+          "options": []
+        },
+        "hints": [
+          "התחום כולל ארבע רצועות סימטריות סביב המרכז.",
+          "מצאו את שני גבולות התקן שמקיפים את ארבע הרצועות."
+        ],
+        "solution": "האזור המרכזי של \\(68\\%\\) נמתח מ־\\(z=-1\\) עד \\(z=1\\).",
+        "success": "נכון. סימנתם את ארבע הרצועות המרכזיות.",
+        "retry": "בדקו שהאזור כולל ארבע רצועות ולא רק שתיים.",
+        "difficulty": null
+      }
+    }
+  ]
+}

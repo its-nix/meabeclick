@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {checkedFeedbackProposal} from '../../src/lib/server/learning-feedback/proposal.ts';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'feedback-math-')),'db.sqlite');
+const {checkedFeedbackProposal}=await import('../../src/lib/server/learning-feedback/proposal.ts');
 
 function review(text, oldText, newText) {
  const target = {id: 'equation-step', editable: true, text};

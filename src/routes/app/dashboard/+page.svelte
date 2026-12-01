@@ -44,6 +44,7 @@
   import { page } from '$app/state';
   import { formatAgorot } from '$lib/plans.ts';
   import { dueAgorot } from '$lib/payments-selection.ts';
+  import type { FinanceSummary } from '$server/payments.ts';
   import { computeImportCandidates, buildImportPayload, type ImportCandidate } from '$lib/import-candidates.ts';
   import type { PageData } from './$types';
 
@@ -76,6 +77,18 @@
       const result=await response.json();
       nativePreparationMessage=response.ok?'בקשת ההכנה נשמרה. מצב הטיוטה יתעדכן כאן אוטומטית.':result.error??'לא ניתן לשמור את בקשת ההכנה.';
       if(response.ok){nativeContextConfirmed[bookingId]=false;await invalidateAll();}
+    }catch{nativePreparationMessage='לא ניתן לשמור כרגע. אפשר לנסות שוב.';}
+    finally{nativePreparationBusy=null;}
+  }
+  async function retryNativeReview(bookingId:number,studentId:number,attempt:number) {
+    if(nativePreparationBusy!==null)return;
+    nativePreparationBusy=bookingId;
+    try{
+      const response=await api(`/api/native-lessons/${bookingId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'retry',studentId,attempt})});
+      if(session.over)return;
+      const result=await response.json();
+      nativePreparationMessage=response.ok?'ניסיון נוסף להכנה נשמר. הטיוטה נשארת פרטית עד לבדיקה ואישור.':result.error??'לא ניתן לנסות שוב כרגע.';
+      if(response.ok)await invalidateAll();
     }catch{nativePreparationMessage='לא ניתן לשמור כרגע. אפשר לנסות שוב.';}
     finally{nativePreparationBusy=null;}
   }
@@ -182,6 +195,8 @@
      vanished when she cleared her browser. It is the same query the parents'
      figures come from now, so the two screens cannot disagree. */
   let allBalance = $state<{ dueAgorot: number; upcomingAgorot: number; paidAgorot: number } | null>(null);
+  let finance = $state<FinanceSummary | null>(null);
+  const financeMonth = new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   let balanceError = $state('');
   let balanceSequence = 0;
 
@@ -194,6 +209,7 @@
       const body = await r.json();
       if (balanceSequence !== sequence) return;
       allBalance = body.balance;
+      finance = body.finance ?? null;
       balanceError = '';
     } catch {
       if (balanceSequence === sequence) balanceError = 'היתרה אינה מעודכנת כרגע.';
@@ -413,15 +429,23 @@
     await Promise.allSettled([refreshActivity(code), refreshCharges(code), loadAllBalance()]);
   }
 
-  async function addSession(code: string) {
+  function confirmationDetails(form: HTMLFormElement) {
+    const fields = new FormData(form);
+    return { method: fields.get('method') || undefined, note: fields.get('paymentNote') || undefined };
+  }
+
+  async function addSession(code: string, form: HTMLFormElement) {
     const f = sessionForm(code);
     if (!f.date || !f.amount) return;
     if (ledgerBusy[code] || ledgerLoading[code] || ledgerError[code]) return;
     ledgerBusy[code] = true;
+    const { method, note } = confirmationDetails(form);
     try {
       const r = await api('/api/payments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentCode: code, date: f.date, kind: f.type.startsWith('כפול') ? 'double' : f.type.startsWith('משולש') ? 'triple' : 'single', amountAgorot: Math.round(+f.amount * 100), paid: f.paid === 'true', note: f.notes }) });
+        body: JSON.stringify({ studentCode: code, date: f.date, kind: f.type.startsWith('כפול') ? 'double' : f.type.startsWith('משולש') ? 'triple' : 'single', amountAgorot: Math.round(+f.amount * 100), paid: f.paid === 'true', note: f.notes, method, paymentNote: note }) });
       if (!r.ok) throw new Error();
+      const { reused } = await r.json();
+      if (reused) toast('החיוב הזה כבר נרשם.');
       await refreshLedger(code);
       delete sessionForms[code];
       openForms[`${code}:session`] = false;
@@ -429,14 +453,28 @@
     finally { ledgerBusy[code] = false; }
   }
 
-  async function togglePaid(code: string, sessId: string) {
-    const sess = chargesFor[code]?.find(x => x.id === Number(sessId) && x.status !== 'void');
+  async function togglePaid(code: string, id: number, details?: ReturnType<typeof confirmationDetails>) {
+    const sess = chargesFor[code]?.find(x => x.id === id && x.status !== 'void');
     if (!sess) return;
     if (ledgerBusy[code] || ledgerLoading[code] || ledgerError[code]) return;
     ledgerBusy[code] = true;
     try {
-      const r = await api('/api/payments/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [Number(sessId)], status: sess.status === 'paid' ? 'owed' : 'paid' }) });
-      if (!r.ok) throw new Error();
+      const r = await api('/api/payments/mark', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sess.status === 'paid'
+          ? { ids: [id], status: 'owed' }
+          : { ids: [id], status: 'paid', amountAgorot: sess.amount_agorot, ...details }),
+      });
+      if (!r.ok) {
+        const { code } = await r.json();
+        const messages: Record<string, string> = {
+          unknown_charge: 'החיוב לא נמצא.',
+          amount_mismatch: 'סכום החיוב השתנה. יש לבדוק את הסכום המעודכן.',
+          void_charge: 'החיוב בוטל ואי אפשר לאשר עליו תשלום.',
+          reference_conflict: 'אסמכתת התשלום מתנגשת עם אישור קיים.',
+        };
+        toast(messages[code] ?? 'לא ניתן לעדכן את התשלום', { kind: 'error' });
+      }
       await refreshLedger(code);
     } catch { toast('לא ניתן לעדכן את התשלום', { kind: 'error' }); }
     finally { ledgerBusy[code] = false; }
@@ -1115,7 +1153,50 @@
     <section class="payment-followup" aria-labelledby="payment-followup-title">
       <details><summary><h2 id="payment-followup-title">מעקב תשלומים</h2><span>{allBalance ? formatAgorot(allBalance.dueAgorot) : 'טוענים…'} <span aria-hidden="true">⌄</span></span></summary>
       {#if balanceError}<p role="status">{balanceError} <button class="link-btn" onclick={loadAllBalance}>ניסיון נוסף</button></p>{/if}
-      <p>{allBalance ? formatAgorot(allBalance.dueAgorot) + ' לגבייה' : 'היתרה הכוללת טרם נטענה'}</p>
+      {#if finance}
+        <div class="finance-summary">
+          <div>
+            <h3>לגבייה לפי גיל החיוב</h3>
+            <dl>
+              <div><dt><bdi>0–30</bdi> יום</dt><dd>{formatAgorot(finance.ageing.days0To30)}</dd></div>
+              <div><dt><bdi>31–60</bdi> יום</dt><dd>{formatAgorot(finance.ageing.days31To60)}</dd></div>
+              <div><dt>מעל 60 יום</dt><dd>{formatAgorot(finance.ageing.daysOver60)}</dd></div>
+            </dl>
+          </div>
+          <div>
+            <h3>נגבה לפי חודש</h3>
+            {#if finance.collectedByMonth.length}
+              <dl>
+                {#each finance.collectedByMonth as month (month.month)}
+                  <div>
+                    <dt>{financeMonth.format(new Date(month.month + '-01'))}</dt>
+                    <dd><bdi>{formatAgorot(month.amountAgorot)}</bdi>{#if month.approximateAgorot} (<bdi>{formatAgorot(month.approximateAgorot)}</bdi> משוער){/if}</dd>
+                  </div>
+                {/each}
+              </dl>
+            {:else}
+              <p>אין תשלומים בתקופה האחרונה.</p>
+            {/if}
+          </div>
+        </div>
+        <p>דיווחי תשלום מהמשפחות שממתינים לאישור <strong>{finance.pendingClaims}</strong></p>
+        {#if finance.exceptions.length}
+          <h3 class="finance-exceptions-title">חריגים לבדיקה</h3>
+          <ul class="operation-list finance-exceptions">
+            {#each finance.exceptions as exception (exception.chargeId)}
+              <li>
+                <a href="/app/students/{exception.studentCode}?tab=payments"><bdi>{exception.studentName}</bdi></a>
+                <span>
+                  {exception.type === 'paid_cancelled_booking' ? 'שולם על שיעור שבוטל' : 'דיווח שממתין מעל 7 ימים'}
+                  · <bdi>{formatDate(exception.date)}</bdi> · <bdi>{formatAgorot(exception.amountAgorot)}</bdi>
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {:else}
+        <p>{allBalance ? formatAgorot(allBalance.dueAgorot) + ' לגבייה' : 'היתרה הכוללת טרם נטענה'}</p>
+      {/if}
       <ul class="operation-list">
         {#each realStudents.filter(s => chargesFor[s.code] && dueAgorot(chargesFor[s.code], israelToday()) > 0) as s (s.code)}
           <li><a href="/app/students/{s.code}?tab=payments">{s.name}</a><span>{formatAgorot(dueAgorot(chargesFor[s.code], israelToday()))} לתשלום עכשיו</span></li>
@@ -1297,7 +1378,10 @@
               </div>
               {/if}
 
-              <div class="add-form" class:open={openForms[`${s.code}:session`]}>
+              <form class="add-form" class:open={openForms[`${s.code}:session`]} onsubmit={(e) => {
+                e.preventDefault();
+                void addSession(s.code, e.currentTarget);
+              }}>
                 <h4>➕ הוסף שיעור</h4>
                 <div class="field-row three">
                   <div class="field"><label for="sf-date-{s.code}">תאריך</label>
@@ -1321,11 +1405,12 @@
                   <div class="field"><label for="sf-notes-{s.code}">הערות</label>
                     <input id="sf-notes-{s.code}" type="text" placeholder="הערות לשיעור..." value={sf.notes} oninput={(e) => setSessionField(s.code, 'notes', e.currentTarget.value)} /></div>
                 </div>
+                {#if sf.paid === 'true'}{@render confirmationFields()}{/if}
                 <div style="display:flex;gap:8px;margin-top:10px">
-                  <button class="btn btn-gold btn-sm" disabled={ledgerBusy[s.code] || ledgerLoading[s.code] || !!ledgerError[s.code] || !chargesFor[s.code]} onclick={() => addSession(s.code)}>שמור שיעור</button>
-                  <button class="btn btn-ghost btn-sm" onclick={() => toggleForm(`${s.code}:session`)}>ביטול</button>
+                  <button type="submit" class="btn btn-gold btn-sm" disabled={ledgerBusy[s.code] || ledgerLoading[s.code] || !!ledgerError[s.code] || !chargesFor[s.code]}>שמור שיעור</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick={() => toggleForm(`${s.code}:session`)}>ביטול</button>
                 </div>
-              </div>
+              </form>
 
               <button class="btn btn-outline btn-sm" style="margin-bottom:10px" onclick={() => toggleForm(`${s.code}:session`)}>+ הוסף שיעור</button>
 
@@ -1342,7 +1427,7 @@
                     <tbody>
                       {#each visibleCharges(s.code) as c (c.id)}
                         <tr class:is-void={c.status === 'void'}>
-                          <td data-label="שולם">{#if c.status !== 'void'}<input class="charge-check" type="checkbox" aria-label="{c.status === 'paid' ? 'סימון כלא שולם' : 'סימון כשולם'}: חיוב מ־{formatDate(c.date)} בסך {formatAgorot(c.amount_agorot)}" checked={c.status === 'paid'} onchange={() => togglePaid(s.code, String(c.id))} />{/if}</td>
+                          <td data-label="שולם">{#if c.status !== 'void'}<input class="charge-check" type="checkbox" aria-label="{c.status === 'paid' ? 'סימון כלא שולם' : 'סימון כשולם'}: חיוב מ־{formatDate(c.date)} בסך {formatAgorot(c.amount_agorot)}" checked={c.status === 'paid'} onchange={() => togglePaid(s.code, c.id)} />{/if}</td>
                           <td data-label="תאריך">{formatDate(c.date)}</td>
                           <td data-label="סוג">{KIND_LABEL[c.kind] ?? c.kind}</td>
                           <td data-label="סכום">{formatAgorot(c.amount_agorot)}</td>
@@ -1350,6 +1435,18 @@
                           <td data-label="פעולות"><div class="ledger-actions">
                             {#if c.status === 'owed' && c.claimed_at}<button class="pay-mini" onclick={() => rejectClaim(s.code, c.id)}>דחה דיווח</button>{/if}
                             {#if c.status !== 'void'}<button class="pay-mini pay-mini-icon" aria-label="ביטול חיוב מ־{formatDate(c.date)}" onclick={() => voidSession(s.code, String(c.id))}><Icon name="close" size={14} /></button>{/if}
+                            {#if c.status === 'owed'}
+                              <details class="payment-confirm-details">
+                                <summary class="pay-mini">אישור עם פרטים</summary>
+                                <form onsubmit={(e) => {
+                                  e.preventDefault();
+                                  void togglePaid(s.code, c.id, confirmationDetails(e.currentTarget));
+                                }}>
+                                  {@render confirmationFields()}
+                                  <button type="submit" class="pay-mini">אישור תשלום</button>
+                                </form>
+                              </details>
+                            {/if}
                           </div></td>
                         </tr>
                       {/each}
@@ -1579,7 +1676,10 @@
       <ul>
         {#each pageData.nativePreparations as preparation (preparation.bookingId)}
           <li><strong>{preparation.studentName}</strong> · <span>{formatDateTime(preparation.start)}</span> · {({queued:'בתור להכנה',preparing:'בהכנה',review:'טיוטה לבדיקה — טרם אושרה לתלמיד/ה',failed:'ההכנה נכשלה',cancelled:'השיעור בוטל','needs-preparation':'נדרשת הכנת מורה'})[preparation.state]}{#if preparation.error}<p>{preparation.error} <strong>{preparation.nextStep}</strong></p>{:else if preparation.reason}<p>{preparation.reason} <strong>{preparation.nextStep}</strong></p>{/if}{#if preparation.validationFindings?.length}<details><summary>מה צריך לתקן בטיוטה?</summary><ul>{#each preparation.validationFindings as finding}<li><p>{finding.issue}</p><p>{finding.requestedChange}</p></li>{/each}</ul></details>{/if}
-            {#if preparation.canBind && pageData.nativeAuthoringEnabled}
+            {#if preparation.canRetry && pageData.nativeAuthoringEnabled}
+              <button class="workspace-button" type="button" disabled={nativePreparationBusy!==null} onclick={()=>retryNativeReview(preparation.bookingId,preparation.studentId,preparation.attempts)}>{nativePreparationBusy===preparation.bookingId?'שומרים…':'ניסיון נוסף להכנה לבדיקה'}</button>
+            {/if}
+            {#if preparation.canBind && !preparation.canRetry && pageData.nativeAuthoringEnabled}
               <details><summary>הכנת שיעור מותאם לבדיקה</summary>
                 <p>ניצור טיוטה פרטית חדשה (מצגת, שיעורי בית ומשחקים) לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה, ולפי מטרת השיעור והידע הקודם שתתארו. הטיוטה נשארת פרטית עד לבדיקה ואישור שלכם.</p>
                 <label>מה מטרת השיעור? <textarea readonly={preparation.hasGenerated} maxlength="1500" bind:value={nativeRequests[preparation.bookingId]} placeholder="למשל: להכיר את המספרים עד 20 ולחבר בעזרת ציור"></textarea></label>
@@ -1628,6 +1728,24 @@
     </section>
   {/if}
 </main>
+
+{#snippet confirmationFields()}
+  <div class="payment-detail-fields">
+    <label>אמצעי תשלום (רשות)
+      <select name="method">
+        <option value="">ללא ציון אמצעי</option>
+        <option value="cash">מזומן</option>
+        <option value="bit">ביט</option>
+        <option value="transfer">העברה בנקאית</option>
+        <option value="paybox">פייבוקס</option>
+        <option value="other">אחר</option>
+      </select>
+    </label>
+    <label>הערה פנימית על התשלום (רשות)
+      <input name="paymentNote" type="text" maxlength="200" />
+    </label>
+  </div>
+{/snippet}
 
 <!-- toasts -->
 <div class="toast-stack">
@@ -1698,6 +1816,13 @@
   .payment-followup summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
   .payment-followup summary h2{margin:0;font-size:1rem}
   .payment-followup summary>span{font-size:.875rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
+  .finance-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px; margin-block: 12px; }
+  .finance-summary > div { border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px; }
+  .finance-summary h3, .finance-exceptions-title { font-size: .875rem; margin-block: 0 6px; }
+  .finance-summary dl { margin: 0; display: grid; gap: 4px; }
+  .finance-summary dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
+  .finance-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .finance-exceptions li { overflow-wrap: anywhere; }
   @media(max-width:600px){.roster-toolbar{gap:12px}.roster-search{width:100%}.roster-search input{width:100%}}
 
   :global(body) { background: var(--bg-base); }
@@ -1859,6 +1984,11 @@
   .ledger { border: 0; padding: 0; margin: 0; min-width: 0; }
   .claim-flag { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--warning-bg); border: 1px solid var(--warning-text); color: var(--warning-text); font-weight: 700; font-size: .8rem; }
   .ledger-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .payment-confirm-details { flex-basis: 100%; }
+  .payment-confirm-details form { margin-block-start: 8px; }
+  .payment-detail-fields { display: grid; gap: 8px; margin-block-end: 8px; font-size: .875rem; }
+  .payment-detail-fields label { display: grid; gap: 4px; }
+  .payment-detail-fields :is(input, select) { min-height: 44px; }
   .charge-check { width: 20px; height: 20px; margin: 12px; accent-color: var(--accent); cursor: pointer; }
   .pay-filter { display: flex; gap: 6px; margin-bottom: 8px; }
   .pay-chip { min-height: 36px; padding: 0 14px; border-radius: var(--radius-pill); border: 1.5px solid var(--border-strong); background: transparent; color: var(--text-muted); font: inherit; font-weight: 700; font-size: .8rem; cursor: pointer; }

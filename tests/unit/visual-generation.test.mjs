@@ -119,3 +119,33 @@ test('rules follow the booked subject, level and duration instead of one pilot t
  const primary={purpose:'booking',subject:'אנגלית',level:'כיתה א–ב',request:'להכיר צבעים באנגלית',durationMin:45,history:[],readiness:'מכיר כמה מילים'};
  await inert([{...visualDeckFixture(),durationMin:45}],async dir=>{await generateVisualLesson({context:primary,sourceIds:[],timeoutMs:3000}).catch(()=>{});const prompt=await readFile(join(dir,'prompt-0'),'utf8');assert.match(prompt,/Sizing for 45 minutes/);assert.match(prompt,/early primary grades/);assert.match(prompt,/כיתה א–ב/);assert.doesNotMatch(prompt,/Calibration corrections|35372|Official sources:/);});
 });
+
+test('live s13/s21 division gap: actual generation and contract-repair prompts consume the scaffold policy',async()=>{
+ const {createHash}=await import('node:crypto');
+ const {inverseOperationsFixture,live}=await import('../inverse-operations-fixture.mjs');
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ const {visualLessonProblems}=await import('../../src/lib/learning/deck/model.ts');
+ const bundle=inverseOperationsFixture(),original=visualDeckFixture();
+ assert.deepEqual(visualLessonProblems(bundle,{durationMin:90}),[]);
+ assert.deepEqual([bundle.tasks,bundle.homework,bundle.games],[original.tasks,original.homework,original.games]);
+ for(const [i,scene] of live.scenes.entries()){
+  assert.equal(scene.equations.length,4);assert.ok(!scene.equations.some(s=>s.includes('frac')));
+  const steps=bundle.slides[i+2].blocks;
+  assert.deepEqual(steps.map(b=>b.reveal),[0,1,2,3,4]);assert.match(steps[3].text,/\\frac/);
+  assert.equal(steps[4].text,scene.equations.at(-1));
+ }
+ const booking={...context,purpose:'booking',request:'משוואות קוויות עם נעלם אחד',preparation:{mode:'diagnostic-scaffolded',requestSource:'family-intake',readiness:live.readiness},preparationEvidence:{familyReported:{source:'family-intake',difficulties:live.familyDifficulty}},history:[{kind:'independent-review-required-corrections',findings:live.scenes.map(s=>({target:s.id,requestedChange:'הציגו חלוקה בשני האגפים לפני התשובה'}))}]};
+ await inert([{slides:[null]},bundle],async dir=>{
+  const output=await generateVisualLesson({context:booking,sourceIds:[],model:'synthetic-no-model-call',timeoutMs:3000});
+  assert.deepEqual(output,bundle);assert.equal(await readFile(join(dir,'count'),'utf8'),'2');
+  for(const n of [0,1]){
+   const prompt=await readFile(join(dir,'prompt-'+n),'utf8');
+   // Fences are random; hash the actual CLI input after normalizing only their nonce.
+   const stable=prompt.replace(/DATA-[a-f0-9-]+/g,'DATA-NONCE');
+   console.log(`inverse-policy actual CLI prompt ${n} sha256=${createHash('sha256').update(stable).digest('hex')}`);
+   assert.match(prompt,/לא מבינים למה מחלקים/);assert.match(prompt,/s13/);assert.match(prompt,/s21/);
+   assert.match(prompt,/EACH inverse operation visibly on BOTH sides/);
+   assert.match(prompt,/Working: 2–5/);
+  }
+ });
+});

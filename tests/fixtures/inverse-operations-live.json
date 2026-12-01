@@ -1,0 +1,36 @@
+{
+  "sourceRevision": "2e59a2ebeaf4c8cd9774fb9cf9700ad30b66c135",
+  "parentVersion": "905701ae5b2577a95b6265a1ae6bc7c4ec53e33fe51d21e6601b4840199272a0",
+  "repairedVersion": "ebf5fce47d5e03a5f9573f36637ebb585992a83724268f37be72616777f3c207",
+  "readiness": "unknown",
+  "familyDifficulty": "לא מבינים למה מחלקים את שני אגפי המשוואה",
+  "finalState": "native_review_revise",
+  "reviewRepairCount": 1,
+  "scenes": [
+    {
+      "id": "s13",
+      "title": "מבודדים בשני צעדים ברורים",
+      "prompt": "איזה דבר נסיר לפני הכפל?",
+      "equations": [
+        "3x+5=20",
+        "3x+5-5=20-5",
+        "3x=15",
+        "x=5"
+      ],
+      "divisionMentionedOnlyInPrivateNotes": "מחסירים חמש משני האגפים כדי לבטל את התוספת, ורק אחר כך מחלקים בשלוש. השורה האמצעית מראה במפורש שהפעולה בוצעה בשני האגפים."
+    },
+    {
+      "id": "s21",
+      "title": "הסדר משתנה, האיזון נשאר",
+      "prompt": "איזה איבר נסיר קודם?",
+      "equations": [
+        "5+2x=17",
+        "5+2x-5=17-5",
+        "2x=12",
+        "x=6"
+      ],
+      "divisionMentionedOnlyInPrivateNotes": "הסבירו שהמיקום של חמש משמאל אינו משנה את הרעיון: מחסרים חמש משני אגפים, ואז מחלקים בשתיים. השורה האמצעית מציגה את הפעולה המלאה."
+    }
+  ],
+  "familyDifficultyIsSanitizedSummary": true
+}

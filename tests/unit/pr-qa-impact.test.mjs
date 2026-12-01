@@ -141,3 +141,10 @@ test('changes to either family move API select parent-history', () => {
     assert.ok(plan.journeys.includes('parent-history'), route);
   }
 });
+
+test('Q1 booking questionnaire routes select the booking journey',()=>{
+ for(const path of ['src/routes/api/booking-questionnaire/[bookingId]/+server.ts','src/routes/booking/questions/[bookingId]/+page.svelte']){
+  const files={[path]:'export const diagnostic=true;'};const plan=run([path],{},files);
+  assert.deepEqual(plan.unmappedRoutes,[]);assert.ok(plan.journeys.includes('public-booking'));
+ }
+});

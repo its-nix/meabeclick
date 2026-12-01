@@ -12,6 +12,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SATISFIED, STATUSES, type SkillStatus } from '../../plan-status.ts';
 
 export interface TemplateSkill {
   key: string;
@@ -47,6 +48,22 @@ export function parseFoundationRef(ref: unknown): { templateId: string; skillKey
 export interface TemplateBranch { key: string; title: string; skills: TemplateSkill[] }
 export interface TemplateTopic { key: string; title: string; branches: TemplateBranch[] }
 
+export interface CurriculumSource {
+  /** Existing research source ID, qualified by grade when one citation has multiple PDFs. */
+  id: string; url: string; documentSha256: string; pageCount: number;
+}
+export interface CurriculumPlacement {
+  grade: string; skillKeys: string[]; sourceId: string; pages: number[]; evidence: string; questionnaires: string[];
+}
+export interface CurriculumRestriction {
+  questionnaire: string; skillKey: string; scope: 'excluded' | 'restricted';
+  note: string; sourceId: string; pages: number[];
+}
+export interface CurriculumMapping {
+  schoolYear: string; checkedAt: string; sources: CurriculumSource[];
+  placements: CurriculumPlacement[]; examRestrictions: CurriculumRestriction[];
+}
+
 export interface PlanTemplate {
   id: string;
   version: number;
@@ -54,6 +71,8 @@ export interface PlanTemplate {
   track: string;
   questionnaires?: string[];
   source?: string;
+  /** Content-checked topic/grade mapping, separate from human teaching approval below. */
+  curriculum?: CurriculumMapping;
   /** null until the tutor has read the tree end to end. */
   reviewed: { by: string; date: string } | null;
   /**
@@ -214,6 +233,56 @@ export function validateTemplate(value: unknown): string[] {
   };
   for (const key of skillKeys) walk(key, []);
 
+  if (value.curriculum !== undefined) errors.push(...validateCurriculum(value.curriculum, skillKeys, value.grades, value.questionnaires));
+
+  return errors;
+}
+
+function validateCurriculum(value: unknown, skills: Set<string>, grades: unknown, questionnaires: unknown): string[] {
+  if (!isObject(value)) return ['curriculum must be an object'];
+  const errors: string[] = [];
+  if (typeof value.schoolYear !== 'string' || !value.schoolYear.trim() ||
+      typeof value.checkedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.checkedAt)) errors.push('curriculum year and checkedAt are required');
+  if (!Array.isArray(value.sources) || !value.sources.length || !Array.isArray(value.placements) || !value.placements.length || !Array.isArray(value.examRestrictions)) {
+    return [...errors, 'curriculum sources/placements must be non-empty arrays and examRestrictions an array'];
+  }
+  const sources = new Map<string, number>();
+  for (const source of value.sources) {
+    if (!isObject(source) || typeof source.id !== 'string' || !source.id || sources.has(source.id) ||
+        typeof source.url !== 'string' || !/^https:\/\/meyda\.education\.gov\.il\/.+\.pdf$/i.test(source.url) ||
+        typeof source.documentSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(source.documentSha256) ||
+        !Number.isInteger(source.pageCount) || Number(source.pageCount) < 1) errors.push('curriculum source is invalid or duplicated');
+    else sources.set(source.id, Number(source.pageCount));
+  }
+  const checkCitation = (row: Record<string, unknown>) => {
+    const count = sources.get(String(row.sourceId));
+    if (!count) errors.push(`curriculum unknown source ${String(row.sourceId)}`);
+    if (!Array.isArray(row.pages) || !row.pages.length || !row.pages.every(p => Number.isInteger(p) && p >= 1 && p <= (count ?? 0))) errors.push('curriculum pages outside source');
+  };
+  const mapped = new Set<string>();
+  const mappedGrades = new Set<string>();
+  for (const row of value.placements) {
+    if (!isObject(row)) { errors.push('curriculum placement is not an object'); continue; }
+    checkCitation(row);
+    if (typeof row.grade !== 'string' || !Array.isArray(grades) || !grades.includes(row.grade)) errors.push('curriculum placement grade is not declared');
+    else mappedGrades.add(row.grade);
+    if (typeof row.evidence !== 'string' || !row.evidence.trim()) errors.push('curriculum placement evidence is required');
+    if (!Array.isArray(row.questionnaires) || row.questionnaires.some(q => !Array.isArray(questionnaires) || !questionnaires.includes(q))) errors.push('curriculum placement questionnaire is not declared');
+    if (!Array.isArray(row.skillKeys) || !row.skillKeys.length) errors.push('curriculum placement skillKeys must be non-empty');
+    else for (const key of row.skillKeys) {
+      if (!skills.has(key)) errors.push(`curriculum unknown skill ${String(key)}`);
+      else mapped.add(key);
+    }
+  }
+  for (const key of skills) if (!mapped.has(key)) errors.push(`curriculum unmapped skill ${key}`);
+  if (Array.isArray(grades)) for (const grade of grades) if (!mappedGrades.has(grade)) errors.push(`curriculum unmapped grade ${grade}`);
+  for (const row of value.examRestrictions) {
+    if (!isObject(row)) { errors.push('curriculum restriction is not an object'); continue; }
+    checkCitation(row);
+    if (!skills.has(String(row.skillKey))) errors.push(`curriculum unknown restriction skill ${String(row.skillKey)}`);
+    if (!Array.isArray(questionnaires) || !questionnaires.includes(row.questionnaire)) errors.push('curriculum restriction questionnaire is not declared');
+    if (!['excluded', 'restricted'].includes(String(row.scope)) || typeof row.note !== 'string' || !row.note.trim()) errors.push('curriculum restriction scope/note is required');
+  }
   return errors;
 }
 
@@ -367,4 +436,84 @@ export function templateFitsLevel(template: PlanTemplate, level: string | null):
   const trimmed = level?.trim();
   if (!trimmed) return false;
   return template.grades.map(g => g.trim()).includes(trimmed);
+}
+
+/** All compatible tracks when units are unknown; never infer a learner's track from grade. */
+export function curriculumForLevel(input: { level: string | null; units?: string | null; questionnaire?: string | null }) {
+  return loadTemplates().filter(t => templateFitsLevel(t, input.level) && t.curriculum &&
+    (!/^math-[345]u$/.test(t.id) || !input.units || t.id === `math-${input.units}u`) &&
+    (!input.questionnaire || t.questionnaires?.includes(input.questionnaire))).map(t => {
+    const curriculum = t.curriculum!;
+    const placements = curriculum.placements.filter(p => input.questionnaire
+      ? (!p.questionnaires.length || p.questionnaires.includes(input.questionnaire)) : p.grade === input.level?.trim());
+    const restrictions = curriculum.examRestrictions.filter(r => r.questionnaire === input.questionnaire).map(r => ({
+      ...r, citation: { ...curriculum.sources.find(s => s.id === r.sourceId)!, pages: r.pages, evidence: r.note },
+    }));
+    const keys = new Set(placements.flatMap(p => p.skillKeys));
+    return {
+      templateId: t.id, templateVersion: t.version, schoolYear: curriculum.schoolYear,
+      checkedAt: curriculum.checkedAt, source: 'curriculum' as const,
+      restrictionCoverage: 'partial' as const, restrictions,
+      questionnaires: input.questionnaire ? [input.questionnaire] : [...new Set(placements.flatMap(p => p.questionnaires))],
+      skills: t.topics.flatMap(topic => topic.branches.flatMap(branch => branch.skills)).filter(s => keys.has(s.key)).map(skill => {
+        const restriction = curriculum.examRestrictions.find(r => r.skillKey === skill.key && r.questionnaire === input.questionnaire) ?? null;
+        return { key: skill.key, ref: `${t.id}:${skill.key}`, title: skill.title,
+          examScope: restriction?.scope ?? (input.questionnaire && placements.some(p => p.questionnaires.includes(input.questionnaire!) && p.skillKeys.includes(skill.key)) ? 'not-flagged' : 'curriculum'), restriction,
+          citations: [...placements.filter(p => p.skillKeys.includes(skill.key)).map(p => ({
+            ...curriculum.sources.find(s => s.id === p.sourceId)!, pages: p.pages, evidence: p.evidence,
+          })), ...restrictions.filter(r => r.skillKey === skill.key).map(r => r.citation)],
+        };
+      }),
+    };
+  });
+}
+
+export interface PrerequisiteDiagnostic {
+  ref: string; templateId: string; skillKey: string; title: string; status: SkillStatus;
+  kind: 'confirmed-gap' | 'unassessed' | 'in-progress';
+  source: 'curriculum-prerequisite'; targetRefs: string[]; depth: number;
+}
+
+/** Read-only candidates for Q1/P1/P2. Edges are pedagogical hints, never learner evidence or automatic plan attachments. */
+export function selectPrerequisiteDiagnostics(input: {
+  templateId: string; skillKeys: string[]; statuses?: Partial<Record<string, SkillStatus>>;
+}): PrerequisiteDiagnostic[] {
+  const templates = loadTemplates();
+  const target = templates.find(t => t.id === input.templateId);
+  if (!target) return [];
+  const catalog = new Map<string, { template: PlanTemplate; skill: TemplateSkill }>(templates.flatMap(t => t.topics.flatMap(tp => tp.branches.flatMap(b => b.skills.map(s =>
+    [`${t.id}:${s.key}`, { template: t, skill: s }] as const)))));
+  const candidates = new Map<string, PrerequisiteDiagnostic>();
+  const statusOf = (ref: string): SkillStatus => {
+    const status = input.statuses?.[ref];
+    return status && STATUSES.includes(status) ? status : 'not_checked';
+  };
+  for (const key of new Set(input.skillKeys)) {
+    const targetRef = `${target.id}:${key}`;
+    const seen = new Map<string, number>();
+    const walk = (ref: string, depth: number): void => {
+      if ((seen.get(ref) ?? Infinity) <= depth) return;
+      seen.set(ref, depth);
+      const entry = catalog.get(ref);
+      if (!entry || SATISFIED.includes(statusOf(ref))) return;
+      const { template, skill } = entry;
+      if (depth) {
+        const status = statusOf(ref);
+        const prior = candidates.get(ref);
+        candidates.set(ref, { ref, templateId: template.id, skillKey: skill.key, title: skill.title, status,
+          kind: status === 'needs_review' ? 'confirmed-gap' : status === 'not_checked' ? 'unassessed' : 'in-progress',
+          source: 'curriculum-prerequisite', depth: Math.min(depth, prior?.depth ?? Infinity),
+          targetRefs: [...new Set([...(prior?.targetRefs ?? []), targetRef])],
+        });
+      }
+      for (const next of skill.requires ?? []) walk(`${template.id}:${next}`, depth + 1);
+      for (const next of skill.foundationRequires ?? []) {
+        const foundation = catalog.get(next);
+        if (foundation && isEarlierFoundation(foundation.template, template)) walk(next, depth + 1);
+      }
+    };
+    walk(targetRef, 0);
+  }
+  const rank = { 'confirmed-gap': 0, unassessed: 1, 'in-progress': 2 };
+  return [...candidates.values()].sort((a, b) => rank[a.kind] - rank[b.kind] || a.depth - b.depth || a.ref.localeCompare(b.ref));
 }

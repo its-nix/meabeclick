@@ -1,6 +1,8 @@
-import { BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
+import {currentTutor,type TutorIdentity} from '../auth.ts';
+import {BOOKING_ASSIGNED_TEACHER} from '../booking-scope.ts';
+import { canAccessBooking, BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { handle, inTransaction } from '../db.ts';
-import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
+import {preparationBriefForBooking,nativeAuthoringContext,type PreparationBrief} from './preparation-brief.ts';
 
 export type NativeLessonState = 'queued' | 'preparing' | 'needs-preparation' | 'review' | 'failed' | 'cancelled';
 export interface NativeLessonSnapshot {
@@ -86,10 +88,16 @@ export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: numbe
   AND NOT EXISTS (SELECT 1 FROM native_lesson_jobs active
   WHERE active.student_id=j.student_id AND active.id<>j.id
   AND active.state='preparing' AND active.lease_until>?)
+  AND (json_extract(j.snapshot,'$.reviewRecheck') IS NULL OR
+   (j.state='queued' AND j.attempts=3 AND json_extract(j.snapshot,'$.reviewRecheck.claimedAt') IS NULL))
   AND (j.state='queued' OR (j.state='failed' AND j.retry_at IS NOT NULL AND j.retry_at<=?)
   OR (j.state='preparing' AND j.lease_until<=?)) ORDER BY julianday(b.start),j.id LIMIT 1) RETURNING *`)
   .get(new Date(Date.now()+leaseMs).toISOString(),now,input.bookingId??null,input.bookingId??null,now,horizonDays,now,now,now));
   if(!claimed)return null;
+  if((claimed.snapshot as any).reviewRecheck){
+   handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.reviewRecheck.claimedAt',?) WHERE id=?`).run(now,claimed.id);
+   return getNativeLessonJob(claimed.bookingId)!;
+  }
   try{return refreshClaimedSnapshot(claimed);}
   catch{
    // Still in the claiming write transaction. Fence against the lease we just acquired.
@@ -138,9 +146,10 @@ function recordFailure(input:{bookingId:number;attempt:number;code:string;retrya
  const retryAt=next!==undefined&&(!quota||next<Date.parse(quota.lessonStart))?new Date(next).toISOString():null;
  // A refresh failure must release its lease even if snapshot writes are failing.
  const repairUpdate=input.code==='engine-quota' ? `snapshot=CASE WHEN bundle IS NULL
+ AND json_extract(snapshot,'$.reviewRecheck') IS NULL
  AND json_extract(snapshot,'$.reviewRepair.parentVersion')=json_extract(snapshot,'$.authored.version')
  THEN json_remove(snapshot,'$.reviewRepair') ELSE snapshot END,` : '';
- return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=?,lease_until=NULL,
+ return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=CASE WHEN json_extract(snapshot,'$.reviewRecheck') IS NULL THEN ? ELSE NULL END,lease_until=NULL,
  ${repairUpdate} updated_at=? WHERE booking_id=? AND attempts=? AND state='preparing' AND lease_until>?
  AND EXISTS (SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed') RETURNING *`)
  .get(input.code,retryAt,now,input.bookingId,input.attempt,now));
@@ -162,7 +171,7 @@ export function enqueueNativeLessonForBooking(input: {bookingId:number;studentId
  * the activation boundary atomically; booking `at` is its server-written creation
  * time. Include every upcoming confirmed lesson regardless of booking age, plus
  * post-activation bookings whose start passed before recovery. Exclude only
- * pre-activation past history. All recovered jobs still need explicit tutor context.
+ * pre-activation past history. Recovered jobs use available booking evidence or optional tutor context.
  * Recovered jobs keep their identity (one per booking) and, like every job, are only
  * claimable inside the preparation horizon, where their evidence is re-read. */
 export function reconcileNativeLessonJobs(): number {
@@ -175,5 +184,71 @@ export function reconcileNativeLessonJobs(): number {
  for (const row of rows) {
   if (enqueueNativeLessonForBooking({bookingId:Number(row.id),studentId:Number(row.student_id)})) recovered++;
  }
+ // Intake/questionnaire answers can arrive after the first drain. Resume only
+ // untouched missing-brief jobs, never a generated candidate or another pause.
+ const waiting=handle().prepare(`SELECT j.* FROM native_lesson_jobs j JOIN bookings_v2 b
+ ON b.id=j.booking_id AND b.student_id=j.student_id WHERE j.state='needs-preparation'
+ AND j.reason='missing_brief' AND j.bundle IS NULL AND b.status='confirmed'
+ AND julianday(b.start)<=julianday(?)+? ORDER BY j.id`)
+ .all(new Date().toISOString(),nativePreparationHorizonHours()/24);
+ for(const row of waiting){
+  const job=decode(row)!;
+  if(Object.keys(job.snapshot).some(key=>!ENQUEUED_SNAPSHOT_KEYS.has(key))||job.snapshot.brief?.readiness==='tutor-reported')continue;
+  try{
+   const fresh=snapshotForBooking(job).snapshot;
+   if(!nativeAuthoringContext(fresh.brief))continue;
+   handle().prepare(`UPDATE native_lesson_jobs SET snapshot=?,state='queued',reason=NULL,updated_at=?
+    WHERE id=? AND state='needs-preparation' AND reason='missing_brief' AND bundle IS NULL AND snapshot=?`)
+    .run(JSON.stringify(fresh),new Date().toISOString(),job.id,String(row.snapshot));
+  }catch{/* Keep an unreadable brief paused; the next drain can retry its evidence read. */}
+ }
  return recovered;
+}
+
+/** Explicit retries only reopen unpublished terminal failures; the worker owns claiming and evidence refresh. */
+export function nativePreparationRetryable(job:NativeLessonJob):boolean{
+ if(job.state!=='failed'||job.attempts<1||job.attempts>=3||job.retryAt!==null||job.bundle!==null)return false;
+ return nativeRetryBookingCurrent(job);
+}
+/** Current authorization baseline for historical NULL booking tutors; never alters cached provenance. */
+export function nativeLessonEffectiveTeacher(job:NativeLessonJob):number|null{
+ const row=handle().prepare(`SELECT ${BOOKING_ASSIGNED_TEACHER} AS teacher FROM bookings_v2 b WHERE b.id=? AND b.student_id=?`).get(job.bookingId,job.studentId);
+ return row?.teacher==null?null:Number(row.teacher);
+}
+/** Fence booking identity changes at worker boundaries, including after external awaits. */
+export function nativeLessonBookingCurrent(job:NativeLessonJob):boolean{
+ const s=job.snapshot;
+ return !!handle().prepare(`SELECT 1 FROM bookings_v2 b
+ LEFT JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id
+ WHERE b.id=? AND b.status='confirmed' AND b.student_id=? AND b.enrollment_id IS ? AND b.teacher_id IS ?
+ AND b.start=? AND b.duration IS ? AND e.subject IS ? AND e.level IS ?`)
+ .get(job.bookingId,job.studentId,s.enrollmentId,s.teacherId,s.start,s.durationMin,s.subject,s.level);
+}
+function nativeRetryBookingCurrent(job:NativeLessonJob):boolean{
+ if(!nativeLessonBookingCurrent(job)||!(Date.parse(job.snapshot.start)>Date.now()))return false;
+ return nativePreparationUnreleased(job);
+}
+/** A paused unpublished receipt may resume registration; approvals and assignments always fence re-entry. */
+export function nativePreparationUnreleased(job:NativeLessonJob,allowPending=false):boolean{
+ return !!handle().prepare(`SELECT 1 FROM native_lesson_jobs j WHERE j.id=?
+ AND (? OR j.bundle IS NULL) AND j.approved_release_id IS NULL AND j.approved_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM report_material_authorizations a WHERE a.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM lesson_deliveries l WHERE l.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM native_homework_delivery d WHERE d.material_id='native-'||j.id||'-homework')`).get(job.id,allowPending?1:0);
+}
+export function retryNativePreparation(input:{bookingId:number;studentId:number;attempt:number;tutor:TutorIdentity}):NativeLessonJob{
+ return inTransaction(()=>{
+  if(!currentTutor(input.tutor)||!canAccessBooking(input.tutor,input.bookingId))throw Error('ownership');
+  const job=getNativeLessonJob(input.bookingId);
+  if(!Number.isSafeInteger(input.attempt)||input.attempt<1||!job||job.studentId!==input.studentId)throw Error('ownership');
+  if(!nativeRetryBookingCurrent(job))throw Error('state');
+  // A repeated request can observe the queued retry or its new lease, never authorize another attempt.
+  if((job.state==='queued'&&job.attempts===input.attempt&&job.attempts<3)||
+   (job.state==='preparing'&&job.attempts===input.attempt+1&&job.attempts<=3&&!!job.leaseUntil&&Date.parse(job.leaseUntil)>Date.now()))return job;
+  if(job.attempts!==input.attempt||!nativePreparationRetryable(job))throw Error('state');
+  handle().prepare(`UPDATE native_lesson_jobs SET state='queued',reason=NULL,error_code=NULL,retry_at=NULL,lease_until=NULL,updated_at=?
+   WHERE id=? AND state='failed' AND attempts=?`).run(new Date().toISOString(),job.id,input.attempt);
+  return getNativeLessonJob(input.bookingId)!;
+ });
 }

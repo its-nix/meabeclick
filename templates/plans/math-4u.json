@@ -1,13 +1,13 @@
 {
   "id": "math-4u",
-  "version": 2,
+  "version": 3,
   "subject": "מתמטיקה",
   "track": "4 יח\"ל",
   "questionnaires": [
     "35471",
     "35472"
   ],
-  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/4-points-tashpaz.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/geo-vector-4y-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/sdarot-4units.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/10th-4-yachal-22.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/curriculum-4units.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/dif-4yachal-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/geo-vector-4y-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/sdarot-4units.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
   "reviewed": null,
   "grades": [
     "כיתה י",
@@ -27,7 +27,11 @@
               "key": "func.basics.linquad",
               "title": "פונקציה לינארית וריבועית – הצגה גרפית ואלגברית",
               "gloss": "linear and quadratic functions, graphical and algebraic",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-9:func.quad.graph",
+                "math-8:alg.func.linear"
+              ]
             },
             {
               "key": "func.basics.graph",
@@ -159,6 +163,9 @@
               "gloss": "basic differentiation rules",
               "requires": [
                 "calc.meaning.rate"
+              ],
+              "foundationRequires": [
+                "math-9:alg.expr.powers"
               ]
             },
             {
@@ -479,6 +486,9 @@
               "gloss": "trig ratios in a right triangle",
               "requires": [
                 "geo.similar.criteria"
+              ],
+              "foundationRequires": [
+                "math-8:geo.tri.pyth"
               ]
             },
             {
@@ -577,7 +587,10 @@
               "key": "prob.basics.space",
               "title": "הגדרת הסתברות כשכיחות יחסית; מרחב המדגם; מאורע ומאורע משלים",
               "gloss": "probability as relative frequency; sample space; event; complement",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-9:data.prob.basic"
+              ]
             },
             {
               "key": "prob.basics.disjoint",
@@ -711,6 +724,9 @@
               "gloss": "calculate a z-score and interpret it as the number of standard deviations above or below the mean",
               "requires": [
                 "stats.descriptive.measures"
+              ],
+              "foundationRequires": [
+                "math-8:data.stats.center"
               ]
             },
             {
@@ -832,6 +848,9 @@
               "gloss": "geometric vector operations, linear combinations and dependence, and representation in solids",
               "requires": [
                 "space.solids.figures"
+              ],
+              "foundationRequires": [
+                "math-7:alg.coords.plane"
               ]
             },
             {
@@ -855,5 +874,296 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S8",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/4-points-tashpaz.pdf",
+        "documentSha256": "4f38f3f790169ab0f3c84fb6fee57d170bcdddd99afc8ab9551805a93feea68c",
+        "pageCount": 8
+      },
+      {
+        "id": "S11",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/10th-4-yachal-22.pdf",
+        "documentSha256": "c283c22983b71c0c1ec4ceb9e967a53d05cd39c33dcd43cf2096ae327ef37b64",
+        "pageCount": 88
+      },
+      {
+        "id": "S13",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/curriculum-4units.pdf",
+        "documentSha256": "8f2caae0a3cc46f68fe998b87f2a186b8b63f28f878213d3050e0080ab2a34fd",
+        "pageCount": 59
+      },
+      {
+        "id": "S15",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/dif-4yachal-12.pdf",
+        "documentSha256": "b1a5115de2b41a6eb8dfdfbaa89e20bcac55c2be9b3ec591141cf30125b4f9c7",
+        "pageCount": 12
+      },
+      {
+        "id": "S34",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/sdarot-4units.pdf",
+        "documentSha256": "3d111b8a4ce599be1ce7b5bbaa4799b418a7d733faaa02ec35aadaf3af8eb0b4",
+        "pageCount": 12
+      },
+      {
+        "id": "S35",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/new-curriculum/geo-vector-4y-12.pdf",
+        "documentSha256": "ad9d6773e4981da2d82973e3bac68559ffe283be655a06f4813bbfffb81e453f",
+        "pageCount": 13
+      },
+      {
+        "id": "S6",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+        "documentSha256": "d680d4ea37741a5a19314d57757ecdc880161f793d601ada2cb2303ab12d3503",
+        "pageCount": 3
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה י",
+        "skillKeys": [
+          "func.basics.linquad",
+          "func.basics.graph",
+          "func.basics.domain",
+          "func.basics.power",
+          "func.basics.transform",
+          "func.basics.polyshape",
+          "func.root.pre",
+          "calc.meaning.rate",
+          "calc.meaning.tangent",
+          "calc.meaning.graphs",
+          "calc.rules.power",
+          "calc.rules.product",
+          "calc.rules.root",
+          "calc.investigate.polynomial",
+          "calc.extrema.polynomial",
+          "calc.extrema.root",
+          "geo.lines.review",
+          "geo.lines.midseg",
+          "geo.lines.loci",
+          "geo.lines.concurrency",
+          "geo.lines.thales",
+          "geo.lines.bisector",
+          "geo.similar.criteria",
+          "geo.similar.ratios",
+          "geo.proof.technique",
+          "trig.right.ratios",
+          "trig.right.applications",
+          "analytic.line.points",
+          "analytic.line.equation",
+          "analytic.line.combined",
+          "prob.basics.space",
+          "prob.basics.disjoint",
+          "prob.basics.twostage",
+          "prob.basics.operations",
+          "prob.basics.area",
+          "prob.conditional.independence",
+          "prob.conditional.given",
+          "prob.conditional.table",
+          "prob.conditional.tree",
+          "prob.conditional.bayes",
+          "stats.descriptive.measures"
+        ],
+        "sourceId": "S8",
+        "pages": [
+          1,
+          2,
+          3
+        ],
+        "evidence": "Grade 10: analytic lines, Euclidean geometry/similarity, right-triangle trig, polynomial/root pre-analysis and derivatives, statistics and probability.",
+        "questionnaires": []
+      },
+      {
+        "grade": "כיתה יא",
+        "skillKeys": [
+          "func.rational.pre",
+          "calc.rules.quotient",
+          "calc.investigate.parameter",
+          "calc.investigate.asymptotic",
+          "calc.investigate.combined",
+          "calc.extrema.rational",
+          "integral.basics.antiderivative",
+          "integral.basics.definite",
+          "geo.circle.angles",
+          "geo.circle.tangent",
+          "geo.circle.cyclic",
+          "geo.circle.incircle",
+          "trig.general.area",
+          "analytic.circle.equation",
+          "analytic.circle.tangent",
+          "stats.regression.correlation",
+          "stats.regression.line",
+          "stats.normal.zscore",
+          "stats.normal.probs"
+        ],
+        "sourceId": "S8",
+        "pages": [
+          4,
+          5
+        ],
+        "evidence": "Grade 11, 35471: rational calculus, normal distribution/regression, analytic and Euclidean circles, sine law and integration; revisits grade 10.",
+        "questionnaires": [
+          "35471"
+        ]
+      },
+      {
+        "grade": "כיתה יב",
+        "skillKeys": [
+          "func.explog.algebra",
+          "calc.explog.exponential",
+          "calc.explog.logarithmic",
+          "calc.explog.growth",
+          "integral.basics.explog",
+          "seq.arith.term",
+          "seq.arith.sum",
+          "seq.geom.term",
+          "seq.geom.sum",
+          "seq.geom.infinite",
+          "seq.geom.combined",
+          "space.solids.figures",
+          "space.solids.plane",
+          "space.solids.positions",
+          "space.vectors.geometric",
+          "space.vectors.dot",
+          "space.vectors.algebraic"
+        ],
+        "sourceId": "S8",
+        "pages": [
+          6,
+          7,
+          8
+        ],
+        "evidence": "Grade 12, 35472: space/vectors, sequences, growth/decay and exponential/log calculus.",
+        "questionnaires": [
+          "35472"
+        ]
+      }
+    ],
+    "examRestrictions": [
+      {
+        "questionnaire": "35471",
+        "skillKey": "geo.lines.bisector",
+        "scope": "excluded",
+        "note": "Angle-bisector theorem and converse are excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "geo.lines.concurrency",
+        "scope": "restricted",
+        "note": "Concurrency of angle bisectors excluded; retain other special triangle lines.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "geo.circle.tangent",
+        "scope": "restricted",
+        "note": "Two tangents to a circle excluded; single tangent remains.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "geo.circle.incircle",
+        "scope": "excluded",
+        "note": "Triangle circumscribing a circle excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "stats.descriptive.measures",
+        "scope": "restricted",
+        "note": "Deciles/quartiles excluded; retain mean, median, mode and standard deviation.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "prob.conditional.tree",
+        "scope": "restricted",
+        "note": "Three-stage events excluded; retain two-stage trees.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "calc.extrema.root",
+        "scope": "excluded",
+        "note": "Extrema involving a root function excluded. Optimization in economic, numerical and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "calc.rules.root",
+        "scope": "restricted",
+        "note": "Nonlinear expressions inside the root excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35472",
+        "skillKey": "integral.basics.explog",
+        "scope": "restricted",
+        "note": "No nonlinear root combination, rational integral with squared denominator, reconstructing primitive from derivative/point or integral parameter.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35472",
+        "skillKey": "space.solids.figures",
+        "scope": "restricted",
+        "note": "No combination with median concurrency or sine law.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "calc.extrema.polynomial",
+        "scope": "restricted",
+        "note": "Optimization in economic, numerical and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      },
+      {
+        "questionnaire": "35471",
+        "skillKey": "calc.extrema.rational",
+        "scope": "restricted",
+        "note": "Optimization in economic, numerical and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          2
+        ]
+      }
+    ]
+  }
 }

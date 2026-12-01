@@ -100,6 +100,7 @@ export function homeworkDeliveryPermissions(api:ShareApi){
     return {created:false,permissionId:existing.id};
    }
    if(email===api.ownerEmail.toLowerCase())fail('homework_role_conflict');
+   await beforeWrite();
    const body=email===null?{type:'anyone',role,allowFileDiscovery:false}:{type:'user',role,emailAddress:email};
    const query=email===null?'':'&sendNotificationEmail=false';
    const result=await api.json(`${API}/${docId}/permissions?supportsAllDrives=false&fields=id${query}`,jsonRequest('POST',body),beforeWrite);

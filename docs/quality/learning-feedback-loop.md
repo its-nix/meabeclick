@@ -75,3 +75,40 @@ leases/audit are in SQLite; review content and controls remain in personal Drive
 
 The canonical skill is skills/meabeclick-learning-reviewer/SKILL.md. Runtime policy
 is src/lib/learning/deck/review-rules.ts; installing a skill does not schedule jobs.
+
+### Shareable evidence
+
+The owner can export the JSON response from `GET /api/learning-feedback?view=evidence`.
+This projection contains fixed topic, state and failure labels, review and patch counts,
+hashes and source paths. The ordinary tutor view and the Google Sheet retain the
+exact guidance, private comments, proposed wording, file IDs and native evidence.
+
+- `openFeedback` counts unresolved human threads by material kind and current state.
+  `reviews` identifies each exact attempt and distinguishes wording edits, future
+  guidance and requests for a generator change. `failures` counts attempts per
+  failure category and per failed reviewer check. A single attempt can fail multiple checks.
+- `proposalReview` and `appliedReview` show independent decisions and image coverage
+  before application and on the resulting native file. A null stage means no
+  recorded evaluation. The private review contains individual findings.
+- `baseRules` identifies shipped authoring, mathematical validation and review
+  sources. A dynamic rule has a fixed topic, guidance digest, originating review,
+  input fingerprint and active/revoked state. Legacy unlabelled proposals appear
+  as unclassified. The rule topic describes the proposal broadly. Exact language
+  can contain private details and stays with the tutor.
+- `previousAttempts` retains blocked and rejected decisions when Ready retries
+  identical input or a previously blocked application resumes. Editing the source
+  preserves the failure category on the superseded review. Collection begins with migration 67. Historical retries
+  overwritten before that migration cannot be reconstructed.
+- `lessonsWithCurrentPolicy` counts persisted authored booking drafts bearing
+  the current guidance-set digest. This measures policy uptake. It cannot
+  establish student progress or isolate an individual rule's causal effect.
+  `delivery` gives durable notification counts. `collector` shows whether
+  the worker is running and its last completed cycle since process start.
+
+The venture lead can use this export alongside the sanitized case history in
+`docs/quality/learning-feedback.md`. Human teaching decisions and feedback actions
+continue through the existing Sheet. Hermes can consume the exported evidence.
+
+A booking remains in review after homework delivery. Before applying a correction to a booking file, the worker reads the native material and assignment rows. Only an unpublished draft is editable. The delivery ledger protects named and unlisted worksheets, including withdrawn copies with student work. Starting an edit reserves a private homework document against delivery. The reservation survives a failed native review, an amended comment and a restart. A subsequent correction supplies the earlier unresolved patches and comments to the fresh reviewer of the whole resulting document. A passing verification clears the covered attempts. The export reports the number of held documents in `homeworkHeldForVerification`.
+
+If an owner selects release while a correction awaits verification, return the undelivered material and assignment to draft, complete verification, then approve the release. A worksheet already delivered to a student requires a separate replacement.

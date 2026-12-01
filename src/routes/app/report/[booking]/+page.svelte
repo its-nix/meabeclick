@@ -1,18 +1,16 @@
 <script lang="ts">
+  import ReportDelivery from './ReportDelivery.svelte';
+  import { fmtDate, fmtTime } from './report-time.ts';
   import { page } from '$app/state';
   import { safeTutorReturn } from '$lib/tutor-return.ts';
-  /**
-   * The end-of-lesson report form: one lesson, filed once and correctable
-   * afterwards.
-   *
-   * Every write here follows the plan page's "never optimistic" rule: POST,
-   * then navigate only once the server has confirmed the write. Nothing on
-   * a new report is preselected. Corrections start with the saved coverage
-   * and leave assessments blank for the tutor to record any new judgment.
-   */
+  // Filing saves the tutor's assessment and the selected practice together.
+  // Corrections open with the saved coverage. Assessments require a tutor choice.
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { STATUSES, STATUS_LABEL, type SkillStatus } from '$lib/plan-status.ts';
+  import { topicsFor, skillsForMode, skillsForTopic, type Topic, type CoverageMode } from './coverage-skills.ts';
+  import LegacySkillConfirmation from './LegacySkillConfirmation.svelte';
+  import QuickAssessment from './QuickAssessment.svelte';
   import type { Suggestion } from '$lib/skill-suggestion.ts';
   import type { PageData } from './$types';
 
@@ -42,7 +40,10 @@
   let rest = $derived((data.reportable ? data.rest : []) as SkillRow[]);
   let filedEntries = $derived((data.reportable ? data.filedEntries : []) as FiledEntry[]);
 
-  let coveredSkillIds = $state<number[]>(untrack(() => data.reportable ? [...data.coveredSkillIds] : []));
+  const initialSkills = () => data.reportable && !data.legacySkillChecklist ? [...data.coveredSkillIds] : [];
+  let coveredSkillIds = $state<number[]>(untrack(initialSkills));
+  let checklistConfirmed = $state(false);
+  let skillOverrides = new Map<number, boolean>();
   let statusChoice = $state<Record<number, SkillStatus | ''>>({});
   // `note` MUST have a real value on the very first render, server-side
   // included, where no $effect ever runs (same reasoning as the plan
@@ -55,14 +56,21 @@
   let note = $state(untrack(() => (data.reportable ? data.report?.note : null) ?? ''));
   let history = $derived(data.reportable ? data.coverageHistory : []);
   let priorCoverage = $derived(history.at(-1)?.coverage);
-  type CoverageMode = '' | 'manual' | 'current' | 'saved';
   let nativeSource = $derived(data.reportable ? data.nativeSource : null);
   let pinned = $derived(priorCoverage?.source === 'native' ? priorCoverage.bundle : null);
-  let mode = $state<CoverageMode>(untrack(() => pinned ? 'saved' : priorCoverage ? 'manual' : ''));
-  let confirmed = $state(false);
-  let topics = $state<{ objectiveId?: string; title: string; covered: boolean | ''; comment: string | null }[]>(
-    untrack(() => priorCoverage?.topics.map(topic => ({ ...topic })) ?? []),
+  const coverageDrafts = new Map<CoverageMode, { topics: Topic[]; skills: number[] }>();
+  // A new native report defaults to the verified current deck; corrections keep what was filed.
+  const startMode = (): CoverageMode =>
+    pinned ? 'saved' : priorCoverage ? 'manual' : (data.reportable ? data.defaultMode : '');
+  let mode = $state<CoverageMode>(untrack(startMode));
+  let objectiveSkills = $derived<Record<string, number | null>>(
+    data.reportable ? (mode === 'saved' ? data.savedObjectiveSkills : data.objectiveSkills) : {},
   );
+  let confirmed = $state(false);
+  let topics = $state<Topic[]>(untrack(() => topicsFor(startMode(), priorCoverage, nativeSource?.objectives)));
+  const startSelection = () => data.reportable ? [...(data.delivery?.intent?.materialIds ?? [])] : [];
+  let deliverySelection = $state<string[]>(untrack(startSelection));
+  let retrying = $state(false);
   let saving = $state(false);
   let formError = $state<string | null>(null);
   let searchOpen = $state(false);
@@ -75,10 +83,14 @@
   // its own synchronous initial value.
   $effect(() => {
     if (!data.reportable) return;
-    coveredSkillIds = [...data.coveredSkillIds];
+    coverageDrafts.clear();
+    coveredSkillIds = initialSkills();
+    checklistConfirmed = false;
+    skillOverrides = new Map();
     statusChoice = {};
     note = data.report?.note ?? '';
-    resetCoverage(pinned ? 'saved' : priorCoverage ? 'manual' : '');
+    resetCoverage(startMode());
+    deliverySelection = startSelection();
     saving = false;
     formError = null;
     searchOpen = false;
@@ -88,13 +100,32 @@
   function resetCoverage(selected: CoverageMode) {
     mode = selected;
     confirmed = false;
-    if (selected === 'saved' || (selected === 'manual' && priorCoverage?.source === 'manual')) {
-      topics = priorCoverage?.topics.map(topic => ({ ...topic })) ?? [];
-    } else if (selected === 'current') {
-      topics = nativeSource?.objectives.map(({ id, title }) => ({ objectiveId: id, title, covered: '', comment: null })) ?? [];
-    } else {
-      topics = [];
+    topics = topicsFor(selected, priorCoverage, nativeSource?.objectives);
+  }
+
+  function changeCoverage(selected: CoverageMode) {
+    if (!data.reportable) return;
+    checklistConfirmed = false;
+    coverageDrafts.set(mode, { topics, skills: coveredSkillIds });
+    const draft = coverageDrafts.get(selected);
+    resetCoverage(selected);
+    if (draft) {
+      topics = draft.topics;
+      coveredSkillIds = draft.skills;
+      return;
     }
+    coveredSkillIds = skillsForMode(selected, data.report ? initialSkills() : [],
+      priorCoverage?.source === 'native' ? priorCoverage.topics : [],
+      data.savedObjectiveSkills, data.objectiveSkills, skillOverrides);
+  }
+
+  let skillTitle = $derived(new Map([...suggested, ...rest].map(s => [s.id, s.title])));
+
+  /** An objective marked not taught un-ticks its plan skill (unless another taught objective maps to it), and back. */
+  function setTopicCovered(topic: Topic, raw: string) {
+    const covered = raw === 'true' ? true : raw === 'false' ? false : '';
+    topic.covered = covered;
+    coveredSkillIds = skillsForTopic(topic, topics, objectiveSkills, skillTitle, coveredSkillIds);
   }
 
   let filteredRest = $derived(
@@ -102,13 +133,15 @@
   );
 
   let canSubmit = $derived(
-    !saving &&
+    !saving && !retrying &&
     (!data.reportable || !data.requiresCoverage || !!mode) &&
+    (!data.reportable || !data.legacySkillChecklist || checklistConfirmed) &&
     (mode !== 'current' || confirmed) &&
     (!mode || topics.every(topic => topic.title.trim() && topic.covered !== '')),
   );
 
   function toggleCovered(id: number) {
+    skillOverrides.set(id, !coveredSkillIds.includes(id));
     coveredSkillIds = coveredSkillIds.includes(id)
       ? coveredSkillIds.filter(selected => selected !== id)
       : [...coveredSkillIds, id];
@@ -120,21 +153,6 @@
 
   function acceptDraft(id: number, status: SkillStatus) {
     statusChoice[id] = status;
-  }
-
-  function fmtDate(iso: string): string {
-    try {
-      return new Date(iso).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    } catch {
-      return iso;
-    }
-  }
-  function fmtTime(iso: string): string {
-    try {
-      return new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return iso;
-    }
   }
 
   async function submit() {
@@ -150,16 +168,24 @@
           expectedFiling: data.expectedFiling,
           coverage: mode === 'manual' ? { source: 'manual', topics } : mode ? {
             source: 'native', selection: mode, token: mode === 'saved' ? pinned?.token : nativeSource?.token,
+            expectedObjectiveSkills: mode === 'current' ? data.objectiveSkills : undefined,
             confirmed, topics,
           } : undefined,
           note: note.trim() ? note.trim() : null,
-          coveredSkillIds: data.planId === null ? undefined : coveredSkillIds,
+          coveredSkillIds: data.planId === null ? undefined : coveredSkillIds.filter(id => skillTitle.has(id)),
+          delivery: data.delivery ? { materialIds: deliverySelection, binding: data.delivery.binding } : undefined,
           entries: Object.entries(statusChoice).filter(([, status]) => status)
             .map(([id, status]) => ({ nodeId: Number(id), status })),
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'שגיאה בשמירת הדיווח');
+      // The report is saved. A delivery that failed or is still running is
+      // shown here (with a retry) rather than navigated away from.
+      if (json.delivery?.status === 'failed' || json.delivery?.status === 'pending') {
+        await invalidateAll();
+        return;
+      }
       // Back to the plan, with the filter that shows exactly what this
       // report just moved — she should never have to go hunting for it.
       if (!json.planTarget) {
@@ -202,7 +228,7 @@
       <legend class="section-title">נושאים שנלמדו</legend>
       <label class="field">
         <span>חומר השיעור</span>
-        <select value={mode} onchange={(event) => resetCoverage(event.currentTarget.value as CoverageMode)} disabled={saving}>
+        <select value={mode} onchange={(event) => changeCoverage(event.currentTarget.value as CoverageMode)} disabled={saving}>
           <option value="" disabled={data.requiresCoverage}>{data.requiresCoverage ? 'בחרו חומר לשיעור' : 'דיווח ללא פירוט נושאים'}</option>
           <option value="manual">דיווח נושאים ידני</option>
           {#if pinned}<option value="saved">גרסת המצגת שנשמרה בדיווח</option>{/if}
@@ -230,6 +256,9 @@
           <div class="coverage-topic">
             {#if topic.objectiveId}
               <strong><bdi>{topic.title}</bdi></strong>
+              {#if objectiveSkills[topic.objectiveId]}
+                <span class="mapped-skill">יכולת בתכנית: <bdi>{skillTitle.get(objectiveSkills[topic.objectiveId]!) ?? 'היכולת כבר אינה ברשימת היכולות'}</bdi></span>
+              {/if}
             {:else}
               <label class="field">
                 <span>שם הנושא</span>
@@ -238,7 +267,8 @@
             {/if}
             <label class="field">
               <span>כיסוי הנושא</span>
-              <select bind:value={topic.covered} disabled={saving}>
+              <select value={topic.covered} disabled={saving}
+                onchange={(event) => setTopicCovered(topic, event.currentTarget.value)}>
                 <option value="">בחרו</option>
                 <option value={true}>נלמד</option>
                 <option value={false}>לא נלמד</option>
@@ -315,6 +345,10 @@
     <p class="empty">סמנו את היכולות שנלמדו בשיעור. אפשר גם להוסיף הערכת הבנה לכל יכולת.</p>
     <p class="empty" aria-live="polite">יכולות שסומנו כנלמדות: {coveredSkillIds.length}</p>
 
+    {#if data.legacySkillChecklist}
+      <LegacySkillConfirmation titles={data.coveredSkillIds.flatMap(id => skillTitle.get(id) ?? [])}
+        bind:confirmed={checklistConfirmed} disabled={saving} />
+    {/if}
     {#if suggested.length}
       <div class="skill-list">
         {#each suggested as s (s.id)}
@@ -327,6 +361,7 @@
                 <span class="skill-branch">{s.branch}</span>
               </span>
             </label>
+            <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={saving} />
             <select
               value={statusChoice[s.id] ?? ''}
               disabled={saving}
@@ -384,6 +419,7 @@
                     <span class="skill-branch">{s.topic} · {s.branch}</span>
                   </span>
                 </label>
+                <QuickAssessment title={s.title} bind:value={statusChoice[s.id]} disabled={saving} />
                 <select
                   value={statusChoice[s.id] ?? ''}
                   disabled={saving}
@@ -416,6 +452,11 @@
     </div>
   {/if}
 
+  {#if data.reportable && data.delivery}
+    <ReportDelivery offer={data.delivery} bookingId={data.booking.id} {saving}
+      bind:deliverySelection bind:retrying bind:formError />
+  {/if}
+
   {#if data.reportable}
     <label class="field note-field">
       <span>הערה</span>
@@ -425,6 +466,9 @@
       ></textarea>
     </label>
 
+    {#if mode === 'current' && nativeSource && confirmed}
+      <p class="empty">השליחה מאשרת שלימדתי מגרסה <bdi>{nativeSource.slides.version}</bdi> של המצגת <bdi>{nativeSource.slides.name}</bdi>.</p>
+    {/if}
     <button class="submit-btn" disabled={!canSubmit} onclick={submit}>
       {saving ? 'שולח…' : (data.report ? 'תיקון הדיווח' : 'שליחת הדיווח')}
     </button>
@@ -548,5 +592,6 @@
     font-size: .95rem; cursor: pointer;
   }
   .submit-btn:disabled { opacity: .5; cursor: default; }
+  .mapped-skill { font-size: .8rem; color: var(--text-muted); }
   .return-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 8px; }
 </style>

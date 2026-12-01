@@ -55,6 +55,7 @@ import { sql as sql052 } from './052_native_result_difficulty.ts';
 import { sql as sql054 } from './054_payment_ledger.ts';
 import { sql as sql055 } from './055_booking_intake.ts';
 import { sql as sql056 } from './056_booking_schedule.ts';
+import { sql as sql057 } from './057_lesson_delivery.ts';
 import { sql as sql058 } from './058_native_homework_row.ts';
 import { sql as sql059 } from './059_teacher_identity.ts';
 import { sql as sql060 } from './060_manual_payments.ts';
@@ -62,6 +63,9 @@ import { sql as sql061 } from './061_booking_hold_slots.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
 import { sql as sql063 } from './063_homework_history.ts';
 import { sql as sql064 } from './064_homework_portal_authority.ts';
+import { sql as sql065 } from './065_report_material_authorizations.ts';
+import { sql as sql066 } from './066_booking_event_calendar.ts';
+import { sql as sql067 } from './067_feedback_review_history.ts';
 
 export interface Migration {
   version: number;
@@ -136,6 +140,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 54, name: '054_payment_ledger', sql: sql054 },
   { version: 55, name: '055_booking_intake', sql: sql055 },
   { version: 56, name: '056_booking_schedule', sql: sql056 },
+  { version: 57, name: '057_lesson_delivery', sql: sql057 },
   { version: 58, name: '058_native_homework_row', sql: sql058 },
   { version: 59, name: '059_teacher_identity', sql: sql059 },
   // Keep 060 stable across release branches. pending() in index.ts selects every
@@ -147,4 +152,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 62, name: '062_calendar_occurrence_start', sql: sql062 },
   { version: 63, name: '063_homework_history', sql: sql063 },
   { version: 64, name: '064_homework_portal_authority', sql: sql064 },
+  { version: 65, name: '065_report_material_authorizations', sql: sql065 },
+  { version: 66, name: '066_booking_event_calendar', sql: sql066 },
+  { version: 67, name: '067_feedback_review_history', sql: sql067 },
 ];

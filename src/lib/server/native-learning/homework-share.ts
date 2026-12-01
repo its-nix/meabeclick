@@ -15,7 +15,7 @@ type Target={materialId:string;studentId:number;bookingId:number;title:string;do
 export interface HomeworkShareApi {
  place(target:Target):Promise<string>;
  restrictSharing(docId:string,parentId:string,grants:ReadonlyMap<string,Role>,prior:ReadonlyMap<string,HomeworkGrant>):Promise<void>;
- ensure(docId:string,parentId:string,grantee:string,role:Role,prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void):Promise<{created:boolean;permissionId:string}>;
+ ensure(docId:string,parentId:string,grantee:string,role:Role,prior:HomeworkGrant|undefined,checkCurrent:()=>Promise<void>,beforeWrite:()=>void|Promise<void>):Promise<{created:boolean;permissionId:string}>;
  revoke(docId:string,grantee:string,grant:HomeworkGrant):Promise<boolean>;
  verifyDelivery(docId:string,parentId:string,grants:ReadonlyMap<string,Role>):Promise<string|null>;
 }
@@ -23,6 +23,12 @@ export interface HomeworkShareApi {
 function homeworkId(url:unknown) {
  const match=String(url).match(/^https:\/\/docs\.google\.com\/document\/d\/([\w-]{10,200})(?:\/edit)?(?:[?#].*)?$/);
  return match?.[1]??null;
+}
+/** A pending named grant already reserves the document, including on a retry or after withdrawal. */
+export function homeworkDeliveryStarted(docId:string):boolean {
+ return Boolean(handle().prepare(`SELECT 1 FROM native_homework_delivery WHERE doc_id=?
+  UNION ALL SELECT 1 FROM native_homework_documents WHERE doc_id=?
+  UNION ALL SELECT 1 FROM native_homework_grants WHERE doc_id=? LIMIT 1`).get(docId,docId,docId));
 }
 function registeredDoc(materialId:string,docId:string){
  const id=/^native-(\d+)-homework$/.exec(materialId)?.[1];
@@ -84,10 +90,11 @@ function homeworkSkillNode(target:Target):number|null {
 
 /** Makes the Doc visible and makes its homework row (once), in ONE transaction: a crash can never leave a Doc a child can open without the row that lets them hand it in.
  * The delivery row remembers the homework row, so every later pass (and a withdraw-then-reapprove) finds it and does nothing. */
-function publishHomework(target:Target,resourceKey:string|null) {
+function publishHomework(target:Target,resourceKey:string|null,beforePublish:()=>void) {
  const db=handle();
  db.exec('BEGIN IMMEDIATE');
  try{
+  beforePublish();
   const delivery=db.prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
    .get(target.materialId,target.studentId,target.docId);
   if(!delivery)throw Error('homework_delivery_changed');
@@ -115,7 +122,12 @@ const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w
 export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:HomeworkShareApi;emailFor?:(studentId:number)=>string|null;parentEmailFor?:(studentId:number)=>string|null}) {
  const db=handle(),out={shared:0,revoked:0,failed:0,problems:[] as string[],error:undefined as string|undefined};
  let snapshot:ReturnType<typeof eligibleHomework>;
- try{snapshot=eligibleHomework((await input.sheet.read()).grids);}catch(e){out.error=safeCode(e);return out;}
+ let beforePublish:Awaited<ReturnType<ApprovalSheet['read']>>['beforeMaterialPublish'];
+ try{
+  const approval=await input.sheet.read();
+  snapshot=eligibleHomework(approval.grids);
+  beforePublish=approval.beforeMaterialPublish;
+ }catch(e){out.error=safeCode(e);return out;}
  out.problems=snapshot.problems;
  function wanted(studentId:number):Map<string,Role>|null {
   const student=(input.emailFor??studentGoogleEmail)(studentId)?.toLowerCase();
@@ -134,7 +146,8 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    ON CONFLICT(material_id,doc_id,grantee) DO NOTHING`);
  const bind=db.prepare(`UPDATE native_homework_grants SET permission_id=? WHERE material_id=? AND doc_id=? AND grantee=?`);
  const forget=db.prepare(`DELETE FROM native_homework_grants WHERE material_id=? AND doc_id=? AND grantee=?`);
- const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) VALUES (?,?,?,0,?)
+ const pending=db.prepare(`INSERT INTO native_homework_delivery(material_id,student_id,doc_id,ready,access_mode) SELECT ?,?,?,0,? WHERE NOT EXISTS(
+     SELECT 1 FROM learning_feedback_runs WHERE file_id=? AND homework_edit_pending=1)
    ON CONFLICT(material_id) DO UPDATE SET student_id=excluded.student_id,doc_id=excluded.doc_id,
    homework_id=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id AND native_homework_delivery.student_id=excluded.student_id THEN native_homework_delivery.homework_id END,
    ready=CASE WHEN native_homework_delivery.doc_id=excluded.doc_id
@@ -164,7 +177,9 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
  for(const [id,grants] of desired){
   if(failed.has(id))continue;
   const target=snapshot.targets.get(id)!;
-  pending.run(id,target.studentId,target.docId,grants.has(LINK)?'link':'named');
+  if(!pending.run(id,target.studentId,target.docId,grants.has(LINK)?'link':'named',target.docId).changes){
+   out.failed++;out.problems.push(`${id}: private feedback edit in progress`);continue;
+  }
   const checkCurrent=async()=>{
    // Read the approval again at the grant boundary, then check the current local identities.
    const current=eligibleHomework((await input.sheet.read()).grids).targets.get(id);
@@ -181,6 +196,7 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    await input.api.restrictSharing(target.docId,parentId,grants,prior);
    for(const [grantee,role] of grants){
     const result=await input.api.ensure(target.docId,parentId,grantee,role,prior.get(grantee),checkCurrent,()=>{
+     beforePublish?.(id);
      record.run(id,target.docId,grantee,role);
      grantAttempted=true;
     });
@@ -191,11 +207,11 @@ export async function syncHomeworkShares(input:{sheet:ApprovalSheet;api:Homework
    const current=currentJob(Number(/^native-(\d+)-homework$/.exec(id)?.[1]));
    if(grantAttempted||recoveringGrant)await checkCurrent();
    else if(current?.state!=='review'||JSON.stringify([...(wanted(target.studentId)??[])])!==JSON.stringify([...grants]))throw Error('homework_approval_changed');
-   publishHomework(target,key);
+   publishHomework(target,key,()=>beforePublish?.(id));
   }catch(e){
    hide.run(id);out.failed++;out.problems.push(`${id}: ${safeCode(e)}`);
    // Even if Drive lost its response, stop an obsolete grant from surviving the failed publication pass.
-   let withdraw=['homework_approval_changed','homework_role_conflict','privacy'].includes(safeCode(e));
+   let withdraw=['delivery_changed','homework_approval_changed','homework_role_conflict','privacy'].includes(safeCode(e));
    if((grantAttempted||recoveringGrant)&&!withdraw){
     try{await checkCurrent();}catch{withdraw=true;}
    }

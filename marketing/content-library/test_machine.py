@@ -43,7 +43,7 @@ class QueueTests(unittest.TestCase):
         self.q.event(key, 'buffer_response', '{}')
         config = self.root / 'daily.json'
         config.write_text(json.dumps({
-            'state_dir': str(self.root), 'daily_calendar_enabled': True,
+            'state_dir': str(self.root), 'daily_calendar_enabled': True, 'buffer_create_enabled': False,
             'publisher': {'network': 'instagram', 'channel_id': 'brand'},
             'destinations': [{'network': 'instagram', 'account': 'brand'}],
         }))
@@ -72,6 +72,22 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(machine.tick(config)['reconciliations'], [])
         self.assertEqual(self.q.get(key)['status'], 'scheduled')
         self.assertEqual(reads, [(key, 'brand')])
+
+    def test_http_429_without_retry_after_still_persists_cooldown(self):
+        from buffer_mcp import BufferError
+        pause = self.root / 'buffer-read-cooldown.json'
+        until = machine._buffer_cooldown(pause, BufferError('rate limit', status=429))
+        self.assertEqual(json.loads(pause.read_text())['retry_at'], until.isoformat())
+        self.assertGreater(until, machine.datetime.now(machine.timezone.utc))
+
+    def test_non_calendar_tick_honors_existing_buffer_cooldown(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root)}))
+        (self.root / 'buffer-read-cooldown.json').write_text('{"retry_at":"2099-01-01T00:00:00+00:00"}')
+        with patch('buffer_scheduler.verify_connection') as verify:
+            health = machine.tick(config)
+        verify.assert_not_called()
+        self.assertIn('buffer_rate_limited', health['blocker_codes'])
 
     def test_missing_qa_cannot_approve(self):
         self.package.pop('qa');key=self.q.enqueue(self.package)
@@ -228,11 +244,54 @@ class QueueTests(unittest.TestCase):
 
     def test_conflicting_observation_window_does_not_poison_planner(self):
         key=self.q.enqueue(self.package);self.q.approve(key,'owner');self.q.begin_submission(key)
-        self.q.receipt(key,{'package_sha256':key,'network':'instagram','account':'brand','provider':'test','id':'remote','status':'published'})
+        self.q.receipt(key,{'package_sha256':key,'network':'instagram','account':'brand','provider':'test','id':'remote','status':'published','sent_at':'2026-10-31T18:00:00Z'})
         row={'provider':'test','network':'instagram','account':'brand','provider_post_id':'remote','artifact_id':self.bundle.name,'window_start':'2026-11-01T00:00:00Z','window_end':'2026-11-08T00:00:00Z','metrics':{'views':10}}
         machine.import_results(self.q,[row]);machine.import_results(self.q,[row])
         with self.assertRaises(ValueError):machine.import_results(self.q,[dict(row,metrics={'views':20})])
         self.assertEqual(self.q.db.execute('SELECT count(*) FROM observations').fetchone()[0],1)
+
+    def test_negative_attributed_outcomes_never_enter_verified_evidence(self):
+        key = self.q.enqueue(self.package)
+        self.q.approve(key, 'owner')
+        self.q.begin_submission(key)
+        self.q.receipt(key, {'package_sha256': key, 'network': 'instagram', 'account': 'brand',
+                             'provider': 'test', 'id': 'remote', 'status': 'published',
+                             'sent_at': '2026-10-31T18:00:00Z'})
+        row = {'provider': 'test', 'network': 'instagram', 'account': 'brand',
+               'provider_post_id': 'remote', 'artifact_id': self.bundle.name, 'utm_content': self.bundle.name,
+               'window_start': '2026-11-01T00:00:00Z', 'window_end': '2026-11-08T00:00:00Z'}
+        for metric in ('qualified_inquiries', 'converted_students'):
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, 'Business outcome counts must be nonnegative'):
+                machine.import_results(self.q, [{**row, 'metrics': {metric: -1}}])
+        self.assertEqual(self.q.db.execute('SELECT count(*) FROM observations').fetchone()[0], 0)
+        counts = {'qualified_inquiries': 0, 'converted_students': 0}
+        machine.import_results(self.q, [{**row, 'metrics': counts}])
+        observed, = machine.venture_status(self.root)['observations']
+        self.assertEqual({metric: observed[metric] for metric in counts}, counts)
+
+    def test_results_require_publication_and_post_publication_window(self):
+        key = self.q.enqueue(self.package)
+        self.q.approve(key,'owner')
+        self.q.begin_submission(key)
+        receipt = {'package_sha256':key,'network':'instagram','account':'brand','provider':'test','id':'remote','status':'scheduled'}
+        self.q.receipt(key,receipt)
+        row = {'provider':'test','network':'instagram','account':'brand','provider_post_id':'remote','artifact_id':self.bundle.name,
+               'utm_content':self.bundle.name,'window_start':'2026-11-01T00:00:00Z','window_end':'2026-11-08T00:00:00Z','metrics':{'qualified_inquiries':2}}
+        with self.assertRaisesRegex(ValueError, 'published'):
+            machine.import_results(self.q,[row])
+        self.q.db.execute('INSERT INTO observations VALUES(?,?)', ('historical',json.dumps(row)))
+        self.q.receipt(key,{**receipt,'status':'published'})
+        with self.assertRaisesRegex(ValueError, 'publication time'):
+            machine.import_results(self.q,[row])
+        self.assertEqual(machine.venture_status(self.root)['unverified_observations'], 1)
+        # Simulate independent readback of an actual, but later, sent timestamp.
+        self.q.db.execute("UPDATE jobs SET status='scheduled' WHERE id=?", (key,))
+        self.q.receipt(key,{**receipt,'status':'published','sent_at':'2026-11-02T00:00:00Z'})
+        with self.assertRaisesRegex(ValueError, 'publication'):
+            machine.import_results(self.q,[row])
+        report = machine.venture_status(self.root)
+        self.assertEqual(report['unverified_observations'], 1)
+        self.assertEqual(report['observations'], [])
 
     def test_mutated_media_blocks_submission(self):
         key=self.q.enqueue(self.package);self.q.approve(key,'owner')

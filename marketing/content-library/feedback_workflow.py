@@ -14,7 +14,7 @@ from google_sync import _atomic
 
 def _format(package):
     job=engine.verify(package['bundle'])['payload']['job']
-    return job.get('generated',{}).get('format') or job.get('factory',{}).get('template') or job.get('post',{}).get('format')
+    return feedback._job_format(job)
 
 
 def configure(cfg,root):

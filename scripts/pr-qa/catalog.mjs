@@ -7,7 +7,7 @@ export const JOURNEYS = [
   { id: 'tutor-profile', routes: ['/app/students/[code]', '/app/dashboard', '/api/students/[code]', '/api/students/[code]/activity', '/api/students/[code]/native-results'] },
   { id: 'homework-publish', routes: ['/app/students/[code]', '/app/student', '/app/parent', '/app/report/[booking]', '/api/students/[code]/activity', '/api/portal/[code]', '/api/portal/[code]/homework'] },
   { id: 'homework-submit', routes: ['/app/student', '/app/parent', '/app/students/[code]', '/api/students/[code]/activity', '/api/portal/[code]/homework', '/api/portal/[code]'] },
-  { id: 'parent-history', routes: ['/app/parent', '/app/student', '/api/portal/[code]', '/api/portal-students'] },
+  { id: 'parent-history', routes: ['/api/bookings', '/api/availability', '/app/parent', '/app/student', '/api/portal/[code]', '/api/portal-students'] },
   { id: 'permissions', routes: ['/api/ask', '/api/remind', '/api/calendar-failures/[id]/resolve', '/api/enrollments/[id]', '/api/remind-family', '/api/students/import-local', '/api/teachers/[id]', '/app/student', '/app/parent', '/app/dashboard', '/app/students/[code]', '/api/portal/[code]', '/api/family', '/api/students/[code]/activity'] },
   { id: 'invitations', routes: ['/enter', '/portal', '/onboarding', '/app/parent', '/auth/google/start', '/auth/google/callback', '/api/student-link', '/api/students/[code]/link', '/api/access/redeem', '/api/access/inspect'] },
   { id: 'payments', routes: ['/app/parent', '/app/student', '/api/portal/[code]', '/app/students/[code]', '/api/payments', '/api/payments/all', '/api/payments/mark', '/api/payments/claim', '/api/payments/webhook', '/app/receipt/[id]'] },

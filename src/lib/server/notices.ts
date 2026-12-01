@@ -13,6 +13,9 @@ import { homeworkForStudent } from './lessons.ts';
 import { issueAccountCredential } from './access-credentials.ts';
 import { claimReminder, finishReminder } from './reminders.ts';
 import { sendLessonReportedEmail } from './email.ts';
+import { resolveFamilyAccess } from './family.ts';
+import { accessibleHomework } from './native-learning/homework-share.ts';
+import { activeLessonDelivery, reportHomeworkTitle } from './native-learning/delivery.ts';
 
 /**
  * A child handed work in. Only on the change to "handed in", and only when
@@ -31,7 +34,8 @@ export type AfterReportEmail = 'sent' | 'already-sent' | 'no-email' | 'not-sent'
 
 /**
  * The family's "lesson reported" email: that lesson's homework as the
- * family can already see it, and a link to their page. Once per lesson —
+ * family can already see it (legacy rows and delivered native Docs), and a
+ * link to their page. Once per lesson —
  * claimed in lesson_reminders like the reminder, so re-filing a report
  * does not send it again.
  */
@@ -39,6 +43,13 @@ export async function emailFamilyAfterReport(
   bookingId: number,
   deps: { send?: typeof sendLessonReportedEmail } = {},
 ): Promise<AfterReportEmail> {
+  // A correction can overlap the original filing or a retry. Claim the notice
+  // only after delivery settles so its homework list reflects the outcome.
+  let active = activeLessonDelivery(bookingId);
+  while (active) {
+    await active;
+    active = activeLessonDelivery(bookingId);
+  }
   const send = deps.send ?? sendLessonReportedEmail;
   const booking = handle().prepare(`SELECT id, student_id, start FROM bookings_v2 WHERE id = ?`)
     .get(bookingId) as { id: number; student_id: number; start: string } | undefined;
@@ -53,10 +64,11 @@ export async function emailFamilyAfterReport(
     return 'no-email';
   }
 
-  // homeworkForStudent's default hides held rows: only what the family sees.
-  const tasks = homeworkForStudent(booking.student_id)
-    .filter(h => h.booking_id === bookingId)
-    .map(h => h.task);
+  const access = resolveFamilyAccess({kind:'account',id:account.id});
+  const rows = homeworkForStudent(booking.student_id).filter(h => h.booking_id === bookingId);
+  const display = reportHomeworkTitle(bookingId);
+  const tasks = access ? accessibleHomework(access,booking.student_id,rows)
+    .map(h => display?.id === h.id ? display.title : h.task) : [];
   try {
     const ok = await send({ to: account.email, studentName: student.name, lessonStart: booking.start,
       tasks, link: issueAccountCredential(account.id, { type: 'system' }).link });

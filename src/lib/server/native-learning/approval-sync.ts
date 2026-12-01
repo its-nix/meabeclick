@@ -1,11 +1,22 @@
 import {decodeWorkspaceRows,workspaceSiteColumns,type WorkspaceCell} from '../../learning/workspace.ts';
 import {approveNativeLesson,approvedMaterialIds,approvedRelease,withdrawNativeGames,type GamesDrive} from './games.ts';
 
+export interface SheetCell {materialId:string;table:'Materials';row:number;column:number;key:string;value:string}
+export function assertWritableCells(cells:readonly SheetCell[]):void {
+ for(const c of cells){
+  if(c.table!=='Materials'||c.key!=='site_status'||!c.materialId||!Number.isSafeInteger(c.row)||c.row<1||!Number.isSafeInteger(c.column)||c.column<0||typeof c.value!=='string')throw new Error('column_not_writable');
+ }
+}
 /** The Sheet seam. Real Google lives behind it; tests use a double. */
+interface ApprovalSnapshot {
+ revision:string;
+ grids:Record<string,WorkspaceCell[][]>;
+ beforeMaterialPublish?:(materialId:string)=>void;
+}
 export interface ApprovalSheet {
- read():Promise<{revision:string;grids:Record<string,WorkspaceCell[][]>}>;
- /** Cell writes by 0-based row/column of the grid. Only the site's own status column is ever passed. */
- update(cells:{table:'Materials';materialId:string;row:number;column:number;value:string}[],revision:string):Promise<void>;
+ read():Promise<ApprovalSnapshot>;
+ /** Only app-owned status events keyed by material identity can be written. */
+ update(cells:SheetCell[],revision:string):Promise<void>;
 }
 export interface ReleaseTick {materialId:string;studentId:number;bookingId:number;releaseId:string;fileId:string;contentSha256:string}
 export interface SiteStatusRow {materialId:string;status:'approved'|'rejected'|'withdrawn';code?:string}
@@ -16,8 +27,8 @@ const numeric=(value:unknown,prefix:string)=>{const m=String(value??'').match(ne
 /** Only Materials and Assignments are read, row by row: a row that cannot be read is skipped and reported (it earns no tick, so its access is withdrawn), and unrelated tabs or tutor-added columns cannot block the pass.
  * Game materials the tutor has approved and published, released to a student through a live assignment.
  * The Sheet rules (published requires approved + release_id + fingerprint; release requires published) are applied per row here, so a row that breaks them simply earns no tick and its access is withdrawn. */
-export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:string;ticks:ReleaseTick[];problems:string[]}> {
- const {revision,grids}=await sheet.read(),ticks:ReleaseTick[]=[];
+export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:string;ticks:ReleaseTick[];problems:string[];beforeMaterialPublish?:ApprovalSnapshot['beforeMaterialPublish']}> {
+ const {revision,grids,beforeMaterialPublish}=await sheet.read(),ticks:ReleaseTick[]=[];
  const materials=decodeWorkspaceRows(grids,'Materials'),assignments=decodeWorkspaceRows(grids,'Assignments'),snapshot={Materials:materials.rows,Assignments:assignments.rows},problems=[...materials.problems,...assignments.problems];
  for(const m of snapshot.Materials){
   if(m.kind!=='game'||!m.release_id||!/^[a-f0-9]{64}$/.test(String(m.content_sha256))||m.review_status!=='approved'||m.publication_status!=='published'||m.audience!=='student'||m.is_demo===true)continue;
@@ -27,7 +38,7 @@ export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:st
   if(assignments.some(a=>a.student_id!==m.student_id))continue;
   ticks.push({materialId:String(m.material_id),studentId,bookingId,releaseId:String(m.release_id),fileId,contentSha256:String(m.content_sha256)});
  }
- return {revision,ticks,problems};
+ return {revision,ticks,problems,...(beforeMaterialPublish ? {beforeMaterialPublish} : {})};
 }
 
 /** Writes only the site_status column of Materials rows it names. Tutor-owned cells are never touched. */
@@ -38,13 +49,14 @@ export async function writeSiteStatus(sheet:ApprovalSheet,rows:SiteStatusRow[]):
  const key=(h:unknown)=>String(h??'').trim().match(/\[([a-z][a-z0-9_]+)\]$/)?.[1]??String(h??'').trim();
  const keys=grid[0].map(key),idCol=keys.indexOf('material_id'),siteKey=workspaceSiteColumns.Materials[0].key,siteCol=keys.indexOf(siteKey);
  if(idCol<0||siteCol<0||siteCol===idCol)throw new Error('site_status_unavailable');
- const cells:{table:'Materials';materialId:string;row:number;column:number;value:string}[]=[];
+ const cells:SheetCell[]=[];
  for(const r of rows){
   const row=grid.findIndex((g,i)=>i>0&&String(g[idCol]??'').trim()===r.materialId);
   if(row<0)continue;
   const value=r.code?`${r.status}: ${r.code}`.slice(0,200):r.status;
-  if(String(grid[row][siteCol]??'')!==value)cells.push({table:'Materials',materialId:r.materialId,row,column:siteCol,value});
+  if(String(grid[row][siteCol]??'')!==value)cells.push({table:'Materials',materialId:r.materialId,row,column:siteCol,key:siteKey,value});
  }
+ assertWritableCells(cells);
  if(cells.length)await sheet.update(cells,revision);
  return cells.length;
 }
@@ -55,19 +67,21 @@ const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w
 export async function syncNativeGameApprovals(input:{sheet:ApprovalSheet;drive:GamesDrive}) {
  let read:Awaited<ReturnType<typeof readReleaseTicks>>;
  try{read=await readReleaseTicks(input.sheet);}
- catch(e){return {revision:'',approved:0,rejected:0,withdrawn:[] as string[],problems:[] as string[],error:safeCode(e)};}
+ catch(e){return {revision:'',approved:0,rejected:0,rejections:[] as {materialId:string;code:string}[],withdrawn:[] as string[],problems:[] as string[],error:safeCode(e)};}
  const {revision,ticks,problems}=read,status:SiteStatusRow[]=[];
  for(const t of ticks){
   const current=approvedRelease(t.materialId);
-  if(current&&current.releaseId===t.releaseId&&current.contentSha256===t.contentSha256){status.push({materialId:t.materialId,status:'approved'});continue;}
+  if(current&&current.releaseId===t.releaseId&&current.contentSha256===t.contentSha256 &&
+     current.bookingId===t.bookingId && current.studentId===t.studentId && current.fileId===t.fileId){status.push({materialId:t.materialId,status:'approved'});continue;}
   try{
-   await approveNativeLesson({bookingId:t.bookingId,studentId:t.studentId,sheetRevision:revision,materialId:t.materialId,releaseId:t.releaseId,fileId:t.fileId,expectedSha256:t.contentSha256,drive:input.drive});
+   await approveNativeLesson({bookingId:t.bookingId,studentId:t.studentId,sheetRevision:revision,materialId:t.materialId,releaseId:t.releaseId,fileId:t.fileId,expectedSha256:t.contentSha256,drive:input.drive,beforePublish:()=>read.beforeMaterialPublish?.(t.materialId)});
    status.push({materialId:t.materialId,status:'approved'});
   }catch(e){status.push({materialId:t.materialId,status:'rejected',code:safeCode(e)});}
  }
  const live=new Set(ticks.map(t=>t.materialId)),withdrawn:string[]=[];
  for(const id of approvedMaterialIds())if(!live.has(id)){withdrawNativeGames(id);withdrawn.push(id);status.push({materialId:id,status:'withdrawn'});}
- const result={revision,approved:status.filter(s=>s.status==='approved').length,rejected:status.filter(s=>s.status==='rejected').length,withdrawn,problems} as {revision:string;approved:number;rejected:number;withdrawn:string[];problems:string[];error?:string};
+ const rejections=status.filter(s=>s.status==='rejected').map(s=>({materialId:s.materialId,code:s.code??'error'}));
+ const result={revision,approved:status.filter(s=>s.status==='approved').length,rejected:rejections.length,rejections,withdrawn,problems} as {revision:string;approved:number;rejected:number;rejections:{materialId:string;code:string}[];withdrawn:string[];problems:string[];error?:string};
  try{await writeSiteStatus(input.sheet,status);}catch(e){result.error=safeCode(e);}
  return result;
 }

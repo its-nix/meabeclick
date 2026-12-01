@@ -66,3 +66,27 @@ test('note-only filing returns no plan if the enrollment changes before the resp
   assert.equal(report.note,'Substitute note');
   assert.deepEqual([plan,tree,events],[null,[],[]]);
 });
+
+test('a booking moved during filing never redirects the saved report to the replacement subject', async t => {
+  const f = await fixture(t);
+  const student = f.students['scope-a'];
+  const original = f.db.prepare('SELECT enrollment_id FROM bookings_v2 WHERE id=?').get(f.ownBooking);
+  const replacement = f.db.prepare("INSERT INTO enrollments(student_id, subject, teacher_id) VALUES (?, 'English', 2)")
+    .run(student.id).lastInsertRowid;
+  f.db.prepare("INSERT INTO plans(student_id,enrollment_id,template_id,template_version,goal,created_at) VALUES (?,?,'math-5u',1,'Replacement plan',?)")
+    .run(student.id, replacement, now);
+  f.db.exec(`CREATE TRIGGER move_after_filing AFTER INSERT ON lesson_report_notes BEGIN
+    UPDATE bookings_v2 SET enrollment_id=${Number(replacement)}
+    WHERE id=(SELECT booking_id FROM lesson_reports WHERE id=NEW.report_id);
+    END`);
+  const saved = await f.request(f.tutor, 'POST', '/api/reports', {
+    bookingId: f.ownBooking, note: 'Original subject', entries: [],
+  });
+  assert.equal(saved.status, 200);
+  const result = await saved.json();
+  assert.equal(result.report.enrollment_id, original.enrollment_id);
+  assert.equal(result.report.note, 'Original subject');
+  assert.equal(result.planTarget, null);
+  assert.equal(result.canOpenEnrollmentPlan, false);
+  assert.deepEqual([result.plan, result.tree, result.events], [null, [], []]);
+});

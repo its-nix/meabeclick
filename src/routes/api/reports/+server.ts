@@ -170,13 +170,17 @@ export const POST: RequestHandler = async (event) => {
   if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
   const currentBooking = bookingForReport(booking.id, teacherId);
   if (!currentBooking) return json(NOT_FOUND, { status: 404 });
+  const report = reportForBooking(currentBooking.id);
+  if (!report || report.student_id !== currentBooking.student_id) return json(NOT_FOUND, { status: 404 });
+  if (report.enrollment_id !== currentBooking.enrollment_id) {
+    return json({ report, delivery, canOpenEnrollmentPlan: false, planTarget: null, plan: null, tree: [], events: [] });
+  }
   const currentPlan = planForReport(currentBooking, teacherId);
   const student = getStudentById(currentBooking.student_id);
   if (!student) return json(NOT_FOUND, { status: 404 });
   const directPlan = canOpenEnrollmentPlan(currentBooking, teacherId);
   const enrollment = directPlan ? enrollmentsForStudent(student.id).find(e => e.id === currentBooking.enrollment_id) : null;
   const planTarget = enrollment ? { code: student.code, subject: enrollment.subject } : null;
-  const report = reportForBooking(currentBooking.id);
   if (!currentPlan) return json({ canOpenEnrollmentPlan: directPlan, planTarget, report, delivery, plan: null, tree: [], events: [] });
 
   const fresh = planData(currentPlan.id);

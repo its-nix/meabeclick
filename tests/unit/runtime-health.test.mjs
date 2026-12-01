@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,6 +52,18 @@ test('marketing worker health reports unavailable without throwing', async () =>
   assert.equal(h.available, false);
   assert.equal(h.healthy, false);
   assert.equal(h.ready, null);
+});
+
+test('non-object JSON leaves the runtime report available and marks the worker unavailable', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'content-state-invalid-'));
+  process.env.CONTENT_MACHINE_STATE = directory;
+  for (const value of [null, [], true, 42, 'running']) {
+    await writeFile(join(directory, 'worker-health.json'), JSON.stringify(value));
+    const { marketingWorker } = RH.sanitizedRuntimeHealth();
+    assert.equal(marketingWorker.available, false);
+    assert.equal(marketingWorker.healthy, false);
+    assert.equal(marketingWorker.ready, null);
+  }
 });
 
 test('native lesson job counts are aggregate only', async () => {

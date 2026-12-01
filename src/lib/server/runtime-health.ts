@@ -54,7 +54,10 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
   const path = `${directory}/worker-health.json`;
   let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new TypeError('Expected worker health to be a JSON object');
+    }
   } catch (err) {
     return {
       available: false,

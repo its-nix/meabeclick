@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@assistant-ui/react": "^0.15.38",
     "@fontsource-variable/heebo": "^5.3.0",
     "docx": "^9.15.4",
     "jose": "^6.2.15",
@@ -11,9 +12,11 @@
     "mathjax-full": "^3.2.1",
     "node-ical": "^0.27.1",
     "nodemailer": "10.2.1",
+    "playwright-core": "^1.64.1",
     "pptxgenjs": "^4.0.1",
-    "sharp": "^0.35.5",
-    "playwright-core": "^1.64.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5"
   },
   "engines": {
     "node": ">=22.18"
@@ -44,6 +47,8 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.0",
     "@types/katex": "^0.16.8",
     "@types/node": "^26.4.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "gsap": "^3.15.0",
     "hyperframes": "0.9.9",
     "lucide-static": "^1.41.0",

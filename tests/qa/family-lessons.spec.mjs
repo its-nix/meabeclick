@@ -97,6 +97,17 @@ for (const role of ['parent', 'self']) {
     await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
     await page.reload();
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
+    if (role === 'self' && phone) {
+      const launch = page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true });
+      await expect(launch).toHaveCount(1);
+      await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+      const button = await launch.boundingBox();
+      const schedule = await page.locator('.upcoming-lessons').boundingBox();
+      const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
+      expect(button.y).toBeGreaterThan(schedule.y + schedule.height);
+      expect(button.y + button.height).toBeLessThan(nav.y);
+      expect(button.x).toBeLessThan(40);
+    }
   });
 }
 
@@ -138,7 +149,7 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   await expect(contact).toHaveAttribute('href', /^https:\/\/wa\.me\//);
   await expect(page.getByText('הכל מוכן לשיעור הראשון', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight)).toBe(0);
-  const question = await page.getByRole('button', { name: 'שאלה', exact: true }).boundingBox();
+  const question = await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).boundingBox();
   const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
   expect(question.y + question.height).toBeLessThan(nav.y);
   await qa.evidence(page, 'self-home-no-upcoming-lessons');

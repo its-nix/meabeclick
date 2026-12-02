@@ -2,9 +2,11 @@ import { test, expect } from './fixtures.mjs';
 
 test('learning: the student can ask, retry and contact the tutor from the chat', async ({ qa }) => {
   const page = await qa.page('student', { colorScheme: 'dark' });
+  if (page.viewportSize().width <= 600) await page.setViewportSize({ width: 390, height: 700 });
   const requests = [];
   const question = 'איך פותרים 2x + 3 = 11?';
   const answer = 'נחסיר 3 משני האגפים. \\(2x = 8\\)';
+  const longAnswer = Array.from({ length: 36 }, (_, i) => `שלב ${i + 1}: נבדוק את שני האגפים של המשוואה.`).join('\n\n');
   let finishAnswer;
   const firstReply = new Promise(resolve => { finishAnswer = resolve; });
   await page.route('**/api/ask', async route => {
@@ -14,6 +16,7 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
       return route.fulfill({ json: { answer } });
     }
     if (count === 3) return route.fulfill({ json: { answer: 'נחלק את שני האגפים ב־2.' } });
+    if (count === 5) return route.fulfill({ json: { answer: longAnswer } });
     return route.fulfill({ status: count === 2 ? 503 : 429, json: { error: 'synthetic failure' } });
   });
   await page.goto(`/app/student?s=${qa.learner.code}&v=ask`);
@@ -29,6 +32,10 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   expect(contactUrl.searchParams.get('text')).toBe('היי! יש לי שאלה על החומר:');
   await expect(input).toHaveCSS('direction', 'rtl');
   await expect(send).toBeDisabled();
+  await expect(page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true })).toBeVisible();
+  const documentOverflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+  await expect.poll(documentOverflow).toBe(0);
+  await expect.poll(() => log.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(0);
   await qa.evidence(page, 'chat-empty');
 
   await input.fill(question);
@@ -62,5 +69,11 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await send.click();
   await expect(log).toContainText('שאלתם הרבה שאלות ברצף');
   await expect(log.getByRole('button', { name: 'לנסות שוב' })).toHaveCount(1);
+  await input.fill('אפשר הסבר ארוך?');
+  await send.click();
+  await expect(log).toContainText('שלב 36');
+  await expect.poll(() => log.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(documentOverflow).toBe(0);
+  await expect(send).toBeInViewport({ ratio: 1 });
   await qa.evidence(page, 'chat-conversation');
 });

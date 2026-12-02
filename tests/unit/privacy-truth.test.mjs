@@ -24,7 +24,7 @@ test('the question box says it is an automatic helper, not the tutor', () => {
   const s = read('src/routes/app/student/+page.svelte');
   assert.doesNotMatch(s, /אני אנסה לעזור/);
   assert.match(s, /עוזר אוטומטי/);
-  assert.match(s, /aria-label="השאלה שלכם לעוזר"/, 'the input is labelled');
+  assert.match(read('src/lib/components/student/AssistantChat.tsx'), /aria-label="השאלה שלכם לעוזר"/, 'the input is labelled');
   assert.doesNotMatch(s, /המורה יכולה/, 'no gender assumed for the tutor');
 });
 

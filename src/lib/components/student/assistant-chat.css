@@ -97,13 +97,14 @@
   min-block-size: 48px;
   padding: .65rem var(--space-3);
   resize: none;
+  field-sizing: content;
+  max-block-size: 6rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
   background: var(--bg-card);
   color: var(--text-primary);
   font: inherit;
 }
-.ask-row .chat-input:placeholder-shown { direction: rtl; }
 .ask-row .chat-input::placeholder { color: var(--text-muted); opacity: 1; }
 .chat-send {
   flex: none;

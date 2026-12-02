@@ -34,9 +34,9 @@ test('a second question cannot start while one is in flight', () => {
 });
 
 test('the composer handles click and Enter as form submissions', () => {
-  assert.match(chat, /<ComposerPrimitive\.Root/);
-  assert.match(chat, /<ComposerPrimitive\.Input/);
-  assert.match(chat, /<ComposerPrimitive\.Send/);
+  assert.match(chat, /useComposerSend\(\)/);
+  assert.match(chat, /<form[^>]*onSubmit=/);
+  assert.match(chat, /<button className="chat-send" type="submit"/);
   assert.match(chat, /onNew: async message =>/);
 });
 
@@ -59,7 +59,7 @@ test('retry is offered only where trying again could work', () => {
 });
 
 test('the retry control resends the question it belongs to', () => {
-  assert.match(chat, /onSend\(message\.retry\)/,
+  assert.match(chat, /onSend\(retry\)/,
     'it must resend that message\'s question, not whatever is in the box now');
   assert.match(chat, /className="chat-retry"[^>]*disabled=\{sending\}/s,
     'and it must not be pressable while another request is running');

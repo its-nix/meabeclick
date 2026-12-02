@@ -45,8 +45,8 @@ test('the parent can open the child\'s board from their page, and no family page
 
 test('empty states point to the existing booking flow', () => {
   const student = read('src/routes/app/student/+page.svelte');
-  const day = student.slice(student.indexOf('<div class="dayone">'), student.indexOf('<div class="dayone">') + 700);
-  assert.match(day, /\{#if canBook[^}]*\}[\s\S]*href="\/booking"/, 'only a viewer who may book is offered the link');
+  assert.match(student, /\{#if canBook\}\s*<div class="home-actions">\s*<a[^>]*href="\/booking"/,
+    'only a viewer who may book is offered the Home booking link');
   const parent = parentSource();
   assert.match(parent, /עדיין לא נרשמו שיעורים[\s\S]{0,300}href="\/booking"/);
 });

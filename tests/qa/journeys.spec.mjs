@@ -372,6 +372,15 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true }).click();
   await expect(page).toHaveURL(qa.browserUrl + home);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+
+  const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים'];
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
 });
 
 test('workspace: before the cutover the teaching page explains setup and tutor sections remain reachable', async ({ qa }) => {
@@ -498,9 +507,19 @@ test('learning: student plays an approved game while parent and anonymous visito
     expect((await qa.request(`/api/student-games/${booking.id}`, { cookie: qa.cookies[role], method: 'POST', json: {} })).status, role).toBe(401);
   }
   const page = await qa.page('student');
-  await page.goto('/app/student/games');
-  await expect(page.getByText('המשחקים שלי').first()).toBeVisible();
+  await page.goto(studentPath(qa));
+  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+  const games = nav.getByRole('link', { name: 'משחקים', exact: true });
+  const destinations = ['בית', 'שיעורי בית', 'משחקים'];
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await games.click();
+  await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(games).toHaveAttribute('aria-current', 'page');
   await qa.evidence(page, 'student-games-list');
+  await nav.getByRole('link', { name: 'שיעורי בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
   await page.setViewportSize({ width: 360, height: 640 });
   const response = await page.goto(`/app/student/games/${booking.id}/${game.id}`);
   expect(response.status()).toBe(200);

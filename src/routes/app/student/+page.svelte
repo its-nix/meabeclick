@@ -11,7 +11,7 @@
   import { TUTOR_PHONE, PAYBOX_LINK } from '$lib/contact.ts';
   import { formatAgorot } from '$lib/plans.ts';
   import Icon from '$lib/icons/Icon.svelte';
-  import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
+  import BottomNav from '$lib/components/BottomNav.svelte';
   import ProgressSection from '$lib/components/family/ProgressSection.svelte';
   import LessonLog from '$lib/components/family/LessonLog.svelte';
   import PaymentsSection from '$lib/components/family/PaymentsSection.svelte';
@@ -33,6 +33,7 @@
   import FormulaText from '$lib/components/FormulaText.svelte';
   import { israelToday } from '$lib/dates.ts';
   import { STUDENT_GAMES_PATH } from '$lib/native-links.ts';
+  import { studentNavItems } from '$lib/student-navigation.ts';
   import { firstName } from '$lib/names.ts';
   import type { PageData } from './$types';
 
@@ -70,6 +71,9 @@
 
   let DATA = $state<StudentData | null>(null);
   let loadError = $state('');
+  const NAV_ITEMS = $derived(studentNavItems(data.isSelf));
+  const VIEW_IDS = $derived(['ask', ...NAV_ITEMS.map(i => i.id)]);
+
   /**
    * Which destination is showing. Mirrored into `?v=` so the phone's back
    * button moves between sections instead of leaving the board entirely —
@@ -78,21 +82,6 @@
    * no server round-trip, and re-running the load function to change a tab
    * would throw away the portal data already fetched on mount.
    */
-  const CHILD_NAV: NavItem[] = [
-    { id: 'home',  label: 'בית',        icon: 'portal' },
-    { id: 'hw',    label: 'שיעורי בית',  icon: 'homework' },
-    { id: 'games', label: 'משחקים',      icon: 'games', href: STUDENT_GAMES_PATH },
-  ];
-  /* An adult learning for themselves is student AND payer: their one home
-     also carries what the parent view gives a parent. */
-  const SELF_NAV: NavItem[] = [
-    ...CHILD_NAV,
-    { id: 'progress', label: 'התקדמות',    icon: 'progress' },
-    { id: 'payments', label: 'תשלומים',    icon: 'payments' },
-  ];
-  const NAV_ITEMS = $derived(data.isSelf ? SELF_NAV : CHILD_NAV);
-  const VIEW_IDS = $derived(['ask', ...NAV_ITEMS.map(i => i.id)]);
-
   let activeView = $state('home');
   let chatOpened = $state(false);
   /** Hides the nav while the question composer has focus, so the keyboard

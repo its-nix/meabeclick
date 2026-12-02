@@ -38,6 +38,7 @@
 
   type Handoff = { link: string; code: string; studentName: string; isNewFamily: boolean };
 
+  const MAX_SELECTABLE_WEEKS = 3;
   let step = $state<'duration' | 'slots' | 'success'>('duration');
   /* כפול starts selected. A card used to leave this step on click, so
      assigning the recommended plan at the start would have skipped the
@@ -267,7 +268,8 @@
       const draft = JSON.parse(saved);
       if (typeof draft.at !== 'number' || Date.now() - draft.at > 30 * 60 * 1000) return;
       selectedPlan = PLANS.find(p => p.minutes === draft.plan) ?? selectedPlan;
-      if (Number.isInteger(draft.weeks) && draft.weeks >= 1 && draft.weeks <= 12) weeks = draft.weeks;
+      const hasSavedWeeks = Number.isInteger(draft.weeks) && draft.weeks >= 1;
+      if (hasSavedWeeks && draft.weeks <= MAX_SELECTABLE_WEEKS) weeks = draft.weeks;
       isSelf = data.known ? data.isSelf : typeof draft.isSelf === 'boolean' ? draft.isSelf : null;
       name = String(draft.name ?? '').slice(0,100); level = String(draft.level ?? '').slice(0,60);
       phone = String(draft.phone ?? '').slice(0,30); email = data.email ?? String(draft.email ?? '').slice(0,254);
@@ -275,6 +277,8 @@
       mode = draft.mode === 'online' || draft.mode === 'in_person' ? draft.mode : null;
       const match = data.students.find(s => s.name === name);
       chosen = match?.code ?? (data.known ? 'other' : null); editingDetails = !match;
+      // Let the family choose again before resuming a draft above the current limit.
+      if (hasSavedWeeks && draft.weeks > MAX_SELECTABLE_WEEKS) return;
       step = 'slots'; loadSlots();
       if (draft.slot && typeof draft.slot.start === 'string' && typeof draft.slot.end === 'string' && Date.parse(draft.slot.start) > Date.now()) {
         selectedSlot = draft.slot; pane = draft.pane === 2 ? 2 : 1; sheetOpen = true;
@@ -713,7 +717,7 @@
         <label for="booking-weeks">תדירות השיעורים</label>
         <select id="booking-weeks" bind:value={weeks}>
           <option value={1}>שיעור אחד</option>
-          {#each Array.from({ length: 11 }, (_, i) => i + 2) as count (count)}
+          {#each Array.from({ length: MAX_SELECTABLE_WEEKS - 1 }, (_, i) => i + 2) as count (count)}
             <option value={count}>{count} שיעורים שבועיים</option>
           {/each}
         </select>

@@ -369,6 +369,9 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await qa.evidence(page, 'self-home');
   await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'עזרה בלמידה', exact: true })).toBeVisible();
+  await page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true }).click();
+  await expect(page).toHaveURL(qa.browserUrl + home);
+  await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
 });
 
 test('workspace: before the cutover the teaching page explains setup and tutor sections remain reachable', async ({ qa }) => {

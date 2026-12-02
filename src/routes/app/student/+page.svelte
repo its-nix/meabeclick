@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
   import LessonLocation from '$lib/components/family/LessonLocation.svelte';
   import UpcomingLessons from '$lib/components/family/UpcomingLessons.svelte';
   import type { LessonPlace } from '$lib/lesson-mode.ts';
@@ -135,12 +136,13 @@
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   }
 
+  const syncViewFromUrl = () => selectView(readViewFromUrl(), false);
+  afterNavigate(syncViewFromUrl);
+
   onMount(() => {
-    selectView(readViewFromUrl(), false);
-    const onPop = () => selectView(readViewFromUrl(), false);
-    addEventListener('popstate', onPop);
+    addEventListener('popstate', syncViewFromUrl);
     load();
-    return () => removeEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', syncViewFromUrl);
   });
 
   async function load(showLoading = true) {

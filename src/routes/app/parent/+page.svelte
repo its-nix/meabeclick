@@ -621,7 +621,15 @@
   .switcher select{width:100%;max-width:100%}
   .student-header>div:last-child{min-width:0}
   .sh-name{overflow-wrap:anywhere}
-  @media(max-width:600px){.nav-brand-title{display:none}.nav-actions{flex:1;justify-content:flex-end;flex-wrap:wrap}.switcher{flex:1 1 6rem;min-width:0;max-width:none}}
+  @media (max-width: 600px) {
+    .top-nav { flex-wrap: wrap; }
+    .nav-brand-title { display: none; }
+    .nav-actions { flex: 1; justify-content: flex-end; flex-wrap: wrap; }
+    /* Give the selector and sign-out room together, wrapping below the brand
+       when either the viewport narrows or the user enlarges text. */
+    .nav-actions:has(.switcher) { flex-basis: min(100%, calc(128px + 5.5rem)); }
+    .switcher { flex: 1 1 128px; max-width: none; }
+  }
   .parent-context-actions{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:24px}
   .parent-context-actions a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:.875rem;font-weight:500}
   .parent-brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:28px}

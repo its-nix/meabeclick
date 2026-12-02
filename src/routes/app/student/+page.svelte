@@ -738,7 +738,7 @@
   .app-bar { display:flex;align-items:center;gap:12px;min-block-size:56px;margin-block-end:24px; }
   .who { display:flex;align-items:center;gap:.55rem;flex:1;min-inline-size:0; }
   @media(max-width:600px) {
-    .app-bar { gap:8px; }
+    .app-bar { gap:8px;flex-wrap:wrap; }
     .who-name { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
   }
   .who-avatar {

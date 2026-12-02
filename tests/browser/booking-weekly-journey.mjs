@@ -145,6 +145,14 @@ try {
   const frequencyPage = await newPage(phone);
   await assertFrequencyReachable(frequencyPage, PHONE);
   await assertFrequencyReachable(frequencyPage, { width: 320, height: 568 });
+  const frequency = frequencyPage.getByLabel('תדירות השיעורים');
+  assert.deepEqual(await frequency.locator('option').evaluateAll(options => options.map(option => option.value)), ['1', '2', '3']);
+  await frequencyPage.evaluate(() => {
+    sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({ at: Date.now(), plan: 90, weeks: 12 }));
+  });
+  await frequencyPage.goto(`${server.baseUrl}/booking?resume=1`);
+  await frequencyPage.waitForURL(`${server.baseUrl}/booking`);
+  assert.equal(await frequency.inputValue(), '1', 'an older draft above the cap returns to frequency selection');
   await frequencyPage.close();
 
   const desktopRun = await guestWeekly(desktop, {

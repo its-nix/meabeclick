@@ -55,13 +55,14 @@ function Composer({ onFocusChange }: { onFocusChange: ChatProps['onFocusChange']
   const aui = useAui();
   const draft = useAuiState(state => state.composer.text);
   const { send, disabled } = useComposerSend();
+  const input = useRef<HTMLTextAreaElement>(null);
 
   return (
     <form className="ask-row" aria-label="כתיבת שאלה" onSubmit={event => {
       event.preventDefault();
       if (!disabled) send();
     }}>
-      <textarea className="chat-input" rows={1} dir={draft ? 'auto' : 'rtl'} value={draft}
+      <textarea ref={input} className="chat-input" rows={1} dir={draft ? 'auto' : 'rtl'} value={draft}
         aria-label="השאלה שלכם לעוזר" aria-describedby="chat-disclosure" placeholder="השאלה שלכם"
         enterKeyHint="send" onChange={event => aui.composer.setText(event.currentTarget.value)}
         onKeyDown={event => {
@@ -70,7 +71,13 @@ function Composer({ onFocusChange }: { onFocusChange: ChatProps['onFocusChange']
           if (!disabled) send();
         }}
         onFocus={() => onFocusChange(true)} onBlur={() => onFocusChange(false)} />
-      <button className="chat-send" type="submit" disabled={disabled}>שליחה</button>
+      <button className="chat-send" type="submit" disabled={disabled} onMouseDown={event => {
+        // Blurring the textarea moves the composer as the navigation returns.
+        // Keep the button beneath the pointer until the form submits.
+        if (event.button === 0 && input.current === event.currentTarget.ownerDocument.activeElement) {
+          event.preventDefault();
+        }
+      }}>שליחה</button>
     </form>
   );
 }

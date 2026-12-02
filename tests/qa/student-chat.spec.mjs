@@ -1,8 +1,9 @@
 import { test, expect } from './fixtures.mjs';
 
-test('learning: the student can ask, retry and contact the tutor from the chat', async ({ qa }) => {
-  const page = await qa.page('student', { colorScheme: 'dark' });
-  if (page.viewportSize().width <= 600) await page.setViewportSize({ width: 390, height: 700 });
+test('learning: the student can ask, retry and contact the tutor from the chat', async ({ qa }, info) => {
+  const phone = info.project.name.endsWith('phone');
+  const page = await qa.page('student', { colorScheme: 'dark', hasTouch: phone });
+  if (phone) await page.setViewportSize({ width: 390, height: 700 });
   const requests = [];
   const question = 'איך פותרים 2x + 3 = 11?';
   const answer = 'נחסיר 3 משני האגפים. \\(2x = 8\\)';
@@ -48,7 +49,14 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   finishAnswer();
   await expect(log.locator('[dir="ltr"]')).toContainText('2x = 8');
   await expect(input).toHaveValue('מה השלב הבא?');
-  await send.click();
+  await expect(input).toBeFocused();
+  await expect(send).toBeEnabled();
+  const sendBounds = await send.boundingBox();
+  await page.mouse.move(sendBounds.x + sendBounds.width / 2, sendBounds.y + sendBounds.height / 2);
+  await page.mouse.down();
+  // Let focus-driven layout settle while the pointer is still held down.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.mouse.up();
 
   await expect(log).toContainText('העוזר לא זמין כרגע');
   const handoff = log.getByRole('link', { name: 'שליחה למורה בוואטסאפ' });
@@ -70,7 +78,8 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await expect(log).toContainText('שאלתם הרבה שאלות ברצף');
   await expect(log.getByRole('button', { name: 'לנסות שוב' })).toHaveCount(1);
   await input.fill('אפשר הסבר ארוך?');
-  await send.click();
+  if (phone) await send.tap();
+  else await send.click();
   await expect(log).toContainText('שלב 36');
   await expect.poll(() => log.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
   await expect.poll(documentOverflow).toBe(0);

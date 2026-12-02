@@ -334,7 +334,7 @@ test('payments: a self-learner has one home with progress, lessons, payments and
 
   await page.getByRole('button', { name: 'בית', exact: true }).click();
   await expect(page.getByRole('link', { name: 'משחקים' })).toHaveAttribute('href', STUDENT_GAMES_PATH);
-  await expect(page.getByRole('link', { name: 'שיעור נוסף' })).toHaveAttribute('href', '/booking');
+  await expect(page.getByRole('link', { name: 'קביעת שיעור', exact: true })).toHaveAttribute('href', '/booking');
   await expect(page.getByRole('button', { name: /התשלומים שלי/ })).toBeVisible();
   await expect(page.locator('main')).not.toContainText(/ילד|הורה/);
   await qa.evidence(page, 'self-home');

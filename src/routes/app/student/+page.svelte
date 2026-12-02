@@ -387,7 +387,7 @@
   <title>הדף שלי — מאה בקליק</title>
 </svelte:head>
 
-<main class="wrap" id="student-content" tabindex="-1">
+<main class="wrap" class:home-view={activeView === 'home'} id="student-content" tabindex="-1">
   <!-- Outside the {#if} so the loading and error views are branded too, and
        above .hero rather than inside it: the hero fills with --accent, which
        is the mark's own ink colour. -->
@@ -410,7 +410,7 @@
   {#if view === 'app' && DATA}
     <div id="app">
       {#if activeView === 'home'}
-        <div class="student-page-heading"><p class="eyebrow">הלמידה שלך, בקצב שלך</p><h1>היום שלי</h1></div>
+        <h1 class="student-home-title">היום שלי</h1>
         {#if hwOpen > 0}
           <article class="continue-card">
             <p class="eyebrow">ממשיכים מכאן</p>
@@ -420,21 +420,31 @@
           </article>
         {/if}
 
-        <div class="next">
-          <span class="next-symbol"><Icon name="calendar" size={22} /></span>
-          <div><span class="next-label">השיעור הבא</span>
-          {#if DATA.nextLesson?.date}
-            <strong>{fmtDate(DATA.nextLesson.date)}</strong>
-            <span class="next-meta">{DATA.nextLesson.time ? 'בשעה ' + DATA.nextLesson.time : ''}{DATA.nextLesson.type ? ' · ' + DATA.nextLesson.type : ''}</span>
-            <LessonLocation place={DATA.nextLesson.place} />
-          {:else}<strong>נקבע יחד בקרוב</strong>{/if}</div>
-        </div>
+        {#if DATA.nextLesson?.date}
+          <div class="next">
+            <span class="next-symbol"><Icon name="calendar" size={22} /></span>
+            <div>
+              <span class="next-label">השיעור הבא</span>
+              <strong>{fmtDate(DATA.nextLesson.date)}</strong>
+              <span class="next-meta">{DATA.nextLesson.time ? 'בשעה ' + DATA.nextLesson.time : ''}{DATA.nextLesson.type ? ' · ' + DATA.nextLesson.type : ''}</span>
+              <LessonLocation place={DATA.nextLesson.place} />
+            </div>
+          </div>
+        {/if}
 
-        <UpcomingLessons studentId={data.studentId} allowBooking={canBook} contactHref={canBook ? waLink('היי, יש לי שאלה על השיעור') : null}
-          onChanged={() => load(false)} />
+        <UpcomingLessons studentId={data.studentId} allowBooking={false} onChanged={() => load(false)} />
+
+        {#if canBook}
+          <div class="home-actions">
+            <a class="home-book" href="/booking"><Icon name="booking" size={17} /> קביעת שיעור</a>
+            <a class="home-contact" target="_blank" rel="noopener" href={waLink('היי, יש לי שאלה על השיעור')}>
+              <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
+            </a>
+          </div>
+        {/if}
 
         {#if isDayOne}
-          <div class="dayone"><div class="dayone-title">הכל מוכן לשיעור הראשון</div><p class="dayone-sub">אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>{#if canBook && !data.isSelf}<a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור</a>{/if}</div>
+          <div class="dayone"><div class="dayone-title">הכל מוכן לשיעור הראשון</div><p class="dayone-sub">אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p></div>
         {:else}
           {#if DATA.progress?.total}
             {#if data.isSelf}
@@ -467,7 +477,6 @@
           <div class="self-tiles">
             <a class="tile" href={STUDENT_GAMES_PATH}><Icon name="games" size={24} /><span>משחקים</span></a>
             <button type="button" class="tile" onclick={() => selectView('ask')}><Icon name="message" size={24} /><span>שאלה</span></button>
-            <a class="tile" href="/booking"><Icon name="booking" size={24} /><span>שיעור נוסף</span></a>
           </div>
         {/if}
       {/if}
@@ -681,7 +690,9 @@
       {#if data.canSeeParentView && !data.isSelf}
         <div class="board-links">
           <a class="backlink" href="/app/parent?s={encodeURIComponent(code)}">→ חזרה ללוח ההורה</a>
-          <a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
+          {#if activeView !== 'home'}
+            <a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
+          {/if}
         </div>
       {/if}
 
@@ -714,8 +725,12 @@
   .logout-error{font-size:.8125rem;color:var(--danger-text);max-width:24ch;line-height:1.5}
 
   .wrap:focus{outline:none}
-  .student-page-heading{margin-bottom:24px}
-  .student-page-heading h1{font-size:1.875rem;line-height:1.25;font-weight:700;margin-top:4px}
+  .student-home-title{font-size:1.625rem;line-height:1.25;font-weight:700;margin-block-end:16px}
+  .home-view .app-bar{margin-block-end:16px}
+  .home-view :global(.upcoming-lessons){margin-block-end:8px}
+  .home-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin-block-end:12px}
+  .home-book{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;color:var(--accent-deep);font-weight:700;text-decoration:none}
+  .home-book:hover{text-decoration:underline}
   .eyebrow{font-size:.8125rem;font-weight:500;color:var(--text-muted)}
   .continue-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px;margin-bottom:16px}
   .continue-card h2{font-size:1.5rem;line-height:1.4;font-weight:600;margin:8px 0}
@@ -731,8 +746,8 @@
   .self-pay-text strong{font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}
   .student-progress.as-link{width:100%;background:none;border:0;min-height:44px;font:inherit;text-align:start;cursor:pointer;padding-bottom:16px}
   .student-progress p{flex:1;margin:0}
-  .self-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
-  .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:88px;padding:12px 8px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);color:var(--text-primary);font:inherit;font-size:.875rem;font-weight:600;text-decoration:none;text-align:center;cursor:pointer}
+  .self-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .tile{display:flex;align-items:center;justify-content:center;gap:8px;min-block-size:48px;padding:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);color:var(--text-primary);font:inherit;font-size:.875rem;font-weight:600;text-decoration:none;text-align:center;cursor:pointer}
   .recent-lessons{margin-bottom:20px;border-top:1px solid var(--border)}
   .recent-lessons summary{display:flex;align-items:center;justify-content:space-between;min-height:56px;font-size:1rem;font-weight:600;list-style:revert;cursor:pointer}
   .recent-lessons summary span{color:var(--text-muted);font-size:.875rem}
@@ -762,6 +777,8 @@
      reserves for its home indicator) so the last card is never trapped
      underneath it. */
   .wrap { max-width:var(--content-width);margin:0 auto;padding:24px;padding-bottom:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
+  .wrap.home-view { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
+  @media(max-width:600px){.wrap.home-view{padding-block-start:16px;padding-inline:20px}}
   /* Three columns rather than an absolutely-positioned button: the brand
      stays exactly centred whatever the label's width, and the button can
      never sit on top of the logo on a narrow phone — which is the device
@@ -853,7 +870,7 @@
     font-size: clamp(1.375rem, 4vw, 1.75rem);
     line-height: 1.35;
   }
-  .chat-contact {
+  .chat-contact, .home-contact {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -863,7 +880,7 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .chat-contact:hover { color: var(--whatsapp-strong); }
+  .chat-contact:hover, .home-contact:hover { color: var(--whatsapp-strong); }
 
   .chat-frame {
     background: var(--bg-card);
@@ -1013,9 +1030,9 @@
   }
 
   /* ── Day one ────────────────────────────── */
-  .dayone { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;margin-bottom:20px;text-align:start; }
+  .dayone { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px;margin-block-end:12px;text-align:start; }
 
-  .dayone-title { font-weight: 700; font-size: 1.02rem; margin-top: .3rem; }
+  .dayone-title { font-weight: 700; font-size: .9375rem; }
   .dayone-sub { font-size: .89rem; color: var(--text-muted-strong); line-height: 1.65; margin-top: .3rem; }
 
   .board-links {

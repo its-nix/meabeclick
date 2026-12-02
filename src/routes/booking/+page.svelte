@@ -686,7 +686,6 @@
   <!-- ── STEP 1: Plan ─────────────────────────────────────── -->
   {#if step === 'duration'}
     <div id="step-duration">
-      <p class="subtitle">איזה שיעור מתאים לכם?</p>
       <div class="duration-grid" role="radiogroup" aria-label="סוג שיעור">
         {#each PLANS as plan, i (plan.minutes)}
           <button
@@ -709,7 +708,6 @@
             </div>
             <div class="dur-price">{formatPrice(plan.shekels)}</div>
             <div class="dur-time">{plan.minutes} דקות</div>
-            <div class="dur-desc">{plan.description}</div>
           </button>
         {/each}
       </div>
@@ -1254,7 +1252,6 @@
   }
 
   h1 { font-size: 1.7rem; color: var(--text-primary); margin-bottom: 0.4rem; }
-  .subtitle { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1.6rem; }
 
   /* ── step indicator ──────────────────────────── */
   .steps-bar { display: flex; align-items: center; margin-bottom: 2rem; }
@@ -1354,7 +1351,6 @@
   .plan-continue { display: block; width: 100%; margin-top: 1.25rem; }
   .dur-price { font-size: 1.45rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
   .dur-time { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
-  .dur-desc { font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; margin-top: 0.2rem; }
 
   /* ── STEP 2: Slots ───────────────────────────── */
   .back-btn {
@@ -1818,11 +1814,22 @@
   }
 
   @media (max-width: 600px) {
+    header { padding: 0.35rem 1rem; }
+    header .brand, header a.back { display: inline-flex; align-items: center; min-block-size: 44px; }
+    main { padding: 1rem 1rem max(1.25rem, env(safe-area-inset-bottom)); }
     h1 { font-size: 1.4rem; }
-    .duration-grid { grid-template-columns: 1fr; }
-    .dur-card { flex-direction: row; flex-wrap: wrap; text-align: start; gap: 0.1rem 0.7rem; padding: 0.7rem 0.8rem; }
-    .dur-card .dur-icon { font-size: 1.4rem; }
-    .dur-card .dur-desc { flex-basis: 100%; }
+    .steps-bar { margin-block-end: 0.9rem; }
+    .duration-grid { grid-template-columns: 1fr; gap: 0.8rem; }
+    .dur-card {
+      flex-direction: row; flex-wrap: wrap;
+      text-align: start; gap: 0.15rem 0.5rem;
+      min-block-size: 48px; padding: 0.45rem 0.7rem;
+    }
+    .dur-icon { font-size: 1.3rem; }
+    .dur-badge { top: -10px; padding-block: 0; }
+    .frequency { margin-block: 0.75rem; }
+    .plan-continue { margin-block-start: 0.75rem; }
+    .back-btn, .selected-plan-badge, .day-tabs { margin-block-end: 0.7rem; }
 
     /* Full-screen, not a card inside a nested scroller. */
     .sheet-overlay { padding: 0; align-items: stretch; }

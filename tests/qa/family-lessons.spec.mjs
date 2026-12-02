@@ -97,6 +97,17 @@ for (const role of ['parent', 'self']) {
     await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
     await page.reload();
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
+    if (role === 'self' && phone) {
+      const launch = page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true });
+      await expect(launch).toHaveCount(1);
+      await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+      const button = await launch.boundingBox();
+      const schedule = await page.locator('.upcoming-lessons').boundingBox();
+      const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
+      expect(button.y).toBeGreaterThan(schedule.y + schedule.height);
+      expect(button.y + button.height).toBeLessThan(nav.y);
+      expect(button.x).toBeLessThan(40);
+    }
   });
 }
 
@@ -107,6 +118,47 @@ test('parent-history: a child sees only their own read-only lesson list', async 
   await expect(panel.locator('[data-booking]')).toHaveCount(1);
   await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'קביעת שיעור' })).toHaveCount(0);
+});
+
+test('parent-history: the self-learner home stays compact with no upcoming lessons', async ({ qa }) => {
+  const response = await qa.request('/api/book', { method: 'POST', cookie: '', json: {
+    name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567',
+    email: 'empty-self@example.test', durationMin: 45, isSelf: true, mode: 'online',
+    start: '2099-01-10T10:00:00+02:00', end: '2099-01-10T10:45:00+02:00',
+  } });
+  expect(response.ok).toBe(true);
+  const { portal } = await response.json();
+  qa.cookies.self = await familySession(portal.link.replace(qa.browserUrl, qa.baseUrl));
+  const db = new DatabaseSync(qa.dbPath);
+  try {
+    db.prepare(`UPDATE bookings_v2 SET start = '2020-01-01T08:00:00Z', end = '2020-01-01T08:45:00Z'
+      WHERE student_id = (SELECT id FROM students_v2 WHERE code = ?)`).run(portal.code);
+    db.prepare(`INSERT INTO google_identities (subject, scope_kind, scope_id, email, created_at)
+      SELECT 'qa-empty-self', 'account', account_id, 'empty-self@example.test', ?
+      FROM students_v2 WHERE code = ?`).run(new Date().toISOString(), portal.code);
+  } finally { db.close(); }
+
+  const page = await qa.page('self', { viewport: { width: 390, height: 700 }, colorScheme: 'dark' });
+  await page.goto('/app/student');
+  await expect(page.getByText('אין שיעורים קרובים.', { exact: true })).toBeVisible();
+  await expect(page.getByText('נקבע יחד בקרוב')).toHaveCount(0);
+  const bookingLinks = page.locator('main a[href="/booking"]');
+  await expect(bookingLinks).toHaveCount(1);
+  await expect(bookingLinks.first()).toHaveAccessibleName('קביעת שיעור');
+  const contact = page.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
+  await expect(contact).toHaveAttribute('href', /^https:\/\/wa\.me\//);
+  await expect(page.getByText('הכל מוכן לשיעור הראשון', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight)).toBe(0);
+  const question = await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).boundingBox();
+  const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
+  expect(question.y + question.height).toBeLessThan(nav.y);
+  await qa.evidence(page, 'self-home-no-upcoming-lessons');
+
+  await page.route('**/api/bookings', route => route.fulfill({ status: 503, json: {} }));
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('לא הצלחנו לטעון את השיעורים הקרובים');
+  await expect(bookingLinks).toBeVisible();
+  await expect(contact).toBeVisible();
 });
 
 test('parent-history: move picker excludes sibling-only hours and learner conflicts', async ({ qa }, info) => {

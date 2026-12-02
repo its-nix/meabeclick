@@ -41,7 +41,7 @@
 
 <SectionCard icon="payments" title={audience === 'learner' ? 'התשלומים שלי' : 'תשלומים'} {hidden} {headless} class="family-payments">
   {#if balance}
-    <div class="payments-summary">
+    <div class="payments-summary" class:learner-summary={audience === 'learner'}>
       <div class="pay-sum-card pending">
         <div class="psc-amount">{formatAgorot(balance.dueAgorot)}</div>
         <div class="psc-label">לתשלום עכשיו</div>
@@ -77,7 +77,7 @@
       {/each}
     {/if}
   </DataTable>
-  <ul class="mobile-charges" aria-label={audience === 'learner' ? 'החיובים שלי' : 'החיובים של התלמיד/ה'}>
+  <ul class="mobile-charges" class:learner-charges={audience === 'learner'} aria-label={audience === 'learner' ? 'החיובים שלי' : 'החיובים של התלמיד/ה'}>
     {#each charges as charge (charge.id)}
       <li><div><strong>{formatDateHe(charge.date)}</strong><span class="charge-kind">{KIND_LABEL[charge.kind] ?? charge.kind}</span></div><div><strong class:is-void={charge.status === 'void'}>{formatAgorot(charge.amount_agorot)}</strong>{@render statusCell(charge)}</div></li>
     {:else}<li>אין עדיין חיובים</li>{/each}
@@ -108,8 +108,15 @@
   td.amount { font-weight: 700; }
   .mobile-charges { display: none; }
   @media (max-width: 600px) {
+    .learner-summary { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-block-end:8px; }
+    .learner-summary .pay-sum-card { flex-direction:column;align-items:start;justify-content:start;gap:2px;padding:10px 8px;border:0; }
+    .learner-summary .pay-sum-card + .pay-sum-card { border-inline-start:1px solid var(--border); }
+    .learner-summary .psc-amount { font-size:1.0625rem;overflow-wrap:anywhere; }
+    .learner-summary .psc-label { font-size:.75rem; }
+    .learner-summary ~ .pay-btn { margin-block-start:4px; }
     .mobile-charges { display:grid;gap:0;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:0 16px; }
     .mobile-charges li { display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding-block:16px;border-bottom:1px solid var(--border); }
+    .learner-charges li { padding-block:12px; }
     .mobile-charges li:last-child { border:0; }
     .mobile-charges li > div { display:flex;flex-direction:column;gap:8px;min-width:0; }
     .mobile-charges strong { font-size:1rem;font-weight:600; }

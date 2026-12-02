@@ -7,6 +7,7 @@
   import ConnectGoogle from '$lib/components/ConnectGoogle.svelte';
   import Icon from '$lib/icons/Icon.svelte';
   import BrandMark from '$lib/components/BrandMark.svelte';
+  import DashboardBrand from '$lib/components/DashboardBrand.svelte';
   /**
    * The parent view: one child's lessons, homework, progress and balance,
    * plus the controls for handing that child their own way in.
@@ -285,11 +286,10 @@
   <title>פורטל הורים — מאה בקליק</title>
 </svelte:head>
 
-<header class="top-nav">
+<header class="top-nav dashboard-header">
     <div class="nav-brand">
-      <BrandMark height={28} label={null} />
-      <span class="nav-brand-title">{data.isSelf ? 'הדף שלי' : 'פורטל הורים'}</span>
-
+      <DashboardBrand href="/app/parent" />
+      <span class="nav-brand-title">פורטל הורים</span>
     </div>
     <div class="nav-actions">
       {#if !overview && CURRENT && data.students.length > 1}
@@ -621,7 +621,15 @@
   .switcher select{width:100%;max-width:100%}
   .student-header>div:last-child{min-width:0}
   .sh-name{overflow-wrap:anywhere}
-  @media(max-width:600px){.nav-brand-title{display:none}.nav-actions{flex:1;justify-content:flex-end;flex-wrap:wrap}.switcher{flex:1 1 8rem;min-width:min(8rem,100%);max-width:none}}
+  @media (max-width: 600px) {
+    .top-nav { flex-wrap: wrap; }
+    .nav-brand-title { display: none; }
+    .nav-actions { flex: 1; justify-content: flex-end; flex-wrap: wrap; }
+    /* Give the selector and sign-out room together, wrapping below the brand
+       when either the viewport narrows or the user enlarges text. */
+    .nav-actions:has(.switcher) { flex-basis: min(100%, calc(128px + 5.5rem)); }
+    .switcher { flex: 1 1 128px; max-width: none; }
+  }
   .parent-context-actions{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:24px}
   .parent-context-actions a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:.875rem;font-weight:500}
   .parent-brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:28px}
@@ -637,8 +645,7 @@
   /* ── NAV ── */
   .top-nav {
     position: sticky; top: 0; z-index: 100;
-    background: var(--nav-bg); backdrop-filter: blur(16px);
-    border-bottom: 1px solid var(--border); padding: 8px 2rem; min-height:64px; height:auto; gap:12px;
+    padding: 8px 2rem; min-height:64px; height:auto; gap:12px;
     display: flex; align-items: center; justify-content: space-between;
   }
   .nav-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }

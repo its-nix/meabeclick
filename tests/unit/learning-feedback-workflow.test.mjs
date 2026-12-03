@@ -147,8 +147,25 @@ test('proposal policy metadata validates curriculum scopes and strict enum value
   {level: 2}, {level: 2, scopeKey: 'math-3u:stats.norm'},
   {level: 3, scopeKey: 'math-99u'}, {level: 3, scopeKey: 'math-3u:stats.normal'},
   {level: 5, scopeKey: 'math'}, {level: 4, scopeKey: null},
+  {level: 4, scopeKey: 'maht'}, {level: 4, artifactType: 'chat'},
+  {level: 5, artifactType: 'chat', target: 'reviewer'},
   {target: 'chat'}, {artifactType: 'pdf'}, {scopeKey: ['math']},
  ]) assert.throws(() => checkedFeedbackProposal({...proposal, ...metadata}, h.snapshot), /feedback_proposal_invalid/);
+});
+
+test('valid text patches survive unusable policy metadata',()=>{
+ const h=harness();
+ const patch={targetId:'shape1',oldText:'Old sentence',newText:'Clear sentence'};
+ const snapshot={...h.snapshot,targets:[{id:'shape1',text:'Old sentence',editable:true}]};
+ const proposal={patches:[patch],summary:'Clarify the sentence'};
+ for(const policy of [
+  {target:'reviewer',artifactType:'slides'},
+  {policySuggestion:null,target:'reviewer',artifactType:'slides'},
+  {policySuggestion:'Explain first',level:null,scopeKey:'math'},
+  {policySuggestion:'Explain first',level:2,scopeKey:'math-3u:unknown'},
+ ]){
+  assert.deepEqual(checkedFeedbackProposal({...proposal,...policy},snapshot),{scope:'artifact',...proposal});
+ }
 });
 
 test('Google commands display and persist the proposed rule metadata', async () => {

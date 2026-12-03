@@ -15,15 +15,16 @@ export interface PolicyScope {
 
 export function checkedPolicyScope(input: Partial<Record<keyof PolicyScope, unknown>>): PolicyScope | null {
   const { level = 4, scopeKey = level === 5 ? null : level === 4 ? 'math' : undefined,
-    target = 'both', artifactType = 'any' } = input;
+    target = 'generator', artifactType = 'any' } = input;
   if (!policyLevels.includes(level as PolicyScope['level']) ||
       !policyTargets.includes(target as PolicyScope['target']) ||
-      !policyArtifacts.includes(artifactType as PolicyScope['artifactType'])) return null;
+      !policyArtifacts.includes(artifactType as PolicyScope['artifactType']) ||
+      (artifactType === 'chat' && (level !== 5 || target === 'reviewer'))) return null;
   if (level === 5) {
     if (scopeKey !== null) return null;
   } else {
     if (typeof scopeKey !== 'string' || !scopeKey || scopeKey.length > 200) return null;
-    if (level === 4 && !/^[a-z][a-z0-9-]{0,63}$/.test(scopeKey)) return null;
+    if (level === 4 && scopeKey !== 'math') return null;
     if (level === 3 && !templateById(scopeKey)) return null;
     if (level === 2) {
       const ref = parseFoundationRef(scopeKey);
@@ -62,11 +63,12 @@ export function feedbackRules(activeOnly = false): FeedbackRule[] {
 
 export function selectRules(context: RuleContext, rules: readonly FeedbackRule[] = feedbackRules(true)): FeedbackRule[] {
   const skills = context.skillKeys.map(key => key.includes(':') ? key : `${context.templateId}:${key}`);
+  const role = context.role === 'chat' ? 'generator' : context.role;
   return rules.filter(rule => {
-    if (rule.revokedAt !== null || (rule.target !== 'both' && rule.target !== context.role)) return false;
+    if (rule.revokedAt !== null || (rule.target !== 'both' && rule.target !== role)) return false;
+    if ((context.role === 'chat' || context.artifactType === 'chat') && rule.level !== 5) return false;
     if (rule.artifactType !== 'any' && rule.artifactType !== context.artifactType) return false;
     if (rule.level === 5) return true;
-    if (context.role === 'chat') return false;
     if (rule.level === 4) return rule.scopeKey === context.subject;
     if (rule.level === 3) return rule.scopeKey === context.templateId;
     return rule.scopeKey !== null && skills.some(key => key === rule.scopeKey || key.startsWith(rule.scopeKey + '.'));
@@ -91,7 +93,7 @@ export function feedbackPolicyHash(rules: readonly FeedbackRule[]): string {
   const rows = [...rules].sort((a, b) => a.id - b.id).map(rule => {
     const { id, runId, guidance, level, scopeKey, target, artifactType } = rule;
     const legacy = { id, run_id: runId, guidance };
-    return level === 4 && scopeKey === 'math' && target === 'both' && artifactType === 'any'
+    return level === 4 && scopeKey === 'math' && target === 'generator' && artifactType === 'any'
       ? legacy : { ...legacy, level, scopeKey, target, artifactType };
   });
   return createHash('sha256').update(JSON.stringify(rows)).digest('hex');

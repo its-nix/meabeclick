@@ -51,14 +51,14 @@ function bookingRequestFor(studentId:number,bookingId:number,enrollmentId:number
  return{text:clip(String(row.text).trim(),1500),from,at:String(row.at),scope:own?'booking':'latest',source:from==='teacher'?'tutor':'family-request'};
 }
 
-type Node={id:number;parent_id:number|null;kind:string;title:string;visibility:string};
+type Node={id:number;key:string;parent_id:number|null;kind:string;title:string;visibility:string};
 type ReportSkills=Map<number,Map<number,BriefReport['skills'][number]>>;
 function planEvidence(studentId:number,enrollmentId:number){
  const db=handle();
  const plan=db.prepare(`SELECT id,template_id,goal,exam_date,focus FROM plans WHERE enrollment_id=? AND student_id=?`).get(enrollmentId,studentId);
  const reportSkills:ReportSkills=new Map();
- if(!plan)return{plan:null,reportSkills,visibleSkills:new Map<number,string>(),recommendations:[],prerequisiteBlockers:[]};
- const nodes=new Map((db.prepare(`SELECT id,parent_id,kind,title,visibility FROM plan_nodes WHERE plan_id=?`).all(plan.id) as unknown as Node[]).map(n=>[Number(n.id),n]));
+ if(!plan)return{plan:null,reportSkills,visibleSkills:new Map<number,string>(),recommendations:[],prerequisiteBlockers:[],targetSkillKeys:[]};
+ const nodes=new Map((db.prepare(`SELECT id,key,parent_id,kind,title,visibility FROM plan_nodes WHERE plan_id=?`).all(plan.id) as unknown as Node[]).map(n=>[Number(n.id),n]));
  // A skill under a hidden branch or topic is out of this student's plan too.
  const visible=(id:number):boolean=>{let n=nodes.get(id);while(n){if(n.visibility==='hidden')return false;n=n.parent_id===null?undefined:nodes.get(Number(n.parent_id));}return true;};
  const visibleSkills=new Map<number,string>();
@@ -99,7 +99,10 @@ function planEvidence(studentId:number,enrollmentId:number){
  recommendations.sort((a,b)=>rank(a.status)-rank(b.status)||a.skillId-b.skillId);
  const kindRank={'confirmed-gap':0,'unassessed':1,'in-progress':2};
  blockers.sort((a,b)=>kindRank[a.kind]-kindRank[b.kind]||a.skillId-b.skillId||a.requiresId-b.requiresId);
- return{plan,visibleSkills,reportSkills,recommendations:recommendations.slice(0,8),prerequisiteBlockers:blockers.slice(0,12)};
+ const recommended=recommendations.slice(0,8),prerequisiteBlockers=blockers.slice(0,12);
+ const targetIds=[...recommended.map(item=>item.skillId),...prerequisiteBlockers.flatMap(item=>[item.skillId,item.requiresId])];
+ const targetSkillKeys=[...new Set(targetIds.map(id=>nodes.get(id)!.key))];
+ return{plan,visibleSkills,reportSkills,recommendations:recommended,prerequisiteBlockers,targetSkillKeys};
 }
 
 function reportEvidence(studentId:number,enrollmentId:number,start:string,reportSkills:ReportSkills):BriefReport[]{
@@ -177,7 +180,7 @@ export function preparationBriefForBooking(input:{bookingId:number;studentId:num
  return{practice,previousAssignedSourceIds:[...previousAssignedSourceIds].slice(0,20),version:1,subject:booking.subject as string|null,level:booking.level as string|null,durationMin:booking.duration as number|null,topic:null,readiness:'unknown',missing,observations,
   assembledAt:new Date().toISOString(),
   bookingRequest:bookingRequestFor(input.studentId,input.bookingId,enrollmentId,String(booking.start)),
-  ...(plan?.plan?{planTemplateId:String(plan.plan.template_id)}:{}),
+  ...(plan?.plan?{planTemplateId:String(plan.plan.template_id),targetSkillKeys:plan.targetSkillKeys}:{}),
   planGoal:plan?.plan?{goal:plan.plan.goal==null?null:clip(plan.plan.goal,500),examDate:plan.plan.exam_date==null?null:String(plan.plan.exam_date),focus:plan.plan.focus==null?null:clip(plan.plan.focus,500),source:'plan'}:null,
   profileGoals:typeof goals==='string'&&goals.trim()?{text:clip(goals.trim(),500),source:'tutor'}:null,
   recommendations:plan?.recommendations??[],

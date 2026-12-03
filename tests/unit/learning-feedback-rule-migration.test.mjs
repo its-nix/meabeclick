@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { migrate } from '../../src/lib/server/migrations/index.ts';
 import { MIGRATIONS } from '../../src/lib/server/migrations/list.ts';
 
-test('existing accepted and revoked guidance is backfilled as math guidance for both roles', () => {
+test('existing accepted and revoked guidance is backfilled as math guidance for generation', () => {
   const db = new DatabaseSync(':memory:');
   try {
     migrate(db, MIGRATIONS.filter(m => m.version <= 71));
@@ -21,8 +21,8 @@ test('existing accepted and revoked guidance is backfilled as math guidance for 
     migrate(db);
     const rows = db.prepare('SELECT id,level,scope_key,target,artifact_type,promoted_from,revoked_at FROM learning_feedback_policies ORDER BY id').all();
     assert.deepEqual(rows.map(row => Object.values(row)), [
-      [3, 4, 'math', 'both', 'any', null, null],
-      [4, 4, 'math', 'both', 'any', null, 'yesterday'],
+      [3, 4, 'math', 'generator', 'any', null, null],
+      [4, 4, 'math', 'generator', 'any', null, 'yesterday'],
     ]);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   } finally {

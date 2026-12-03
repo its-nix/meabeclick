@@ -32,18 +32,20 @@ const rules = [
   rule(14, 2, 'math-3u:stats.norm'),
   rule(15, 2, 'math-4u:stats.normal'),
   rule(16, 5, null, { target: 'reviewer' }),
+  rule(17, 5, null, { target: 'generator', artifactType: 'chat' }),
+  rule(18, 5, null, { target: 'generator' }),
 ];
 
 test('selects active guidance by level, role and artifact', async () => {
   const { selectRules } = await import('../../src/lib/server/learning-feedback/rules.ts');
   const ids = overrides => selectRules({ ...context, ...overrides }, rules).map(r => r.id);
-  assert.deepEqual(ids({}), [6, 7, 4, 1, 2, 3]);
+  assert.deepEqual(ids({}), [6, 18, 7, 4, 1, 2, 3]);
   assert.deepEqual(ids({ role: 'reviewer' }), [6, 16, 5, 7, 1, 2, 3]);
-  assert.deepEqual(ids({ artifactType: 'homework' }), [6, 8, 4, 1, 2, 3]);
-  assert.deepEqual(ids({ artifactType: 'game' }), [6, 9, 4, 1, 2, 3]);
-  assert.deepEqual(ids({ role: 'chat', artifactType: 'chat' }), [6, 10]);
-  assert.deepEqual(ids({ subject: 'physics', templateId: null, skillKeys: [] }), [6, 12]);
-  assert.deepEqual(ids({ skillKeys: ['math-3u:stats.normal'] }), [6, 7, 4, 2, 3]);
+  assert.deepEqual(ids({ artifactType: 'homework' }), [6, 18, 8, 4, 1, 2, 3]);
+  assert.deepEqual(ids({ artifactType: 'game' }), [6, 18, 9, 4, 1, 2, 3]);
+  assert.deepEqual(ids({ role: 'chat', artifactType: 'chat' }), [6, 10, 17, 18]);
+  assert.deepEqual(ids({ subject: 'physics', templateId: null, skillKeys: [] }), [6, 18, 12]);
+  assert.deepEqual(ids({ skillKeys: ['math-3u:stats.normal'] }), [6, 18, 7, 4, 2, 3]);
 });
 
 test('compiles all selected levels into AGENTS.md with a deterministic hash and applied ids', async t => {
@@ -52,7 +54,7 @@ test('compiles all selected levels into AGENTS.md with a deterministic hash and 
   assert.deepEqual(first, await compileRunFolder(await scratch(t), { rules: [...rules].reverse(), context: runContext }));
   assert.deepEqual(first.files, ['AGENTS.md']);
   assert.deepEqual(await readdir(firstDir), first.files);
-  assert.deepEqual(first.policyIds, [6, 7, 4, 1, 2, 3]);
+  assert.deepEqual(first.policyIds, [6, 18, 7, 4, 1, 2, 3]);
   const contents = await readFile(join(firstDir, 'AGENTS.md'), 'utf8');
   assert.match(contents, /Level 5[\s\S]*Rule 6[\s\S]*Level 4[\s\S]*\[slides\] Rule 7[\s\S]*Level 3[\s\S]*Rule 4[\s\S]*Level 2[\s\S]*Rule 1\b[\s\S]*Rule 2[\s\S]*Rule 3/);
   assert.doesNotMatch(contents, /Rule (5|8|9|10|11|12|13|14|15|16)\b/);
@@ -65,13 +67,15 @@ test('compiles all selected levels into AGENTS.md with a deterministic hash and 
   assert.notEqual((await changed(2)).hash, first.hash);
 });
 
-test('enforces the 100-rule and 32,000 UTF-8 byte limits on selected guidance before writing', async t => {
+test('allows 100 rules per level within the aggregate UTF-8 byte limit on selected guidance before writing', async t => {
   const hundred = Array.from({ length: 100 }, (_, i) => rule(i + 1, 4, 'math'));
   const atLimit = await compileRunFolder(await scratch(t), { context: runContext, rules: [...hundred, rule(101, 4, 'physics')] });
   assert.equal(atLimit.policyIds.length, 100);
+  const mixed = await compileRunFolder(await scratch(t), { context: runContext, rules: [...hundred, rule(101, 2, 'math-3u:stats')] });
+  assert.equal(mixed.policyIds.length, 101);
   const dir = await scratch(t);
   for (const rules of [
-    [...hundred, rule(101, 2, 'math-3u:stats')],
+    [...hundred, rule(101, 4, 'math')],
     [rule(1, 2, 'math-3u:stats', { guidance: 'א'.repeat(16001) })],
   ]) {
     await assert.rejects(compileRunFolder(dir, { context: runContext, rules }), /native_feedback_policy_limit/);

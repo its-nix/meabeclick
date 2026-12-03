@@ -43,8 +43,8 @@ AGENTS_PEBBLE_3CA15D
 ```
 
 Package 1 puts general classroom guidance and legacy approved math rules in
-`AGENTS.md`. Booking generation and independent preparation review receive
-approved rules there. The question box receives the general guidance alone.
+`AGENTS.md`. Booking generation receives approved generation rules there. Independent
+preparation review and the question box receive the general guidance alone.
 Task-specific contracts and fenced inputs stay in their prompts.
 
 Restricted runs receive all compiled guidance in `AGENTS.md`, including future

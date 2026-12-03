@@ -230,3 +230,40 @@ test('approval rejects Hebrew guidance that would overflow the compiled run fold
   assert.deepEqual(S.acceptedFeedbackRules(),before);
  }finally{for(const id of approved)S.revokeFeedbackPolicy(id);}
 });
+
+test('evidence evaluates each shared selection context once per call',t=>{
+ const context={subject:'math',templateId:'math-3u',role:'generator',artifactTypes:['slides'],skillKeys:['stats.normal.curve']};
+ const serialized=JSON.stringify(context);
+ const snapshot=JSON.stringify({authoringPolicy:{context},authored:{feedbackPolicyHash:S.acceptedFeedbackRules().hash}});
+ const db=handle();
+ db.exec('CREATE TEMP TABLE native_lesson_jobs(snapshot TEXT)');
+ t.after(()=>db.exec('DROP TABLE temp.native_lesson_jobs'));
+ const insert=db.prepare('INSERT INTO temp.native_lesson_jobs VALUES (?)');
+ insert.run(snapshot);insert.run(snapshot);
+ const parse=JSON.parse;
+ let parsed=0;
+ t.mock.method(JSON,'parse',function(value,...args){
+  if(value===serialized)parsed++;
+  return parse(value,...args);
+ });
+ S.learningFeedbackEvidence();
+ assert.equal(parsed,1);
+ S.learningFeedbackEvidence();
+ assert.equal(parsed,2);
+});
+
+test('review-only approval cannot keep revoked legacy generator guidance active',()=>{
+ const guidance='Same text approved separately for each role';
+ const generator=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'generator'}));
+ const reviewer=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'reviewer'}));
+ S.approveFeedbackPolicy(generator.id);
+ S.approveFeedbackPolicy(reviewer.id);
+ try{
+  assert.equal(S.hasRevokedFeedbackGuidance([guidance]),false);
+  S.revokeFeedbackPolicy(generator.id);
+  assert.equal(S.hasRevokedFeedbackGuidance([guidance]),true);
+ }finally{
+  S.revokeFeedbackPolicy(generator.id);
+  S.revokeFeedbackPolicy(reviewer.id);
+ }
+});

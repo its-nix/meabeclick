@@ -90,7 +90,8 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  const {OPEN,CLOSE}=newFence();const prompt=rules+`\nImages are attached in the manifest order below. The numbered image attachment maps to the corresponding manifest name.\n${OPEN}\n${JSON.stringify({bundle,sources,...submittedContext,evidence:images.map(({name,sha256},i)=>({attachment:i+1,name,sha256}))})}\n${CLOSE}`;
  const directory=await mkdtemp(join(tmpdir(),'mea-native-review-'));
  try{
-  const {hash:runFolderHash,policyIds:feedbackPolicyIds}=await compileRunFolder(directory,{rules:input.rules,context:input.ruleContext});
+  const context=input.ruleContext&&{...input.ruleContext,role:'reviewer'} as const;
+  const {hash:runFolderHash,policyIds:feedbackPolicyIds}=await compileRunFolder(directory,{rules:input.rules??[],context});
   let raw:unknown;try{raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-home-guidance','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
   try{const report={...trusted,runFolderHash,feedbackPolicyIds,...checkedPayload(raw,images.map(i=>i.name))};traceNative('validate','completed');return report;}
   catch(error){traceNative('validate','failed',{error});throw error;}

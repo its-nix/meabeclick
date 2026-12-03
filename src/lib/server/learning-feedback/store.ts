@@ -166,7 +166,10 @@ export function acceptedFeedbackRules():{guidance:string[];hash:string} {
 export function hasRevokedFeedbackGuidance(guidance: readonly string[]): boolean {
  return Boolean(handle().prepare(`SELECT 1 FROM learning_feedback_policies p
   WHERE p.revoked_at IS NOT NULL AND p.guidance IN (SELECT value FROM json_each(?))
-  AND NOT EXISTS (SELECT 1 FROM learning_feedback_policies active WHERE active.guidance=p.guidance AND active.revoked_at IS NULL)
+  AND p.level=4 AND p.scope_key='math' AND p.artifact_type='any' AND p.target IN ('generator','both')
+  AND NOT EXISTS (SELECT 1 FROM learning_feedback_policies active
+   WHERE active.guidance=p.guidance AND active.revoked_at IS NULL AND active.level=p.level
+   AND active.scope_key=p.scope_key AND active.artifact_type=p.artifact_type AND active.target IN ('generator','both'))
   LIMIT 1`).get(json(guidance)));
 }
 
@@ -257,12 +260,18 @@ export function learningFeedbackEvidence(){
   GROUP BY a.kind,a.state ORDER BY a.kind,a.state`).all();
  const delivery=db.prepare('SELECT state,count(*) AS notifications FROM learning_feedback_notifications GROUP BY state ORDER BY state').all();
  const active=feedbackRules(true),policyHash=feedbackPolicyHash(active);
+ const hashesByContext=new Map<string,string>();
  const lessonsWithCurrentPolicy=db.prepare(`SELECT json_extract(snapshot,'$.authored.feedbackPolicyHash') AS hash,
   json_extract(snapshot,'$.authoringPolicy.context') AS context FROM native_lesson_jobs
   WHERE json_extract(snapshot,'$.authored.feedbackPolicyHash') IS NOT NULL`).all().filter(row=>{
   if(typeof row.context!=='string')return row.hash===policyHash;
-  const context=JSON.parse(row.context) as RunRuleContext;
-  return row.hash===feedbackPolicyHash(selectRunRules(context,active));
+  let policyHashForContext=hashesByContext.get(row.context);
+  if(policyHashForContext===undefined){
+   const context=JSON.parse(row.context) as RunRuleContext;
+   policyHashForContext=feedbackPolicyHash(selectRunRules(context,active));
+   hashesByContext.set(row.context,policyHashForContext);
+  }
+  return row.hash===policyHashForContext;
  }).length;
  const baseRules=['src/lib/learning/deck/rules.ts','src/lib/learning/deck/model.ts','src/lib/learning/deck/review-rules.ts'] as const;
  const held=db.prepare('SELECT count(DISTINCT file_id) AS count FROM learning_feedback_runs WHERE homework_edit_pending=1').get();

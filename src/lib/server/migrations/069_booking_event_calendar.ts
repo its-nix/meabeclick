@@ -1,16 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {sql as questionnaire} from './066_booking_questionnaires.ts';
-export const sql = `
-ALTER TABLE bookings_v2 ADD COLUMN event_calendar_id TEXT;
-ALTER TABLE bookings_v2 ADD COLUMN event_create_pending INTEGER NOT NULL DEFAULT 0;
-
--- Earlier releases stored only the event id. Capture the best available
--- calendar before an assignment or tutor setting can change.
-UPDATE bookings_v2 SET event_calendar_id = (
-  SELECT calendar_id FROM teachers WHERE id = COALESCE(bookings_v2.teacher_id,
-    (SELECT MIN(id) FROM teachers WHERE active = 1))
-) WHERE calendar_event_id IS NOT NULL;
-`;
+export {sql} from './066_booking_event_calendar.ts';
+import {sql} from './066_booking_event_calendar.ts';
 
 /** Main released Calendar as 066 and feedback history as 067; the reviewed candidate owns different 066/067 identities.
  * Reconcile by schema, without deleting stamps, rows, or replaying ALTERs already applied by either lineage. */

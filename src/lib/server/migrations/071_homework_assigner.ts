@@ -1,9 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { sql as coveragePractice } from './068_coverage_practice.ts';
-// Old manual tasks contain no reliable evidence of which tutor wrote them.
-export const sql = `
-ALTER TABLE homework ADD COLUMN assigned_by_teacher_id INTEGER REFERENCES teachers(id);
-`;
+import {sql} from './068_homework_assigner.ts';
+export {sql};
 
 export function apply(db: DatabaseSync) {
   // Released main stamped 068 for homework authorship, skipping the candidate's practice schema.

@@ -3,19 +3,13 @@
 // The student board is an app shell: a fixed bar of identity on top, a
 // scrolling view, and a fixed navigation bar at the bottom.
 //
-// What it replaced, and why these assertions are worth having: the four
-// sections used to be a horizontally-scrolling row of pills in the middle of
-// the page, and on a 1080px phone the fourth — "שאלה", the question box —
-// was CLIPPED AT THE SCREEN EDGE. A whole feature was invisible on the
-// device the board is mostly used on, and nothing failed. The rule these
-// pin is therefore not "the nav looks right" but "every destination is
-// reachable without horizontal scrolling", which is the property that was
-// actually broken.
+// The old horizontal pill row clipped a destination on narrow phones.
+// The current chat launcher is checked separately in the Home browser journey.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
 
-const DESTINATIONS = ['בית', 'שיעורי בית', 'משחקים', 'שאלה'];
+const DESTINATIONS = ['בית', 'שיעורי בית', 'משחקים'];
 
 async function studentBoard(baseUrl, query = '') {
   const booked = await (await fetch(`${baseUrl}/api/book`, {
@@ -63,9 +57,7 @@ async function stylesheetsOf(baseUrl, html) {
   return inline + fetched.join('');
 }
 
-test('every section is a destination in the bottom nav', async () => {
-  // THE regression test. Against the old pill row this passed for three
-  // labels and quietly lost the fourth off the edge of a phone.
+test('the student bottom nav lists Home, Homework and Games in order', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const { status, html } = await studentBoard(baseUrl);

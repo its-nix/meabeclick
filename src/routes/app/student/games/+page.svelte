@@ -1,25 +1,13 @@
 <script lang="ts">
   import Icon from '$lib/icons/Icon.svelte';
-  import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
-  import { STUDENT_GAMES_PATH } from '$lib/native-links.ts';
+  import BottomNav from '$lib/components/BottomNav.svelte';
+  import { studentNavItems } from '$lib/student-navigation.ts';
   let { data } = $props();
   const kindLabel: Record<string, string> = { quiz: 'חידון', region: 'סימון על הגרף', axis: 'ציר' };
   const baseHref = $derived(`/app/student?s=${encodeURIComponent(data.code)}`);
-  const navItems = $derived<NavItem[]>(
-    data.isSelf
-      ? [
-          { id: 'home',     label: 'בית',        icon: 'portal',   href: `${baseHref}&v=home` },
-          { id: 'hw',       label: 'שיעורי בית',  icon: 'homework', href: `${baseHref}&v=hw` },
-          { id: 'progress', label: 'התקדמות',    icon: 'progress', href: `${baseHref}&v=progress` },
-          { id: 'payments', label: 'תשלומים',    icon: 'payments', href: `${baseHref}&v=payments` },
-        ]
-      : [
-          { id: 'home',  label: 'בית',        icon: 'portal',   href: `${baseHref}&v=home` },
-          { id: 'hw',    label: 'שיעורי בית',  icon: 'homework', href: `${baseHref}&v=hw` },
-          { id: 'games', label: 'משחקים',      icon: 'games',    href: STUDENT_GAMES_PATH },
-          { id: 'ask',   label: 'שאלה',        icon: 'message',  href: `${baseHref}&v=ask` },
-        ],
-  );
+  const navItems = $derived(studentNavItems(data.isSelf).map(item =>
+    item.href ? item : { ...item, href: `${baseHref}&v=${item.id}` },
+  ));
 </script>
 
 <svelte:head><title>המשחקים שלי · מאה בקליק</title></svelte:head>
@@ -50,7 +38,7 @@
   {/each}
 </main>
 
-<BottomNav items={navItems} active={data.isSelf ? '' : 'games'} />
+<BottomNav items={navItems} active="games" />
 
 <style>
   .wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 32px); }

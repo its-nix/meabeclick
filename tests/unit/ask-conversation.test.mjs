@@ -16,8 +16,7 @@
 //      that the box is unreliable — the one reading we can definitely
 //      avoid.
 //
-// Source assertions, because both live in the component and this repo has
-// no browser runner. The measurements are in the PR.
+// The browser journey also drives the real composer and retries.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const page = readFileSync(join(ROOT, 'src/routes/app/student/+page.svelte'), 'utf8');
+const chat = readFileSync(join(ROOT, 'src/lib/components/student/AssistantChat.tsx'), 'utf8');
 
 test('a second question cannot start while one is in flight', () => {
   const body = page.slice(page.indexOf('async function ask('));
@@ -33,12 +33,11 @@ test('a second question cannot start while one is in flight', () => {
     'the disabled button does not cover Enter, which is how the double send happened');
 });
 
-test('the send button does not pass its click event as the question', () => {
-  // ask() takes an optional question now, so `onclick={ask}` would hand it
-  // a MouseEvent and .trim() it. svelte-check caught this; the assertion
-  // keeps it caught if the signature changes again.
-  assert.doesNotMatch(page, /onclick=\{ask\}/);
-  assert.match(page, /onclick=\{\(\)\s*=>\s*ask\(\)\}/);
+test('the composer handles click and Enter as form submissions', () => {
+  assert.match(chat, /useComposerSend\(\)/);
+  assert.match(chat, /<form[^>]*onSubmit=/);
+  assert.match(chat, /<button className="chat-send" type="submit"/);
+  assert.match(chat, /onNew: async message =>/);
 });
 
 test('failures are told apart rather than collapsed into one sentence', () => {
@@ -60,9 +59,9 @@ test('retry is offered only where trying again could work', () => {
 });
 
 test('the retry control resends the question it belongs to', () => {
-  assert.match(page, /onclick=\{\(\)\s*=>\s*ask\(m\.retry\)\}/,
+  assert.match(chat, /onSend\(retry\)/,
     'it must resend that message\'s question, not whatever is in the box now');
-  assert.match(page, /class="retry"[^>]*disabled=\{sending\}/s,
+  assert.match(chat, /className="chat-retry"[^>]*disabled=\{sending\}/s,
     'and it must not be pressable while another request is running');
 });
 

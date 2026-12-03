@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import BrandMark from './BrandMark.svelte';
+  import DashboardBrand from './DashboardBrand.svelte';
   import { tutorNames } from '$lib/tutors.ts';
   let header: HTMLElement;
   onMount(() => {
@@ -28,13 +28,10 @@
   }
 </script>
 
-<header class="tutor-header" bind:this={header}>
+<header class="tutor-header dashboard-header" bind:this={header}>
   <div class="tutor-header-inner">
     <a class="workspace-skip" href="#workspace-content">דילוג לתוכן</a>
-    <a class="tutor-brand" href="/app/dashboard" aria-label="מאה בקליק — לוח בקרה">
-      <BrandMark href={null} label={null} height={30} />
-      <span>מאה בקליק</span>
-    </a>
+    <DashboardBrand href="/app/dashboard" />
     <span class="workspace-label">סביבת המורה · {tutorNames()}</span>
     <div class="tutor-account">
       {#if error}<p class="logout-error" role="alert">{error}</p>{/if}
@@ -44,14 +41,12 @@
 </header>
 
 <style>
-  .tutor-header{position:sticky;top:0;z-index:100;background:var(--nav-bg);backdrop-filter:blur(16px);border-bottom:1px solid var(--border)}
+  .tutor-header{position:sticky;top:0;z-index:100}
   .tutor-header-inner{max-width:var(--workspace-width);min-height:64px;padding:10px 24px;margin:auto;display:flex;align-items:center;gap:18px}
-  .tutor-brand{display:inline-flex;align-items:center;gap:10px;min-width:0;line-height:1.3;color:var(--text-primary);font-weight:600;font-size:1rem}
   .workspace-label{padding-inline-start:8px;color:var(--text-muted);font-size:.8rem}
   .tutor-account{margin-inline-start:auto;display:flex;align-items:center;gap:12px;flex-shrink:0}
   .logout-error{position:absolute;top:calc(100% + 8px);inset-inline-end:16px;max-width:calc(100vw - 32px);padding:12px 16px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg-card);box-shadow:0 4px 16px var(--shadow);font-size:.85rem;color:var(--danger)}
   .workspace-skip{position:absolute;inset-inline-start:16px;top:-100px;padding:12px 16px;background:var(--bg-card);border:2px solid var(--accent);border-radius: var(--radius-pill);z-index:101}
   .workspace-skip:focus{top:8px}
-  .tutor-brand:focus-visible{outline:3px solid var(--accent);outline-offset:5px;border-radius:4px}
-  @media(max-width:600px){.tutor-header-inner{min-height:64px;padding:8px 16px;gap:12px}.workspace-label{display:none}.tutor-brand{font-size:1rem}}
+  @media(max-width:600px){.tutor-header-inner{min-height:64px;padding:8px 16px;gap:12px}.workspace-label{display:none}}
 </style>

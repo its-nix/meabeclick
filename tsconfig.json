@@ -10,6 +10,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "jsx": "react-jsx",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
@@ -25,6 +26,7 @@
     "vite.config.ts",
     "src/**/*.js",
     "src/**/*.ts",
+    "src/**/*.tsx",
     "src/**/*.svelte",
     "tests/**/*.js",
     "tests/**/*.ts",

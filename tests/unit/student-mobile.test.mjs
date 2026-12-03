@@ -3,9 +3,7 @@
 // Two defects found by driving the student portal at 320px, the narrowest
 // width the house rules cover (Todoist id:6hR9Mx2Rpv3j9PqH).
 //
-// Source assertions, because the failures are layout and this repo has no
-// browser runner. They pin the two CSS declarations that stop the bugs
-// recurring; the measurements that found them are in the PR.
+// Pin the flex sizing and tap target rules implicated by those failures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,32 +12,30 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const page = readFileSync(join(ROOT, 'src/routes/app/student/+page.svelte'), 'utf8');
+const chatStyle = readFileSync(join(ROOT, 'src/lib/components/student/assistant-chat.css'), 'utf8');
 
 /** The body of one CSS rule, by selector. */
-function rule(selector) {
-  const i = page.indexOf(`\n  ${selector} {`);
+function rule(selector, source = page, indent = '  ') {
+  const i = source.indexOf(`\n${indent}${selector} {`);
   if (i === -1) return null;
-  return page.slice(i, page.indexOf('}', i));
+  return source.slice(i, source.indexOf('}', i));
 }
 
 test('the ask input can shrink, so the send button stays on screen', () => {
-  // A flex item defaults to min-width: auto, so `flex: 1` alone does not
-  // let it shrink below its content. The send button sets flex-shrink: 0,
-  // so the row stayed wider than a 320px screen and pushed the BUTTON
-  // 11px off the edge — worst exactly when the keyboard is open and the
-  // child is reaching for it.
-  const input = rule('input');
+  // A flex item defaults to an automatic minimum size, which pushed the
+  // send button beyond the viewport at 320px.
+  const input = rule('.ask-row .chat-input', chatStyle, '');
   assert.ok(input, 'could not find the ask input rule');
-  assert.match(input, /min-width:\s*0/,
-    'without min-width: 0 the row overflows and the page scrolls sideways');
+  assert.match(input, /min-inline-size:\s*0/);
 });
 
 test('the send button still refuses to shrink', () => {
   // The other half of the pair. If this ever loses flex-shrink: 0 the
   // button squashes instead of the input, which is a different bad outcome
   // rather than a fix.
-  const btn = rule('.btn');
-  assert.match(btn, /flex-shrink:\s*0/);
+  const btn = rule('.chat-send', chatStyle, '');
+  assert.ok(btn, 'could not find the send button rule');
+  assert.match(btn, /flex:\s*none/);
 });
 
 test('the links out of the portal are full-size tap targets', () => {

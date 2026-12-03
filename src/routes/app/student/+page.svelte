@@ -1,15 +1,17 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
   import LessonLocation from '$lib/components/family/LessonLocation.svelte';
   import UpcomingLessons from '$lib/components/family/UpcomingLessons.svelte';
   import type { LessonPlace } from '$lib/lesson-mode.ts';
   import ConnectGoogle from '$lib/components/ConnectGoogle.svelte';
+  import DashboardBrand from '$lib/components/DashboardBrand.svelte';
   import { GRADE_LABEL } from '$lib/homework-grade.ts';
   import type { FamilyLesson } from '$lib/family-lesson.ts';
   import { homeworkProblems } from '$lib/homework-display.ts';
   import { TUTOR_PHONE, PAYBOX_LINK } from '$lib/contact.ts';
   import { formatAgorot } from '$lib/plans.ts';
   import Icon from '$lib/icons/Icon.svelte';
-  import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
+  import BottomNav from '$lib/components/BottomNav.svelte';
   import ProgressSection from '$lib/components/family/ProgressSection.svelte';
   import LessonLog from '$lib/components/family/LessonLog.svelte';
   import PaymentsSection from '$lib/components/family/PaymentsSection.svelte';
@@ -27,10 +29,11 @@
   import { onMount, tick } from 'svelte';
   import type { ProgressFacts } from '$lib/progress-facts.ts';
   import { appendMessage, removeMessage } from '$lib/chat-log.js';
-  import MathText from '$lib/math/MathText.svelte';
+  import type { ChatMessage } from '$lib/components/student/AssistantChat.tsx';
   import FormulaText from '$lib/components/FormulaText.svelte';
   import { israelToday } from '$lib/dates.ts';
   import { STUDENT_GAMES_PATH } from '$lib/native-links.ts';
+  import { studentNavItems } from '$lib/student-navigation.ts';
   import { firstName } from '$lib/names.ts';
   import type { PageData } from './$types';
 
@@ -63,19 +66,14 @@
     charges?: Charge[];
     balance?: Balance | null;
   }
-  interface ChatMsg {
-    cls: 'me' | 'bot' | 'sys'; text: string; wa?: string;
-    /** The question to send again, when trying again could plausibly
-     *  work. Absent on failures where retrying cannot help — a rate
-     *  limit, or a session that has lapsed. */
-    retry?: string;
-  }
-
   let view = $state<View>('loading');
   const code = $derived(data.code);
 
   let DATA = $state<StudentData | null>(null);
   let loadError = $state('');
+  const NAV_ITEMS = $derived(studentNavItems(data.isSelf));
+  const VIEW_IDS = $derived(['ask', ...NAV_ITEMS.map(i => i.id)]);
+
   /**
    * Which destination is showing. Mirrored into `?v=` so the phone's back
    * button moves between sections instead of leaving the board entirely —
@@ -84,25 +82,8 @@
    * no server round-trip, and re-running the load function to change a tab
    * would throw away the portal data already fetched on mount.
    */
-  const CHILD_NAV: NavItem[] = [
-    { id: 'home',  label: 'בית',        icon: 'portal' },
-    { id: 'hw',    label: 'שיעורי בית',  icon: 'homework' },
-    { id: 'games', label: 'משחקים',      icon: 'games', href: STUDENT_GAMES_PATH },
-    { id: 'ask',   label: 'שאלה',        icon: 'message' },
-  ];
-  /* An adult learning for themselves is student AND payer: their one home
-     also carries what the parent view gives a parent. Games and questions
-     move to tiles on the home so four destinations still fit a phone. */
-  const SELF_NAV: NavItem[] = [
-    { id: 'home',     label: 'בית',        icon: 'portal' },
-    { id: 'hw',       label: 'שיעורי בית',  icon: 'homework' },
-    { id: 'progress', label: 'התקדמות',    icon: 'progress' },
-    { id: 'payments', label: 'תשלומים',    icon: 'payments' },
-  ];
-  const NAV_ITEMS = $derived(data.isSelf ? SELF_NAV : CHILD_NAV);
-  const VIEW_IDS = $derived([...CHILD_NAV.map(i => i.id), ...(data.isSelf ? ['progress', 'payments'] : [])]);
-
   let activeView = $state('home');
+  let chatOpened = $state(false);
   /** Hides the nav while the question composer has focus, so the keyboard
    *  and the bar do not stack on a phone. */
   let composing = $state(false);
@@ -115,6 +96,8 @@
 
   function selectView(id: string, push = true): void {
     activeView = id;
+    if (id === 'ask') chatOpened = true;
+    else composing = false;
     if (!push || typeof window === 'undefined') return;
     // `?s=` must survive: the server load redirects to the canonical URL
     // when the student code is missing, which would bounce every switch.
@@ -127,10 +110,9 @@
     });
   }
 
-  let chat = $state<ChatMsg[]>([]);
-  let question = $state('');
+  let chat = $state<ChatMessage[]>([]);
+  let messageId = 0;
   let sending = $state(false);
-  let chatEl: HTMLDivElement | undefined = $state();
 
   function fmtDate(s?: string | null): string {
     if (!s) return '';
@@ -143,12 +125,13 @@
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   }
 
+  const syncViewFromUrl = () => selectView(readViewFromUrl(), false);
+  afterNavigate(syncViewFromUrl);
+
   onMount(() => {
-    activeView = readViewFromUrl();
-    const onPop = () => { activeView = readViewFromUrl(); };
-    addEventListener('popstate', onPop);
+    addEventListener('popstate', syncViewFromUrl);
     load();
-    return () => removeEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', syncViewFromUrl);
   });
 
   async function load(showLoading = true) {
@@ -265,13 +248,11 @@
   const REMEMBERED_TURNS = 6;
   let forgetNoted = false;
 
-  function bubble(cls: ChatMsg['cls'], text: string, wa?: string, retry?: string) {
+  function bubble(cls: ChatMessage['cls'], text: string, wa?: string, retry?: string) {
     // appendMessage returns the LIST'S element, not the literal — `chat` is
     // $state, so mutating the literal would change the value without
     // re-rendering. See src/lib/chat-log.js.
-    const msg = appendMessage(chat, { cls, text, wa, retry } as ChatMsg);
-    tick().then(() => { if (chatEl) chatEl.scrollTop = chatEl.scrollHeight; });
-    return msg;
+    return appendMessage(chat, { id: String(++messageId), cls, text, wa, retry });
   }
 
   /**
@@ -318,36 +299,30 @@
    */
   function failureFor(status: number | null): { text: string; retry: boolean } {
     if (status === 429) {
-      return { text: 'שאלתם הרבה שאלות ברצף 🙂 אפשר להמשיך עוד כמה דקות — או לשאול את המורה עכשיו:', retry: false };
+      return { text: 'שאלתם הרבה שאלות ברצף. אפשר להמשיך בעוד כמה דקות.', retry: false };
     }
     if (status === 401 || status === 404) {
-      return { text: 'נראה שהחיבור לדף פג. רעננו את העמוד ונסו שוב, או פנו למורה:', retry: false };
+      return { text: 'החיבור לדף פג. רעננו את העמוד ונסו שוב.', retry: false };
     }
     if (status === 503 || status === 502) {
-      return { text: 'העוזר לא זמין כרגע — זו תקלה אצלנו, לא אצלכם. אפשר לשאול את המורה עכשיו:', retry: true };
+      return { text: 'העוזר לא זמין כרגע.', retry: true };
     }
     if (status === null) {
       // fetch itself rejected: no network, or the request was cut off.
-      return { text: 'אין חיבור לרשת כרגע 📡 בדקו את החיבור ונסו שוב:', retry: true };
+      return { text: 'אין חיבור לרשת כרגע. בדקו את החיבור ונסו שוב.', retry: true };
     }
-    return { text: 'העוזר לא הצליח לענות כרגע 😕 אפשר לשלוח את השאלה ישירות למורה:', retry: true };
+    return { text: 'לא התקבלה תשובה מהעוזר.', retry: true };
   }
 
-  async function ask(text?: string) {
-    /* The guard the disabled button does not provide. `disabled` stops the
-       BUTTON, and Enter does not go through the button — so retyping while
-       a request was in flight fired a second one. Measured in a browser:
-       two concurrent /api/ask calls and three user bubbles for two
-       questions. */
+  async function ask(text: string) {
     if (sending) return;
 
-    const q = (text ?? question).trim();
+    const q = text.trim();
     if (!q || !DATA || !code) return;
 
     bubble('me', q);
-    question = '';
     sending = true;
-    const thinking = bubble('bot', '⋯');
+    const thinking = bubble('bot', '');
 
     let status: number | null = null;
     try {
@@ -375,10 +350,6 @@
     }
   }
 
-  function onQKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') ask();
-  }
-
   /** A first-day board has no lessons and no homework. Saying so
    *  beats three separate "empty" messages, one of which used to be a
    *  celebration emoji aimed at a child who had just enrolled. */
@@ -391,7 +362,8 @@
   <title>הדף שלי — מאה בקליק</title>
 </svelte:head>
 
-<main class="wrap" id="student-content" tabindex="-1">
+<main class="wrap" class:home-view={activeView === 'home'} class:chat-view={activeView === 'ask' && view === 'app'}
+  class:payments-view={activeView === 'payments'} class:composing id="student-content" tabindex="-1">
   <!-- Outside the {#if} so the loading and error views are branded too, and
        above .hero rather than inside it: the hero fills with --accent, which
        is the mark's own ink colour. -->
@@ -400,7 +372,8 @@
        onMount, so a guarded button would be missing from the server-rendered
        page entirely; and if the board fails to load, being able to leave the
        session matters more, not less. -->
-  <header class="app-bar">
+  <header class="app-bar dashboard-header">
+    <DashboardBrand href={`/app/student?s=${encodeURIComponent(code)}`} />
     <span class="who">
       <span class="who-avatar">{DATA?.emoji || '🎓'}</span>
       <span class="who-name">{DATA ? `היי ${firstName(DATA.name)}!` : 'הדף שלי'}</span>
@@ -414,7 +387,7 @@
   {#if view === 'app' && DATA}
     <div id="app">
       {#if activeView === 'home'}
-        <div class="student-page-heading"><p class="eyebrow">הלמידה שלך, בקצב שלך</p><h1>היום שלי</h1></div>
+        <h1 class="student-home-title">היום שלי</h1>
         {#if hwOpen > 0}
           <article class="continue-card">
             <p class="eyebrow">ממשיכים מכאן</p>
@@ -424,21 +397,31 @@
           </article>
         {/if}
 
-        <div class="next">
-          <span class="next-symbol"><Icon name="calendar" size={22} /></span>
-          <div><span class="next-label">השיעור הבא</span>
-          {#if DATA.nextLesson?.date}
-            <strong>{fmtDate(DATA.nextLesson.date)}</strong>
-            <span class="next-meta">{DATA.nextLesson.time ? 'בשעה ' + DATA.nextLesson.time : ''}{DATA.nextLesson.type ? ' · ' + DATA.nextLesson.type : ''}</span>
-            <LessonLocation place={DATA.nextLesson.place} />
-          {:else}<strong>נקבע יחד בקרוב</strong>{/if}</div>
-        </div>
+        {#if DATA.nextLesson?.date}
+          <div class="next">
+            <span class="next-symbol"><Icon name="calendar" size={22} /></span>
+            <div>
+              <span class="next-label">השיעור הבא</span>
+              <strong>{fmtDate(DATA.nextLesson.date)}</strong>
+              <span class="next-meta">{DATA.nextLesson.time ? 'בשעה ' + DATA.nextLesson.time : ''}{DATA.nextLesson.type ? ' · ' + DATA.nextLesson.type : ''}</span>
+              <LessonLocation place={DATA.nextLesson.place} />
+            </div>
+          </div>
+        {/if}
 
-        <UpcomingLessons studentId={data.studentId} allowBooking={canBook} contactHref={canBook ? waLink('היי, יש לי שאלה על השיעור') : null}
-          onChanged={() => load(false)} />
+        <UpcomingLessons studentId={data.studentId} allowBooking={false} onChanged={() => load(false)} />
+
+        {#if canBook}
+          <div class="home-actions">
+            <a class="home-book" href="/booking"><Icon name="booking" size={17} /> קביעת שיעור</a>
+            <a class="home-contact" target="_blank" rel="noopener" href={waLink('היי, יש לי שאלה על השיעור')}>
+              <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
+            </a>
+          </div>
+        {/if}
 
         {#if isDayOne}
-          <div class="dayone"><div class="dayone-title">הכל מוכן לשיעור הראשון</div><p class="dayone-sub">אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>{#if canBook && !data.isSelf}<a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור</a>{/if}</div>
+          <div class="dayone"><div class="dayone-title">הכל מוכן לשיעור הראשון</div><p class="dayone-sub">אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p></div>
         {:else}
           {#if DATA.progress?.total}
             {#if data.isSelf}
@@ -468,11 +451,6 @@
               <span aria-hidden="true">←</span>
             </button>
           {/if}
-          <div class="self-tiles">
-            <a class="tile" href={STUDENT_GAMES_PATH}><Icon name="games" size={24} /><span>משחקים</span></a>
-            <button type="button" class="tile" onclick={() => selectView('ask')}><Icon name="message" size={24} /><span>שאלה</span></button>
-            <a class="tile" href="/booking"><Icon name="booking" size={24} /><span>שיעור נוסף</span></a>
-          </div>
         {/if}
       {/if}
 
@@ -613,44 +591,23 @@
         </article>
       {/if}
 
-      {#if activeView === 'ask'}
-        <h1 class="view-title">עזרה בלמידה</h1>
-        <p class="hint">שאלו על מה שלא ברור. עוזר אוטומטי מבוסס בינה מלאכותית ויכול לטעות — הוא לא המורה.</p>
-        <div id="chat" bind:this={chatEl}>
-          {#each chat as m}
-            <!-- MathText lays out formulas and leaves prose alone. It
-                 renders text nodes only — there is no {@html} behind it —
-                 so an answer is no more able to inject markup than it was
-                 when this was a bare {m.text}. -->
-            <div class="msg {m.cls}"><MathText text={m.text} /></div>
-            {#if m.retry}
-              <!-- Offered only where trying again could work, and before
-                   the WhatsApp link: the cheaper remedy goes first. -->
-              <button class="retry" disabled={sending} onclick={() => ask(m.retry)}>
-                ↻ לנסות שוב
-              </button>
-            {/if}
-            {#if m.wa}
-              <a class="wa" target="_blank" rel="noopener" href={m.wa}><Icon name="message" size={17} /> שליחה למורה בוואטסאפ</a>
-            {/if}
-          {/each}
-        </div>
-        <div class="ask-row">
-          <input
-            aria-label="השאלה שלכם לעוזר"
-            placeholder="מה לא הבנתם?"
-            autocomplete="off"
-            bind:value={question}
-            onkeydown={onQKeydown}
-            onfocus={() => (composing = true)}
-            onblur={() => (composing = false)}
-          />
-          <!-- () => ask(), not `ask`: the handler is called with the
-               MouseEvent, which would arrive as the question text now that
-               ask() takes one. svelte-check caught it. -->
-          <button class="btn" disabled={sending} onclick={() => ask()}>שליחה</button>
-        </div>
-        <a class="wa" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}><Icon name="message" size={17} /> לשאול את המורה בוואטסאפ</a>
+      {#if chatOpened}
+        <section class="ask-panel" aria-labelledby="ask-title" hidden={activeView !== 'ask'}>
+          <div class="ask-heading">
+            <h1 id="ask-title">עזרה בלמידה</h1>
+            <a class="chat-contact" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}>
+              <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
+            </a>
+          </div>
+          {#await import('$lib/components/student/AssistantChat.svelte')}
+            <p class="chat-loading" role="status">טוענים את השיחה…</p>
+          {:then { default: AssistantChat }}
+            <AssistantChat messages={$state.snapshot(chat)} {sending} onSend={ask} onFocusChange={focused => (composing = focused)} />
+          {:catch}
+            <p class="chat-loading" role="alert">לא הצלחנו לטעון את השיחה. רעננו את הדף ונסו שוב.</p>
+          {/await}
+          <p class="chat-disclosure" id="chat-disclosure">התשובות ניתנות על ידי עוזר אוטומטי מבוסס בינה מלאכותית ועלולות לכלול טעויות.</p>
+        </section>
       {/if}
 
       <!-- Only for a parent viewing their child's board. A child's own
@@ -658,7 +615,17 @@
       {#if data.canSeeParentView && !data.isSelf}
         <div class="board-links">
           <a class="backlink" href="/app/parent?s={encodeURIComponent(code)}">→ חזרה ללוח ההורה</a>
-          <a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
+          {#if activeView !== 'home'}
+            <a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
+          {/if}
+        </div>
+      {/if}
+
+      {#if activeView === 'home'}
+        <div class="student-chat-entry">
+          <button type="button" aria-label="פתיחת העוזר ללמידה" onclick={() => selectView('ask')}>
+            <Icon name="message" size={24} />
+          </button>
         </div>
       {/if}
 
@@ -691,8 +658,12 @@
   .logout-error{font-size:.8125rem;color:var(--danger-text);max-width:24ch;line-height:1.5}
 
   .wrap:focus{outline:none}
-  .student-page-heading{margin-bottom:24px}
-  .student-page-heading h1{font-size:1.875rem;line-height:1.25;font-weight:700;margin-top:4px}
+  .student-home-title{font-size:1.625rem;line-height:1.25;font-weight:700;margin-block-end:16px}
+  .home-view .app-bar{margin-block-end:16px}
+  .home-view :global(.upcoming-lessons){margin-block-end:8px}
+  .home-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin-block-end:12px}
+  .home-book{display:inline-flex;align-items:center;gap:6px;min-block-size:44px;color:var(--accent-deep);font-weight:700;text-decoration:none}
+  .home-book:hover{text-decoration:underline}
   .eyebrow{font-size:.8125rem;font-weight:500;color:var(--text-muted)}
   .continue-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px;margin-bottom:16px}
   .continue-card h2{font-size:1.5rem;line-height:1.4;font-weight:600;margin:8px 0}
@@ -708,8 +679,16 @@
   .self-pay-text strong{font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}
   .student-progress.as-link{width:100%;background:none;border:0;min-height:44px;font:inherit;text-align:start;cursor:pointer;padding-bottom:16px}
   .student-progress p{flex:1;margin:0}
-  .self-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
-  .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:88px;padding:12px 8px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);color:var(--text-primary);font:inherit;font-size:.875rem;font-weight:600;text-decoration:none;text-align:center;cursor:pointer}
+  .home-view, .home-view #app { display:flex;flex-direction:column; }
+  .home-view { min-block-size:100dvh; }
+  .home-view #app { flex:1; }
+  .student-chat-entry { display:flex;justify-content:flex-end;margin-block-start:auto;padding-block-start:8px; }
+  .student-chat-entry button {
+    display:grid;place-items:center;inline-size:48px;block-size:48px;border:0;border-radius:50%;
+    background:var(--action-fill);color:var(--action-text);box-shadow:0 4px 12px var(--shadow-md);cursor:pointer;
+  }
+  .student-chat-entry button:hover { background:var(--action-hover); }
+  .student-chat-entry button:focus-visible { outline:3px solid var(--accent);outline-offset:3px; }
   .recent-lessons{margin-bottom:20px;border-top:1px solid var(--border)}
   .recent-lessons summary{display:flex;align-items:center;justify-content:space-between;min-height:56px;font-size:1rem;font-weight:600;list-style:revert;cursor:pointer}
   .recent-lessons summary span{color:var(--text-muted);font-size:.875rem}
@@ -739,25 +718,28 @@
      reserves for its home indicator) so the last card is never trapped
      underneath it. */
   .wrap { max-width:var(--content-width);margin:0 auto;padding:24px;padding-bottom:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
-  /* Three columns rather than an absolutely-positioned button: the brand
-     stays exactly centred whatever the label's width, and the button can
-     never sit on top of the logo on a narrow phone — which is the device
-     this board is opened on most. The empty first column is what balances
-     the third. */
-  /* An app bar rather than a centred logo: on a screen a child reaches from
-     a WhatsApp link, who they are signed in as matters more than the mark,
-     and the greeting no longer has to repeat one line below. */
-  .app-bar { display:flex;align-items:center;justify-content:space-between;gap:12px;min-block-size:44px;margin-bottom:24px; }
-  .who { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .wrap:is(.home-view,.payments-view) { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
+  .payments-view :global(.family-payments) { margin-block-end: 0; }
+  @media(max-width:600px){
+    .wrap:is(.home-view,.chat-view,.payments-view) { padding-block-start:16px;padding-inline:20px; }
+    .payments-view .app-bar, .payments-view .view-title { margin-block-end:12px; }
+  }
+  .app-bar { display:flex;align-items:center;gap:12px;min-block-size:56px;margin-block-end:24px; }
+  .who { display:flex;align-items:center;gap:.55rem;flex:1;min-inline-size:0; }
+  @media(max-width:600px) {
+    .app-bar { gap:8px;flex-wrap:wrap; }
+    .who-name { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  }
   .who-avatar {
     inline-size: 34px; block-size: 34px; border-radius: 50%;
     background: var(--accent-dim); display: flex; align-items: center;
     justify-content: center; font-size: 1.05rem; flex: none;
   }
+  @media(max-width:600px) { .who-avatar { display:none; } }
   .who-name { font-weight:600;font-size:.9375rem;color:var(--text-primary);overflow-wrap:anywhere; }
 
   .sign-out {
-    grid-column: 3; justify-self: end;
+    flex: none; margin-inline-start: auto;
     font-family: inherit; font-size: 0.82rem; font-weight: 700;
     color: var(--text-muted); background: none; border: 1px solid var(--border);
     border-radius: var(--radius-pill); padding: 6px 16px; cursor: pointer;
@@ -813,41 +795,54 @@
   .progress-outer { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; margin: .6rem 0 .3rem; }
   .progress-inner { height:100%;border-radius:5px;background:var(--action-fill);transition:width var(--motion-normal); }
 
-  /* ── Ask panel ──────────────────────────── */
-  #chat { max-height: 420px; overflow-y: auto; margin-bottom: .7rem; }
-  .msg { border-radius: 14px; padding: .75rem 1rem; margin-bottom: .55rem; font-size: .94rem; line-height: 1.65; white-space: pre-wrap; }
-  .msg.me { background: var(--action-fill); color: #fff; margin-right: 2.2rem; }
-  .msg.bot { background: var(--bg-card); border: 1.5px solid var(--border); margin-left: 2.2rem; }
-  .msg.sys { background: var(--accent2-dim); border: 1.5px solid var(--accent2-strong); color: var(--text-primary); font-size: .88rem; }
-  /* Same size and shape as the WhatsApp link it sits beside, so the two
-     remedies read as a pair rather than one being an afterthought. */
-  .retry {
-    display: inline-flex; align-items: center; gap: 6px;
-    min-height: 44px; padding: .5rem .9rem; margin-top: .4rem;
-    font-family: inherit; font-size: .9rem; font-weight: 700;
-    color: var(--accent); background: var(--bg-card);
-    border: 1px solid var(--border); border-radius: var(--radius-pill); cursor: pointer;
+  .wrap.chat-view {
+    display: flex;
+    flex-direction: column;
+    block-size: 100dvh;
+    padding-block-end: calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 8px);
   }
-  .retry:disabled { opacity: .55; cursor: default; }
+  .wrap.chat-view.composing { padding-block-end: max(8px, env(safe-area-inset-bottom)); }
+  .chat-view #app { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
+  .chat-view .app-bar { margin-block-end: 8px; }
+  .ask-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 13rem;
+    inline-size: min(100%, 720px);
+    margin-inline: auto;
+  }
+  .ask-panel[hidden] { display: none; }
+  .ask-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-3);
+    margin-block-end: var(--space-2);
+  }
+  .ask-heading h1 {
+    font-size: clamp(1.375rem, 4vw, 1.75rem);
+    line-height: 1.35;
+  }
+  .chat-contact, .home-contact {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 44px;
+    color: var(--text-muted-strong);
+    font-size: .8125rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .chat-contact:hover, .home-contact:hover { color: var(--whatsapp-strong); }
 
-  .ask-row { display: flex; gap: .5rem; }
-  input {
-    /* min-width: 0 is load-bearing, not tidying. A flex item defaults to
-       min-width: auto, so this input refused to shrink below its content
-       width; the send button beside it sets flex-shrink: 0, so the row
-       stayed wider than the screen and the BUTTON was pushed off the edge.
-       Measured at 320px: 11px of it outside the viewport, and the page
-       scrolled sideways. Worst exactly when it matters — the keyboard is
-       open and the child is reaching for send. */
-    flex: 1; min-width: 0;
-    font-family: inherit; font-size: 1rem; padding: .75rem .9rem; min-height: 48px;
-    border: 2px solid var(--border); border-radius: 14px; background: var(--bg-card); color: var(--text-primary);
+  .chat-disclosure {
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    font-size: .8125rem;
+    line-height: 1.65;
   }
-  input:focus { outline: none; border-color: var(--accent); }
-  .btn { background:var(--action-fill);color:var(--action-text);font-family:inherit;font-weight:600;font-size:1rem;border:0;border-radius: var(--radius-pill);padding:12px 20px;min-height:48px;cursor:pointer;flex-shrink:0; }
-  .btn:disabled { opacity: .55; cursor: default; }
-  .wa { display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;background:transparent;color:var(--whatsapp-strong);text-decoration:none;border:1px solid var(--border);border-radius: var(--radius-pill);padding:12px;min-height:48px;font-weight:600; }
-  .hint { color:var(--text-muted);font-size:.875rem;margin:0 0 24px;line-height:1.7; }
   .msg-empty { text-align: center; color: var(--text-muted); padding: 2rem 1rem; font-size: .92rem; }
   .games-skeleton { display: grid; gap: 12px; padding: 16px; }
   .skeleton { background: var(--border); border-radius: 12px; opacity: .7; }
@@ -861,9 +856,9 @@
   }
 
   /* ── Day one ────────────────────────────── */
-  .dayone { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;margin-bottom:20px;text-align:start; }
+  .dayone { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px;margin-block-end:12px;text-align:start; }
 
-  .dayone-title { font-weight: 700; font-size: 1.02rem; margin-top: .3rem; }
+  .dayone-title { font-weight: 700; font-size: .9375rem; }
   .dayone-sub { font-size: .89rem; color: var(--text-muted-strong); line-height: 1.65; margin-top: .3rem; }
 
   .board-links {

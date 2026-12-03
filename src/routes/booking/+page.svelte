@@ -39,6 +39,7 @@
 
   type Handoff = { link: string; code: string; studentName: string; isNewFamily: boolean };
 
+  const MAX_SELECTABLE_WEEKS = 3;
   let step = $state<'duration' | 'slots' | 'success'>('duration');
   /* כפול starts selected. A card used to leave this step on click, so
      assigning the recommended plan at the start would have skipped the
@@ -268,7 +269,8 @@
       const draft = JSON.parse(saved);
       if (typeof draft.at !== 'number' || Date.now() - draft.at > 30 * 60 * 1000) return;
       selectedPlan = PLANS.find(p => p.minutes === draft.plan) ?? selectedPlan;
-      if (Number.isInteger(draft.weeks) && draft.weeks >= 1 && draft.weeks <= 12) weeks = draft.weeks;
+      const hasSavedWeeks = Number.isInteger(draft.weeks) && draft.weeks >= 1;
+      if (hasSavedWeeks && draft.weeks <= MAX_SELECTABLE_WEEKS) weeks = draft.weeks;
       isSelf = data.known ? data.isSelf : typeof draft.isSelf === 'boolean' ? draft.isSelf : null;
       name = String(draft.name ?? '').slice(0,100); level = String(draft.level ?? '').slice(0,60);
       phone = String(draft.phone ?? '').slice(0,30); email = data.email ?? String(draft.email ?? '').slice(0,254);
@@ -276,6 +278,8 @@
       mode = draft.mode === 'online' || draft.mode === 'in_person' ? draft.mode : null;
       const match = data.students.find(s => s.name === name);
       chosen = match?.code ?? (data.known ? 'other' : null); editingDetails = !match;
+      // Let the family choose again before resuming a draft above the current limit.
+      if (hasSavedWeeks && draft.weeks > MAX_SELECTABLE_WEEKS) return;
       step = 'slots'; loadSlots();
       if (draft.slot && typeof draft.slot.start === 'string' && typeof draft.slot.end === 'string' && Date.parse(draft.slot.start) > Date.now()) {
         selectedSlot = draft.slot; pane = draft.pane === 2 ? 2 : 1; sheetOpen = true;
@@ -688,7 +692,6 @@
   <!-- ── STEP 1: Plan ─────────────────────────────────────── -->
   {#if step === 'duration'}
     <div id="step-duration">
-      <p class="subtitle">איזה שיעור מתאים לכם?</p>
       <div class="duration-grid" role="radiogroup" aria-label="סוג שיעור">
         {#each PLANS as plan, i (plan.minutes)}
           <button
@@ -711,7 +714,6 @@
             </div>
             <div class="dur-price">{formatPrice(plan.shekels)}</div>
             <div class="dur-time">{plan.minutes} דקות</div>
-            <div class="dur-desc">{plan.description}</div>
           </button>
         {/each}
       </div>
@@ -719,7 +721,7 @@
         <label for="booking-weeks">תדירות השיעורים</label>
         <select id="booking-weeks" bind:value={weeks}>
           <option value={1}>שיעור אחד</option>
-          {#each Array.from({ length: 11 }, (_, i) => i + 2) as count (count)}
+          {#each Array.from({ length: MAX_SELECTABLE_WEEKS - 1 }, (_, i) => i + 2) as count (count)}
             <option value={count}>{count} שיעורים שבועיים</option>
           {/each}
         </select>
@@ -1259,7 +1261,6 @@
   }
 
   h1 { font-size: 1.7rem; color: var(--text-primary); margin-bottom: 0.4rem; }
-  .subtitle { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1.6rem; }
 
   /* ── step indicator ──────────────────────────── */
   .steps-bar { display: flex; align-items: center; margin-bottom: 2rem; }
@@ -1359,7 +1360,6 @@
   .plan-continue { display: block; width: 100%; margin-top: 1.25rem; }
   .dur-price { font-size: 1.45rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
   .dur-time { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
-  .dur-desc { font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; margin-top: 0.2rem; }
 
   /* ── STEP 2: Slots ───────────────────────────── */
   .back-btn {
@@ -1823,20 +1823,22 @@
   }
 
   @media (max-width: 600px) {
+    header { padding: 0.35rem 1rem; }
+    header .brand, header a.back { display: inline-flex; align-items: center; min-block-size: 44px; }
+    main { padding: 1rem 1rem max(1.25rem, env(safe-area-inset-bottom)); }
     h1 { font-size: 1.4rem; }
-    .duration-grid { grid-template-columns: 1fr; }
-    .dur-card { flex-direction: row; flex-wrap: wrap; text-align: right; gap: 0.1rem 0.7rem; padding: 1rem; }
-    .dur-card .dur-icon { font-size: 1.4rem; }
-    .dur-card .dur-desc { flex-basis: 100%; }
-    /* The continue bar stays on screen while the cards scroll, and the
-       step's own padding is the room that keeps the last card above it. */
-    #step-duration { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
-    .plan-continue {
-      position: sticky;
-      bottom: 0;
-      z-index: 4;
-      padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
+    .steps-bar { margin-block-end: 0.9rem; }
+    .duration-grid { grid-template-columns: 1fr; gap: 0.8rem; }
+    .dur-card {
+      flex-direction: row; flex-wrap: wrap;
+      text-align: start; gap: 0.15rem 0.5rem;
+      min-block-size: 48px; padding: 0.45rem 0.7rem;
     }
+    .dur-icon { font-size: 1.3rem; }
+    .dur-badge { top: -10px; padding-block: 0; }
+    .frequency { margin-block: 0.75rem; }
+    .plan-continue { margin-block-start: 0.75rem; }
+    .back-btn, .selected-plan-badge, .day-tabs { margin-block-end: 0.7rem; }
 
     /* Full-screen, not a card inside a nested scroller. */
     .sheet-overlay { padding: 0; align-items: stretch; }

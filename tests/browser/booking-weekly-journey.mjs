@@ -45,6 +45,20 @@ async function newPage(context) {
   return page;
 }
 
+async function assertFrequencyReachable(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.goto(`${server.baseUrl}/booking`);
+  const frequency = page.getByLabel('תדירות השיעורים');
+  const reachable = await frequency.evaluate(async select => {
+    await document.fonts.ready;
+    const bounds = select.getBoundingClientRect();
+    window.scrollBy(0, Math.max(0, bounds.bottom - innerHeight + 8));
+    const { left, top, width, height } = select.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + height / 2) === select;
+  });
+  assert.ok(reachable, `frequency selector accepts taps at ${viewport.width}×${viewport.height}`);
+}
+
 async function chooseSeries(page, weeks, when) {
   offered = [slot(when)];
   await page.goto(`${server.baseUrl}/booking`);
@@ -157,6 +171,28 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true, args: ['--no-sandbox'] });
   const desktop = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   const phone = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce', isMobile: true, hasTouch: true });
+
+  const frequencyPage = await newPage(phone);
+  await assertFrequencyReachable(frequencyPage, PHONE);
+  await assertFrequencyReachable(frequencyPage, { width: 320, height: 568 });
+  const frequency = frequencyPage.getByLabel('תדירות השיעורים');
+  assert.deepEqual(await frequency.locator('option').evaluateAll(options => options.map(option => option.value)), ['1', '2', '3']);
+  await frequencyPage.evaluate(() => document.fonts.ready);
+  await frequency.selectOption('3');
+  for (const minutes of [45, 90, 135]) {
+    await frequencyPage.getByRole('radio', { name: new RegExp(`\\b${minutes} דקות`) }).click();
+    const { viewportHeight, pageHeight } = await frequencyPage.evaluate(() => ({
+      viewportHeight: innerHeight, pageHeight: document.scrollingElement.scrollHeight,
+    }));
+    assert.equal(pageHeight, viewportHeight, `the ${minutes}-minute series fits at 320×568 without scrolling`);
+  }
+  await frequencyPage.evaluate(() => {
+    sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({ at: Date.now(), plan: 90, weeks: 12 }));
+  });
+  await frequencyPage.goto(`${server.baseUrl}/booking?resume=1`);
+  await frequencyPage.waitForURL(`${server.baseUrl}/booking`);
+  assert.equal(await frequency.inputValue(), '1', 'an older draft above the cap returns to frequency selection');
+  await frequencyPage.close();
 
   const desktopRun = await guestWeekly(desktop, {
     viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, weeks: 3, when: '2099-03-22T10:00:00+02:00',

@@ -37,3 +37,14 @@ test('changing getters cannot substitute private values after validation',()=>{
   assert.doesNotMatch(JSON.stringify(events),/PRIVATE/);
  }finally{console.warn=warn;}
 });
+
+test('changing error input getters cannot substitute private values after capture',()=>{
+ const events=[],warn=console.warn;let reads=0;
+ console.warn=(_label,json)=>events.push(JSON.parse(json));
+ try{
+  traceNative('review','completed',{get error(){return ++reads===1?{kind:'engine-auth'}:{kind:'/PRIVATE_PATH/cookie-PRIVATE_ID'};}});
+  assert.equal(reads,1,'capture optional values once');
+  assert.equal(events[0].code,'engine-auth');
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE/);
+ }finally{console.warn=warn;}
+});

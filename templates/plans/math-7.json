@@ -1,6 +1,6 @@
 {
   "id": "math-7",
-  "version": 2,
+  "version": 3,
   "subject": "מתמטיקה",
   "track": "חטיבת ביניים — כיתה ז",
   "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md#5-middle-school-foundations-brief",
@@ -29,6 +29,9 @@
               "gloss": "adding and subtracting signed numbers",
               "requires": [
                 "num.signed.concept"
+              ],
+              "foundationRequires": [
+                "math-5-6:frac.addsub.simple"
               ]
             },
             {
@@ -117,6 +120,9 @@
               "gloss": "equivalent expressions (identities)",
               "requires": [
                 "alg.expr.like"
+              ],
+              "foundationRequires": [
+                "math-5-6:num.natural.ops"
               ]
             }
           ]
@@ -215,5 +221,52 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S20-7",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativat-Beynayim/tashpaz/prisa_7.pdf",
+        "documentSha256": "9a75dcb554fc69991bdec67b2bb56e1a26ca051bbebe54bb3150580ea677076f",
+        "pageCount": 4
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה ז",
+        "skillKeys": [
+          "num.signed.concept",
+          "num.signed.addsub",
+          "num.signed.muldiv",
+          "num.powers.natural",
+          "num.powers.sqrt",
+          "num.powers.order",
+          "alg.coords.plane",
+          "alg.expr.var",
+          "alg.expr.like",
+          "alg.expr.identity",
+          "alg.eq.linear",
+          "alg.eq.special",
+          "geo.angles.pairs",
+          "geo.angles.sum",
+          "geo.shapes.transform",
+          "geo.shapes.area",
+          "geo.shapes.box",
+          "data.freq.relative"
+        ],
+        "sourceId": "S20-7",
+        "pages": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "evidence": "Updated grade-7 annual plan: signed numbers, powers, coordinates, expressions, linear equations, geometry and relative frequency.",
+        "questionnaires": []
+      }
+    ],
+    "examRestrictions": []
+  }
 }

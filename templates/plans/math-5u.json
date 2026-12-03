@@ -1,6 +1,6 @@
 {
   "id": "math-5u",
-  "version": 2,
+  "version": 3,
   "subject": "מתמטיקה",
   "track": "5 יח\"ל",
   "questionnaires": [
@@ -27,7 +27,11 @@
               "key": "func.basics.linquad",
               "title": "פונקציה לינארית וריבועית – הצגה גרפית ואלגברית",
               "gloss": "linear and quadratic functions, graphical and algebraic",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-9:func.quad.graph",
+                "math-8:alg.func.linear"
+              ]
             },
             {
               "key": "func.basics.graph",
@@ -167,6 +171,9 @@
               "gloss": "basic differentiation rules",
               "requires": [
                 "calc.meaning.rate"
+              ],
+              "foundationRequires": [
+                "math-9:alg.expr.powers"
               ]
             },
             {
@@ -533,6 +540,9 @@
               "gloss": "trig ratios in a right triangle",
               "requires": [
                 "geo.similar.criteria"
+              ],
+              "foundationRequires": [
+                "math-8:geo.tri.pyth"
               ]
             },
             {
@@ -714,7 +724,10 @@
               "key": "prob.basics.space",
               "title": "הגדרת הסתברות כשכיחות יחסית; מרחב המדגם; מאורע ומאורע משלים",
               "gloss": "probability as relative frequency; sample space; event; complement",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-9:data.prob.basic"
+              ]
             },
             {
               "key": "prob.basics.disjoint",
@@ -910,6 +923,9 @@
               "gloss": "geometric vector operations, linear combinations and dependence, and representation in solids",
               "requires": [
                 "space.trig.solids"
+              ],
+              "foundationRequires": [
+                "math-7:alg.coords.plane"
               ]
             },
             {
@@ -1024,5 +1040,270 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S9",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/5-points-tashpaz.pdf",
+        "documentSha256": "c80b70af465b2f4167068dfb8b4ff29096398b66ee73bbb171bdcb9d4b450b36",
+        "pageCount": 7
+      },
+      {
+        "id": "S6",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+        "documentSha256": "d680d4ea37741a5a19314d57757ecdc880161f793d601ada2cb2303ab12d3503",
+        "pageCount": 3
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה י",
+        "skillKeys": [
+          "func.basics.linquad",
+          "func.basics.graph",
+          "func.basics.domain",
+          "func.basics.power",
+          "func.basics.transform",
+          "func.basics.polyshape",
+          "func.root.pre",
+          "func.rational.pre",
+          "func.rational.removable",
+          "calc.meaning.rate",
+          "calc.meaning.tangent",
+          "calc.meaning.graphs",
+          "calc.rules.power",
+          "calc.rules.product",
+          "calc.rules.root",
+          "calc.rules.quotient",
+          "calc.investigate.polynomial",
+          "calc.extrema.polynomial",
+          "calc.extrema.root",
+          "calc.extrema.rational",
+          "geo.lines.review",
+          "geo.lines.midseg",
+          "geo.lines.loci",
+          "geo.lines.concurrency",
+          "geo.lines.thales",
+          "geo.lines.bisector",
+          "geo.similar.congruence4",
+          "geo.similar.criteria",
+          "geo.similar.ratios",
+          "geo.circle.angles",
+          "geo.circle.tangent",
+          "geo.circle.cyclic",
+          "geo.circle.incircle",
+          "geo.circle.power",
+          "geo.proof.technique",
+          "trig.right.ratios",
+          "trig.right.applications",
+          "trig.general.area",
+          "trig.general.cosine",
+          "trig.functions.unitcircle",
+          "trig.functions.identities",
+          "analytic.line.points",
+          "analytic.line.equation",
+          "analytic.line.combined",
+          "analytic.circle.equation"
+        ],
+        "sourceId": "S9",
+        "pages": [
+          1,
+          2,
+          3
+        ],
+        "evidence": "Grade 10: analytic introduction, Euclidean geometry/circles, trigonometry, polynomial/root/rational pre-analysis and derivatives.",
+        "questionnaires": []
+      },
+      {
+        "grade": "כיתה יא",
+        "skillKeys": [
+          "calc.investigate.parameter",
+          "calc.investigate.asymptotic",
+          "calc.investigate.combined",
+          "calc.second.inflection",
+          "calc.trig.investigate",
+          "integral.basics.antiderivative",
+          "integral.basics.definite",
+          "prob.basics.space",
+          "prob.basics.disjoint",
+          "prob.basics.twostage",
+          "prob.basics.operations",
+          "prob.basics.area",
+          "prob.conditional.independence",
+          "prob.conditional.given",
+          "prob.conditional.table",
+          "prob.conditional.tree",
+          "prob.conditional.bayes",
+          "prob.binomial.bernoulli",
+          "seq.arith.general",
+          "seq.geom.term",
+          "seq.geom.sum",
+          "seq.geom.infinite",
+          "seq.induction.sums",
+          "seq.induction.divisibility"
+        ],
+        "sourceId": "S9",
+        "pages": [
+          4,
+          5
+        ],
+        "evidence": "Grade 11, 35571: deeper function investigation, second derivative, trig calculus, sequences/induction, probability and integration; revisits grade 10.",
+        "questionnaires": [
+          "35571"
+        ]
+      },
+      {
+        "grade": "כיתה יב",
+        "skillKeys": [
+          "func.explog.algebra",
+          "calc.explog.exponential",
+          "calc.explog.logarithmic",
+          "calc.explog.growth",
+          "integral.basics.explog",
+          "analytic.more.distance",
+          "analytic.more.loci",
+          "analytic.conics.parabola",
+          "analytic.conics.ellipse",
+          "analytic.conics.hyperbola",
+          "space.trig.solids",
+          "space.vectors.geometric",
+          "space.vectors.dot",
+          "space.vectors.algebraic",
+          "space.linesplanes.line",
+          "space.linesplanes.plane",
+          "space.linesplanes.metrics",
+          "complex.algebraic.ops",
+          "complex.algebraic.equations",
+          "complex.polar.form",
+          "complex.polar.demoivre",
+          "complex.polar.loci",
+          "analytic.circle.tangent"
+        ],
+        "sourceId": "S9",
+        "pages": [
+          6,
+          7
+        ],
+        "evidence": "Grade 12, 35572: analytic conics, space/vectors/lines/planes, complex numbers and exponential/log calculus.",
+        "questionnaires": [
+          "35572"
+        ]
+      }
+    ],
+    "examRestrictions": [
+      {
+        "questionnaire": "35571",
+        "skillKey": "seq.arith.general",
+        "scope": "excluded",
+        "note": "Arithmetic sequence excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "seq.induction.divisibility",
+        "scope": "excluded",
+        "note": "Divisibility induction excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "geo.circle.incircle",
+        "scope": "restricted",
+        "note": "Tangential quadrilateral excluded; incircle of a triangle retained.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "geo.similar.ratios",
+        "scope": "restricted",
+        "note": "Ratios of perimeters, medians, bisectors and circle radii excluded; area ratios retained.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "integral.basics.antiderivative",
+        "scope": "restricted",
+        "note": "Integrals involving roots excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35572",
+        "skillKey": "integral.basics.explog",
+        "scope": "restricted",
+        "note": "No root/trig integral combinations or extremum combinations with trig/integrals.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35572",
+        "skillKey": "space.trig.solids",
+        "scope": "restricted",
+        "note": "Cylinder, cone and sphere applications excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "calc.extrema.polynomial",
+        "scope": "restricted",
+        "note": "Optimization with integrals or numerical, economic, physical (including motion) and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "calc.extrema.root",
+        "scope": "restricted",
+        "note": "Optimization with integrals or numerical, economic, physical (including motion) and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "calc.extrema.rational",
+        "scope": "restricted",
+        "note": "Optimization with integrals or numerical, economic, physical (including motion) and spatial-solid contexts is excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      },
+      {
+        "questionnaire": "35571",
+        "skillKey": "integral.basics.definite",
+        "scope": "restricted",
+        "note": "Integrals involving roots and volumes of revolution are excluded.",
+        "sourceId": "S6",
+        "pages": [
+          3
+        ]
+      }
+    ]
+  }
 }

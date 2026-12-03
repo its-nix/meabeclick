@@ -1,6 +1,6 @@
 {
   "id": "math-9",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "חטיבת ביניים — כיתה ט",
   "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md#5-middle-school-foundations-brief",
@@ -207,5 +207,55 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S21-9A",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativat-Beynayim/tashpaz/prisa_9A.pdf",
+        "documentSha256": "a6832b146c58323bcb427a483235a1af4e6dadf75e1dd5b70cf90f4415c33690",
+        "pageCount": 8
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה ט",
+        "skillKeys": [
+          "alg.expr.distrib",
+          "alg.expr.shortmul",
+          "alg.expr.factor",
+          "alg.expr.powers",
+          "alg.eq.quadfactor",
+          "alg.eq.quadformula",
+          "alg.eq.rational",
+          "alg.eq.system",
+          "alg.eq.word",
+          "func.quad.graph",
+          "func.quad.props",
+          "func.quad.ineq",
+          "geo.quads.special",
+          "geo.tri.sides",
+          "geo.tri.306090",
+          "geo.tri.similarity",
+          "data.prob.basic"
+        ],
+        "sourceId": "S21-9A",
+        "pages": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "evidence": "Regular grade-9 annual plan: algebraic technique, quadratic equations/functions, triangle/quadrilateral geometry and probability. Reduced 9B plan is not selected automatically.",
+        "questionnaires": []
+      }
+    ],
+    "examRestrictions": []
+  }
 }

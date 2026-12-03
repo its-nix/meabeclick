@@ -1,6 +1,6 @@
 {
   "id": "math-5-6",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "יסודי — כיתות ה–ו",
   "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md#7-elementary-grades-56-for-the-math-5-6-template",
@@ -21,7 +21,10 @@
               "key": "num.natural.ops",
               "title": "פעולות החשבון, סדר פעולות וחוקי הפעולות",
               "gloss": "the four operations on large whole numbers; order of operations and the laws of operations",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-3-4:num.ops34.multidigit"
+              ]
             },
             {
               "key": "num.natural.estimate",
@@ -78,7 +81,10 @@
               "key": "frac.meaning.simple",
               "title": "משמעויות השבר הפשוט: חלק של שלם, חלק של כמות, נקודה על ישר המספרים ומנה",
               "gloss": "meanings of a fraction, including fractions greater than 1 and mixed numbers",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-3-4:frac.intro34.terms"
+              ]
             },
             {
               "key": "frac.meaning.equiv",
@@ -351,5 +357,126 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S25-5",
+        "url": "https://meyda.education.gov.il/files/mazkirut_pedagogit/matematika/tochnyotlemud/kita5.pdf",
+        "documentSha256": "453ead81575ec5382f8d998f0560b486f9364e888bb0e1fddd625f00981246b3",
+        "pageCount": 20
+      },
+      {
+        "id": "S25-6",
+        "url": "https://meyda.education.gov.il/files/mazkirut_pedagogit/matematika/tochnyotlemud/kita6.pdf",
+        "documentSha256": "f536c790740a96205ba5e92519338d4da3d7ed2a09bb287ca0534ba69b92f289",
+        "pageCount": 24
+      },
+      {
+        "id": "S26",
+        "url": "https://meyda.education.gov.il/files/Mazkirut_Pedagogit/math/primary-school/math2025/teaching_organization_tashpaz.pdf",
+        "documentSha256": "b8cc996ea709c8b06447377c62c8445b3f0d38b9fce4cde83d623da946c040cb",
+        "pageCount": 23
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה ה–ו",
+        "skillKeys": [
+          "num.natural.ops",
+          "num.natural.estimate",
+          "num.natural.div",
+          "num.natural.word",
+          "frac.meaning.simple",
+          "frac.meaning.equiv",
+          "frac.meaning.decimal",
+          "frac.addsub.simple",
+          "frac.addsub.decimal",
+          "data.stats.present",
+          "data.stats.mean",
+          "geo.polygons.quads",
+          "geo.polygons.heights",
+          "geo.area.rect",
+          "geo.area.polygons",
+          "geo.area.composite",
+          "geo.measure.units"
+        ],
+        "sourceId": "S25-5",
+        "pages": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ],
+        "evidence": "Grade 5 2006 curriculum: natural operations, fractions/decimals, addition/subtraction, data/mean, polygon areas and measurements.",
+        "questionnaires": []
+      },
+      {
+        "grade": "כיתה ה–ו",
+        "skillKeys": [
+          "num.deepen.integrative",
+          "frac.line.quotient",
+          "frac.muldiv.mul",
+          "frac.muldiv.div",
+          "frac.muldiv.decmul",
+          "frac.muldiv.decdiv",
+          "frac.muldiv.part",
+          "frac.percent.meaning",
+          "frac.percent.calc",
+          "data.freq.relative",
+          "geo.solids.intro",
+          "geo.measure.circle",
+          "geo.measure.volume"
+        ],
+        "sourceId": "S25-6",
+        "pages": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24
+        ],
+        "evidence": "Grade 6 2006 curriculum: fraction/decimal multiplication and division, percentages, relative frequency, bodies, circle and volume. New grade-5/6 curricula are not assumed in force.",
+        "questionnaires": []
+      }
+    ],
+    "examRestrictions": []
+  }
 }

@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const page = readFileSync(join(ROOT, 'src/routes/app/student/+page.svelte'), 'utf8');
+const page = readFileSync(join(ROOT, 'src/lib/components/student/StudentChatPopup.svelte'), 'utf8');
 const chat = readFileSync(join(ROOT, 'src/lib/components/student/AssistantChat.tsx'), 'utf8');
 
 test('a second question cannot start while one is in flight', () => {

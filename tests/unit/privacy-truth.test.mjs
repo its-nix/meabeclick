@@ -21,7 +21,7 @@ test('the question box sends the AI a first name, as the privacy page promises',
 });
 
 test('the question box says it is an automatic helper, not the tutor', () => {
-  const s = read('src/routes/app/student/+page.svelte');
+  const s = read('src/lib/components/student/StudentChatPopup.svelte');
   assert.doesNotMatch(s, /אני אנסה לעזור/);
   assert.match(s, /עוזר אוטומטי/);
   assert.match(read('src/lib/components/student/AssistantChat.tsx'), /aria-label="השאלה שלכם לעוזר"/, 'the input is labelled');

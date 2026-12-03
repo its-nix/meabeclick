@@ -69,8 +69,8 @@ test('correcting the current explanation and adopting it for future booking gene
   bindNativePreparation({bookingId, studentId:student.id, request:'הסתברות ושטח', priorKnowledge:'מכיר את הממוצע'});
   const job = J.claimNativeLessonJob({bookingId});
   let guidance;
-  const result = await authorNativeLesson(job, async ({context}) => {
-   guidance = context.history.find(entry => entry.kind === 'human-approved-generation-guidance')?.guidance ?? [];
+  const result = await authorNativeLesson(job, async ({rules}) => {
+   guidance = rules;
    return visualDeckFixture();
   }, info);
   return {guidance, result, job};

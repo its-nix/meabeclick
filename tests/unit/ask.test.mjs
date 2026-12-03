@@ -8,13 +8,13 @@
 // runs: a child's free text reaching a prompt, and the answer coming back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'ask-unit-'));
 
-const { buildAskPrompt, stripFence } = await import('../../src/lib/server/ask.ts');
+const { askAgent, buildAskPrompt, stripFence } = await import('../../src/lib/server/ask.ts');
 
 const CTX = { name: 'יובל', level: 'כיתה ו', subject: 'מתמטיקה', tutor: 'מאיה', recentLessons: '- 2026-09-01 · שברים' };
 
@@ -42,7 +42,6 @@ test('the teaching instructions survived the engine change', () => {
   const p = buildAskPrompt(CTX, 'איך מחברים שברים?', []);
   assert.match(p, /אל תיתן\/י את התשובה הסופית/);
   assert.match(p, /שאלה מנחה/);
-  assert.match(p, /בעברית פשוטה/);
   assert.match(p, /עדיף לומר "לא בטוח" מאשר לנחש/);
   assert.match(p, /יובל/);
   assert.match(p, /שברים/);
@@ -108,4 +107,58 @@ test('a fenced answer is unwrapped before a child ever sees it', () => {
   // A fence in the MIDDLE is left alone: it is part of the answer, and
   // cutting on it would truncate what the child is reading.
   assert.match(stripFence('לפני\n```\nקוד\n```\nאחרי'), /לפני[\s\S]*אחרי/);
+});
+
+test('a student question run receives only level-5 governed guidance', async t => {
+  const feedback = await import('../../src/lib/server/learning-feedback/store.ts');
+  const rule = 'APPROVED_TUTOR_ONLY_RULE';
+  const { fileId } = feedback.registerFeedbackArtifact({
+    fileId: 'ask-policy-fixture', title: 'Synthetic', kind: 'slides',
+    mimeType: 'application/vnd.google-apps.presentation', sourceVersion: 'fixture',
+  });
+  feedback.ingestFeedbackComments(fileId, [{ id: 'fixture-comment', content: 'Teach with examples.' }]);
+  const contentHash = 'a'.repeat(64);
+  const queued = feedback.queueFeedbackReview(fileId, 'fixture-revision', contentHash);
+  const claimed = feedback.claimFeedbackReview({ id: queued.id });
+  feedback.completeFeedbackReview({
+    id: claimed.id, attempt: claimed.attempts,
+    proposal: { patches: [{ targetId: 'slide-1', oldText: 'old', newText: 'new' }], summary: 'Example', policySuggestion: rule },
+    validation: { status: 'pass' },
+  });
+  const applying = feedback.beginFeedbackApply({ id: claimed.id, sourceRevision: 'fixture-revision', contentHash });
+  feedback.finishFeedbackApply({ id: applying.id, attempt: applying.attempts, result: { verified: true } });
+  feedback.approveFeedbackPolicy(applying.id);
+  assert.deepEqual(feedback.acceptedFeedbackRules().guidance, [rule]);
+
+  const dir = await mkdtemp(join(tmpdir(), 'ask-agent-stub-'));
+  const previousBin = process.env.CODEX_BIN;
+  t.after(async () => {
+    if (previousBin === undefined) delete process.env.CODEX_BIN;
+    else process.env.CODEX_BIN = previousBin;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const bin = join(dir, 'codex');
+  const capture = join(dir, 'capture.json');
+  await writeFile(bin, `#!${process.execPath}
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+let prompt = '';
+for await (const chunk of process.stdin) prompt += chunk;
+writeFileSync(${JSON.stringify(capture)}, JSON.stringify({
+  files: readdirSync('.'),
+  guidance: readFileSync('AGENTS.md', 'utf8'),
+  prompt
+}));
+writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
+`, { mode: 0o755 });
+  process.env.CODEX_BIN = bin;
+  assert.equal(await askAgent(CTX, 'שאלה', []), 'תשובה');
+  const { files, guidance, prompt } = JSON.parse(await readFile(capture, 'utf8'));
+  assert.deepEqual(files, ['AGENTS.md']);
+  assert.match(guidance, /Level 5/);
+  assert.match(guidance, /בעברית פשוטה/);
+  assert.doesNotMatch(guidance, /Level [1-4]|יובל|מאיה|שברים/);
+  assert.doesNotMatch(prompt, /בעברית פשוטה/);
+  assert.ok(!(guidance + prompt).includes(rule));
+  assert.match(prompt, /אל תיתן\/י את התשובה הסופית/);
 });

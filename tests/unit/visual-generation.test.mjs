@@ -1,5 +1,6 @@
 import '../isolate-lesson-data.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import{mkdtemp,writeFile,readFile,rm,mkdir}from'node:fs/promises';import{tmpdir}from'node:os';import{join,dirname}from'node:path';
+import{createHash}from'node:crypto';
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 const context={purpose:'review',subject:'מתמטיקה',level:'כיתה יא · 3 יחידות',request:'התפלגות נורמלית: היכרות חזותית לפני בחינה',durationMin:90,history:[]};
 async function inert(responses,action){const dir=await mkdtemp(join(tmpdir(),'visual-gen-test-'));const old={};for(const k of ['CODEX_BIN','VISUAL_STUB_DIR'])old[k]=process.env[k];try{
@@ -7,7 +8,7 @@ async function inert(responses,action){const dir=await mkdtemp(join(tmpdir(),'vi
  const bin=join(dir,'stub.mjs');await writeFile(bin,`#!/usr/bin/env node
 import{readFileSync,writeFileSync}from'node:fs';import{join}from'node:path';
 const d=process.env.VISUAL_STUB_DIR,a=process.argv.slice(2);if(a.includes('--version')){process.stdout.write('codex-cli test');process.exit(0)}let p='';for await(const c of process.stdin)p+=c;
-let n=0;try{n=Number(readFileSync(join(d,'count'),'utf8'))}catch{}writeFileSync(join(d,'count'),String(n+1));writeFileSync(join(d,'prompt-'+n),p);writeFileSync(join(d,'args.json'),JSON.stringify(a));writeFileSync(join(d,'schema.json'),readFileSync(a[a.indexOf('--output-schema')+1]));const r=JSON.parse(readFileSync(join(d,'responses.json'),'utf8'))[n];
+let n=0;try{n=Number(readFileSync(join(d,'count'),'utf8'))}catch{}writeFileSync(join(d,'count'),String(n+1));writeFileSync(join(d,'prompt-'+n),p);writeFileSync(join(d,'args.json'),JSON.stringify(a));writeFileSync(join(d,'schema.json'),readFileSync(a[a.indexOf('--output-schema')+1]));try{writeFileSync(join(d,'guidance-'+n),readFileSync('AGENTS.md'));}catch{}const r=JSON.parse(readFileSync(join(d,'responses.json'),'utf8'))[n];
 if(r?.pause)await new Promise(resolve=>setTimeout(resolve,2000));if(r?.failure){process.stderr.write(r.failure);process.exit(1)}writeFileSync(a[a.indexOf('-o')+1],(r?.rawOutput??JSON.stringify(r)));
 `,{mode:0o755});process.env.CODEX_BIN=bin;process.env.VISUAL_STUB_DIR=dir;return await action(dir);
  }finally{for(const[k,v]of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}await rm(dir,{recursive:true,force:true});}}
@@ -118,4 +119,20 @@ test('rules follow the booked subject, level and duration instead of one pilot t
  const{generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
  const primary={purpose:'booking',subject:'אנגלית',level:'כיתה א–ב',request:'להכיר צבעים באנגלית',durationMin:45,history:[],readiness:'מכיר כמה מילים'};
  await inert([{...visualDeckFixture(),durationMin:45}],async dir=>{await generateVisualLesson({context:primary,sourceIds:[],timeoutMs:3000}).catch(()=>{});const prompt=await readFile(join(dir,'prompt-0'),'utf8');assert.match(prompt,/Sizing for 45 minutes/);assert.match(prompt,/early primary grades/);assert.match(prompt,/כיתה א–ב/);assert.doesNotMatch(prompt,/Calibration corrections|35372|Official sources:/);});
+});
+
+test('booking generation and its retry use the same compiled guidance and hash', async () => {
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ await inert([{},visualDeckFixture()],async dir=>{
+  let runFolderHash;
+  const rule='APPROVED_MATH_GENERATION_RULE';
+  await generateVisualLesson({context:{...context,purpose:'booking'},sourceIds:[],timeoutMs:3000,
+   rules:[rule],onRunFolder:hash=>{runFolderHash=hash;}});
+  const guidance=await readFile(join(dir,'guidance-0'),'utf8');
+  assert.match(guidance,/Level 4.*Math/);
+  assert.match(guidance,new RegExp(rule));
+  assert.equal(await readFile(join(dir,'guidance-1'),'utf8'),guidance);
+  assert.equal(runFolderHash,createHash('sha256').update(JSON.stringify([['AGENTS.md',guidance]])).digest('hex'));
+  for(const attempt of [0,1])assert.doesNotMatch(await readFile(join(dir,'prompt-'+attempt),'utf8'),new RegExp(rule));
+ });
 });

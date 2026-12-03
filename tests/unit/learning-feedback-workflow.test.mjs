@@ -2,7 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {m
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'feedback-flow-')),'db.sqlite');
 const S=await import('../../src/lib/server/learning-feedback/store.ts');
 const{handle}=await import('../../src/lib/server/db.ts');
-const{feedbackWorkflow}=await import('../../src/lib/server/learning-feedback/worker.ts');
+const{assertFeedbackPolicyApproval,feedbackWorkflow}=await import('../../src/lib/server/learning-feedback/worker.ts');
 const{checkedFeedbackProposal}=await import('../../src/lib/server/learning-feedback/proposal.ts');
 const{visualDeckFixture}=await import('../visual-deck-fixture.mjs');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');let serial=0;
@@ -252,7 +252,7 @@ test('an editor-queued policy command is stale after writes narrow to the owner'
  };
  const { default: manifest } = await import('../../src/lib/server/native-learning/authoring-manifest.json', { with: { type: 'json' } });
  const { default: renderer } = await import('../../src/lib/server/native-learning/renderer-manifest.json', { with: { type: 'json' } });
- const { assertFeedbackPolicyApproval, FEEDBACK_SHEET } = await import('../../src/lib/server/learning-feedback/google.ts');
+ const { FEEDBACK_SHEET } = await import('../../src/lib/server/learning-feedback/google.ts');
  const indexId = 'index-fixture', parentId = 'parent-fixture', ownerEmail = 'owner@example.test';
  let writers = ['owner', 'writer'], confirmation;
  const api = { scope: 'test', async json(url) {

@@ -56,13 +56,11 @@ async function paged(api:FeedbackGoogleApi,base:string,key:string,max:number,inc
  return rows;
 }
 export const isPolicyApprovalComment=(content:unknown)=>typeof content==='string'&&content.trim().startsWith('accept-policy ');
-export async function assertFeedbackPolicyApproval(api:FeedbackGoogleApi,indexId:string,parentId:string,ownerEmail:string,command:FeedbackSheetCommand){
- const expected='accept-policy '+command.reviewToken;
- // A cell value has no author in the Sheets API. Drive attributes each comment to its own author.
- const confirmations=await paged(api,`${DRIVE}/${id(indexId)}/comments?includeDeleted=false&pageSize=100&fields=nextPageToken,comments(content,author(me),deleted,resolved)`,
-  'comments',500,c=>c?.deleted!==true&&c?.resolved!==true&&c?.author?.me===true&&typeof c.content==='string'&&c.content.trim()===expected);
- const file=await verifyFeedbackFile(api,indexId,parentId,ownerEmail,{ownerOnlyWrites:true});
- if(file.mimeType!==FEEDBACK_SHEET||!confirmations.length)throw Error('feedback_stale_approval');
+export function listPolicyApprovalComments(api:FeedbackGoogleApi,indexId:string,expected:string):Promise<Array<{
+ content:string;author?:{me?:boolean};deleted?:boolean;resolved?:boolean;
+}>>{
+ return paged(api,`${DRIVE}/${id(indexId)}/comments?includeDeleted=false&pageSize=100&fields=nextPageToken,comments(content,author(me),deleted,resolved)`,
+  'comments',500,c=>typeof c?.content==='string'&&c.content.trim()===expected);
 }
 const commentFields='id,content,quotedFileContent,anchor,author(displayName,emailAddress,me),resolved,deleted';
 async function readComment(api:FeedbackGoogleApi,fileId:string,c:any,knownAgentReplyIds:ReadonlySet<string>):Promise<FeedbackGoogleComment>{

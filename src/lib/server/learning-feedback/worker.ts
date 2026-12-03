@@ -87,6 +87,14 @@ export function assertEditableBookingMaterial(grids:Record<string,WorkspaceCell[
  const assigned=decodeWorkspaceRows(grids,'Assignments').rows.filter(row=>row.material_id===materialId);
  if(assigned.some(row=>row.status!=='draft')||(kind==='homework'&&assigned.length!==1))throw Error('feedback_assigned_material');
 }
+export async function assertFeedbackPolicyApproval(api:G.FeedbackGoogleApi,indexId:string,parentId:string,ownerEmail:string,command:G.FeedbackSheetCommand){
+ const expected='accept-policy '+command.reviewToken;
+ const comments=await G.listPolicyApprovalComments(api,indexId,expected);
+ // The cell has no author. Require a matching Drive comment from the connected, verified owner.
+ const file=await G.verifyFeedbackFile(api,indexId,parentId,ownerEmail,{ownerOnlyWrites:true});
+ if(file.mimeType!==G.FEEDBACK_SHEET||!comments.some(comment=>
+  comment.author?.me===true&&comment.deleted!==true&&comment.resolved!==true&&comment.content.trim()===expected))throw Error('feedback_stale_approval');
+}
 export function feedbackWorkflow(services:Services){
  let active:Promise<void>|null=null;let cursor=0;
  let lastCycle:{finishedAt:string;status:'ok'|'partial'|'failed';errors:Record<string,number>}|null=null;
@@ -479,7 +487,7 @@ export function learningFeedbackWorker(){
   enabled:()=>process.env.LEARNING_FEEDBACK_ENABLED==='true',assertCurrent(){access?.assertCurrent();if(workspace&&nativeWorkspace()?.archiveId!==workspace.archiveId)throw Error('paused');},
   async sources(){workspace=nativeWorkspace()!;if(!workspace)throw Error('workspace_unavailable');access=learningService().syncAccess();api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});await api.prepare();const sources=await registeredSources(workspace,api);const foundIndex=sources.find(s=>s.fileId===workspace.indexId&&s.kind==='sheet');if(!foundIndex)throw Error('conflict');index=foundIndex;await verify(index);return sources;},
   async comments(source){await verify(source);const mapped=new Set(F.listFindingComments({fileId:source.fileId}).map(r=>r.commentId));return G.listFeedbackComments(api,source.fileId,undefined,c=>!mapped.has(c.id)&&!F.findingIdFromContent(c.content)&&!(source.fileId===index.fileId&&G.isPolicyApprovalComment(c.content)));},async read(source){await verify(source);if(source.kind==='sheet'){const comments=await G.listFeedbackComments(api,source.fileId,undefined,c=>!G.isPolicyApprovalComment(c.content)),targets=comments.filter(c=>!c.deleted&&!c.resolved&&c.quotedText).map(c=>({id:'comment-quote:'+c.id,text:c.quotedText!,kind:'cell' as const,editable:false}));const version=hash(targets);return{fileId:source.fileId,mimeType:source.mimeType,revision:version,contentHash:version,targets};}return G.readFeedbackSnapshot(api,source.fileId,source.mimeType);},
-  assertPolicyApproval:command=>G.assertFeedbackPolicyApproval(api,index.fileId,index.parentId,access.config.ownerEmail,command),
+  assertPolicyApproval:command=>assertFeedbackPolicyApproval(api,index.fileId,index.parentId,access.config.ownerEmail,command),
   sheet:(artifacts,items)=>G.syncFeedbackSheet(api,workspace.indexId,artifacts,items),ack:command=>G.ackFeedbackCommand(api,workspace.indexId,command),
   propose:proposeFeedbackFix,review:reviewNativeCandidate,evidence:async(source,snapshot,dir,targetIds)=>{await verify(source);if(source.kind==='sheet'){const text='Human-quoted feedback context; NOT a rendered Sheet. No spreadsheet data may be edited.\n'+snapshot.targets.map(t=>t.text).join('\n');const png=await sharp({text:{text:text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),font:'Heebo 24',fontfile:join(process.cwd(),'static/learning-assets/native-fonts/Heebo.ttf'),width:1200,rgba:true}}).png().toBuffer();const file=join(dir,'quoted-feedback-context.png');await writeFile(file,png,{mode:0o600});return[{name:'quoted-feedback-context-not-sheet-render.png',path:file,sha256:createHash('sha256').update(png).digest('hex')}];}return G.feedbackVisualEvidence(api,snapshot,dir,targetIds);},
   async assertEditable(source){

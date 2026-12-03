@@ -181,7 +181,6 @@
       <p class="chat-loading" role="alert">לא הצלחנו לטעון את השיחה. רעננו את הדף ונסו שוב.</p>
     {/await}
   {/if}
-  <p class="chat-disclosure" id="chat-disclosure">התשובות ניתנות על ידי עוזר אוטומטי מבוסס בינה מלאכותית ועלולות לכלול טעויות.</p>
 </dialog>
 
 <style>
@@ -259,11 +258,5 @@
     text-underline-offset: 3px;
   }
   .chat-contact:hover { color: var(--whatsapp-strong); }
-  .chat-disclosure {
-    margin-block-start: var(--space-2);
-    color: var(--text-muted);
-    font-size: .8125rem;
-    line-height: 1.5;
-  }
   :is(.chat-launcher, .chat-close):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 </style>

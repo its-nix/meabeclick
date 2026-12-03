@@ -55,6 +55,10 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   const composer = dialog.getByRole('form', { name: 'כתיבת שאלה' });
   const input = composer.getByRole('textbox');
   const send = composer.getByRole('button', { name: 'שליחה', exact: true });
+  await expect(send).toHaveText('↑');
+  await expect(send).toHaveCSS('border-radius', '50%');
+  await expect(dialog).not.toContainText('התשובות ניתנות על ידי עוזר אוטומטי');
+  await expect(input).not.toHaveAttribute('aria-describedby', 'chat-disclosure');
   const contact = dialog.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
   await expect(input).toBeVisible();
   await expect(contact).toHaveCount(0);

@@ -10,7 +10,7 @@ export interface ChatMessage {
   id: string;
   cls: 'me' | 'bot' | 'sys';
   text: string;
-  wa?: string;
+  handoffQuestion?: string;
   retry?: string;
 }
 
@@ -18,7 +18,7 @@ export interface ChatProps {
   messages: ChatMessage[];
   sending: boolean;
   onSend: (text: string) => Promise<void>;
-  onFocusChange: (focused: boolean) => void;
+  handoffHref?: (question: string) => string;
 }
 
 function MessageText({ text, autoDirection }: { text: string; autoDirection: boolean }) {
@@ -31,8 +31,9 @@ function MessageText({ text, autoDirection }: { text: string; autoDirection: boo
   return <div ref={host} className="chat-text" dir={autoDirection ? 'auto' : undefined} aria-atomic="true" />;
 }
 
-function MessageBubble({ message, sending, onSend }: { message: ChatMessage; sending: boolean; onSend: ChatProps['onSend'] }) {
-  const { cls, text, retry, wa } = message;
+function MessageBubble({ message, sending, onSend, handoffHref }: Pick<ChatProps, 'sending' | 'onSend' | 'handoffHref'> & { message: ChatMessage }) {
+  const { cls, text, retry, handoffQuestion } = message;
+  const wa = handoffQuestion ? handoffHref?.(handoffQuestion) : undefined;
   return (
     <div className={`chat-message ${cls}`}>
       {cls !== 'sys' && <p className="chat-speaker">{cls === 'me' ? 'השאלה שלכם' : 'עוזר הלמידה'}</p>}
@@ -51,7 +52,7 @@ function MessageBubble({ message, sending, onSend }: { message: ChatMessage; sen
   );
 }
 
-function Composer({ onFocusChange }: { onFocusChange: ChatProps['onFocusChange'] }) {
+function Composer() {
   const aui = useAui();
   const draft = useAuiState(state => state.composer.text);
   const { send, disabled } = useComposerSend();
@@ -69,11 +70,9 @@ function Composer({ onFocusChange }: { onFocusChange: ChatProps['onFocusChange']
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (!disabled) send();
-        }}
-        onFocus={() => onFocusChange(true)} onBlur={() => onFocusChange(false)} />
+        }} />
       <button className="chat-send" type="submit" disabled={disabled} onMouseDown={event => {
-        // Blurring the textarea moves the composer as the navigation returns.
-        // Keep the button beneath the pointer until the form submits.
+        // Keep the phone keyboard and composer stable through the press.
         if (event.button === 0 && input.current === event.currentTarget.ownerDocument.activeElement) {
           event.preventDefault();
         }
@@ -82,7 +81,7 @@ function Composer({ onFocusChange }: { onFocusChange: ChatProps['onFocusChange']
   );
 }
 
-function Chat({ messages, sending, onSend, onFocusChange }: ChatProps) {
+function Chat({ messages, sending, onSend, handoffHref }: ChatProps) {
   const transcript = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const byId = new Map(messages.map(message => [message.id, message]));
@@ -133,11 +132,11 @@ function Chat({ messages, sending, onSend, onFocusChange }: ChatProps) {
           <ThreadPrimitiveMessages>
             {({ message }) => {
               const current = byId.get(message.id);
-              return current && <MessageBubble message={current} sending={sending} onSend={submit} />;
+              return current && <MessageBubble message={current} sending={sending} onSend={submit} handoffHref={handoffHref} />;
             }}
           </ThreadPrimitiveMessages>
         </div>
-        <Composer onFocusChange={onFocusChange} />
+        <Composer />
       </div>
     </AssistantRuntimeProvider>
   );

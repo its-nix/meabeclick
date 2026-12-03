@@ -41,7 +41,7 @@
 <BottomNav items={navItems} active="games" />
 
 <style>
-  .wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 32px); }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 32px + var(--student-chat-clearance)); }
   h1 { font-size: 1.875rem; line-height: 1.25; font-weight: 700; margin-top: 4px; }
   .eyebrow { font-size: .8125rem; font-weight: 500; color: var(--text-muted); }
   header { margin-bottom: 24px; }

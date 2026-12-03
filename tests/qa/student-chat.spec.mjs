@@ -20,35 +20,89 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
     if (count === 5) return route.fulfill({ json: { answer: longAnswer } });
     return route.fulfill({ status: count === 2 ? 503 : 429, json: { error: 'synthetic failure' } });
   });
-  await page.goto(`/app/student?s=${qa.learner.code}&v=ask`);
-  const log = page.getByRole('log', { name: 'שיחה עם העוזר' });
-  const composer = page.getByRole('form', { name: 'כתיבת שאלה' });
+  const tutorNumber = '972501234567';
+  let finishContact;
+  const delayedContact = new Promise(resolve => { finishContact = resolve; });
+  let portalRequests = 0;
+  await page.route(`**/api/portal/${qa.learner.code}`, async route => {
+    if (++portalRequests !== 2) return route.continue();
+    await delayedContact;
+    return route.fulfill({ json: { tutorPhone: tutorNumber, subject: 'מתמטיקה' } });
+  });
+
+  const home = `/app/student?s=${qa.learner.code}`;
+  await page.goto(home);
+  await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+  const nav = page.locator('nav.bottom-nav');
+  const dialog = page.getByRole('dialog', { name: 'עזרה בלמידה' });
+  const close = dialog.getByRole('button', { name: 'סגירת העוזר ללמידה' });
+  const clearance = async () => {
+    await expect(launcher).toHaveCount(1);
+    await expect(launcher).toBeInViewport({ ratio: 1 });
+    const [buttonBounds, navBounds] = await Promise.all([launcher.boundingBox(), nav.boundingBox()]);
+    expect(buttonBounds.y + buttonBounds.height).toBeLessThan(navBounds.y);
+    expect(buttonBounds.x).toBeLessThan(page.viewportSize().width / 2);
+  };
+  await clearance();
+  await launcher.focus();
+  await launcher.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(close).toBeFocused();
+  await expect(page).toHaveURL(qa.browserUrl + home);
+  await expect(dialog).toHaveCSS('direction', 'rtl');
+  const log = dialog.getByRole('log', { name: 'שיחה עם העוזר' });
+  const composer = dialog.getByRole('form', { name: 'כתיבת שאלה' });
   const input = composer.getByRole('textbox');
   const send = composer.getByRole('button', { name: 'שליחה', exact: true });
-  const contact = page.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
+  const contact = dialog.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
+  await expect(input).toBeVisible();
+  await expect(contact).toHaveCount(0);
+  finishContact();
   await expect(contact).toBeVisible();
   await expect(contact).toHaveCSS('border-top-style', 'none');
   const contactUrl = new URL(await contact.getAttribute('href'));
   expect(contactUrl.hostname).toBe('wa.me');
+  expect(contactUrl.pathname).toBe('/' + tutorNumber);
   expect(contactUrl.searchParams.get('text')).toBe('היי! יש לי שאלה על החומר:');
   await expect(input).toHaveCSS('direction', 'rtl');
+  await page.keyboard.press('Tab');
+  // WebKit can skip links according to the host keyboard-navigation setting.
+  if (await contact.evaluate(element => element === document.activeElement)) await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await launcher.evaluate(element => element.focus());
+  await expect(input).toBeFocused();
   await expect(send).toBeDisabled();
-  await expect(page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true })).toBeVisible();
-  const documentOverflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
-  await expect.poll(documentOverflow).toBe(0);
+  const popupOverflow = () => dialog.evaluate(element => element.scrollHeight - element.clientHeight);
+  await expect.poll(popupOverflow).toBe(0);
   await expect.poll(() => log.evaluate(element => element.scrollHeight - element.clientHeight)).toBe(0);
   await qa.evidence(page, 'chat-empty');
 
   await input.fill(question);
   await input.press('Enter');
   await expect(log).toContainText('העוזר מכין תשובה…');
-  await expect(page.getByRole('navigation', { name: 'ניווט ראשי' })).toBeHidden();
   await input.fill('מה השלב הבא?');
+  await expect(send).toBeDisabled();
   await input.press('Enter');
   expect(requests).toHaveLength(1);
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await expect(launcher).toBeFocused();
+  await expect(page).toHaveURL(qa.browserUrl + home);
+  await nav.getByRole('button', { name: 'שיעורי בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
+  await clearance();
+  await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
+  await clearance();
+  const gamesLocation = page.url();
+  await launcher.click();
+  await expect(page).toHaveURL(gamesLocation);
+  await expect(log).toContainText('העוזר מכין תשובה…');
   finishAnswer();
   await expect(log.locator('[dir="ltr"]')).toContainText('2x = 8');
   await expect(input).toHaveValue('מה השלב הבא?');
+  await input.focus();
   await expect(input).toBeFocused();
   await expect(send).toBeEnabled();
   const sendBounds = await send.boundingBox();
@@ -82,7 +136,47 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   else await send.click();
   await expect(log).toContainText('שלב 36');
   await expect.poll(() => log.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
-  await expect.poll(documentOverflow).toBe(0);
+  await expect.poll(popupOverflow).toBe(0);
   await expect(send).toBeInViewport({ ratio: 1 });
   await qa.evidence(page, 'chat-conversation');
+  if (phone) {
+    await input.focus();
+    await page.setViewportSize({ width: 390, height: 400 });
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 390, height: 700 });
+
+    // An overlay keyboard can shrink only the visual viewport (as on iOS).
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 400 });
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(() => dialog.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThan(400);
+    await expect.poll(() => send.evaluate(element => element.getBoundingClientRect().bottom)).toBeLessThan(400);
+    await page.evaluate(() => {
+      delete window.visualViewport.height;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+  }
+  await input.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(launcher).toBeFocused();
+  await expect(page).toHaveURL(gamesLocation);
+  await nav.getByRole('link', { name: 'בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+  await launcher.click();
+  await expect(log).toContainText('שלב 36');
+
+  await page.goto(home + '&v=ask');
+  await expect(dialog).toBeVisible();
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'שיעורי בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(qa.browserUrl + home + '&v=ask');
+  await expect(dialog).toBeVisible();
+  await expect(close).toBeFocused();
 });

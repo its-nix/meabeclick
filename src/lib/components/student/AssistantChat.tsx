@@ -36,7 +36,7 @@ function MessageBubble({ message, sending, onSend, handoffHref }: Pick<ChatProps
   const wa = handoffQuestion ? handoffHref?.(handoffQuestion) : undefined;
   return (
     <div className={`chat-message ${cls}`}>
-      {cls !== 'sys' && <p className="chat-speaker">{cls === 'me' ? 'השאלה שלכם' : 'עוזר הלמידה'}</p>}
+      {cls !== 'sys' && <p className="chat-speaker">{cls === 'me' ? 'השאלה שלכם' : 'עוזר למידה אוטומטי'}</p>}
       {cls === 'bot' && !text
         ? <span className="chat-thinking">העוזר מכין תשובה…</span>
         : <MessageText text={text} autoDirection={cls === 'me'} />}
@@ -64,19 +64,19 @@ function Composer() {
       if (!disabled) send();
     }}>
       <textarea ref={input} className="chat-input" rows={1} dir={draft ? 'auto' : 'rtl'} value={draft}
-        aria-label="השאלה שלכם לעוזר" aria-describedby="chat-disclosure" placeholder="השאלה שלכם"
+        aria-label="השאלה שלכם לעוזר" placeholder="השאלה שלכם"
         enterKeyHint="send" onChange={event => aui.composer.setText(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (!disabled) send();
         }} />
-      <button className="chat-send" type="submit" disabled={disabled} onMouseDown={event => {
+      <button className="chat-send" type="submit" aria-label="שליחה" disabled={disabled} onMouseDown={event => {
         // Keep the phone keyboard and composer stable through the press.
         if (event.button === 0 && input.current === event.currentTarget.ownerDocument.activeElement) {
           event.preventDefault();
         }
-      }}>שליחה</button>
+      }}><span aria-hidden="true">↑</span></button>
     </form>
   );
 }

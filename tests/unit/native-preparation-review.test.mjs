@@ -2,13 +2,14 @@ import '../isolate-lesson-data.mjs';
 import{test}from'node:test';
 import assert from'node:assert/strict';
 import{createHash}from'node:crypto';
-import{writeFile,access}from'node:fs/promises';
+import{writeFile,access,readFile}from'node:fs/promises';
 import{join}from'node:path';
 import*as E from'../../src/lib/server/entities.ts';
 import{handle}from'../../src/lib/server/db.ts';
 import*as J from'../../src/lib/server/native-learning/jobs.ts';
 import{bindNativePreparation}from'../../src/lib/server/native-learning/context.ts';
 import{authorNativeLesson}from'../../src/lib/server/native-learning/authoring.ts';
+import{compileRunFolder}from'../../src/lib/server/native-learning/run-folder.ts';
 import{prepareReviewedNativeLesson}from'../../src/lib/server/native-learning/preparation-review.ts';
 delete process.env.NATIVE_PREP_HORIZON_HOURS; // Exercise the production default of 72 hours.
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
@@ -117,7 +118,51 @@ test('cancellation or reclaimed lease during review cannot save a pass or overwr
 
 test('unmatched pass hashes and missing rendered-image coverage cannot be persisted',async()=>{for(const mode of ['hash','coverage']){const job=booking(),d=dependencies();d.deps.review=async input=>({...report(input),...(mode==='hash'?{contentHash:'f'.repeat(64)}:{reviewedImages:[]})});await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_invalid/);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);assert.equal(d.counts().authored,1);}});
 
-test('only human-approved guidance enters new generation and cached candidates retain their original policy',async()=>{const a=F.registerFeedbackArtifact({fileId:'policy-file-12345',title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});F.ingestFeedbackComments(a.fileId,[{id:'policy-comment',content:'Use a concrete percentage bridge.'}]);const queued=F.queueFeedbackReview(a.fileId,'source-revision',hash('content')),claimed=F.claimFeedbackReview({id:queued.id});F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[{targetId:'slide-1',oldText:'old',newText:'new'}],summary:'Clarified bridge',policySuggestion:'HUMAN_APPROVED_PERCENTAGE_BRIDGE'},validation:{status:'pass'}});const pendingJob=booking(),pending=await authorNativeLesson(pendingJob,async input=>{assert.doesNotMatch(JSON.stringify(input.context),/HUMAN_APPROVED_PERCENTAGE_BRIDGE/);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'}));const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});F.approveFeedbackPolicy(applying.id);const nextJob=booking();const next=await authorNativeLesson(nextJob,async input=>{assert.match(JSON.stringify(input.context),/HUMAN_APPROVED_PERCENTAGE_BRIDGE/);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'}));assert.notEqual(next.feedbackPolicyHash,pending.feedbackPolicyHash);assert.notEqual(next.rulesHash,pending.rulesHash);const cached=await authorNativeLesson(pendingJob,async()=>{throw Error('must use cached candidate');});assert.equal(cached.feedbackPolicyHash,pending.feedbackPolicyHash);});
+test('only human-approved guidance reaches generation, and cached candidates keep their hashes',async()=>{
+ const rule='HUMAN_APPROVED_PERCENTAGE_BRIDGE';
+ const artifact=F.registerFeedbackArtifact({fileId:'policy-file-12345',title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});
+ F.ingestFeedbackComments(artifact.fileId,[{id:'policy-comment',content:'Use a concrete percentage bridge.'}]);
+ const queued=F.queueFeedbackReview(artifact.fileId,'source-revision',hash('content'));
+ const claimed=F.claimFeedbackReview({id:queued.id});
+ F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{
+  patches:[{targetId:'slide-1',oldText:'old',newText:'new'}],summary:'Clarified bridge',policySuggestion:rule
+ },validation:{status:'pass'}});
+ const info=()=>({model:'same-model',cliVersion:'fixture'});
+ const pendingJob=booking();
+ const pending=await authorNativeLesson(pendingJob,async input=>{
+  assert.deepEqual(input.rules,[]);
+  input.onRunFolder(hash('pending folder'));
+  return visualDeckFixture();
+ },info);
+ const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
+ F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
+ F.approveFeedbackPolicy(applying.id);
+
+ const nextJob=booking();
+ const next=await authorNativeLesson(nextJob,async input=>{
+  assert.ok(!JSON.stringify(input.context).includes(rule));
+  assert.deepEqual(input.rules,[rule]);
+  input.onRunFolder(hash('approved folder'));
+  return visualDeckFixture();
+ },info);
+ assert.notEqual(next.feedbackPolicyHash,pending.feedbackPolicyHash);
+ assert.notEqual(next.rulesHash,pending.rulesHash);
+ assert.equal(J.getNativeLessonJob(nextJob.bookingId).snapshot.authored.runFolderHash,hash('approved folder'));
+
+ const d=dependencies();
+ d.deps.review=async input=>{
+  assert.equal(input.rules,undefined);
+  return report(input);
+ };
+ await prepareReviewedNativeLesson(nextJob,d.deps);
+ await prepareReviewedNativeLesson(pendingJob,{...d.deps,review:async input=>{
+  assert.equal(input.rules,undefined);
+  return report(input);
+ }});
+ const cached=await authorNativeLesson(pendingJob,async()=>{throw Error('must use cached candidate');});
+ assert.equal(cached.feedbackPolicyHash,pending.feedbackPolicyHash);
+ assert.equal(cached.runFolderHash,hash('pending folder'));
+});
 
 test('author writes merge current snapshot fields and are fenced if cancellation happens during generation',async()=>{const job=booking();await authorNativeLesson(job,async()=>{handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.duringGenerationMarker','preserved') WHERE id=?`).run(job.id);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'}));assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.duringGenerationMarker,'preserved');const cancelled=booking();await assert.rejects(authorNativeLesson(cancelled,async()=>{E.cancelBooking(cancelled.bookingId);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'})),/paused/);assert.equal(J.getNativeLessonJob(cancelled.bookingId).snapshot.authored,undefined);assert.equal(J.getNativeLessonJob(cancelled.bookingId).state,'cancelled');});
 
@@ -145,7 +190,7 @@ test('historical repair quotes stay out of the serialized independent prompt aft
   {severity:'major',target:'slide-2',issue:privateQuote,requestedChange:'Teach using this quote: '+privateQuote}
  ]};
  snapshot.reviewParentValidation={contentHash:snapshot.reviewRepair.parentVersion,checks:{mathCorrect:'PRIVATE_CHECK',teachingClear:false}};
- snapshot.authoringPolicy={hash:'PRIVATE_HASH',guidance:['PRIVATE_POLICY']};
+ snapshot.authoringPolicy={hash:'PRIVATE_HASH',guidance:[]};
  handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snapshot),job.id);
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
  d.deps.render=async(_bundle,dir)=>{
@@ -154,7 +199,9 @@ test('historical repair quotes stay out of the serialized independent prompt aft
  };
  const {reviewNativeCandidate}=await import('../../src/lib/server/native-learning/validation.ts');
  let calls=0;
- d.deps.review=input=>reviewNativeCandidate(input,{run:async({prompt})=>{
+ d.deps.review=input=>reviewNativeCandidate(input,{run:async({prompt,directory})=>{
+  const guidance=await readFile(join(directory,'AGENTS.md'),'utf8');
+  assert.doesNotMatch(guidance,/PRIVATE_/);
   const data=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"bundle":')));
   assert.deepEqual(data.context,{subject:'מתמטיקה',level:calls===0?'3 יחידות':null,durationMin:90,
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
@@ -166,7 +213,11 @@ test('historical repair quotes stay out of the serialized independent prompt aft
   const {status,findings,checks,reviewedImages}=report(input);
   return {status,findings,checks,reviewedImages};
  }});
- await prepareReviewedNativeLesson(job,d.deps);
+ const reviewed=await prepareReviewedNativeLesson(job,d.deps);
+ assert.match(reviewed.validation.runFolderHash,/^[a-f0-9]{64}$/);
+ const saved=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.equal(saved.validation.runFolderHash,reviewed.validation.runFolderHash);
+ assert.equal(saved.validationBinding.runFolderHash,reviewed.validation.runFolderHash);
  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.level','PRIVATE_LEVEL') WHERE id=?").run(job.id);
  await prepareReviewedNativeLesson(job,d.deps);
  assert.equal(calls,2);
@@ -426,4 +477,87 @@ test('a quota refusal during repair preserves the reviewed parent and permits a 
  const result=await prepareReviewedNativeLesson(resumed,d.deps);
  assert.equal(result.validation.status,'pass');
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);
+});
+
+test('authoring checks compiled UTF-8 bytes before invoking the engine',async()=>{
+ const job=booking();
+ const ids=Array.from({length:18},(_,i)=>acceptedPolicyProposal('א'.repeat(895)+i));
+ const insert=handle().prepare('INSERT INTO learning_feedback_policies(run_id,guidance,created_at) VALUES(?,?,?)');
+ ids.forEach((id,i)=>insert.run(id,'א'.repeat(895)+i,new Date().toISOString()));
+ try{
+  await assert.rejects(authorNativeLesson(job,async()=>{throw Error('unexpected model call');},()=>{throw Error('unexpected engine lookup');}),/native_feedback_policy_limit/);
+ }finally{
+  for(const id of ids)F.revokeFeedbackPolicy(id);
+ }
+});
+
+function acceptedPolicyProposal(rule){
+ const fileId='pinned-policy-'+(++serial);
+ F.registerFeedbackArtifact({fileId,title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});
+ F.ingestFeedbackComments(fileId,[{id:'comment',content:'Use a concrete bridge.'}]);
+ const queued=F.queueFeedbackReview(fileId,'source-revision',hash('content'));
+ const claimed=F.claimFeedbackReview({id:queued.id});
+ F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:'Clarified bridge',policySuggestion:rule},validation:{status:'pass'}});
+ const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
+ F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
+ return applying.id;
+}
+
+test('generation-approved guidance is omitted from the independent review',async()=>{
+ const job=booking(),d=dependencies(),rule='GENERATION_ONLY_BRIDGE';
+ const id=acceptedPolicyProposal(rule);
+ F.approveFeedbackPolicy(id);
+ try {
+  d.deps.review=async input=>{
+   assert.equal(input.rules,undefined);
+   assert.doesNotMatch(JSON.stringify(input.context),/GENERATION_ONLY_BRIDGE/);
+   return report(input);
+  };
+  await prepareReviewedNativeLesson(job,d.deps);
+  assert.ok(J.getNativeLessonJob(job.bookingId).snapshot.authoringPolicy.guidance.includes(rule));
+ } finally {F.revokeFeedbackPolicy(id);}
+});
+
+test('changed general guidance invalidates both saved unpublished verdicts',async()=>{
+ for(const status of ['pass','blocked']){
+  const job=booking(),d=dependencies();
+  d.deps.review=async input=>({...report(input,status),runFolderHash:hash(JSON.stringify([['AGENTS.md','# Previous general teaching guidance\n']]))});
+  if(status==='pass')await prepareReviewedNativeLesson(job,d.deps);
+  else await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
+  const savedHash=J.getNativeLessonJob(job.bookingId).snapshot.validationBinding.runFolderHash;
+  const retryJob=retry(job);
+  d.deps.review=async input=>({...report(input),runFolderHash:(await compileRunFolder(d.dirs.at(-1),{rules:input.rules})).hash});
+  const result=await prepareReviewedNativeLesson(retryJob,d.deps);
+  assert.equal(result.validation.status,'pass');
+  assert.notEqual(result.validation.runFolderHash,savedHash);
+  assert.equal(d.counts().authored,1);
+  assert.equal(d.counts().rendered,2);
+  await prepareReviewedNativeLesson(retryJob,d.deps);
+  assert.equal(d.counts().rendered,2);
+ }
+});
+
+test('revocation re-pins the affected unpublished candidate on its next attempt and preserves repair history',async()=>{
+ const job=booking(),d=dependencies(),rule='PINNED_BRIDGE_TO_REVOKE';
+ const id=acceptedPolicyProposal(rule);
+ F.approveFeedbackPolicy(id);
+ let reviews=0;
+ d.deps.review=async input=>report(input,reviews++===0?'revise':'pass');
+ await prepareReviewedNativeLesson(job,d.deps);
+ const before=J.getNativeLessonJob(job.bookingId);
+ assert.ok(before.snapshot.authoringPolicy.guidance.includes(rule));
+ F.revokeFeedbackPolicy(id);
+ assert.equal(J.getNativeLessonJob(job.bookingId).attempts,job.attempts);
+ d.deps.review=async input=>{
+  assert.equal(input.rules,undefined);
+  return report(input);
+ };
+ const restarted=retry(job);
+ await prepareReviewedNativeLesson(restarted,d.deps);
+ const after=J.getNativeLessonJob(job.bookingId);
+ assert.equal(d.counts().authored,3);
+ assert.ok(!after.snapshot.authoringPolicy.guidance.includes(rule));
+ assert.deepEqual(after.snapshot.reviewRepair,before.snapshot.reviewRepair);
+ assert.deepEqual(after.snapshot.authoredParent,before.snapshot.authoredParent);
+ assert.equal(after.attempts,job.attempts+1);
 });

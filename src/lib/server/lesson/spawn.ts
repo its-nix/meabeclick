@@ -32,8 +32,10 @@
  * program is worth more than one that says "the agent".
  */
 import { spawn } from 'node:child_process';
+import { lstatSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import {constants} from 'node:os';
-import { LessonGenerationError, classifyOutput } from './engine.ts';
+import { LessonGenerationError, classifyOutput, codexHome } from './engine.ts';
 import { noteEngineFailure, noteEngineSuccess } from './engine-health.ts';
 
 /** How much of each stream is kept. The TAIL, not the head: a CLI's fatal
@@ -67,6 +69,15 @@ export function spawnAgent(
   { label, timeoutMs, collectStdout = false, onLifecycle }: SpawnOptions,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (label === 'codex') {
+      const home = resolvePath(cwd, codexHome());
+      for (const file of ['AGENTS.md', 'AGENTS.override.md']) {
+        if (lstatSync(resolvePath(home, file), { throwIfNoEntry: false })) {
+          reject(new LessonGenerationError('engine-home-guidance', `Remove ${file} from the effective CODEX_HOME before running Codex`));
+          return;
+        }
+      }
+    }
     const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
 
     let out = '';

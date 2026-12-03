@@ -69,8 +69,8 @@ test('correcting the current explanation and adopting it for future booking gene
   bindNativePreparation({bookingId, studentId:student.id, request:'הסתברות ושטח', priorKnowledge:'מכיר את הממוצע'});
   const job = J.claimNativeLessonJob({bookingId});
   let guidance;
-  const result = await authorNativeLesson(job, async ({context}) => {
-   guidance = context.history.find(entry => entry.kind === 'human-approved-generation-guidance')?.guidance ?? [];
+  const result = await authorNativeLesson(job, async ({rules}) => {
+   guidance = rules;
    return visualDeckFixture();
   }, info);
   return {guidance, result, job};
@@ -95,10 +95,13 @@ test('correcting the current explanation and adopting it for future booking gene
  h.command('revoke-policy');
  await h.cycle();
  assert.deepEqual((await draft('03')).guidance,[]);
- for (const previous of [baseline, future]) {
-  const cached = await authorNativeLesson(previous.job, async () => assert.fail('previously authored content regenerated'));
-  assert.deepEqual(cached,previous.result);
- }
+ const cached = await authorNativeLesson(baseline.job, async () => assert.fail('unaffected candidate regenerated'));
+ assert.deepEqual(cached,baseline.result);
+ const refreshed = await authorNativeLesson(future.job, async ({rules}) => {
+  assert.deepEqual(rules,[]);
+  return visualDeckFixture();
+ }, info);
+ assert.equal(refreshed.feedbackPolicyHash,baseline.result.feedbackPolicyHash);
  assert.equal(h.calls.applies,1);
  assert.equal(h.calls.reviews,2);
 });
@@ -124,4 +127,32 @@ test('a private correction stops when the tutor has released the exact material'
  assert.equal(h.run().state,'blocked');
  assert.equal(h.run().acceptedAt,null);
  assert.equal(h.run().errorCode,'feedback_assigned_material');
+});
+
+test('a rejected policy approval clears the Sheet command and displays the size limit',async()=>{
+ const accepted=[];
+ async function acceptSuggestion(text){
+  const h=harness();
+  h.services.propose=async()=>({patches:[],summary:'Proposed rule',policySuggestion:text});
+  h.command('ready');await h.cycle();
+  h.command('accept');await h.cycle();
+  assert.equal(h.run().state,'accepted');
+  return h;
+ }
+ try{
+  for(let i=0;i<17;i++){
+   const h=await acceptSuggestion('א'.repeat(895)+i);
+   S.approveFeedbackPolicy(h.run().id);
+   accepted.push(h.run().id);
+  }
+  const h=await acceptSuggestion('ב'.repeat(900));
+  const sheet=h.services.sheet;
+  let rows;
+  h.services.sheet=async value=>{rows=value;return sheet(value);};
+  const priorAcks=h.calls.acks;
+  h.command('accept-policy');await h.cycle();
+  assert.equal(h.calls.acks,priorAcks+1);
+  assert.match(rows.find(row=>row.fileId===h.id).summary,/32,000 בתים/);
+  assert.ok(!S.listFeedbackPolicies().some(rule=>rule.runId===h.run().id));
+ }finally{for(const id of accepted)S.revokeFeedbackPolicy(id);}
 });

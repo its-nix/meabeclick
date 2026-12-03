@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdtempSync as __mkdtempSync } from 'node:fs';
+// Isolate from the developer's ~/.codex: the engine refuses to run when a global AGENTS.md exists there.
+process.env.CODEX_HOME = __mkdtempSync(join(tmpdir(), 'codex-home-'));
 
 process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'ask-unit-'));
 

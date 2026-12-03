@@ -7,6 +7,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 import {reviewNativeCandidate} from '../../src/lib/server/native-learning/validation.ts';
+import { mkdtempSync as __mkdtempSync } from 'node:fs';
+import { tmpdir as __tmpdir } from 'node:os';
+import { join as __join } from 'node:path';
+// Isolate from the developer's ~/.codex: the engine refuses to run when a global AGENTS.md exists there.
+process.env.CODEX_HOME = __mkdtempSync(__join(__tmpdir(), 'codex-home-'));
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
 const checks={mathCorrect:true,studentAnswersHidden:true,teachingClear:true,brandConsistent:true,visualEvidenceReviewed:true,feedbackAddressed:true};

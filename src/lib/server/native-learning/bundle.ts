@@ -101,7 +101,8 @@ function nativeSpeakerNotes(bundle:VisualLesson,sceneIndex:number,stage:number,r
 }
 
 /** Identity pins the checked renderer/dependencies, complete private source and activity destination. */
-export async function exportNativeBundle(input:NativeBundleInput,options:{evidenceDirectory?:string}={}){
+export async function exportNativeBundle(input:NativeBundleInput,options:{evidenceDirectory?:string;signal?:AbortSignal}={}){
+ options.signal?.throwIfAborted();
  const captures:NativeCapture[]=[];
  const {bundle}=input;const base=new URL(input.activityBaseUrl);
  if(base.protocol!=='https:'||base.username||base.password||!base.pathname.startsWith('/app/'))throw Error('native_activity_url');
@@ -156,6 +157,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
   // Each authored build is a separate editable slide, preserving learner-paced progressive disclosure.
   for(let stage=0;stage<totalBuilds;stage++){
    const motion=stage===staticBuilds?motionPlan:null;
+   options.signal?.throwIfAborted();
    const reveal=Math.min(stage,maxReveal),modelStage=Math.max(0,stage-maxReveal);const slide=pptx.addSlide();slideCount++;if(options.evidenceDirectory)captures.push(captureNativeSlide(slide,slideCount,original.id,original.taskId));slide.background={color:colour('bg')};
    const notes=nativeSpeakerNotes(bundle,sceneIndex,stage,reveal,modelStage,totalBuilds,motion);slide.addNotes(notes);speakerNotes.push(notes);
    slide.addText(motion?'הדגמה בתנועה':original.kicker,{x:.6,y:.3,w:12.1,h:.25,fontSize:13,color:colour('brand'),rtlMode:true,align:'right'});
@@ -197,7 +199,8 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
   for(const a of activities)paragraphs.push(new Paragraph({children:[new ExternalHyperlink({link:a.url,children:[new TextRun({text:a.title,style:'Hyperlink',rightToLeft:true})]})],bidirectional:true}));
   return Packer.toBuffer(new Document({sections:[{properties:{},children:paragraphs}]}));
  }
- const reviewImages=options.evidenceDirectory?await writeNativeEvidence(captures,options.evidenceDirectory):[];
+ const reviewImages=options.evidenceDirectory?await writeNativeEvidence(captures,options.evidenceDirectory,options.signal):[];
+ options.signal?.throwIfAborted();
  return {reviewImages,sourceHash,rendererHash:rendererManifest.rendererHash,slideCount,slideMap,slides:Buffer.from(await pptx.write({outputType:'nodebuffer'}) as Buffer),notesLocation:'slides' as const,speakerNotes,motion:{version:1 as const,slides:motionSlides},homework:await document(homeworkText,true),homeworkText,activities};
 }
 

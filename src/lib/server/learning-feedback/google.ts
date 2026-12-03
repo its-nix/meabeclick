@@ -27,9 +27,11 @@ function privateFile(file:any,ownerEmail:string){
  if(!file.owners?.some((o:any)=>typeof o.emailAddress==='string'&&o.emailAddress.toLowerCase()===ownerEmail.toLowerCase()))throw Error('ownership');
  if(!Array.isArray(file.permissions)||file.permissions.some((p:any)=>!['user','group'].includes(p.type)))throw Error('privacy');
 }
-export async function verifyFeedbackFile(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string){
- const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,name,mimeType,parents,owners(emailAddress),permissions(type),trashed,appProperties`);
+export async function verifyFeedbackFile(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string,options:{ownerOnlyWrites?:boolean}={}){
+ const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,name,mimeType,parents,owners(emailAddress),permissions(type,role),trashed,appProperties`);
  privateFile(file,ownerEmail);
+ if(options.ownerOnlyWrites&&file.permissions.some((p:{type:string;role:string})=>
+  p.role==='owner'?p.type!=='user':!['reader','commenter'].includes(p.role)))throw Error('feedback_policy_owner');
  if(file.id!==fileId||!file.parents?.includes(id(parentId))||![FEEDBACK_SLIDES,FEEDBACK_DOC,FEEDBACK_SHEET].includes(file.mimeType)||file.appProperties?.meaCentralScope&&file.appProperties.meaCentralScope!==api.scope)throw Error('conflict');
  return {id:file.id as string,name:bounded(file.name,300),mimeType:file.mimeType as string};
 }
@@ -142,10 +144,10 @@ const feedbackHeaders=['feedback_id','קובץ','מיקום','משוב','מצב'
 const commands:Record<string,FeedbackCommand>={ready:'ready',accept:'accept',changes:'changes','accept-policy':'accept-policy','מוכן לסוכן':'ready','אישור':'accept','לתקן שוב':'changes','אישור כלל להמשך':'accept-policy','revoke-policy':'revoke-policy','ביטול כלל להמשך':'revoke-policy'};
 function commandFor(raw:string):{command:FeedbackCommand;reviewToken:string}|undefined{
  const value=raw.trim();if(value==='ready'||value==='מוכן לסוכן')return{command:'ready',reviewToken:''};
- const match=value.match(/^(.*?) · בדיקה ([1-9]\d*\.[1-9]\d*)$/);if(!match||!Object.hasOwn(commands,match[1]))return;
+ const match=value.match(/^(.*?) · בדיקה ([1-9]\d*\.[1-9]\d*(?:\.(?:r[a-f0-9]{16}|pending))?)$/);if(!match||!Object.hasOwn(commands,match[1]))return;
  const command=commands[match[1]];if(command==='ready')return;return{command,reviewToken:match[2]};
 }
-function commandChoices(token:unknown,kind?:string){const value=String(token??''),valid=/^[1-9]\d*\.[1-9]\d*$/.test(value);if(kind==='policy'){if(!valid)throw Error('conflict');return[`ביטול כלל להמשך · בדיקה ${value}`];}return['מוכן לסוכן',...(valid?['אישור','לתקן שוב','אישור כלל להמשך','ביטול כלל להמשך'].map(command=>`${command} · בדיקה ${value}`):[])];}
+function commandChoices(token:unknown,kind?:string){const value=String(token??''),valid=/^[1-9]\d*\.[1-9]\d*(?:\.(?:r[a-f0-9]{16}|pending))?$/.test(value);if(kind==='policy'){if(!valid)throw Error('conflict');return[`ביטול כלל להמשך · בדיקה ${value}`];}return['מוכן לסוכן',...(valid?['אישור','לתקן שוב',...(value.endsWith('.pending')?[]:['אישור כלל להמשך']),'ביטול כלל להמשך'].map(command=>`${command} · בדיקה ${value}`):[])];}
 function validationRequest(sheetId:number,startRowIndex:number,endRowIndex:number,choices:string[]){return{setDataValidation:{range:{sheetId,startRowIndex,endRowIndex,startColumnIndex:8,endColumnIndex:9},rule:{condition:{type:'ONE_OF_LIST',values:choices.map(userEnteredValue=>({userEnteredValue}))},strict:true,showCustomUi:true}}};}
 
 function stringCell(value:unknown){const text=String(value??'');if(text.length>49000)throw Error('source_limit');return{userEnteredValue:{stringValue:text}};}

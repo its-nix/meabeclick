@@ -19,7 +19,7 @@ function fail(kind:string):never{throw Object.assign(Error(kind),{kind});}
 const digest=(b:string|Buffer)=>createHash('sha256').update(b).digest('hex');
 export interface StudentEvidenceTarget {task:DeckTask;surface:'lesson'|'homework'|'game';slideId?:string;gameId?:string;roundIndex?:number;states:string[]}
 interface Frame {label:string;file:string;width:number;height:number;taskId?:string;state:string;viewport:number;surface:string}
-export interface StudentEvidenceDependencies {launch?:()=>Promise<Browser>;staticRoot?:string}
+export interface StudentEvidenceDependencies {launch?:()=>Promise<Browser>;staticRoot?:string;signal?:AbortSignal}
 export function studentEvidencePlan(bundle:VisualLesson):StudentEvidenceTarget[]{
  if(!bundle||!Array.isArray(bundle.tasks)||!Array.isArray(bundle.homework)||!Array.isArray(bundle.games)||bundle.tasks.length>12||bundle.homework.length>6||bundle.games.length>2)fail('native_player_input');
  const targets:StudentEvidenceTarget[]=[];/* A practice game has 10-12 rounds: every round is captured on entry, but only the first walks every answer state, so a full lesson stays inside the frame budget. */const states=(t:DeckTask,brief=false)=>brief?['initial']:t.grading==='tutor-review'?['initial','tutor-attempt','hint','solution']:['initial','incorrect','hint','correct-assisted','solution'];
@@ -104,8 +104,12 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
  async function capture(page:Page,element:Locator,label:string,state:string,surface:string,viewport:number,taskId?:string){
   cursor={state,surface,viewport,...(taskId?{taskId}:{})};await healthy(page,taskId?element:undefined);const file=path.join(output,`raw-${String(frames.length+1).padStart(3,'0')}.png`);await element.screenshot({path:file,animations:'disabled',timeout:15000});await chmod(file,0o600);const info=await sharp(file).metadata();if(!info.width||!info.height||info.width*info.height>20000000)fail('native_player_evidence_limit');frames.push({label,file,width:info.width,height:info.height,state,surface,viewport,...(taskId?{taskId}:{})});if(frames.length>MAX_FRAMES)fail('native_player_evidence_limit');
  }
+ const abort=()=>{void browser?.close().catch(()=>{});};
  try{
+  deps.signal?.throwIfAborted();
   browser=await(deps.launch??launch)();
+  deps.signal?.throwIfAborted();
+  deps.signal?.addEventListener('abort',abort,{once:true});
   for(const viewport of VIEWPORTS){const context:BrowserContext=await browser.newContext({viewport,reducedMotion:'reduce',serviceWorkers:'block',locale:'he-IL'});let session=grader.create(version);const taskById=new Map(plan.map(p=>[p.task.id,p.task]));
    try{
     await context.routeWebSocket('**/*',socket=>socket.close({code:1008,reason:'Isolated review'}));
@@ -144,6 +148,6 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
   const images=await contacts(frames,output);if(!images.length)fail('native_player_evidence');return images;
  }catch(error){failure=typeof(error as {kind?:unknown})?.kind==='string'?(error as {kind:string}).kind:'native_player_runtime';failureDetails=(error as {details?:unknown})?.details;if(Buffer.isBuffer((error as {screenshot?:unknown})?.screenshot))await writeFile(path.join(output,'failure.png'),(error as {screenshot:Buffer}).screenshot,{mode:0o600});throw Object.assign(Error(failure),{kind:failure,meta:cursor});
  }finally{
-  await browser?.close();await writeFile(path.join(output,'report.json'),JSON.stringify({version:1,sourceVersion:version,storage:'memory-only previewAction; all network intercepted',states:frames.map(({file,...f})=>({...f,rawFile:path.basename(file)})),blockedRequests:blocked,runtimeErrors,...(failure?{failure,failureDetails,meta:cursor}:{})},null,2)+'\n',{mode:0o600});
+  deps.signal?.removeEventListener('abort',abort);await browser?.close();await writeFile(path.join(output,'report.json'),JSON.stringify({version:1,sourceVersion:version,storage:'memory-only previewAction; all network intercepted',states:frames.map(({file,...f})=>({...f,rawFile:path.basename(file)})),blockedRequests:blocked,runtimeErrors,...(failure?{failure,failureDetails,meta:cursor}:{})},null,2)+'\n',{mode:0o600});
  }
 }

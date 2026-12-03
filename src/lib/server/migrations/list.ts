@@ -1,3 +1,4 @@
+import { sql as sql075 } from './075_learning_rule_replay.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
 import { sql as sql070 } from './070_report_retained_material.ts';
@@ -167,4 +168,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 70, name: '070_report_retained_material', sql: sql070 },
   { version: 71, name: '071_homework_assigner', sql: sql071, apply: apply071 },
   { version: 72, name: '072_learning_feedback_rule_levels', sql: sql072 },
+  { version: 75, name: '075_learning_rule_replay', sql: sql075 },
 ];

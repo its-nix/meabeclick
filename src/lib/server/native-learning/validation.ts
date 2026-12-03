@@ -20,8 +20,8 @@ export interface NativeValidation {
 }
 const CHECKS=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'] as const;
 type Payload=Pick<NativeValidation,'status'|'findings'|'checks'|'reviewedImages'>;
-export interface NativeReviewRequest {directory:string;prompt:string;model:string;images:ReviewImage[];schema:object;timeoutMs:number}
-export interface NativeReviewDependencies {run?:(request:NativeReviewRequest)=>Promise<unknown>;timeoutMs?:number}
+export interface NativeReviewRequest {directory:string;prompt:string;model:string;images:ReviewImage[];schema:object;timeoutMs:number;signal?:AbortSignal}
+export interface NativeReviewDependencies {run?:(request:NativeReviewRequest)=>Promise<unknown>;timeoutMs?:number;signal?:AbortSignal;expectedEvidenceHash?:string}
 const hash=(text:string|Buffer)=>createHash('sha256').update(text).digest('hex');
 function fail(kind:string):never{throw Object.assign(Error(kind),{kind});}
 const schema={type:'object',additionalProperties:false,required:['status','findings','checks','reviewedImages'],properties:{status:{type:'string',enum:['pass','revise','blocked']},findings:{type:'array',maxItems:80,items:{type:'object',additionalProperties:false,required:['severity','target','issue','requestedChange'],properties:{severity:{type:'string',enum:['blocker','major','minor']},target:{type:'string'},issue:{type:'string'},requestedChange:{type:'string'}}}},checks:{type:'object',additionalProperties:false,required:CHECKS,properties:Object.fromEntries(CHECKS.map(k=>[k,{type:'boolean'}]))},reviewedImages:{type:'array',items:{type:'string'}}}};
@@ -50,7 +50,7 @@ async function runReview(request:NativeReviewRequest):Promise<unknown>{
   await writeFile(schemaPath,JSON.stringify(request.schema),{mode:0o600});
   const args=['exec','-C',dir,'--skip-git-repo-check','--ephemeral','--ignore-user-config','--sandbox','read-only','--disable','shell_tool','--disable','unified_exec','-c','web_search="disabled"','-c','model_reasoning_effort="high"','--model',request.model,'--output-schema',schemaPath,'-o',outputPath,...images.flatMap(image=>['--image',image.path]),'--','-'];
   phase='review';traceNative(phase,'start');
-  await spawnAgent(engineBin(),args,request.prompt,dir,{label:'codex',timeoutMs:request.timeoutMs,onLifecycle:event=>console.warn('[native-review-cli]',JSON.stringify(event))});
+  await spawnAgent(engineBin(),args,request.prompt,dir,{label:'codex',timeoutMs:request.timeoutMs,signal:request.signal,onLifecycle:event=>console.warn('[native-review-cli]',JSON.stringify(event))});
   phase='output-read';traceNative(phase,'start');
   const info=await lstat(outputPath).catch(error=>{traceNative(phase,'failed',{error});return null;});if(!info?.isFile()||info.isSymbolicLink()||info.size>256*1024)fail('native_review_invalid');
   try{
@@ -74,6 +74,7 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
   const bytes=await readFile(image.path).catch(()=>null);if(!bytes||bytes.length!==info.size||hash(bytes)!==image.sha256)fail('native_review_evidence');imageExtension(bytes);seen.add(image.name);images.push({...image});
  }
  const trusted={version:1 as const,model,provider:'openai' as const,session:'fresh' as const,contentHash:hash(content),rulesHash:hash(rules),evidenceHash:hash(JSON.stringify({images:images.map(({name,sha256})=>({name,sha256})),context:JSON.parse(context)}))};
+ if(deps.expectedEvidenceHash!==undefined&&trusted.evidenceHash!==deps.expectedEvidenceHash)fail('native_review_evidence');
  const ids=new Set<string>();
  for(const row of Array.isArray(bundle?.sourceSolutions)?bundle.sourceSolutions:[])if(typeof row?.questionId==='string')ids.add(row.questionId);
  for(const slide of Array.isArray(bundle?.slides)?bundle.slides:[])for(const block of Array.isArray(slide?.blocks)?slide.blocks:[])if(typeof block?.sourceId==='string')ids.add(block.sourceId);
@@ -92,7 +93,7 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  try{
   const context=input.ruleContext&&{...input.ruleContext,role:'reviewer'} as const;
   const {hash:runFolderHash,policyIds:feedbackPolicyIds}=await compileRunFolder(directory,{rules:input.rules??[],context});
-  let raw:unknown;try{raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-home-guidance','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
+  let raw:unknown;try{deps.signal?.throwIfAborted();raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs,signal:deps.signal});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-home-guidance','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
   try{const report={...trusted,runFolderHash,feedbackPolicyIds,...checkedPayload(raw,images.map(i=>i.name))};traceNative('validate','completed');return report;}
   catch(error){traceNative('validate','failed',{error});throw error;}
  }finally{

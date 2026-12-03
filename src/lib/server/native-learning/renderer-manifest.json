@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "rendererHash": "1de21606d6f445ae9014b07281aaf30a264d9694601c25fa5b9ad8823aca20e3",
+  "rendererHash": "866d266cbeab6ecd29f87bd5415b65892e7b93cecc534892643890526a5db271",
   "files": {
     "Dockerfile": "068b0e24d95f51cfe6c1019da373c3ff868886e83a51e112ba8d7a2d05cdef36",
     "package-lock.json": "60131c6a4eaa18357402551f30c62d1234dbcab6a51f67b97c0096075e28c578",
@@ -13,11 +13,11 @@
     "src/lib/learning/math.ts": "d8270153c99dba940b57e561c519adc8725865fe200c2f30478169ea20d7a677",
     "src/lib/server/lesson/official-question-assets.json": "0aba5fcdd5c2b7db88d47482d428f6b515651f787f65210a08887864889e52a9",
     "src/lib/server/lesson/official-questions.ts": "9095dfc835d54971a47b01f8f13f1d52fd268d6eb61a0672d0a636d75819315c",
-    "src/lib/server/native-learning/bundle.ts": "1fe63c12fca9df3d752fc2428e0bfe1f35f54fcefae43c59be0509b28b220b55",
+    "src/lib/server/native-learning/bundle.ts": "cd1bac8b2ab4e72c4ff9d4049057c9a8cca596830afadf5ce092b2159fd97e4c",
     "src/lib/server/native-learning/motion.ts": "405665aa15efc7818743eab47f0540534c5e8d1e5f367bae992638b518233e82",
     "src/lib/server/native-learning/names.ts": "e6fdda8fdb7c3e740995dfa96b1c405fa3119a369a2dd00b2c2902991f8a5634",
-    "src/lib/server/native-learning/player-evidence.ts": "a5bbdd7ab9c7da9bde4c90488e7f1c60caab987ae42ac89596da32cfa3c174d9",
-    "src/lib/server/native-learning/review-evidence.ts": "72cf07e5b5081c08778f3d48255923916d81650e87e117c038b576038d8448b9",
+    "src/lib/server/native-learning/player-evidence.ts": "f232b5778509e872791e3521b793a3a9b8aa15d8745814b978b20f8135e4d29e",
+    "src/lib/server/native-learning/review-evidence.ts": "251229ddef0e91db8a83172595e9c5fe129082a612984021c72d002a7a1f1dcb",
     "src/lib/server/visual-deck-render.ts": "611f323d738f4e0dea63604c5cdbfbb134ba6e3d06b2a20fb23851782baa954e",
     "src/lib/server/visual-pilot.ts": "bfa83555a307e8180322f34f8c68902e92fa190a8e448248b39d9ada09f24e53",
     "static/images/logos/logo-slate.svg": "8600682a9c1052517fa1b07a62d03391408532bddc559ab229f0f371baa348c1",

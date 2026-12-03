@@ -122,3 +122,13 @@ test('native Google dotted comment and reply identifiers work without accepting 
  const listed=await listFeedbackComments({async json(url){return url.includes('/replies')?{replies:[{id:'qa.reply-456',content:'תשובה'}]}:{comments:[{id:'qa.comment-123',content:'משוב'}]};}},fileId);
  assert.equal(listed[0].replies[0].id,'qa.reply-456');
 });
+
+test('policy approval requires a Sheet with owner-only write access', async () => {
+ const owners = [{ emailAddress: 'owner@example.test' }];
+ let permissions = [{ type: 'user', role: 'owner' }, { type: 'group', role: 'reader' }];
+ const api = { scope: 'scope', json: async () => ({ id: indexId, name: 'Tutor review', mimeType: FEEDBACK_SHEET,
+  parents: [parentId], owners, permissions }) };
+ await verifyFeedbackFile(api, indexId, parentId, 'owner@example.test', { ownerOnlyWrites: true });
+ permissions = [...permissions, { type: 'user', role: 'writer' }];
+ await assert.rejects(verifyFeedbackFile(api, indexId, parentId, 'owner@example.test', { ownerOnlyWrites: true }), /feedback_policy_owner/);
+});

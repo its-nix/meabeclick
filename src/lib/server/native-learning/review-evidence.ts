@@ -34,10 +34,11 @@ async function preview(capture:NativeCapture){
  }
  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="720">${parts.join('')}</svg>`)).png().toBuffer();
 }
-export async function writeNativeEvidence(captures:NativeCapture[],directory:string):Promise<ReviewImage[]>{
+export async function writeNativeEvidence(captures:NativeCapture[],directory:string,signal?:AbortSignal):Promise<ReviewImage[]>{
  if(!path.isAbsolute(directory)||!captures.length||captures.length>180)throw Error('native_review_evidence');
  await mkdir(directory,{recursive:true,mode:0o700});const images:ReviewImage[]=[];
  for(let offset=0;offset<captures.length;offset+=6){
+  signal?.throwIfAborted();
   const group=captures.slice(offset,offset+6),layers=[];
   for(const [i,capture]of group.entries())layers.push({input:await preview(capture),left:(i%2)*1280,top:Math.floor(i/2)*750+30});
   const label=group.map((c,i)=>`<text x="${(i%2)*1280+20}" y="${Math.floor(i/2)*750+24}" font-size="20">Native page ${c.number} · scene ${esc(c.sceneId)}${c.taskId?` · task ${esc(c.taskId)}`:''} · static preview</text>`).join('');

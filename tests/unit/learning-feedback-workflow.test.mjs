@@ -217,3 +217,19 @@ test('a rejected policy approval clears the Sheet command and displays the size 
   assert.ok(!S.listFeedbackPolicies().some(rule=>rule.runId===h.run().id));
  }finally{for(const id of accepted)S.revokeFeedbackPolicy(id);}
 });
+
+test('the existing review row shows replay status before a separate policy approval', async () => {
+ const h = harness();
+ h.services.propose = async () => ({ patches: [], summary: 'Show the opening step', policySuggestion: 'Show a worked example.' });
+ h.command('ready');
+ await h.cycle();
+ assert.match(h.display[0].summary, /replay not run/);
+ const before = S.listFeedbackPolicies().length;
+ h.command('accept');
+ await h.cycle();
+ assert.equal(S.listFeedbackPolicies().length, before);
+ h.command('accept-policy');
+ await h.cycle();
+ assert.equal(S.listFeedbackPolicies().length, before + 1);
+ S.revokeFeedbackPolicy(h.run().id);
+});

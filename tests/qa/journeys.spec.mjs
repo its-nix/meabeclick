@@ -18,7 +18,7 @@ async function homework(qa, task = 'פתרו שלושה תרגילים') {
   expect(response.status).toBe(200);
 }
 
-test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }) => {
+test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }, info) => {
   const anonymous = await qa.page('anonymous');
   await anonymous.goto('/app/dashboard');
   await expect(anonymous).toHaveURL(/\/login/);
@@ -32,6 +32,33 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
     await expect(brand).toBeInViewport({ ratio: 1 });
     await expect(brand.locator('img')).toHaveAttribute('src', BRAND_LOGO_SRC);
+    if (role === 'student') {
+      const header = page.locator('header.dashboard-header');
+      const box = await header.boundingBox();
+      expect(box.y).toBe(0);
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+      await expect(brand).toHaveText('');
+      const greeting = header.getByText('היי תלמיד!', { exact: true });
+      await expect(greeting).toBeVisible();
+      await expect(greeting.locator('bdi')).toHaveText('תלמיד');
+
+      if (info.project.name === 'chromium-phone') {
+        const topInset = 44;
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: topInset } });
+          for (const control of [brand, greeting, header.getByRole('button', { name: 'יציאה', exact: true })]) {
+            await expect.poll(async () => (await control.boundingBox()).y).toBeGreaterThanOrEqual(topInset);
+          }
+          expect((await header.boundingBox()).y).toBe(0);
+          await qa.evidence(page, 'student-top-safe-area');
+        } finally {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+          await cdp.detach();
+        }
+      }
+    }
     await qa.evidence(page, role);
     await page.getByRole('button', { name: role === 'tutor' ? 'יציאה מהחשבון' : 'יציאה', exact: true }).click();
     await expect(page).toHaveURL(qa.browserUrl + '/');

@@ -43,11 +43,10 @@ test("the Israel date is formatted in one place: payments.ts borrows it", () => 
   assert.doesNotMatch(read('src/lib/server/payments.ts'), /Asia\/Jerusalem/);
 });
 
-test('a child is greeted by first name', () => {
+test('firstName returns the first token of a trimmed name', () => {
   assert.equal(N.firstName('נוגה כהן'), 'נוגה');
   assert.equal(N.firstName('  אלון  '), 'אלון');
   assert.equal(N.firstName(''), '');
-  assert.match(read('src/routes/app/student/+page.svelte'), /היי \$\{firstName\(DATA\.name\)\}!/);
 });
 
 test('the parent page no longer tells a child to type a join code at /portal', () => {

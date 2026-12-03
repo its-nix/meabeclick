@@ -455,17 +455,16 @@ test('the plan_events type constraint was not widened: no migration needed', () 
 
 // ── shipped data and the UI label ─────────────────────────────────────────
 
-test('the shipped foundation references are few, cross-grade, and only in math-8 and math-9', () => {
+test('the shipped foundation references cover elementary through bagrut and always go to earlier grades', () => {
   const refs = [];
   for (const t of T.loadTemplates()) {
     for (const topic of t.topics) for (const b of topic.branches) for (const s of b.skills) {
       for (const r of s.foundationRequires ?? []) refs.push([t.id, r]);
     }
   }
-  assert.ok(refs.length > 0 && refs.length <= 10, `${refs.length} references`);
-  assert.deepEqual([...new Set(refs.map(([id]) => id))].sort(), ['math-8', 'math-9']);
-  const rank = { 'math-5-6': 5, 'math-7': 7, 'math-8': 8, 'math-9': 9 };
-  for (const [id, r] of refs) assert.ok(rank[r.split(':')[0]] < rank[id], `${id} → ${r} goes to an earlier grade`);
+  assert.deepEqual([...new Set(refs.map(([id]) => id))].sort(),
+    ['math-3-4', 'math-3u', 'math-4u', 'math-5-6', 'math-5u', 'math-7', 'math-8', 'math-9']);
+  for (const [id, r] of refs) assert.ok(T.isEarlierFoundation(T.templateById(r.split(':')[0]), T.templateById(id)), `${id} → ${r} goes to an earlier grade`);
 });
 
 test('LearningPlanTree no longer calls a practising skill «טרם התחלנו»', async () => {

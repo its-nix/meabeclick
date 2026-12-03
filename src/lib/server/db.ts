@@ -167,22 +167,56 @@ export function inTransaction<T>(fn: () => T, mode: 'deferred' | 'immediate' = '
   const isOutermost = txDepth === 0;
   if (isOutermost) db.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN');
   txDepth++;
+  let result: T;
   try {
-    const result = fn();
+    result = fn();
     if (isOutermost) db.exec('COMMIT');
-    return result;
   } catch (err) {
     if (isOutermost) {
+      afterCommitQueue.length = 0;
+      // The outer scope attempts rollback even if SQLite already rolled back.
       try {
         db.exec('ROLLBACK');
       } catch (rollbackErr) {
-        console.error('[db] ROLLBACK failed:', rollbackErr);
+        try { console.error('[db] ROLLBACK failed:', rollbackErr); }
+        catch { /* Logging must never replace the original transaction error. */ }
       }
     }
     throw err;
   } finally {
     txDepth--;
   }
+  // Only once the depth is back to zero, so a hook's own writes are not nested.
+  if (isOutermost) flushAfterCommit();
+  return result;
+}
+
+/* Work queued by afterCommit() while an inTransaction() is open. Cleared on
+   any rollback, including a failed COMMIT. */
+const afterCommitQueue: (() => void)[] = [];
+
+function flushAfterCommit(): void {
+  while (afterCommitQueue.length) {
+    const hook = afterCommitQueue.shift()!;
+    try { hook(); }
+    catch (err) {
+      // The transaction already committed; a hook can never make it throw.
+      try { console.error('[db] after-commit hook failed:', (err as Error)?.message ?? err); }
+      catch { /* logging must not throw */ }
+    }
+  }
+}
+
+/**
+ * Runs `fn` after the outermost inTransaction() commits, or now when none is
+ * open. Dropped if that transaction rolls back. For derived writes (the student
+ * memory) that must never share a fate with — or be able to end — the caller's
+ * transaction. A throw from a deferred hook is logged, never rethrown; a throw
+ * from an immediate call reaches the caller.
+ */
+export function afterCommit(fn: () => void): void {
+  if (txDepth > 0) afterCommitQueue.push(fn);
+  else fn();
 }
 
 db.exec(`

@@ -1,3 +1,9 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
+import { sql as sql070 } from './070_report_retained_material.ts';
+import { sql as sql071, apply as apply071 } from './071_homework_assigner.ts';
+import { sql as sql073 } from './073_review_finding_comments.ts';
+import { sql as sql074 } from './074_student_memory.ts';
 import { sql as sql001 } from './001_entities.ts';
 import { sql as sql002 } from './002_family_access.ts';
 import { sql as sql003 } from './003_payment_kinds.ts';
@@ -69,6 +75,7 @@ import { sql as sql067 } from './067_feedback_review_history.ts';
 import { sql as sql068 } from './068_homework_assigner.ts';
 
 export interface Migration {
+  apply?: (db: DatabaseSync) => void;
   version: number;
   name: string;
   sql: string;
@@ -157,4 +164,9 @@ export const MIGRATIONS: Migration[] = [
   { version: 66, name: '066_booking_event_calendar', sql: sql066 },
   { version: 67, name: '067_feedback_review_history', sql: sql067 },
   { version: 68, name: '068_homework_assigner', sql: sql068 },
+  { version: 69, name: '069_booking_event_calendar', sql: sql069, apply: apply069 },
+  { version: 70, name: '070_report_retained_material', sql: sql070 },
+  { version: 71, name: '071_homework_assigner', sql: sql071, apply: apply071 },
+  { version: 73, name: '073_review_finding_comments', sql: sql073 },
+  { version: 74, name: '074_student_memory', sql: sql074 },
 ];

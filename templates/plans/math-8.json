@@ -1,6 +1,6 @@
 {
   "id": "math-8",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "חטיבת ביניים — כיתה ח",
   "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md#5-middle-school-foundations-brief",
@@ -208,5 +208,52 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S20-8",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativat-Beynayim/tashpaz/prisa_8.pdf",
+        "documentSha256": "f80a4876acd304f9405a9e11074ddb3845e8b782d0d5cdc65f313537ebbcedf8",
+        "pageCount": 4
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה ח",
+        "skillKeys": [
+          "num.ratio.prop",
+          "num.ratio.scale",
+          "num.ratio.percent",
+          "alg.func.intro",
+          "alg.func.rate",
+          "alg.func.linear",
+          "alg.eq.word",
+          "alg.eq.system",
+          "alg.eq.ineq",
+          "geo.tri.pyth",
+          "geo.tri.congruence",
+          "geo.tri.median",
+          "geo.tri.exterior",
+          "geo.tri.isosceles",
+          "geo.tri.similarity",
+          "geo.solids.cyl",
+          "data.stats.center",
+          "data.stats.prob"
+        ],
+        "sourceId": "S20-8",
+        "pages": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "evidence": "Transitional grade-8 annual plan: ratio/percent, linear functions, equations, triangle geometry, cylinders, statistics and probability.",
+        "questionnaires": []
+      }
+    ],
+    "examRestrictions": []
+  }
 }

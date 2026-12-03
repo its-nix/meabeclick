@@ -1,3 +1,4 @@
+import{compileTeachingGuidance}from'../native-learning/run-folder.ts';
 import {createHash} from 'node:crypto';
 import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {handle,inTransaction} from '../db.ts';
@@ -5,8 +6,8 @@ import manifest from '../native-learning/authoring-manifest.json' with {type:'js
 
 export type FeedbackState='collecting'|'queued'|'working'|'awaiting-review'|'applying'|'accepted'|'blocked'|'stale'|'rejected'|'cancelled';
 export interface FeedbackArtifact {fileId:string;title:string;mimeType:string;kind:'slides'|'homework'|'sheet';bookingId:number|null;sourceVersion:string;state:FeedbackState;feedbackHash:string;createdAt:string;updatedAt:string}
-export interface FeedbackReply {id:string;content:string;author?:string;deleted?:boolean;agent?:boolean}
-export interface FeedbackComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved?:boolean;deleted?:boolean;replies?:FeedbackReply[]}
+export interface FeedbackReply {id:string;content:string;author?:string;authorEmail?:string;createdTime?:string;me?:boolean;deleted?:boolean;agent?:boolean}
+export interface FeedbackComment {id:string;content:string;findingDecision?:string;quotedText?:string;location?:string;author?:string;resolved?:boolean;deleted?:boolean;replies?:FeedbackReply[]}
 export const feedbackTopics=['wording','worked-example','independent-practice','pacing','mathematical-notation','visual-layout','tutor-notes','homework','game-behavior','other'] as const;
 export interface FeedbackProposal {topic?:typeof feedbackTopics[number];patches:Array<{targetId:string;oldText:string;newText:string}>;summary:string;policySuggestion?:string;scope?:'artifact'|'future-guidance'|'generator-change';sourceSnapshot?:unknown;reviewBundle?:unknown}
 export interface FeedbackRun {id:number;fileId:string;state:Exclude<FeedbackState,'collecting'>;attempts:number;leaseUntil:string|null;sourceRevision:string;contentHash:string;sourceVersion:string;feedbackHash:string;fingerprint:string;comments:FeedbackComment[];proposal:FeedbackProposal|null;validation:Record<string,unknown>|null;result:unknown|null;errorCode:string|null;acceptedAt:string|null;createdAt:string;updatedAt:string}
@@ -40,7 +41,7 @@ function normalizeComment(c:FeedbackComment):FeedbackComment {
  const id=limited(c.id,200);if(!/^[-\w]+(?:\.[-\w]+)*$/.test(id))throw Error('feedback_schema');
  const replies=(c.replies??[]).filter(r=>!r.agent).map(r=>({id:limited(r.id,200),content:limited(r.content,12000,false),...(r.author?{author:limited(r.author,500)}:{}),deleted:!!r.deleted})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  if(replies.length>500||new Set(replies.map(r=>r.id)).size!==replies.length)throw Error('feedback_schema');
- return{id,content:limited(c.content,12000,false),...(c.quotedText?{quotedText:limited(c.quotedText,12000)}:{}),...(c.location?{location:limited(c.location,4000)}:{}),...(c.author?{author:limited(c.author,500)}:{}),resolved:!!c.resolved,deleted:!!c.deleted,replies};
+ return{id,content:limited(c.content,12000,false),...(c.findingDecision?{findingDecision:limited(c.findingDecision,64)}:{}),...(c.quotedText?{quotedText:limited(c.quotedText,12000)}:{}),...(c.location?{location:limited(c.location,4000)}:{}),...(c.author?{author:limited(c.author,500)}:{}),resolved:!!c.resolved,deleted:!!c.deleted,replies};
 }
 export function listFeedbackComments(id:string):FeedbackComment[]{return handle().prepare('SELECT content FROM learning_feedback_comments WHERE file_id=? ORDER BY comment_id').all(id).map(r=>JSON.parse(String(r.content)));}
 /** Supply a complete, paginated snapshot. Missing threads become deleted; agent replies and timestamps are not review evidence. */
@@ -69,7 +70,8 @@ export function queueFeedbackReview(id:string,sourceRevision:string,contentHash:
   const old=run(handle().prepare('SELECT * FROM learning_feedback_runs WHERE file_id=? AND fingerprint=?').get(id,fingerprint));
   if(old){if(options.retry&&['blocked','rejected'].includes(old.state)){if(old.acceptedAt)throw Error('feedback_apply_pending');handle().prepare(`UPDATE learning_feedback_runs
    SET prior_reviews=json_insert(prior_reviews,'$[#]',json(?)),state='queued',
-       error_code=NULL,proposal=NULL,validation=NULL,result=NULL,accepted_at=NULL,updated_at=? WHERE id=?`)
+       error_code=NULL,proposal=NULL,validation=NULL,result=NULL,accepted_at=NULL,
+       recheck_outcome=CASE WHEN recheck_outcome='pass' THEN 'superseded' ELSE recheck_outcome END,updated_at=? WHERE id=?`)
    .run(JSON.stringify(feedbackReviewEvidence(old.id)[0]),now,old.id);handle().prepare("UPDATE learning_feedback_artifacts SET state='queued',updated_at=? WHERE file_id=?").run(now,id);}return getFeedbackReview(old.id)!;}
   invalidate(id,now);
   const r=handle().prepare(`INSERT INTO learning_feedback_runs(file_id,state,source_revision,content_hash,source_version,feedback_hash,fingerprint,comments,created_at,updated_at) VALUES(?,'queued',?,?,?,?,?,?,?,?)`).run(id,sourceRevision,contentHash,a.sourceVersion,a.feedbackHash,fingerprint,json(comments),now,now);
@@ -81,7 +83,7 @@ const CURRENT=`EXISTS(SELECT 1 FROM learning_feedback_artifacts a WHERE a.file_i
 function stateArtifact(r:FeedbackRun){handle().prepare('UPDATE learning_feedback_artifacts SET state=?,updated_at=? WHERE file_id=?').run(r.state,r.updatedAt,r.fileId);return r;}
 export function claimFeedbackReview(input:{id?:number;leaseMs?:number}={}):FeedbackRun|null {
  const now=stamp(),until=lease(input.leaseMs);
- return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='working',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=(SELECT id FROM learning_feedback_runs WHERE (? IS NULL OR id=?) AND (state='queued' OR state='working' AND lease_until<=?) AND ${CURRENT} ORDER BY id LIMIT 1) RETURNING *`).get(until,now,input.id??null,input.id??null,now));return r?stateArtifact(r):null;});
+ return inTransaction(()=>{const r=run(handle().prepare(`UPDATE learning_feedback_runs SET state='working',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=(SELECT id FROM learning_feedback_runs WHERE (? IS NULL OR id=?) AND (state='queued' OR state='working' AND lease_until<=? AND COALESCE(recheck_state,'')<>'started') AND ${CURRENT} ORDER BY id LIMIT 1) RETURNING *`).get(until,now,input.id??null,input.id??null,now));return r?stateArtifact(r):null;});
 }
 function checkedProposal(p:FeedbackProposal):string {
  if(!p||p.topic!==undefined&&!feedbackTopics.includes(p.topic)||!Array.isArray(p.patches)||p.patches.length>50||p.scope!==undefined&&!['artifact','future-guidance','generator-change'].includes(p.scope))throw Error('feedback_schema');limited(p.summary,6000);
@@ -144,13 +146,23 @@ export function rejectFeedbackReview(id:number):FeedbackRun|null {
 /** Separate human action; accepting a deck does not silently change future lessons. */
 export function approveFeedbackPolicy(id:number):{guidance:string[];hash:string} {
  return inTransaction(()=>{const r=getFeedbackReview(id);if(!r||r.state!=='accepted'||!r.acceptedAt||r.validation?.status!=='pass'||!r.proposal?.policySuggestion)throw Error('feedback_policy_state');requireArtifact(r.fileId);limited(r.proposal.policySuggestion,1000);
-  handle().prepare('INSERT INTO learning_feedback_policies(run_id,guidance,created_at) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING').run(id,r.proposal.policySuggestion,stamp());return acceptedFeedbackRules();
+  const inserted=handle().prepare('INSERT INTO learning_feedback_policies(run_id,guidance,created_at) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING').run(id,r.proposal.policySuggestion,stamp());
+  const policy=acceptedFeedbackRules();
+  if(inserted.changes)compileTeachingGuidance(policy.guidance);
+  return policy;
  });
 }
 export function revokeFeedbackPolicy(id:number):{guidance:string[];hash:string} {
  handle().prepare('UPDATE learning_feedback_policies SET revoked_at=COALESCE(revoked_at,?) WHERE run_id=?').run(stamp(),id);return acceptedFeedbackRules();
 }
 export function acceptedFeedbackRules():{guidance:string[];hash:string} {const rows=handle().prepare('SELECT id,run_id,guidance FROM learning_feedback_policies WHERE revoked_at IS NULL ORDER BY id').all();return{guidance:[...new Set(rows.map(r=>String(r.guidance)))],hash:hash(json(rows))};}
+
+export function hasRevokedFeedbackGuidance(guidance: readonly string[]): boolean {
+ return Boolean(handle().prepare(`SELECT 1 FROM learning_feedback_policies p
+  WHERE p.revoked_at IS NOT NULL AND p.guidance IN (SELECT value FROM json_each(?))
+  AND NOT EXISTS (SELECT 1 FROM learning_feedback_policies active WHERE active.guidance=p.guidance AND active.revoked_at IS NULL)
+  LIMIT 1`).get(json(guidance)));
+}
 
 /** Only delivery metadata is retried here; a notification retry never spends another model call. */
 export function claimFeedbackNotification(runId:number,phase:string,leaseMs=10*60_000):{attempt:number}|null {
@@ -187,14 +199,14 @@ const reviewChecks=['mathCorrect','studentAnswersHidden','teachingClear','brandC
 export function feedbackFailureCategory(code:string|null){
  if(!code)return null;
  if(['conflict','feedback_changed','feedback_conflict','feedback_stale_approval'].includes(code))return 'source-changed';
- if(['engine-auth','engine-quota','engine-timeout','engine-missing','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
+ if(['engine-auth','engine-quota','engine-timeout','engine-missing','engine-home-guidance','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
  if(['feedback_validation','native_review_invalid','native_review_evidence'].includes(code))return 'verification';
  if(code==='feedback_assigned_material')return 'released-material';
  if(code==='feedback_proposal_invalid')return 'invalid-proposal';
  return 'operational-failure';
 }
 /** Read bounded fields for all attempts without loading native snapshots, text or reviewer findings. */
-function feedbackReviewEvidence(id?:number){
+export function feedbackReviewEvidence(id?:number){
  const validation=(path:string)=>`json_object('status',json_extract(${path},'$.status'),
   'checks',json_extract(${path},'$.checks'),'imageCount',json_array_length(${path},'$.reviewedImages'))`;
  const rows=handle().prepare(`SELECT id,attempts,state,fingerprint,error_code,

@@ -1,12 +1,12 @@
 <script lang="ts">
   import BrandMark from './BrandMark.svelte';
 
-  let { href }: { href: string } = $props();
+  let { href, iconOnly = false }: { href: string; iconOnly?: boolean } = $props();
 </script>
 
-<a class="dashboard-brand" {href}>
+<a class="dashboard-brand" {href} aria-label={iconOnly ? 'מאה בקליק' : undefined}>
   <BrandMark href={null} label={null} height={32} />
-  <span>מאה בקליק</span>
+  {#if !iconOnly}<span>מאה בקליק</span>{/if}
 </a>
 
 <style>
@@ -20,6 +20,7 @@
     align-items: center;
     flex: none;
     min-block-size: 44px;
+    min-inline-size: 44px;
     gap: 6px;
     color: var(--text-primary);
     font-size: 1rem;

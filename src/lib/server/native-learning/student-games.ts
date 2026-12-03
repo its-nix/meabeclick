@@ -1,6 +1,7 @@
 import {actionInStore,type PreviewStore} from '../visual-pilot.ts';
 import {approvedGameBundle,approvedGameForRound} from './games.ts';
 import {ATTEMPT_CAP,nativeRoundState,recordNativeAssist,recordNativeResult} from './results.ts';
+import {rememberNativeGame} from '../student-memory/writers.ts';
 
 /** Event dedupe only. Attempts, hints and revealed solutions are never held here: they are read from native_results on every action, so a restart or a four-hour wait cannot reset them. */
 let store:PreviewStore=new Map();
@@ -39,6 +40,7 @@ export function studentGameAction(identity:{studentId:number;bookingId:number},b
   if(before.decided)return result;
   const outcome=result.correct===true?(before.hints>0||before.revealed?'assisted':'correct'):'incorrect';
   recordNativeResult({...ids,outcome,attempts:before.attempts+1,seconds:null});
+  rememberNativeGame(ids.studentId,ids.bookingId,ids.gameId);
  }else recordNativeAssist({...ids,kind:data.action==='hint'?'hint':'solution'});
  return result;
 }

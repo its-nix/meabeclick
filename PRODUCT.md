@@ -170,7 +170,9 @@ Todoist: label `@Infra`
 
 ## Non-goals (this horizon)
 
-- Automatic payment collection.
+- Automatic payment collection. A processor waits until Lior registers an
+  עוסק פטור (later roadmap, 2026-12-03); until then payment stays the
+  hand-confirmed ledger below, and the processor seam stays inert.
 - A marketplace, or tutor choice at booking.
 - Subjects other than math.
 - A native app or PWA.
@@ -198,6 +200,18 @@ Todoist: label `@Infra`
   `confirmPayment` (`payments/confirmation.ts`), the seam a processor will
   later call. Automatic collection (Bit/PayBox) was rejected on 2026-08-23;
   Lior reversed that direction for a processor on the site (2026-11-19).
+- **Teaching quality improves through two governed learning loops (Lior,
+  2026-12-03).** Tutor feedback is distilled into general teaching rules at
+  levels from one topic up to all teaching, and each student has a curated,
+  evidence-tagged learning memory that every Codex run reads — generation,
+  independent review, corrections and the student question box (which sees only
+  the student-visible part). The tutor reviews entirely in Google Slides, Docs
+  and Sheets through comments and replies. No rule activates without Lior's
+  approval, every rule change is replay-checked first, every run records the
+  hashes of what it read, and model inferences about a student stay hypotheses
+  until the tutor confirms them. Codex's built-in automatic memories are not
+  used. See
+  `docs/superpowers/specs/2026-12-03-self-improving-learning-loops-design.md`.
 - **Two named tutors, shown by face.** The landing page sells Nikol and
   Lior by name, with testimonials that name them individually. This is
   the positioning, not decoration.

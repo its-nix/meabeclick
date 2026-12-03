@@ -77,3 +77,53 @@ test('a throw inside a nested call rolls back the whole outer transaction', () =
   }, /nested boom/);
   assert.deepEqual(labels(), before, 'neither the outer nor the inner write may persist');
 });
+
+test('automatic SQLite rollback and a broken rollback logger preserve the primary error', () => {
+  const db = handle(), before = labels(), originalLogger = console.error;
+  db.exec("CREATE TEMP TRIGGER txn_force_rollback BEFORE INSERT ON txn_probe WHEN NEW.label='force-rollback' BEGIN SELECT RAISE(ROLLBACK,'primary-rollback'); END");
+  const rollbackLogs = [];
+  console.error = (...args) => { rollbackLogs.push(args); throw Error('logger-error'); };
+  let failure;
+  try {
+    try { inTransaction(() => insert('force-rollback')); } catch (error) { failure = error; }
+  } finally {
+    console.error = originalLogger;
+    db.exec('DROP TRIGGER txn_force_rollback');
+  }
+  assert.equal(rollbackLogs.length, 1, 'the explicit rollback failure must reach the throwing logger');
+  assert.equal(rollbackLogs[0][0], '[db] ROLLBACK failed:');
+  assert.equal(rollbackLogs[0][1].code, 'ERR_SQLITE_ERROR');
+  assert.equal(failure?.errcode, 1811);
+  assert.equal(failure?.message, 'primary-rollback');
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(labels(), before);
+  assert.equal(inTransaction(() => 17), 17);
+});
+
+test('a failing explicit rollback while the transaction is active cannot mask the primary error', () => {
+  const db = handle(), originalExec = db.exec, originalLogger = console.error;
+  const primary = Error('primary-body'), rollback = Error('rollback-failed');
+  let failure, rollbackAttempts = 0, rollbackLogs = 0, activeAtRollback = false;
+  db.exec = function (sql) {
+    if (sql === 'ROLLBACK') {
+      rollbackAttempts++;
+      activeAtRollback = this.isTransaction;
+      throw rollback;
+    }
+    return originalExec.call(this, sql);
+  };
+  console.error = () => { rollbackLogs++; throw Error('logger-error'); };
+  try {
+    try { inTransaction(() => { throw primary; }); } catch (error) { failure = error; }
+  } finally {
+    db.exec = originalExec;
+    console.error = originalLogger;
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+  assert.equal(activeAtRollback, true);
+  assert.equal(rollbackAttempts, 1);
+  assert.equal(rollbackLogs, 1);
+  assert.equal(failure, primary);
+  assert.equal(db.isTransaction, false);
+  assert.equal(inTransaction(() => 19), 19);
+});

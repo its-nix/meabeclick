@@ -32,6 +32,7 @@
  * program is worth more than one that says "the agent".
  */
 import { spawn } from 'node:child_process';
+import {constants} from 'node:os';
 import { LessonGenerationError, classifyOutput } from './engine.ts';
 import { noteEngineFailure, noteEngineSuccess } from './engine-health.ts';
 
@@ -41,7 +42,12 @@ import { noteEngineFailure, noteEngineSuccess } from './engine-health.ts';
  *  server's heap by the length of its own output. */
 const CAPTURE_TAIL = 8 * 1024;
 
+export interface SpawnLifecycle {
+  time:string;event:'start'|'error'|'timeout'|'close';exitCode:number|null;signal:string|null;timedOut:boolean;errorCode:string|null;
+}
 export interface SpawnOptions {
+  /** Optional bounded metadata only; omitted for ordinary generation/questionnaire calls. */
+  onLifecycle?:(event:SpawnLifecycle)=>void;
   /** Names the program in error messages. */
   label: string;
   timeoutMs: number;
@@ -58,7 +64,7 @@ export function spawnAgent(
   args: string[],
   prompt: string,
   cwd: string,
-  { label, timeoutMs, collectStdout = false }: SpawnOptions,
+  { label, timeoutMs, collectStdout = false, onLifecycle }: SpawnOptions,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -77,9 +83,15 @@ export function spawnAgent(
     child.stderr!.on('data', c => { err = keep(err, c); });
 
     let timedOut = false;
+    const lifecycle=(event:SpawnLifecycle['event'],code:number|null=null,signal:NodeJS.Signals|null=null,errorCode:unknown=null)=>{
+      const allowed=['ENOENT','EACCES','EPERM','EMFILE','ENFILE','ENOMEM','EIO','ENOSPC'];
+      try{onLifecycle?.({time:new Date().toISOString(),event,exitCode:Number.isSafeInteger(code)?code:null,signal:signal&&Object.hasOwn(constants.signals,signal)?signal:null,timedOut,errorCode:typeof errorCode==='string'&&allowed.includes(errorCode)?errorCode:null});}catch{/* Diagnostics must not alter subprocess settlement. */}
+    };
+    lifecycle('start');
     let killTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
+      lifecycle('timeout');
       child.kill('SIGTERM');
       killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
     }, timeoutMs);
@@ -88,6 +100,7 @@ export function spawnAgent(
 
     child.on('error', spawnErr => {
       clearTimers();
+      lifecycle('error',null,null,(spawnErr as NodeJS.ErrnoException).code);
       // ENOENT here is the "installed in the builder stage, missing from the
       // runtime image" mistake the Dockerfile warns about, so it gets its own
       // kind rather than hiding inside a generic failure.
@@ -96,8 +109,9 @@ export function spawnAgent(
       reject(new LessonGenerationError(kind, `failed to start ${label}: ${spawnErr.message}`, `${bin} ${args.join(' ')}`));
     });
 
-    child.on('close', code => {
+    child.on('close', (code,signal) => {
       clearTimers();
+      lifecycle('close',code,signal);
       if (timedOut) {
         reject(new LessonGenerationError('engine-timeout', `${label} timed out after ${timeoutMs / 1000}s`, tail(out, err)));
         return;

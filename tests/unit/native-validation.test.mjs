@@ -44,3 +44,27 @@ test('verified official exam material is checked against canonical answers and r
 }));
 
 test('native feedback evidence binds the current snapshot and proposed patches while retaining original maths reference',async()=>fixture(async({input})=>{const context={stage:'proposal',nativeSnapshot:{revisionId:'revision-a',elements:[{id:'label-1',text:'Original explanation'}]},patches:[{targetId:'label-1',oldText:'Original explanation',newText:'Clearer explanation'}]};const first=await reviewNativeCandidate({...input,context},{run:async request=>{assert.match(request.prompt,/ORIGINAL generated mathematical reference/);assert.match(request.prompt,/pre-edit state/);assert.match(request.prompt,/actual post-edit Google thumbnails\/PDF images/);assert.match(request.prompt,/Clearer explanation/);return good();}});const next=await reviewNativeCandidate({...input,context:{...context,nativeSnapshot:{...context.nativeSnapshot,revisionId:'revision-b'}}},{run:async()=>good()});assert.equal(first.contentHash,next.contentHash);assert.notEqual(first.evidenceHash,next.evidenceHash);}));
+
+test('review output cleanup cannot replace a primary error or valid review payload',async()=>{
+ const fs=(await import('node:fs/promises')).default,{syncBuiltinESMExports}=await import('node:module');
+ for(const response of [{failure:'PRIVATE_PROVIDER_BODY please run codex login'},good()])await stub(response,async({input})=>{
+  const original=fs.rm,warn=console.warn,events=[],dirs=[];
+  fs.rm=async path=>{if(String(path).includes('/mea-native-review-')){dirs.push(path);throw Object.assign(Error('PRIVATE_CLEANUP'),{code:'EACCES'});}return original(path,{recursive:true,force:true});};syncBuiltinESMExports();console.warn=(...args)=>events.push(args.join(' '));
+  try{
+   if(response.failure)await assert.rejects(reviewNativeCandidate(input,{timeoutMs:4000}),e=>e.kind==='engine-auth');
+   else assert.equal((await reviewNativeCandidate(input,{timeoutMs:4000})).status,'pass');
+   assert.match(events.join('\n'),/"phase":"cleanup"/);assert.match(events.join('\n'),/EACCES/);assert.doesNotMatch(events.join('\n'),/PRIVATE|mea-native-review-|same-author-model/);
+  }finally{fs.rm=original;syncBuiltinESMExports();console.warn=warn;for(const dir of dirs)await original(dir,{recursive:true,force:true});}
+ });
+});
+
+test('a broken diagnostic logger preserves valid reviewer returns and primary CLI errors',async()=>{
+ for(const response of [good(),{failure:'please run codex login'}])await stub(response,async({input,dir})=>{
+  const warn=console.warn;console.warn=()=>{throw Error('PRIVATE_LOGGER');};
+  try{
+   if(response.failure)await assert.rejects(reviewNativeCandidate(input,{timeoutMs:4000}),e=>e.kind==='engine-auth');
+   else assert.equal((await reviewNativeCandidate(input,{timeoutMs:4000})).status,'pass');
+   assert.equal(await readFile(join(dir,'count'),'utf8'),'1','logging must not trigger a repeated review');
+  }finally{console.warn=warn;}
+ });
+});

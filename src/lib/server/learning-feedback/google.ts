@@ -7,8 +7,8 @@ import {promisify} from 'node:util';
 import sharp from 'sharp';
 
 export interface FeedbackGoogleApi {scope:string;json:(url:string,init?:RequestInit)=>Promise<any>;privateFolder:(id:string,parent:string)=>Promise<unknown>;request?:(url:string,init?:RequestInit,allowed?:number[])=>Promise<Response>}
-export interface FeedbackReply {id:string;content:string;author?:string;deleted:boolean;agent:boolean}
-export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
+export interface FeedbackReply {id:string;content:string;author?:string;deleted:boolean;agent:boolean;me?:boolean}
+export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;me?:boolean;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
 export interface FeedbackTarget {id:string;text:string;kind:'slide'|'notes'|'doc'|'cell';slideNumber?:number;pageId?:string;objectId?:string;startIndex?:number;endIndex?:number;tabId?:string;editable:boolean}
 export interface FeedbackSnapshot {fileId:string;mimeType:string;revision:string;contentHash:string;targets:FeedbackTarget[];pageCount?:number}
 export interface FeedbackPatch {targetId:string;oldText:string;newText:string}
@@ -45,7 +45,7 @@ export async function listFeedbackComments(api:FeedbackGoogleApi,fileId:string,k
  const read=async(c:any):Promise<FeedbackGoogleComment>=>{
   threadId(c.id);const replies=await paged(api,`${DRIVE}/${fileId}/comments/${c.id}/replies?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,author(displayName,emailAddress,me),deleted,action)`, 'replies',500);
   replyCount+=replies.length;if(replyCount>5000)throw Error('source_limit');
-  return{id:c.id,content:bounded(c.content),...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),...(c.anchor?{location:bounded(c.anchor,4000)}:{}),author:bounded(c.author?.emailAddress??c.author?.displayName,300),resolved:c.resolved===true,deleted:c.deleted===true,replies:replies.map(r=>({id:threadId(r.id),content:bounded(r.content),author:bounded(r.author?.emailAddress??r.author?.displayName,300),deleted:r.deleted===true,agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??'')}))};
+  return{id:c.id,content:bounded(c.content),...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),...(c.anchor?{location:bounded(c.anchor,4000)}:{}),author:bounded(c.author?.emailAddress??c.author?.displayName,300),me:c.author?.me===true,resolved:c.resolved===true,deleted:c.deleted===true,replies:replies.map(r=>({id:threadId(r.id),content:bounded(r.content),author:bounded(r.author?.emailAddress??r.author?.displayName,300),deleted:r.deleted===true,me:r.author?.me===true,agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??'')}))};
  };
  for(let start=0;start<rows.length;start+=4)result.push(...await Promise.all(rows.slice(start,start+4).map(read)));
  return result;

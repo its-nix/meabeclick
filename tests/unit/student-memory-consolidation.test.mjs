@@ -7,6 +7,8 @@ process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'student-memory-consolidation
 const C=await import('../../src/lib/server/student-memory/consolidation.ts');
 const M=await import('../../src/lib/server/student-memory/store.ts');
 const E=await import('../../src/lib/server/entities.ts');
+const {handle}=await import('../../src/lib/server/db.ts');
+const {seedMemory}=await import('./student-memory-seed.mjs');
 
 const item=(id,over={})=>({id,studentId:1,tier:'confirmed',section:'tutor-private',text:'x',sourceKind:'tutor',sourceRef:'r'+id,subjectKey:null,state:'confirmed',createdAt:`2026-11-0${id}T10:00:00.000Z`,updatedAt:'',decidedAt:null,decidedBy:null,...over});
 
@@ -39,10 +41,10 @@ test('retired, rejected and unrelated items produce nothing, and the result is o
 test('recorded proposals never delete: acceptance retires, rejection keeps, and a decided proposal is not raised again',()=>{
  const account=E.createAccount({name:'Consolidation family',credential:'cons-acc'});
  const s=E.createStudent({code:'cons-1',name:'Synthetic',accountId:account.id,credential:'cons-st'}).id;
- const a=M.addMemoryItem({studentId:s,tier:'confirmed',section:'tutor-private',text:'Works best with short tasks',sourceKind:'tutor',sourceRef:'a'});
- const b=M.addMemoryItem({studentId:s,tier:'confirmed',section:'tutor-private',text:'works best with short tasks.',sourceKind:'report',sourceRef:'report:9:note'});
- const p1=M.upsertSourceItem({studentId:s,tier:'confirmed',section:'tutor-private',sourceKind:'plan',sourceRef:'plan-event:1',subjectKey:'skill:3',text:'Ratios: guided',at:'2026-11-01T00:00:00.000Z'});
- const p2=M.upsertSourceItem({studentId:s,tier:'confirmed',section:'tutor-private',sourceKind:'plan',sourceRef:'plan-event:2',subjectKey:'skill:3',text:'Ratios: independent',at:'2026-11-02T00:00:00.000Z'});
+ const a=seedMemory(handle,M,{studentId:s,tier:'confirmed',section:'tutor-private',text:'Works best with short tasks',sourceKind:'tutor',sourceRef:'a'});
+ const b=seedMemory(handle,M,{studentId:s,tier:'confirmed',section:'tutor-private',text:'works best with short tasks.',sourceKind:'report',sourceRef:'report:9:note'});
+ const p1=seedMemory(handle,M,{studentId:s,tier:'confirmed',section:'tutor-private',sourceKind:'plan',sourceRef:'plan-event:1',subjectKey:'skill:3',text:'Ratios: guided',at:'2026-11-01T00:00:00.000Z'});
+ const p2=seedMemory(handle,M,{studentId:s,tier:'confirmed',section:'tutor-private',sourceKind:'plan',sourceRef:'plan-event:2',subjectKey:'skill:3',text:'Ratios: independent',at:'2026-11-02T00:00:00.000Z'});
  assert.equal(C.recordConsolidation(s),2);assert.equal(C.recordConsolidation(s),0);
  const changes=C.listMemoryChanges(s);assert.equal(changes.length,2);
  assert.equal(M.listStudentMemory(s).filter(i=>i.state==='confirmed').length,4,'proposals change nothing by themselves');
@@ -54,4 +56,19 @@ test('recorded proposals never delete: acceptance retires, rejection keeps, and 
  assert.equal(M.getMemoryItem(p1.id).state,'confirmed');assert.equal(M.getMemoryItem(p2.id).state,'confirmed');
  assert.equal(C.recordConsolidation(s),0,'a rejected proposal is not raised again');
  assert.throws(()=>C.acceptMemoryChange(retire.id,'tutor'),/memory_state/);
+});
+
+test('an approval is revalidated: a proposal whose items changed since it was raised goes stale and retires nothing',()=>{
+ const account=E.createAccount({name:'Stale family',credential:'stale-acc'});
+ const s=E.createStudent({code:'cons-stale',name:'Synthetic',accountId:account.id,credential:'stale-st'}).id;
+ const keep=seedMemory(handle,M,{studentId:s,text:'Needs a short warm-up first',sourceRef:'a'});
+ const dup=seedMemory(handle,M,{studentId:s,text:'needs a short warm-up first.',sourceKind:'report',sourceRef:'report:3:note'});
+ assert.equal(C.recordConsolidation(s),1);
+ const [change]=C.listMemoryChanges(s);
+ // The source rewrote the duplicate's text after the tutor was shown the proposal.
+ handle().prepare(`UPDATE student_memory_items SET text=?,text_key=? WHERE id=?`).run('Finished the whole unit test','finished the whole unit test',dup.id);
+ const out=C.acceptMemoryChange(change.id,'tutor');
+ assert.equal(out.state,'stale');
+ assert.equal(M.getMemoryItem(dup.id).state,'confirmed','what the tutor approved is not what would retire, so nothing retires');
+ assert.equal(M.getMemoryItem(keep.id).state,'confirmed');
 });

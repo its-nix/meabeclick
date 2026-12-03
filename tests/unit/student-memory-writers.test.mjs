@@ -11,7 +11,8 @@ const L=await import('../../src/lib/server/lessons.ts');
 const I=await import('../../src/lib/server/booking-intake.ts');
 const M=await import('../../src/lib/server/student-memory/store.ts');
 const W=await import('../../src/lib/server/student-memory/writers.ts');
-const {handle}=await import('../../src/lib/server/db.ts');
+const Cons=await import('../../src/lib/server/student-memory/consolidation.ts');
+const {handle,inTransaction}=await import('../../src/lib/server/db.ts');
 
 const template={id:'demo',version:1,subject:'מתמטיקה',track:'5 יח״ל',reviewed:null,
  topics:[{key:'t',title:'נושא',branches:[{key:'t.b',title:'ענף',skills:[{key:'t.b.a',title:'חוקי חזקות',requires:[]},{key:'t.b.b',title:'כלל המנה',requires:['t.b.a']}]}]}]};
@@ -42,7 +43,7 @@ test('filing a report writes tutor-private confirmed items, and re-filing is ide
  for(const i of [note,coverage,status]){assert.equal(i.tier,'confirmed');assert.equal(i.section,'tutor-private');}
  assert.match(note.text,/צריך עוד תרגול/);assert.match(coverage.text,/חוקי חזקות/);assert.match(coverage.text,/כלל המנה/);assert.match(status.text,/בתרגול מודרך/);
  const goal=first.find(i=>i.sourceRef===`plan:${s.planId}:goal`);
- assert.equal(goal.section,'student-visible');assert.match(goal.text,/בגרות בקיץ/);
+ assert.equal(goal.section,'tutor-private','a plan goal is tutor free text: never auto-visible');assert.match(goal.text,/בגרות בקיץ/);
  W.rememberReport(R.reportForBooking(s.bookingId).id);
  assert.equal(items(s.studentId).length,first.length,'re-running the writer adds nothing');
  R.fileReport({...filing,note:null,expectedFiling:R.lastReportFiling(R.reportForBooking(s.bookingId).id)});
@@ -86,8 +87,8 @@ test('plan status corrections retire the corrected statement and goal edits upda
  const goal=active(s.studentId).filter(i=>i.sourceRef===`plan:${s.planId}:goal`);
  assert.equal(goal.length,1);assert.match(goal[0].text,/5 יחידות במועד חורף/);assert.match(goal[0].text,/2027-01-20/);
  const focus=active(s.studentId).find(i=>i.sourceRef===`plan:${s.planId}:focus`);assert.equal(focus.section,'tutor-private');
- assert.match(M.compileStudentMemory(s.studentId,'student').text,/5 יחידות במועד חורף/);
- assert.doesNotMatch(M.compileStudentMemory(s.studentId,'student').text,/גאומטריה|בוצע עם עזרה/);
+ assert.equal(goal[0].section,'tutor-private');
+ assert.doesNotMatch(M.compileStudentMemory(s.studentId,'student').text,/5 יחידות במועד חורף|גאומטריה|בוצע עם עזרה/);
 });
 
 test('graded homework is measured, tutor-private, never carries the answer key, and un-grading withdraws it',()=>{
@@ -103,6 +104,11 @@ test('graded homework is measured, tutor-private, never carries the answer key, 
  const goneItem=active(s.studentId).find(i=>i.sourceRef===`homework:${gone}`);assert.ok(goneItem);
  L.deleteHomework(gone);assert.equal(M.getMemoryItem(goneItem.id).state,'retired','a deleted task withdraws its grade');
  assert.doesNotMatch(M.compileStudentMemory(s.studentId,'student').text,/חזקות/);
+ const kept=L.addHomework({studentId:s.studentId,task:'משימה שהמורה הוציאה',nodeId:null});L.gradeHomework(kept,'ok');
+ const keptItem=active(s.studentId).find(i=>i.sourceRef===`homework:${kept}`);
+ M.retireMemoryItem(keptItem.id,'tutor');L.gradeHomework(kept,'redo');
+ assert.equal(M.getMemoryItem(keptItem.id).state,'retired','a tutor retirement is never revived by its source');
+ assert.equal(items(s.studentId).filter(i=>i.sourceRef===`homework:${kept}`).length,1);
 });
 
 test('native game results summarise decisive rounds only, idempotently',()=>{
@@ -115,6 +121,9 @@ test('native game results summarise decisive rounds only, idempotently',()=>{
  assert.equal(rows.length,1);
  assert.equal(rows[0].tier,'measured');assert.equal(rows[0].section,'tutor-private');
  assert.match(rows[0].text,/חוקי חזקות/);assert.match(rows[0].text,/1 מתוך 3/);assert.match(rows[0].text,/1 בעזרה/);
+ // An undecided round on another skill is not evidence about that skill.
+ add('r5','awaiting-review',String(s.skills[1].id));W.rememberNativeGame(s.studentId,s.bookingId,'g1');
+ assert.doesNotMatch(items(s.studentId).find(i=>i.sourceKind==='native-result').text,/כלל המנה/);
  W.rememberNativeGame(s.studentId,s.bookingId,'unknown-game');
  assert.equal(items(s.studentId).filter(i=>i.sourceKind==='native-result').length,1,'unknown stays unknown');
 });
@@ -135,6 +144,19 @@ test('booking intake writes family items: structured facts visible, free text pr
  assert.equal(items(s.studentId).filter(i=>i.sourceKind==='intake').length,rows.length,'no duplicates on re-run');
 });
 
+test('intake grade free text is never student-visible; only a value from the booking grade vocabulary is',()=>{
+ const s=scenario();
+ I.saveLearnerIntake(s.studentId,{grade:'Assessment: 42/100. Solution: x=9.'});
+ W.rememberIntake(s.studentId);
+ const grade=active(s.studentId).find(i=>i.sourceRef==='intake:grade');
+ assert.ok(grade,'the family\'s answer is kept for the tutor');assert.equal(grade.section,'tutor-private');
+ assert.doesNotMatch(M.compileStudentMemory(s.studentId,'student').text,/42\/100|x=9|Assessment/);
+ I.saveLearnerIntake(s.studentId,{grade:'כיתה ט\''});W.rememberIntake(s.studentId);
+ const valid=active(s.studentId).find(i=>i.sourceRef==='intake:grade');
+ assert.equal(valid.section,'student-visible');assert.equal(valid.text,'כיתה: כיתה ט');
+ assert.match(M.compileStudentMemory(s.studentId,'student').text,/כיתה ט/);
+});
+
 test('inside a caller\'s transaction a failed memory write rolls back only its own rows',async()=>{
  const {inTransaction}=await import('../../src/lib/server/db.ts');
  const s=scenario();
@@ -145,4 +167,64 @@ test('inside a caller\'s transaction a failed memory write rolls back only its o
  finally{console.error=original;handle().exec('DROP TRIGGER memory_tx_down');}
  assert.equal(handle().prepare('SELECT grade FROM homework WHERE id=?').get(id).grade,'redo','the caller\'s write committed');
  assert.equal(items(s.studentId).filter(i=>i.sourceKind==='homework').length,0);
+});
+
+test('a ROLLBACK raised by a memory write inside a caller transaction never leaves later caller writes autocommitted',()=>{
+ const s=scenario();
+ const id=L.addHomework({studentId:s.studentId,task:'תרגיל רולבק',nodeId:null});
+ handle().exec(`CREATE TRIGGER memory_rollback BEFORE INSERT ON student_memory_items BEGIN SELECT RAISE(ROLLBACK,'memory rolled back'); END;`);
+ const original=console.error;console.error=()=>{};
+ try{
+  assert.throws(()=>inTransaction(()=>{
+   L.gradeHomework(id,'redo');
+   L.addHomework({studentId:s.studentId,task:'sentinel-after-memory',nodeId:null});
+   throw new Error('caller fails later');
+  }),/caller fails later/);
+  assert.equal(handle().prepare(`SELECT count(*) n FROM homework WHERE task='sentinel-after-memory'`).get().n,0,'the caller\'s later write rolled back with it');
+  assert.equal(handle().prepare('SELECT grade FROM homework WHERE id=?').get(id).grade,null);
+  inTransaction(()=>{L.gradeHomework(id,'partial');L.addHomework({studentId:s.studentId,task:'sentinel-kept',nodeId:null});});
+  assert.equal(handle().prepare('SELECT grade FROM homework WHERE id=?').get(id).grade,'partial','memory runs after the commit and cannot undo it');
+  assert.equal(handle().prepare(`SELECT count(*) n FROM homework WHERE task='sentinel-kept'`).get().n,1);
+  assert.equal(handle().isTransaction,false);
+ }finally{console.error=original;handle().exec('DROP TRIGGER memory_rollback');}
+ assert.equal(items(s.studentId).filter(i=>i.sourceKind==='homework').length,0);
+});
+
+test('a memory write that ends a raw caller transaction propagates instead of being swallowed',()=>{
+ const s=scenario();
+ const id=L.addHomework({studentId:s.studentId,task:'תרגיל גולמי',nodeId:null});
+ L.gradeHomework(id,'ok');
+ handle().prepare(`UPDATE homework SET grade='redo' WHERE id=?`).run(id);
+ handle().exec(`CREATE TRIGGER memory_rollback_raw BEFORE UPDATE ON student_memory_items BEGIN SELECT RAISE(ROLLBACK,'memory rolled back'); END;`);
+ const original=console.error;console.error=()=>{};
+ try{
+  handle().exec('BEGIN');
+  assert.throws(()=>W.rememberHomework(id),/rolled back|transaction/);
+  assert.equal(handle().isTransaction,false);
+ }finally{console.error=original;if(handle().isTransaction)handle().exec('ROLLBACK');handle().exec('DROP TRIGGER memory_rollback_raw');}
+});
+
+test('memory rows alone never block deleting a student; lesson history still does',()=>{
+ const account=E.createAccount({name:'משפחה למחיקה',phone:null,credential:'del'});
+ const kid=E.createStudent({code:'memdel1',name:'למחיקה',accountId:account.id,credential:'del'});
+ const p=M.proposeStudentMemory({studentId:kid.id,sourceKind:'chat',sourceRef:'c',text:'פריט שנגזר'});
+ I.saveLearnerIntake(kid.id,{grade:'כיתה ח'});W.rememberIntake(kid.id);
+ const dupA=handle().prepare(`INSERT INTO student_memory_items(student_id,tier,section,text,text_key,source_kind,source_ref,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`);
+ const at=new Date().toISOString();
+ dupA.run(kid.id,'confirmed','tutor-private','same note here','same note here','tutor','a','confirmed',at,at);
+ dupA.run(kid.id,'confirmed','tutor-private','same note here.','same note here','report','report:1:note','confirmed',at,at);
+ const {recordConsolidation}=Cons;recordConsolidation(kid.id);
+ assert.ok(handle().prepare('SELECT count(*) n FROM student_memory_changes WHERE student_id=?').get(kid.id).n>=1);
+ let deleted;
+ try{deleted=inTransaction(()=>E.deleteStudentCascade('memdel1'));}catch(err){assert.fail('memory rows blocked deletion: '+err.message);}
+ assert.equal(deleted,true);
+ assert.equal(handle().prepare('SELECT count(*) n FROM student_memory_items WHERE student_id=?').get(kid.id).n,0);
+ assert.equal(handle().prepare('SELECT count(*) n FROM student_memory_changes WHERE student_id=?').get(kid.id).n,0);
+ assert.ok(p);
+ const s=scenario();
+ const code=handle().prepare('SELECT code FROM students_v2 WHERE id=?').get(s.studentId).code;
+ I.saveLearnerIntake(s.studentId,{grade:'כיתה ט'});W.rememberIntake(s.studentId);
+ const before=items(s.studentId).length;assert.ok(before>0);
+ assert.throws(()=>inTransaction(()=>E.deleteStudentCascade(code)),/FOREIGN KEY/);
+ assert.equal(items(s.studentId).length,before,'a blocked delete keeps the memory');
 });

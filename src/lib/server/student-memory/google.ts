@@ -2,20 +2,26 @@
  * The `זיכרון למידה — <name>` Google Doc: a one-way rendering of the memory
  * store into the student's existing Drive folder, plus comment dispositions.
  *
- * The Doc holds tutor-private text, so every sync first proves it is private:
- * owned by the workspace owner, in the student's folder, shared only with users
- * or groups the folder already grants, and with no family Google identity. If
- * not, nothing is written.
+ * The Doc holds tutor-private text, so its privacy is proven, not assumed:
+ *   - before the Doc is created or reused, the student folder's ACL must be
+ *     owner-only: every grant a user grant whose email is the connected owner's
+ *     — no group, domain or anyone grant, no grant without an email;
+ *   - before EVERY write to the Doc — the body, each new comment, each reply —
+ *     the Doc itself is re-read and must be in that folder, carry this
+ *     workspace's scope, be owned by the owner and have an owner-only ACL.
+ * If any check fails, nothing (more) is written.
  *
  * Each open hypothesis (and each consolidation proposal) gets one file-level
  * Drive comment whose text starts with a marker. Google Docs does not display
- * API comment anchors, so the comment quotes the item instead. A tutor reply of
- * exactly "נכון" confirms (accepts) and "שגוי" rejects; anything else — "לא
- * נכון" included — decides nothing. The decision is acknowledged once in the
- * thread and the thread is resolved. No Google scopes beyond the workspace's.
+ * API comment anchors, so the comment quotes the item instead. Only a reply by
+ * the connected owner account (Drive `author.me`), other than the agent's own
+ * acknowledgements, can decide: exactly "נכון" confirms (accepts) and "שגוי"
+ * rejects, after trimming whitespace only — quotes, punctuation, "לא נכון" or
+ * any other text decide nothing. The thread is acknowledged once with what
+ * actually happened (including a stale proposal) and resolved. Comment threads
+ * are found by marker on every sync, so no thread table is kept. No Google
+ * scopes beyond the workspace's.
  */
-import {createHash} from 'node:crypto';
-import {handle} from '../db.ts';
 import {israelDay} from '../../dates.ts';
 import {listFeedbackComments,appendReplyOnce,type FeedbackGoogleApi,type FeedbackGoogleComment} from '../learning-feedback/google.ts';
 import {listStudentMemory,memoryGroups,getMemoryItem,confirmMemoryItem,rejectMemoryItem,SOURCE_LABEL,type MemoryItem} from './store.ts';
@@ -27,6 +33,12 @@ const DOC_MIME='application/vnd.google-apps.document';
 const FOLDER_MIME='application/vnd.google-apps.folder';
 /** New comments opened per sync; the rest wait for the next one. */
 const COMMENTS_PER_SYNC=20;
+/** The rendered Doc's longest text: far inside the 2,000,000-character read limit below. */
+export const MEMORY_DOC_LIMIT=200_000;
+const DOC_READ_LIMIT=2_000_000;
+/** Most items rendered per group, newest first. */
+const DOC_GROUP_LIMIT=300;
+const DOC_CHANGE_LIMIT=100;
 
 export interface MemoryDocApi {
  scope:string;ownerEmail:string;
@@ -50,52 +62,77 @@ function changeLine(change:MemoryChange){
 function itemLine(item:MemoryItem){
  return `• ${item.state==='proposed'?`[השערה #${item.id}] `:''}${oneLine(item.text)} — מקור: ${SOURCE_LABEL[item.sourceKind]} · ${israelDay(item.createdAt)} · #${item.id}`;
 }
-/** The Doc's paragraphs, deterministic for one database state. */
+/**
+ * The Doc's paragraphs, deterministic for one database state, within
+ * MEMORY_DOC_LIMIT. Budget is spent in priority order — open hypotheses, then
+ * open consolidation proposals (both are what the tutor decides on), then the
+ * confirmed groups in display order — at most DOC_GROUP_LIMIT items per group,
+ * newest first. What does not fit is counted in a closing line.
+ */
 export function renderMemoryDoc(student:{name:string},items:MemoryItem[],changes:MemoryChange[]):Paragraph[] {
- const out:Paragraph[]=[{text:`זיכרון למידה — ${oneLine(student.name)}`,style:'TITLE'},
-  {text:'המסמך מתעדכן אוטומטית מהאתר, ושינויים ידניים בגוף המסמך יוחלפו. לאישור השערה או הצעה השיבו בתגובה שלה "נכון", ולדחייה "שגוי".',style:'NORMAL_TEXT'},
+ const head:Paragraph[]=[{text:`זיכרון למידה — ${oneLine(student.name)}`,style:'TITLE'},
+  {text:'המסמך מתעדכן אוטומטית מהאתר, ושינויים ידניים בגוף המסמך יוחלפו. לאישור השערה או הצעה השיבו בתגובה שלה "נכון", ולדחייה "שגוי" — מילה אחת, בלי מירכאות או סימני פיסוק.',style:'NORMAL_TEXT'},
   {text:'פרטי למורה בלבד — אין לשתף את המסמך עם התלמיד/ה או עם המשפחה.',style:'NORMAL_TEXT'}];
  const groups=memoryGroups(items,'tutor');
- if(!groups.length)out.push({text:'אין עדיין פריטים. מה שלא ידוע — לא נרשם.',style:'NORMAL_TEXT'});
- let section='';
+ if(!groups.length&&!changes.some(c=>c.state==='proposed'))return [...head,{text:'אין עדיין פריטים. מה שלא ידוע — לא נרשם.',style:'NORMAL_TEXT'}];
+ const reserve=200;
+ let budget=MEMORY_DOC_LIMIT-head.reduce((n,p)=>n+p.text.length+1,0)-reserve;let omitted=0;
+ const admit=(lines:string[],cap:number,extra:number)=>{
+  const out:string[]=[];
+  lines.forEach((line,i)=>{if(i>=cap||line.length+1+(out.length?0:extra)>budget){omitted++;return;}budget-=line.length+1+(out.length?0:extra);out.push(line);});
+  return out;
+ };
+ const hypotheses=groups.filter(g=>g.hypotheses),confirmed=groups.filter(g=>!g.hypotheses);
+ const admitted=new Map<string,string[]>();
+ // Each group's first admitted line also pays for its headings.
+ for(const g of hypotheses)admitted.set(g.key,admit(g.items.map(itemLine),DOC_GROUP_LIMIT,g.heading.length+1));
+ const openChanges=admit(changes.filter(c=>c.state==='proposed').map(changeLine),DOC_CHANGE_LIMIT,40);
+ for(const g of confirmed)admitted.set(g.key,admit(g.items.map(itemLine),DOC_GROUP_LIMIT,g.heading.length+1));
+ const out=[...head];let section='';
  for(const group of groups){
+  const lines=admitted.get(group.key)??[];if(!lines.length)continue;
   if(group.hypotheses){out.push({text:group.heading,style:'HEADING_1'});}
   else{
-   const label=group.heading.split(' · ')[0];
+   const [label,tier]=group.heading.split(' · ');
    if(label!==section){section=label;out.push({text:label,style:'HEADING_1'});}
-   out.push({text:group.heading.split(' · ')[1],style:'HEADING_2'});
+   out.push({text:tier,style:'HEADING_2'});
   }
-  for(const item of group.items)out.push({text:itemLine(item),style:'NORMAL_TEXT'});
+  for(const line of lines)out.push({text:line,style:'NORMAL_TEXT'});
  }
- const open=changes.filter(c=>c.state==='proposed');
- if(open.length){
+ if(openChanges.length){
   out.push({text:'הצעות לסידור הזיכרון',style:'HEADING_1'});
-  for(const change of open)out.push({text:changeLine(change),style:'NORMAL_TEXT'});
+  for(const line of openChanges)out.push({text:line,style:'NORMAL_TEXT'});
  }
+ if(omitted)out.push({text:`(${omitted} פריטים ישנים יותר הושמטו מהמסמך; הם נשמרים באתר)`,style:'NORMAL_TEXT'});
  return out;
 }
 
 /* ---- Privacy ---- */
 
-async function assertPrivate(api:MemoryDocApi,fileId:string,ctx:MemoryDocContext){
- const fields='id,mimeType,parents,owners(emailAddress),permissions(id,type,role,emailAddress),trashed,appProperties';
- const [file,folder]=await Promise.all([api.json(`${DRIVE}/${fileId}?fields=${encodeURIComponent(fields)}`),api.json(`${DRIVE}/${ctx.folderId}?fields=${encodeURIComponent(fields)}`)]);
+const FIELDS='id,mimeType,parents,owners(emailAddress),permissions(id,type,role,emailAddress,deleted),trashed,appProperties';
+/** Every grant must be a live user grant to the connected owner's own email. */
+function ownerOnly(api:MemoryDocApi,perms:unknown,forbidden:Set<string>){
+ if(!Array.isArray(perms)||!perms.length)fail('privacy');
+ const owner=api.ownerEmail.toLowerCase();
+ if(!owner||forbidden.has(owner))fail('privacy');
+ for(const p of perms as {type?:unknown;emailAddress?:unknown;deleted?:unknown}[]){
+  if(p?.type!=='user'||typeof p.emailAddress!=='string'||p.emailAddress.toLowerCase()!==owner||p.deleted===true)fail('privacy');
+ }
+}
+const forbiddenSet=(ctx:MemoryDocContext)=>new Set(ctx.forbiddenEmails.filter((e):e is string=>typeof e==='string'&&!!e).map(e=>e.toLowerCase()));
+/** The student folder exists and only its owner can read it. Checked before the Doc is created. */
+async function assertFolderPrivate(api:MemoryDocApi,ctx:MemoryDocContext){
+ const folder=await api.json(`${DRIVE}/${ctx.folderId}?fields=${encodeURIComponent(FIELDS)}`);
+ if(folder?.id!==ctx.folderId||folder.mimeType!==FOLDER_MIME||folder.trashed)fail('conflict');
+ ownerOnly(api,folder.permissions,forbiddenSet(ctx));
+}
+/** The Doc is ours, in the folder, owned by the owner and readable by nobody else. Checked before every write. */
+async function assertDocPrivate(api:MemoryDocApi,fileId:string,ctx:MemoryDocContext){
+ const file=await api.json(`${DRIVE}/${fileId}?fields=${encodeURIComponent(FIELDS)}`);
  if(file?.id!==fileId||file.mimeType!==DOC_MIME||file.trashed||file.parents?.length!==1||file.parents[0]!==ctx.folderId)fail('conflict');
  if(file.appProperties?.meaCentralScope!==api.scope)fail('conflict');
  if(!file.owners?.some((o:{emailAddress?:string})=>o.emailAddress?.toLowerCase()===api.ownerEmail.toLowerCase()))fail('privacy');
- if(folder?.id!==ctx.folderId||folder.mimeType!==FOLDER_MIME||folder.trashed)fail('conflict');
- const forbidden=new Set(ctx.forbiddenEmails.filter((e):e is string=>typeof e==='string'&&!!e).map(e=>e.toLowerCase()));
- const check=(perms:unknown)=>{
-  if(!Array.isArray(perms))fail('privacy');
-  for(const p of perms as {id?:string;type?:string;emailAddress?:string}[]){
-   if(!p.id||!['user','group'].includes(p.type??''))fail('privacy');
-   if(p.emailAddress&&forbidden.has(p.emailAddress.toLowerCase()))fail('privacy');
-  }
-  return new Set((perms as {id:string}[]).map(p=>p.id));
- };
- const inherited=check(folder.permissions),own=check(file.permissions);
- // A per-file grant (as homework Docs get) would expose tutor-private text.
- for(const id of own)if(!inherited.has(id))fail('privacy');
+ ownerOnly(api,file.permissions,forbiddenSet(ctx));
 }
 
 /* ---- Docs read and write ---- */
@@ -109,7 +146,7 @@ async function readDoc(api:MemoryDocApi,fileId:string){
   if(typeof el.endIndex==='number')end=Math.max(end,el.endIndex);
   for(const part of el.paragraph?.elements??[])if(typeof part.textRun?.content==='string')text+=part.textRun.content;
  }
- if(text.length>2_000_000)fail('source_limit');
+ if(text.length>DOC_READ_LIMIT)fail('source_limit');
  return {text,end,revision:value.revisionId as string};
 }
 async function writeDoc(api:MemoryDocApi,fileId:string,paragraphs:Paragraph[],current:{end:number;revision:string}){
@@ -130,16 +167,18 @@ async function writeDoc(api:MemoryDocApi,fileId:string,paragraphs:Paragraph[],cu
 
 const MARKER=/^\[MeaBeclick memory (item|change):(\d{1,12})\]/;
 const marker=(target:string)=>`[MeaBeclick memory ${target}]`;
-/** Exactly "נכון" or "שגוי", ignoring surrounding space and punctuation. Never a substring match. */
+/** Exactly "נכון" or "שגוי" after trimming whitespace only. Quotes or punctuation make it no decision. */
 export function replyDecision(content:string):'confirm'|'reject'|null {
- const word=content.normalize('NFKC').replace(/[֑-ׇ]/g,'').replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu,'');
+ const word=String(content??'').trim();
  return word==='נכון'?'confirm':word==='שגוי'?'reject':null;
 }
+/** The latest decision by the connected owner account; the agent's own acknowledgements never count. */
 function decisionOf(comment:FeedbackGoogleComment){
- const human=comment.replies.filter(r=>!r.deleted&&!r.agent);
+ const human=comment.replies.filter(r=>!r.deleted&&!r.agent&&r.me===true);
  for(let i=human.length-1;i>=0;i--){const d=replyDecision(human[i].content);if(d)return {decision:d,replyId:human[i].id};}
  return null;
 }
+/** Applies a decision to a still-open target. True when the target's state changed. */
 function applyDecision(studentId:number,kind:string,id:number,decision:'confirm'|'reject',by:string):boolean {
  try{
   if(kind==='item'){
@@ -152,6 +191,12 @@ function applyDecision(studentId:number,kind:string,id:number,decision:'confirm'
   (decision==='confirm'?acceptMemoryChange:rejectMemoryChange)(id,by);return true;
  }catch(err){if((err as Error).message==='memory_state')return false;throw err;}
 }
+/** The acknowledgement for what the target's state now is, or null while it is still open. */
+function ackFor(kind:string,state:string):string|null {
+ if(kind==='item')return state==='confirmed'?'אושר ונשמר בזיכרון.':state==='rejected'?'נדחה; הפריט לא ישמש.':state==='retired'?'הפריט כבר יצא משימוש.':null;
+ return state==='accepted'?'ההצעה אושרה והפריטים יצאו משימוש.':state==='rejected'?'ההצעה נדחתה; לא שונה דבר.'
+  :state==='stale'?'הפריטים השתנו מאז שההצעה הוצגה, ולכן לא שונה דבר. אם עדיין יש כפילות תופיע הצעה חדשה.':null;
+}
 function commentText(target:string,body:string){
  return `${marker(target)}\n${body}\n\nהשיבו "נכון" לאישור או "שגוי" לדחייה.`;
 }
@@ -162,30 +207,28 @@ function commentText(target:string,body:string){
  */
 export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext):Promise<MemoryDocResult> {
  if(!idOk(ctx.folderId)||!Number.isSafeInteger(ctx.student.id))fail('conflict');
+ // The folder must be owner-only before a Doc is created or reused in it.
+ await assertFolderPrivate(api,ctx);
  const {file}=await api.native(`student-memory:${ctx.student.id}`,`זיכרון למידה — ${oneLine(ctx.student.name)}`,DOC_MIME,ctx.folderId);
  const fileId=file.id;if(!idOk(fileId))fail('google_response');
- await assertPrivate(api,fileId,ctx);
- handle().prepare(`INSERT INTO student_memory_docs(student_id,file_id) VALUES (?,?) ON CONFLICT(student_id) DO UPDATE SET file_id=excluded.file_id`).run(ctx.student.id,fileId);
+ await assertDocPrivate(api,fileId,ctx);
 
  // 1. Dispositions from existing threads (the learning-feedback collector, reused read-only).
  const threads:FeedbackGoogleApi={scope:api.scope,json:api.json,privateFolder:async()=>fail('conflict')};
  const comments=await listFeedbackComments(threads,fileId);
  const open=new Set<string>();let decided=0;
- const record=handle().prepare(`INSERT INTO student_memory_comments(file_id,target,comment_id,decided_reply_id) VALUES (?,?,?,?)
-  ON CONFLICT(file_id,target) DO UPDATE SET comment_id=excluded.comment_id,decided_reply_id=COALESCE(excluded.decided_reply_id,student_memory_comments.decided_reply_id)`);
  for(const comment of comments){
   const m=MARKER.exec(comment.content);if(!m||comment.deleted)continue;
-  const target=`${m[1]}:${m[2]}`;open.add(target);
-  const found=decisionOf(comment);
-  if(!found){record.run(fileId,target,comment.id,null);continue;}
-  const applied=applyDecision(ctx.student.id,m[1],Number(m[2]),found.decision,`google-reply:${found.replyId}`);
+  const kind=m[1],id=Number(m[2]),target=`${kind}:${id}`;open.add(target);
+  const found=decisionOf(comment);if(!found)continue;
+  const applied=applyDecision(ctx.student.id,kind,id,found.decision,`google-reply:${found.replyId}`);
   if(applied)decided++;
-  record.run(fileId,target,comment.id,found.replyId);
-  if(applied||!comment.resolved){
-   const ack=found.decision==='confirm'?(m[1]==='item'?'אושר ונשמר בזיכרון.':'ההצעה אושרה והפריטים יצאו משימוש.'):(m[1]==='item'?'נדחה; הפריט לא ישמש.':'ההצעה נדחתה; לא שונה דבר.');
-   const current=m[1]==='item'?getMemoryItem(Number(m[2])):getMemoryChange(Number(m[2]));
-   if(current&&current.studentId===ctx.student.id)await appendReplyOnce(threads,fileId,comment.id,`memory.${m[1]}.${m[2]}`,ack,{resolve:true});
-  }
+  const current=kind==='item'?getMemoryItem(id):getMemoryChange(id);
+  if(!current||current.studentId!==ctx.student.id)continue;
+  const ack=ackFor(kind,current.state);
+  if(!ack||(comment.resolved&&!applied))continue;
+  await assertDocPrivate(api,fileId,ctx);
+  await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}`,ack,{resolve:true});
  }
 
  // 2. Upkeep proposals, then render from the decided state.
@@ -196,26 +239,25 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
  const current=await readDoc(api,fileId);
  let written=false;
  if(current.text!==expected){
-  await assertPrivate(api,fileId,ctx);
+  await assertDocPrivate(api,fileId,ctx);
   await writeDoc(api,fileId,paragraphs,current);
   const after=await readDoc(api,fileId);
   if(after.text!==expected)fail('google_response');
   written=true;
  }
- handle().prepare(`UPDATE student_memory_docs SET content_hash=?,synced_at=? WHERE student_id=?`)
-  .run(createHash('sha256').update(expected).digest('hex'),new Date().toISOString(),ctx.student.id);
 
- // 3. One thread per open proposal, replay-safe by marker.
+ // 3. One thread per open proposal, replay-safe by marker; privacy re-proven before each.
  let opened=0;
  const targets=[...items.filter(i=>i.state==='proposed').map(i=>({target:`item:${i.id}`,body:`השערה: ${oneLine(i.text)}\nמקור: ${SOURCE_LABEL[i.sourceKind]} · ${israelDay(i.createdAt)}`})),
   ...changes.filter(c=>c.state==='proposed').map(c=>({target:`change:${c.id}`,body:changeLine(c).replace(/^• /,'')}))];
  for(const t of targets){
   if(open.has(t.target)||opened>=COMMENTS_PER_SYNC)continue;
+  await assertDocPrivate(api,fileId,ctx);
   const quoted=t.body.split('\n')[0].slice(0,1000);
   const created=await api.json(`${DRIVE}/${fileId}/comments?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({content:commentText(t.target,t.body),quotedFileContent:{mimeType:'text/plain',value:quoted}})});
   if(typeof created?.id!=='string')fail('google_response');
-  record.run(fileId,t.target,created.id,null);opened++;
+  opened++;
  }
  return {fileId,written,decided,opened};
 }

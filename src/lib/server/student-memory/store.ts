@@ -8,18 +8,25 @@
  *   source   — what produced it (report id, homework id, intake field, run …)
  *   state    — proposed · confirmed · rejected · retired
  *
- * Trusted writers (reports, plans, grades, results, intake) create confirmed
- * items. Generation, review and chat may only PROPOSE inferred items, which stay
- * hypotheses until the tutor confirms them. Unknown stays unknown: nothing here
- * invents an item, and an empty memory says so.
+ * Trusted items are written only by the source-specific writers in
+ * writers.ts (reports, plans, grades, results, intake); this module exports no
+ * generic trusted writer. Generation, review and chat may only PROPOSE inferred
+ * items: always tutor-private, one row per student and normalized text across
+ * every run, and never again once the tutor rejected it. Unknown stays unknown:
+ * nothing here invents an item, and an empty memory says so.
  *
  * `compileStudentMemory` is the read API every Codex run uses (package 8). The
- * 'student' audience gets confirmed, student-visible, non-measured items only —
- * never tutor-private notes, assessments, evidence or unconfirmed hypotheses.
+ * 'student' audience does not trust the stored section label: it admits only an
+ * allowlist of source fields whose text is the canonical rendering of a
+ * validated value — today the booking grade and the Bagrut units. Free text (a
+ * plan goal, a family's note, a tutor's note, a confirmed hypothesis) is never
+ * student-visible automatically; publishing it would need an explicit tutor
+ * action, which does not exist yet, so it stays tutor-private.
  */
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
 import {israelDay} from '../../dates.ts';
+import {BOOKING_GRADE_LEVELS,bookingGradeLevel} from '../booking-intake.ts';
 
 export type MemoryTier='confirmed'|'measured'|'family'|'inferred';
 export type MemorySection='student-visible'|'tutor-private';
@@ -43,9 +50,7 @@ export const MEMORY_TEXT_LIMIT=12000;
 /** Withdrawn by its own source (e.g. a grade removed) — the only retirement a writer may undo. */
 export const SOURCE_WITHDRAWN='source-withdrawn';
 
-const TIERS:MemoryTier[]=['confirmed','measured','family','inferred'];
 const SECTIONS:MemorySection[]=['student-visible','tutor-private'];
-const TRUSTED:TrustedSource[]=['report','plan','homework','native-result','intake','tutor'];
 const MODEL:ModelSource[]=['generation','review','chat'];
 
 class MemoryError extends Error {}
@@ -62,7 +67,8 @@ export function boundMemoryText(text:string,limit=MEMORY_ITEM_LIMIT):string {
  return clean.length<=limit?clean:clean.slice(0,limit-1).trimEnd()+'…';
 }
 
-function decode(r:Record<string,unknown>):MemoryItem {
+/** Decodes one `student_memory_items` row. */
+export function decodeMemoryRow(r:Record<string,unknown>):MemoryItem {
  return {id:Number(r.id),studentId:Number(r.student_id),tier:r.tier as MemoryTier,section:r.section as MemorySection,text:String(r.text),
   sourceKind:r.source_kind as MemorySource,sourceRef:String(r.source_ref),subjectKey:r.subject_key==null?null:String(r.subject_key),
   state:r.state as MemoryState,createdAt:String(r.created_at),updatedAt:String(r.updated_at),
@@ -70,56 +76,39 @@ function decode(r:Record<string,unknown>):MemoryItem {
 }
 export function getMemoryItem(id:number):MemoryItem|null {
  const r=handle().prepare('SELECT * FROM student_memory_items WHERE id=?').get(id) as Record<string,unknown>|undefined;
- return r?decode(r):null;
+ return r?decodeMemoryRow(r):null;
 }
 /** Every item for one student, oldest first, optionally filtered by state. */
 export function listStudentMemory(studentId:number,states?:MemoryState[]):MemoryItem[] {
  const rows=handle().prepare('SELECT * FROM student_memory_items WHERE student_id=? ORDER BY created_at,id').all(studentId) as Record<string,unknown>[];
- return rows.map(decode).filter(i=>!states||states.includes(i.state));
+ return rows.map(decodeMemoryRow).filter(i=>!states||states.includes(i.state));
 }
 
-interface NewItem {studentId:number;tier:MemoryTier;section:MemorySection;text:string;sourceKind:MemorySource;sourceRef:string;subjectKey?:string|null;at?:string}
-function validate(input:NewItem){
- if(!Number.isSafeInteger(input.studentId)||input.studentId<1)fail('memory_item');
- if(!TIERS.includes(input.tier)||!SECTIONS.includes(input.section))fail('memory_item');
- if(input.tier==='measured'&&input.section==='student-visible')fail('memory_item');
- if(typeof input.sourceRef!=='string'||!input.sourceRef||input.sourceRef.length>200)fail('memory_item');
- if(input.subjectKey!=null&&(typeof input.subjectKey!=='string'||input.subjectKey.length>200))fail('memory_item');
- const text=boundMemoryText(input.text),key=memoryTextKey(text);
+/** One item's text bounded and its dedupe key, or a refusal. */
+export function memoryItemText(raw:unknown):{text:string;key:string} {
+ const text=boundMemoryText(String(raw??'')),key=memoryTextKey(text);
  if(!text||!key)fail('memory_item');
  return {text,key};
 }
-function existing(studentId:number,tier:MemoryTier,key:string,sourceKind:MemorySource,sourceRef:string){
- const r=handle().prepare('SELECT * FROM student_memory_items WHERE student_id=? AND tier=? AND text_key=? AND source_kind=? AND source_ref=?')
-  .get(studentId,tier,key,sourceKind,sourceRef) as Record<string,unknown>|undefined;
- return r?decode(r):null;
-}
-function insert(input:NewItem,text:string,key:string,state:MemoryState):MemoryItem {
- const at=input.at??now();
- const id=handle().prepare(`INSERT INTO student_memory_items(student_id,tier,section,text,text_key,source_kind,source_ref,subject_key,state,created_at,updated_at)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(input.studentId,input.tier,input.section,text,key,input.sourceKind,input.sourceRef,input.subjectKey??null,state,at,at).lastInsertRowid;
- return getMemoryItem(Number(id))!;
-}
-
-/** A trusted, already-confirmed fact. Same student+tier+normalized text+source returns the existing item. */
-export function addMemoryItem(input:NewItem&{sourceKind:TrustedSource}):MemoryItem {
- if(input.tier==='inferred'||!TRUSTED.includes(input.sourceKind))fail('memory_item');
- const {text,key}=validate(input);
- return existing(input.studentId,input.tier,key,input.sourceKind,input.sourceRef)??insert(input,text,key,'confirmed');
-}
 
 /**
- * A model hypothesis about the student. Always tier inferred, state proposed,
- * tutor-private unless the caller says otherwise. Returns null when the tutor
- * already rejected the same statement — a rejected hypothesis is not re-proposed.
+ * A model hypothesis about the student. Always tier inferred, state proposed and
+ * tutor-private. One row per student and normalized text, whichever run or
+ * source restates it: an existing hypothesis is returned unchanged, and null
+ * means the tutor already rejected (or retired) the same statement.
  */
-export function proposeStudentMemory(input:{studentId:number;sourceKind:ModelSource;sourceRef:string;text:string;section?:MemorySection;subjectKey?:string|null;at?:string}):MemoryItem|null {
+export function proposeStudentMemory(input:{studentId:number;sourceKind:ModelSource;sourceRef:string;text:string;subjectKey?:string|null;at?:string}):MemoryItem|null {
  if(!MODEL.includes(input.sourceKind))fail('memory_item');
- const item:NewItem={...input,tier:'inferred',section:input.section??'tutor-private'};
- const {text,key}=validate(item);
- const rejected=handle().prepare(`SELECT 1 FROM student_memory_items WHERE student_id=? AND text_key=? AND state='rejected' LIMIT 1`).get(input.studentId,key);
- if(rejected)return null;
- return existing(input.studentId,'inferred',key,input.sourceKind,input.sourceRef)??insert(item,text,key,'proposed');
+ if(!Number.isSafeInteger(input.studentId)||input.studentId<1)fail('memory_item');
+ if(typeof input.sourceRef!=='string'||!input.sourceRef||input.sourceRef.length>200)fail('memory_item');
+ if(input.subjectKey!=null&&(typeof input.subjectKey!=='string'||input.subjectKey.length>200))fail('memory_item');
+ const {text,key}=memoryItemText(input.text);
+ const prior=handle().prepare(`SELECT * FROM student_memory_items WHERE student_id=? AND tier='inferred' AND text_key=?`).get(input.studentId,key) as Record<string,unknown>|undefined;
+ if(prior){const item=decodeMemoryRow(prior);return item.state==='rejected'||item.state==='retired'?null:item;}
+ const at=input.at??now();
+ const id=handle().prepare(`INSERT INTO student_memory_items(student_id,tier,section,text,text_key,source_kind,source_ref,subject_key,state,created_at,updated_at)
+  VALUES (?,'inferred','tutor-private',?,?,?,?,?,'proposed',?,?)`).run(input.studentId,text,key,input.sourceKind,input.sourceRef,input.subjectKey??null,at,at).lastInsertRowid;
+ return getMemoryItem(Number(id));
 }
 
 function decide(id:number,from:MemoryState[],to:MemoryState,by:string):MemoryItem {
@@ -131,42 +120,25 @@ function decide(id:number,from:MemoryState[],to:MemoryState,by:string):MemoryIte
  return getMemoryItem(id)!;
 }
 export const confirmMemoryItem=(id:number,by:string)=>decide(id,['proposed'],'confirmed',by);
-export const rejectMemoryItem=(id:number,by:string)=>decide(id,['proposed'],'rejected',by);
+/** Rejects the hypothesis and every other pending hypothesis with the same normalized text for that student. */
+export function rejectMemoryItem(id:number,by:string):MemoryItem {
+ const item=decide(id,['proposed'],'rejected',by);
+ if(item.tier==='inferred')handle().prepare(`UPDATE student_memory_items SET state='rejected',decided_at=?,decided_by=?,updated_at=?
+  WHERE student_id=? AND tier='inferred' AND text_key=? AND state='proposed'`).run(item.decidedAt,by,item.decidedAt,item.studentId,memoryTextKey(item.text));
+ return item;
+}
 export const retireMemoryItem=(id:number,by:string)=>decide(id,['proposed','confirmed'],'retired',by);
 
-/**
- * A trusted writer's current statement for one source (e.g. "homework 12 was
- * graded partial"). Keyed on source: re-running is a no-op, a changed source
- * updates the text in place, and an item the source itself withdrew comes back.
- * An item the tutor retired or a consolidation retired is never revived (null).
- */
-export function upsertSourceItem(input:NewItem&{sourceKind:TrustedSource}):MemoryItem|null {
- if(input.tier==='inferred'||!TRUSTED.includes(input.sourceKind))fail('memory_item');
- const {text,key}=validate(input);
- const rows=(handle().prepare('SELECT * FROM student_memory_items WHERE student_id=? AND source_kind=? AND source_ref=? ORDER BY id')
-  .all(input.studentId,input.sourceKind,input.sourceRef) as Record<string,unknown>[]).map(decode);
- const current=rows.find(r=>r.state==='confirmed')??rows.find(r=>r.state==='retired'&&r.decidedBy===SOURCE_WITHDRAWN);
- if(!current){
-  if(rows.length)return null;
-  return insert(input,text,key,'confirmed');
- }
- if(current.text===text&&current.tier===input.tier&&current.section===input.section&&current.subjectKey===(input.subjectKey??null)&&current.state==='confirmed')return current;
- const at=input.at??now();
- handle().prepare(`UPDATE student_memory_items SET text=?,text_key=?,tier=?,section=?,subject_key=?,state='confirmed',decided_at=NULL,decided_by=NULL,updated_at=? WHERE id=?`)
-  .run(text,key,input.tier,input.section,input.subjectKey??null,at,current.id);
- return getMemoryItem(current.id);
-}
-/** The source no longer says this (a grade removed, a note cleared). Reversible by the same source. */
-export function withdrawSourceItem(studentId:number,sourceKind:TrustedSource,sourceRef:string):number {
- const at=now();
- return Number(handle().prepare(`UPDATE student_memory_items SET state='retired',decided_at=?,decided_by=?,updated_at=? WHERE student_id=? AND source_kind=? AND source_ref=? AND state='confirmed'`)
-  .run(at,SOURCE_WITHDRAWN,at,studentId,sourceKind,sourceRef).changes);
-}
-/** Every active trusted source ref under a prefix, for writers that re-derive a whole set. */
-export function activeSourceRefs(studentId:number,sourceKind:TrustedSource,prefix:string):string[] {
- return (handle().prepare(`SELECT source_ref FROM student_memory_items WHERE student_id=? AND source_kind=? AND state='confirmed' AND substr(source_ref,1,?)=?`)
-  .all(studentId,sourceKind,prefix.length,prefix) as {source_ref:string}[]).map(r=>r.source_ref);
-}
+/* ---- The student audience allowlist ---- */
+
+/** The canonical item text for a booking grade, or null when the value is not one. */
+export function intakeGradeText(grade:unknown):string|null {const level=bookingGradeLevel(grade);return level?`כיתה: ${level}`:null;}
+/** The canonical item text for Bagrut units (3, 4 or 5), or null. */
+export function intakeUnitsText(units:unknown):string|null {return units===3||units===4||units===5?`בגרות במתמטיקה: ${units} יחידות`:null;}
+const STUDENT_TEXTS:Record<string,ReadonlySet<string>>={
+ 'intake:grade':new Set(BOOKING_GRADE_LEVELS.map(g=>intakeGradeText(g)!)),
+ 'intake:bagrut-units':new Set([3,4,5].map(u=>intakeUnitsText(u)!)),
+};
 
 /* ---- Compilation ---- */
 
@@ -174,13 +146,18 @@ export const TIER_LABEL:Record<MemoryTier,string>={confirmed:'אושר על יד
 export const SECTION_LABEL:Record<MemorySection,string>={'student-visible':'גלוי לתלמיד/ה','tutor-private':'פרטי למורה'};
 export const SOURCE_LABEL:Record<MemorySource,string>={report:'דיווח שיעור',plan:'תכנית הלמידה',homework:'שיעורי בית','native-result':'משחק תרגול',intake:'שאלון ההרשמה',tutor:'המורה',generation:'הכנת שיעור',review:'בדיקה',chat:'שאלות התלמיד/ה'};
 const TIER_ORDER:MemoryTier[]=['confirmed','family','measured','inferred'];
-/** Assessments and evidence are never shown to the student, whatever their section says. */
-const STUDENT_EXCLUDED_SOURCES:MemorySource[]=['homework','native-result'];
 /** Per group, newest first: older detail is what drops first. */
 const GROUP_LIMIT=40;
 
+/**
+ * Whether the student may read this item. The stored section is necessary but
+ * not sufficient: the source field must be on the allowlist and the text must be
+ * exactly the canonical rendering of a validated value, so a mislabelled row —
+ * or free text stored under an allowlisted field — never reaches the student.
+ */
 export function studentAudienceItem(item:MemoryItem):boolean {
- return item.state==='confirmed'&&item.section==='student-visible'&&item.tier!=='measured'&&!STUDENT_EXCLUDED_SOURCES.includes(item.sourceKind);
+ return item.state==='confirmed'&&item.section==='student-visible'&&item.tier==='family'&&item.sourceKind==='intake'
+  &&(STUDENT_TEXTS[item.sourceRef]?.has(item.text)??false);
 }
 export interface MemoryGroup {key:string;heading:string;section:MemorySection;tier:MemoryTier;hypotheses:boolean;items:MemoryItem[]}
 /** The deterministic grouping both the compiled text and the Doc render from. */

@@ -12,7 +12,7 @@
   {@render children()}
   {#if code}
     {#key code}
-      <StudentChatPopup {code} openOnMount={page.url.searchParams.get('v') === 'ask'} />
+      <StudentChatPopup {code} />
     {/key}
   {/if}
 </div>

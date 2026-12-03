@@ -71,7 +71,10 @@ test('the handoff to the tutor carries only the question the child asked', () =>
   // progress, no balance.
   const at = page.indexOf('bubble(\'sys\', f.text');
   const wa = page.slice(at, at + 260);
-  assert.match(wa, /waLink\(/);
+  assert.match(wa, /bubble\('sys', f\.text, q,/);
+  const href = page.slice(page.indexOf('function questionHandoff('), page.indexOf('function openChat('));
+  assert.match(href, /waLink\(.*\$\{question\}/);
+  assert.doesNotMatch(href, /chatHistory/, 'the handoff link must contain only the selected question');
   assert.doesNotMatch(wa, /chatHistory/, 'the handoff must not carry the conversation');
 });
 

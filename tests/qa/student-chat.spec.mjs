@@ -20,6 +20,16 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
     if (count === 5) return route.fulfill({ json: { answer: longAnswer } });
     return route.fulfill({ status: count === 2 ? 503 : 429, json: { error: 'synthetic failure' } });
   });
+  const tutorNumber = '972501234567';
+  let finishContact;
+  const delayedContact = new Promise(resolve => { finishContact = resolve; });
+  let portalRequests = 0;
+  await page.route(`**/api/portal/${qa.learner.code}`, async route => {
+    if (++portalRequests !== 2) return route.continue();
+    await delayedContact;
+    return route.fulfill({ json: { tutorPhone: tutorNumber, subject: 'מתמטיקה' } });
+  });
+
   const home = `/app/student?s=${qa.learner.code}`;
   await page.goto(home);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
@@ -46,10 +56,14 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   const input = composer.getByRole('textbox');
   const send = composer.getByRole('button', { name: 'שליחה', exact: true });
   const contact = dialog.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
+  await expect(input).toBeVisible();
+  await expect(contact).toHaveCount(0);
+  finishContact();
   await expect(contact).toBeVisible();
   await expect(contact).toHaveCSS('border-top-style', 'none');
   const contactUrl = new URL(await contact.getAttribute('href'));
   expect(contactUrl.hostname).toBe('wa.me');
+  expect(contactUrl.pathname).toBe('/' + tutorNumber);
   expect(contactUrl.searchParams.get('text')).toBe('היי! יש לי שאלה על החומר:');
   await expect(input).toHaveCSS('direction', 'rtl');
   await page.keyboard.press('Tab');
@@ -159,4 +173,10 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await close.click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'שיעורי בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(qa.browserUrl + home + '&v=ask');
+  await expect(dialog).toBeVisible();
+  await expect(close).toBeFocused();
 });

@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import Icon from '$lib/icons/Icon.svelte';
   import { appendMessage, removeMessage } from '$lib/chat-log.js';
   import { TUTOR_PHONE } from '$lib/contact.ts';
   import type { ChatMessage } from './AssistantChat.tsx';
 
-  let { code, openOnMount = false }: { code: string; openOnMount?: boolean } = $props();
+  let { code }: { code: string } = $props();
 
   let dialog: HTMLDialogElement;
   let launcher: HTMLButtonElement;
   let started = $state(false);
   let open = $state(false);
   let viewportInset = $state(0);
-  let contact = $state<{ tutorPhone?: string; subject?: string }>({});
+  let contact = $state<{ tutorPhone?: string; subject?: string }>();
+  const handoffHref = $derived(contact ? questionHandoff : undefined);
 
   let chat = $state<ChatMessage[]>([]);
   let messageId = 0;
@@ -24,11 +26,11 @@
   const REMEMBERED_TURNS = 6;
   let forgetNoted = false;
 
-  function bubble(cls: ChatMessage['cls'], text: string, wa?: string, retry?: string) {
+  function bubble(cls: ChatMessage['cls'], text: string, handoffQuestion?: string, retry?: string) {
     // appendMessage returns the LIST'S element, not the literal — `chat` is
     // $state, so mutating the literal would change the value without
     // re-rendering. See src/lib/chat-log.js.
-    return appendMessage(chat, { id: String(++messageId), cls, text, wa, retry });
+    return appendMessage(chat, { id: String(++messageId), cls, text, handoffQuestion, retry });
   }
 
   async function loadContact() {
@@ -40,12 +42,18 @@
         contact = { tutorPhone, subject };
       }
     } catch {
-      // Keep the default tutor link usable while offline.
+      // Fall back to the default tutor once the lookup has failed.
+    } finally {
+      contact ??= {};
     }
   }
 
   function waLink(text: string): string {
-    return `https://wa.me/${contact.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent(text)}`;
+    return `https://wa.me/${contact?.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent(text)}`;
+  }
+
+  function questionHandoff(question: string): string {
+    return waLink(`היי! יש לי שאלה על ${contact?.subject || 'החומר'}: ${question}`);
   }
 
   function openChat() {
@@ -64,8 +72,16 @@
     launcher.focus({ preventScroll: true });
   }
 
+  function openLegacyChat() {
+    if (location.pathname === '/app/student' && new URLSearchParams(location.search).get('v') === 'ask') {
+      openChat();
+    }
+  }
+
+  // Native history handles the dashboard's shallow tab changes.
+  afterNavigate(openLegacyChat);
+
   onMount(() => {
-    if (openOnMount) openChat();
     const viewport = window.visualViewport;
     if (!viewport) return;
     const updateInset = () => {
@@ -127,13 +143,15 @@
     } catch {
       removeMessage(chat, thinking);
       const f = failureFor(status);
-      bubble('sys', f.text, waLink(`היי! יש לי שאלה על ${contact.subject || 'החומר'}: ${q}`), f.retry ? q : undefined);
+      bubble('sys', f.text, q, f.retry ? q : undefined);
     } finally {
       sending = false;
     }
   }
 
 </script>
+
+<svelte:window onpopstate={openLegacyChat} />
 
 <button bind:this={launcher} class="chat-launcher" type="button" aria-label="פתיחת העוזר ללמידה"
   aria-haspopup="dialog" aria-controls="student-chat" aria-expanded={open} onclick={openChat}>
@@ -148,15 +166,17 @@
       <Icon name="close" size={20} />
     </button>
   </header>
-  <a class="chat-contact" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}>
-    <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
-  </a>
+  {#if contact}
+    <a class="chat-contact" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}>
+      <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
+    </a>
+  {/if}
 
   {#if started}
     {#await import('./AssistantChat.svelte')}
       <p class="chat-loading" role="status">טוענים את השיחה…</p>
     {:then { default: AssistantChat }}
-      <AssistantChat messages={$state.snapshot(chat)} {sending} onSend={ask} />
+      <AssistantChat messages={$state.snapshot(chat)} {sending} onSend={ask} {handoffHref} />
     {:catch}
       <p class="chat-loading" role="alert">לא הצלחנו לטעון את השיחה. רעננו את הדף ונסו שוב.</p>
     {/await}

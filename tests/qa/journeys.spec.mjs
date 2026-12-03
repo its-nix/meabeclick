@@ -32,6 +32,15 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
     await expect(brand).toBeInViewport({ ratio: 1 });
     await expect(brand.locator('img')).toHaveAttribute('src', BRAND_LOGO_SRC);
+    if (role === 'student') {
+      const header = page.locator('header.dashboard-header');
+      const box = await header.boundingBox();
+      expect(box.y).toBe(0);
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+      await expect(brand).toHaveText('');
+      await expect(header.getByText(/^היי .+!$/)).toBeVisible();
+    }
     await qa.evidence(page, role);
     await page.getByRole('button', { name: role === 'tutor' ? 'יציאה מהחשבון' : 'יציאה', exact: true }).click();
     await expect(page).toHaveURL(qa.browserUrl + '/');

@@ -91,7 +91,7 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  const directory=await mkdtemp(join(tmpdir(),'mea-native-review-'));
  try{
   const {hash:runFolderHash,policyIds:feedbackPolicyIds}=await compileRunFolder(directory,{rules:input.rules,context:input.ruleContext});
-  let raw:unknown;try{raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
+  let raw:unknown;try{raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-home-guidance','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
   try{const report={...trusted,runFolderHash,feedbackPolicyIds,...checkedPayload(raw,images.map(i=>i.name))};traceNative('validate','completed');return report;}
   catch(error){traceNative('validate','failed',{error});throw error;}
  }finally{

@@ -45,7 +45,14 @@ AGENTS_PEBBLE_3CA15D
 Package 1 puts general classroom guidance and legacy approved math rules in
 `AGENTS.md`. Booking generation and independent preparation review receive
 approved rules there. The question box receives the general guidance alone.
-Task-specific contracts and fenced inputs stay in their prompts. The compiler
-can write skill files from preselected inputs. Before wiring those inputs into
-the restricted runs, verify how those runs will receive the skill bodies with
-the existing tool restrictions, or include the bodies in the prompt.
+Task-specific contracts and fenced inputs stay in their prompts.
+
+Restricted runs receive all compiled guidance in `AGENTS.md`, including future
+level-specific guidance.
+
+Codex 0.149.0 also loads `AGENTS.md` or `AGENTS.override.md` from the effective
+`CODEX_HOME`. The `--ignore-user-config` flag skips the user configuration file.
+Before each application subprocess starts, including retries, the runner
+checks for those two instruction files. If either exists, it refuses to start
+Codex with `engine-home-guidance`. Run-folder guidance is rebuilt for every
+visual generation attempt.

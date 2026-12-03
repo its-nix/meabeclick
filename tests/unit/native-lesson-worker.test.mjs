@@ -38,6 +38,20 @@ test('serial worker binds one review receipt, keeps provenance and prepares ever
  worker.queue();await worker.settled();assert.equal(calls,1);assert.equal(registers,1);
  const next=booking({student:first.student});worker.queue();await worker.settled();assert.equal(J.getNativeLessonJob(next.bookingId).state,'review');assert.equal(calls,2);
 });
+test('publication registration receives the reviewed candidate generation folder hash',async()=>{
+ const {bookingId}=booking();
+ const runFolderHash='c'.repeat(64), reviewFolderHash='d'.repeat(64);
+ let registered;
+ const worker=controller({
+  generate:async()=>({bundle:{},version:'b'.repeat(64),runFolderHash,
+   validation:{status:'pass',runFolderHash:reviewFolderHash}}),
+  register:async(_access,_workspace,_job,saved)=>{registered=saved;},
+ });
+ worker.queue();await worker.settled();
+ assert.equal(J.getNativeLessonJob(bookingId).state,'review');
+ assert.equal(registered.provenance.generation.runFolderHash,runFolderHash);
+ assert.equal(registered.provenance.generation.validation.runFolderHash,reviewFolderHash);
+});
 test('cancellation during awaited export suppresses records and review binding',async()=>{
  const {bookingId}=booking();let records=0;
  const worker=controller({publish:async(_,dependencies)=>{E.cancelBooking(bookingId);assert.throws(()=>dependencies.access.assertCurrent(),/paused/);return receipt;},register:async()=>{records++;}});

@@ -33,3 +33,14 @@ then addition checks it. Preserve a raw generated parent when an editorial revie
 corrects a candidate; record the selected string fields and patch hash, and fix the
 shared authoring rules as well. A reviewed editorial child is not an untouched
 machine output and is not approval for student release.
+
+For worked equations with unknown readiness or reported inverse-operation difficulty,
+show each inverse operation on both sides before simplifying, including the final
+division. A subtraction bridge does not explain division; private notes alone do
+not supply the visible bridge. For example: 3x+5=20 → 3x+5−5=20−5 → 3x=15 →
+3x/3=15/3 → x=5, with typeset fractions. Explain equality preservation and undoing
+multiplication briefly. Use up to five short blocks with reveals 0–4, or split
+consecutive worked slides with the current equation repeated. Keep mobile maths
+legible. Repair the complete targeted example for missing operations. Independent
+practice stays question-only with private answers; this adds no required solution
+fields or visible solution steps to independent work.

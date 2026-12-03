@@ -462,15 +462,19 @@ test.describe('personal learning Google forms',()=>{
    const callback=(qa.browserUrl+'/auth/google/callback?'+query).replaceAll('&','&amp;');
    await route.fulfill({response,status:200,headers,body:`<!doctype html><meta http-equiv="refresh" content="0;url=${callback}">`});
   });
-  await page.goto('/app/library/connection');
+  // Each native form replaces the document. Let its CSS finish loading before the next navigation.
+  await page.goto('/app/library/connection', { waitUntil: 'networkidle' });
   await page.getByRole('button',{name:'חיבור עם Google',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('הוראה');
   await expect(page.getByRole('button',{name:'חיבור עם Google',exact:true})).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.getByRole('button',{name:'חיבור עם Google',exact:true}).click();
   await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.getByRole('button',{name:'בדיקת החיבור עכשיו',exact:true}).click();
   await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
   await expect(page).toHaveURL(qa.browserUrl+'/app/library/connection');
+  await page.waitForLoadState('networkidle');
   await qa.evidence(page,'personal-google-verified');
   await page.getByRole('link',{name:'חזרה ללוח המורים',exact:true}).click();
   const card=page.locator('[data-central-drive]');
@@ -554,4 +558,24 @@ test('learning: student plays an approved game while parent and anonymous visito
   expect(await page.content()).not.toContain('"answer"');
   await qa.evidence(page, 'student-game-player');
   expect((await qa.request(`/app/student/games/${booking.id}/nope`, { cookie: qa.cookies.student })).status).toBe(404);
+});
+
+test('public-booking: mobile questionnaire fallback saves exact answers to one owned booking',async({qa})=>{
+ const student=qa.row('SELECT id FROM students_v2 WHERE code=?',qa.learner.code);
+ const enrollment=qa.row('SELECT id FROM enrollments WHERE student_id=? LIMIT 1',student.id);
+ const db=new DatabaseSync(qa.dbPath);let id;
+ try{id=Number(db.prepare(`INSERT INTO bookings_v2(student_id,enrollment_id,start,"end",duration,at,status) VALUES(?,?,'2028-12-20T10:00:00Z','2028-12-20T11:30:00Z',90,'2026-11-30','confirmed')`).run(student.id,enrollment.id).lastInsertRowid);}finally{db.close();}
+ const page=await qa.page('parent');await page.setViewportSize({width:390,height:844});
+ expect((await page.goto(`/booking/questions/${id}`)).status()).toBe(200);
+ await expect(page.getByRole('heading',{name:'דקה להכנת השיעור שלכם'})).toBeVisible();
+ await page.getByRole('button',{name:'המשך לשאלות קצרות'}).click();
+ await expect(page.getByText('השאלות המותאמות אינן זמינות כרגע.',{exact:false})).toBeVisible();
+ const fields=page.locator('textarea[id^="diagnostic-"]');await expect(fields).toHaveCount(2);
+ await fields.nth(0).fill('לא בטוח/ה');await fields.nth(1).fill('צריך עזרה בשלב האחרון');
+ await page.getByRole('button',{name:'שמירת התשובות'}).click();
+ await expect(page.getByText('התשובות נשמרו לשיעור הזה. תודה!')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ const row=qa.row('SELECT answers_json,result_json FROM booking_questionnaires WHERE booking_id=?',id);
+ expect(JSON.parse(row.answers_json).q2).toBe('צריך עזרה בשלב האחרון');expect(JSON.parse(row.result_json).source).toBe('fallback');
+ await qa.evidence(page,'booking-questionnaire-mobile');
 });

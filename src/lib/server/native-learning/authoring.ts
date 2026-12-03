@@ -1,3 +1,7 @@
+import {assertNativeReviewRecheck} from './review-recheck.ts';
+import {tutorAlignment} from './review-alignment.ts';
+import {officialQuestion} from '../lesson/official-questions.ts';
+import {nativeAuthoringContext} from './preparation-brief.ts';
 import{createHash}from'node:crypto';
 import{execFileSync}from'node:child_process';
 import{engineBin}from'../lesson/engine.ts';
@@ -45,10 +49,16 @@ function nativeEngineInfo(){
 }
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{
  const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&{authored?:AuthoredLesson;authoringPolicy?:{guidance:string[];hash:string};reviewRepair?:{count:number};validation?:NativeValidation};
+ if(assertNativeReviewRecheck(current)){if(reviewFeedback)throw Error('native_review_repair_limit');return snapshot.authored!;}
  const brief=snapshot.brief;
- if(brief?.readiness!=='tutor-reported'||!brief.request?.trim()||!brief.priorKnowledge?.trim()||brief.missing.length)throw Error('native_brief_required');
+ const teaching=nativeAuthoringContext(brief);
+ if(!teaching||!brief)throw Error('native_brief_required');
  const cached=snapshot.authored;
  if(cached&&!reviewFeedback)return cached;
+ if(!cached){
+  const alignment=tutorAlignment(brief);
+  if(alignment.goal.status!=='verified'||alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
+ }
  if(current.bundle)throw Error('native_authoring_locked');
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
  if(reviewFeedback&&(snapshot.reviewRepair?.count??0)>=1)throw Error('native_review_repair_limit');
@@ -63,12 +73,23 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   if(!r.changes)throw Error('paused');
  }
  const repairSlides=reviewFeedback?slideRepairIds(cached!.bundle,reviewFeedback):[];
- let request=brief.request;
+ let request=teaching.request;
  if(reviewFeedback)request+='\nתקנו את ממצאי הבדיקה העצמאית שבהיסטוריה. שמרו על מטרת השיעור והרמה. הפיקו חבילה מלאה ומתוקנת.';
  if(repairSlides.length)request+=' שנו רק את השקפים המסומנים לתיקון בהיסטוריה. שמרו על מזהי השקפים, סדרם וכל תוכן אחר בחבילה.';
  const context={
   purpose:'booking' as const,subject:brief.subject??'',level:brief.level??'',durationMin:brief.durationMin!,
   request,
+  preparationEvidence:{
+   bookingRequest:brief.bookingRequest??null,planGoal:brief.planGoal??null,profileGoals:brief.profileGoals??null,
+   excludedCurriculumRefs:brief.excludedCurriculumRefs??[],curriculum:brief.curriculum??[],prerequisiteDiagnostics:brief.prerequisiteDiagnostics??[],officialSourceIds:brief.officialSourceIds??[],
+   recommendations:brief.recommendations??[],prerequisiteBlockers:brief.prerequisiteBlockers??[],
+   reports:brief.reports??[],homework:brief.homework??[],questionnaire:brief.questionnaire??null,
+   familyReported:brief.familyReported?{
+    source:brief.familyReported.source,grade:brief.familyReported.grade,bagrutUnits:brief.familyReported.bagrutUnits,
+    schoolTopics:brief.familyReported.schoolTopics,difficulties:brief.familyReported.difficulties,goals:brief.familyReported.goals,
+    upcomingExamDate:brief.familyReported.upcomingExamDate,upcomingExamNote:brief.familyReported.upcomingExamNote
+   }:null
+  },
   history:[
    ...(brief.observations??[]),
    ...(brief.practice??[]).map(p=>({kind:'practice',...p,mastery:'not-inferred'})),
@@ -78,10 +99,11 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
     parent:cached!.bundle,findings:reviewFeedback.findings,
     ...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})}]:[])
   ],
-  readiness:brief.priorKnowledge
+  preparation:{mode:teaching.mode,requestSource:teaching.requestSource,readiness:brief.readiness},
+  readiness:teaching.readiness
  };
  const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
- const proposal=await generate({context,sourceIds:[],model,onRejected:({attempt,diagnostic})=>{
+ const proposal=await generate({context,sourceIds:brief.officialSourceIds??[],model,onRejected:({attempt,diagnostic})=>{
   rejections.push({attempt,diagnostic});
   const now=new Date().toISOString();
   const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
@@ -94,8 +116,9 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  }});
  // Keep the full response schema, but only take replacements at trusted parent slide IDs.
  const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;
- if(visualLessonProblems(bundle,{durationMin:context.durationMin}).length)throw Error('native_authoring_invalid');
- const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,authoringFingerprint:manifest.fingerprint,sources:[],rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:policy})),contextHash:hash(JSON.stringify(context)),feedbackPolicyHash:policy.hash};
+ const sourceAnswers=Object.fromEntries((brief.officialSourceIds??[]).map(id=>[id,officialQuestion(id)!.answers!]));
+ if(visualLessonProblems(bundle,{durationMin:context.durationMin,sourceAnswers}).length)throw Error('native_authoring_invalid');
+ const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,authoringFingerprint:manifest.fingerprint,sources:(brief.officialSourceIds??[]).map(id=>({id,sha256:officialQuestion(id)!.documentSha256})),rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:policy})),contextHash:hash(JSON.stringify(context)),feedbackPolicyHash:policy.hash};
  if(reviewFeedback&&authored.version===cached!.version)throw Error('native_review_revise');
  const now=new Date().toISOString();
  const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:`AND json_extract(snapshot,'$.authored') IS NULL`;

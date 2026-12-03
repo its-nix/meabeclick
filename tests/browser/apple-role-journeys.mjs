@@ -121,9 +121,13 @@ try {
         assert.equal(await trigger.evaluate(el => document.activeElement === el), true);
       }
       if (role === 'tutor') {
+        const roster = page.waitForResponse(r => new URL(r.url()).pathname === '/api/students' && r.ok());
         await page.goto(server.baseUrl + '/app/dashboard');
+        await roster;
         await page.getByRole('searchbox', { name: 'חיפוש תלמידים' }).fill('נועה');
+        await page.locator('.roster-table').getByRole('link', { name: 'איתי לדוגמה', exact: true }).waitFor({ state: 'hidden' });
         assert.equal(await page.locator('.roster-table tbody tr').count(), 1);
+        assert.deepEqual(await page.locator('.roster-table .student-row-link').allTextContents(), ['נועה לדוגמה']);
         await page.getByRole('searchbox', { name: 'חיפוש תלמידים' }).fill('אין תלמיד כזה');
         await page.getByText('לא נמצאו תלמידים בחיפוש הזה.', { exact: true }).waitFor();
         await page.goto(server.baseUrl + `/app/plan/${first.portal.code}`);

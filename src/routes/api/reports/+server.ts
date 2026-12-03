@@ -1,3 +1,5 @@
+import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
+import {approveCoveragePractice} from '$server/native-learning/coverage-practice.ts';
 /**
  * Filing (or correcting) one lesson's report. Tutor-only.
  *
@@ -25,13 +27,14 @@ import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
 import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
-  DeliverySelectionError } from '$server/native-learning/delivery.ts';
+  assertDeliveryCurrent, DeliverySelectionError, PracticeCoverageError, type LessonDelivery } from '$server/native-learning/delivery.ts';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 const MAX_NOTE = 2000;
 /** How long the request waits for delivery before answering 'pending' (it carries on server-side). */
 const DELIVERY_WAIT_MS = 20_000;
+
 /** Resolves with the promise's value, or undefined after `ms` — never rejects. */
 function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise(resolve => {
@@ -41,9 +44,9 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   });
 }
 
-async function runDelivery(bookingId: number, revision?: string) {
-  const run = deliverLesson(bookingId, {}, revision);
-  return publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId));
+async function runDelivery(bookingId: number, revision?:string) {
+  const run = deliverLesson(bookingId,{},revision);
+  return { run, delivery: publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId)) };
 }
 
 export const POST: RequestHandler = async (event) => {
@@ -69,6 +72,13 @@ export const POST: RequestHandler = async (event) => {
     return json({ error: 'אי אפשר לדווח על שיעור שטרם הסתיים' }, { status: 400 });
   }
 
+  if(body.approvePractice && typeof body.approvePractice==='object'){
+    const approval=body.approvePractice as {releaseId:string;token:string;homeworkToken?:string};
+    try{
+      const approved=await approveCoveragePractice(approval.releaseId,approval.token,()=>{if(!currentTutor(tutor)||!bookingForReport(booking.id,teacherId))throw new ReportConflict();assertDeliveryCurrent(booking.id,approval.releaseId);},undefined,approval.homeworkToken);
+      return json(approved?{delivery:(await runDelivery(booking.id)).delivery}:{reviewRequired:true});
+    }catch{return json({error:'התרגול או הכיסוי השתנו. יש לרענן ולבדוק שוב.'},{status:409});}
+  }
   if (body.retryDelivery === true) {
     const report = reportForBooking(booking.id);
     if (!report) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
@@ -76,7 +86,7 @@ export const POST: RequestHandler = async (event) => {
     if (!lessonDelivery(booking.id)) return json(NOT_FOUND, { status: 404 });
     try {
       if (typeof body.revision !== 'string') throw new ReportConflict();
-      const delivery = await runDelivery(booking.id, body.revision);
+      const {delivery} = await runDelivery(booking.id, body.revision);
       if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
       const currentBooking = bookingForReport(booking.id, teacherId);
       if (!currentBooking || !reportMatchesBooking(report, currentBooking)) return json(NOT_FOUND, { status: 404 });
@@ -142,13 +152,18 @@ export const POST: RequestHandler = async (event) => {
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
-    if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
+    const selected=deliveryIds===undefined?[]:checkDeliverySelection(booking,deliveryIds);
+    const homeworkApproval=selected.some(m=>m.kind==='homework')&&verifiedNative
+      ?await readHomeworkApproval(verifiedNative.homeworkId):undefined;
+    if(homeworkApproval&&(body.delivery as {homeworkToken?:string})?.homeworkToken!==homeworkApproval.token)throw new ReportConflict();
+    if(!currentTutor(tutor))return json({error:'unauthorized'},{status:401});
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative,
       recordDelivery: deliveryIds === undefined ? undefined : reportId => {
-        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding });
+        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding,homeworkApproval,diagnosticObjectiveIds:(body.delivery as {diagnosticObjectiveIds?:unknown})?.diagnosticObjectiveIds });
       } });
   } catch (err) {
+    if (err instanceof PracticeCoverageError) return json({ error: 'יש לאשר כיסוי של נושאים או לבחור במפורש תרגול אבחוני לפני מסירה.', code: 'practice_coverage' }, { status: 400 });
     if (err instanceof DeliverySelectionError) return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 });
     if (err instanceof ReportConflict) {
       return json({ error: 'הדיווח או גרסת המצגת השתנו או אינם זמינים. העתיקו את השינויים ורעננו את העמוד.' }, { status: 409 });
@@ -161,13 +176,10 @@ export const POST: RequestHandler = async (event) => {
      a failure is recorded on the intent and shown with a retry. */
   let delivery: ReturnType<typeof publicDelivery> = publicDelivery(lessonDelivery(booking.id));
   if (deliveryIds !== undefined && delivery) {
-    delivery = await runDelivery(booking.id);
+    ({ delivery } = await runDelivery(booking.id));
   }
 
-  /* The family's "lesson reported" email, once per lesson. It waits
-     for delivery so a delivered homework Doc can be named in it. */
-  emailFamilyAfterReport(booking.id)
-    .catch(err => console.error('[reports] family email failed:', (err as Error).message));
+  emailFamilyAfterReport(booking.id).catch(err=>console.error('[reports] family email failed:',(err as Error).message));
 
   // Drive verification and delivery may outlast the tutor's assignment.
   if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });

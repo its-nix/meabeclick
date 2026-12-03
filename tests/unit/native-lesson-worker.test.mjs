@@ -17,7 +17,8 @@ function booking({bind=true,student=null,subject='מתמטיקה',level='כית�
  serial++;
  if(!student){const account=E.createAccount({name:'Synthetic',credential:`worker-${serial}`});student=E.createStudent({code:`worker-${serial}`,name:'Same name',accountId:account.id,credential:`worker-${serial}`});}
  const enrollment=E.upsertEnrollment({studentId:student.id,subject,level,teacherId:null});
- const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:`2028-07-${String(serial).padStart(2,'0')}T10:00:00.000Z`,end:new Date(Date.parse(`2028-07-${String(serial).padStart(2,'0')}T10:00:00.000Z`)+durationMin*60000).toISOString(),durationMin});
+ const start=Date.UTC(2028,6,serial,10);
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(start).toISOString(),end:new Date(start+durationMin*60000).toISOString(),durationMin});
  J.enqueueNativeLesson({bookingId,studentId:student.id});
  if(bind)C.bindNativePreparation({bookingId,studentId:student.id,...PREPARATION});
  return{bookingId,student};
@@ -181,7 +182,9 @@ test('tutor brief drives fresh authoring; a saved generation survives registrati
  handle().prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00Z' WHERE booking_id=?").run(f.bookingId);
  worker.queue();await worker.settled();assert.equal(generated,1);assert.equal(J.getNativeLessonJob(f.bookingId).state,'failed');
  assert.throws(()=>C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,request:'different request',priorKnowledge:'different knowledge'}),/locked/);
- C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,...PREPARATION});worker.queue();await worker.settled();assert.equal(generated,1);
+ assert.throws(()=>C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,...PREPARATION}),/state/,'sealed publication cannot use preparation as recovery');
+ handle().prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00Z' WHERE booking_id=?").run(f.bookingId);
+ worker.queue();await worker.settled();assert.equal(generated,1);
  const done=J.getNativeLessonJob(f.bookingId);assert.equal(done.state,'review');assert.equal(done.bundle.provenance.kind,'fresh-booking-generation');assert.equal(nativeBookingActivities(f.bookingId).version,done.snapshot.authored.version);
  E.cancelBooking(f.bookingId);assert.equal(nativeBookingActivities(f.bookingId),null);
 });
@@ -267,4 +270,69 @@ test('worker schedules quota retries before the lesson and bounds unknown-reset 
   C.bindNativePreparation({bookingId,studentId:J.getNativeLessonJob(bookingId).studentId,...PREPARATION});
   await run();assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
  }finally{handle().prepare("DELETE FROM engine_status WHERE engine='codex'").run();}
+});
+
+test('failure persistence throw and null remain preparing with separate safe primary and persistence traces',async()=>{
+ for(const mode of ['throw','null','persisted']){
+  const {bookingId}=booking(),events=[],warn=console.warn;
+  console.warn=(...args)=>events.push(args.join(' '));
+  try{
+   if(mode==='throw')handle().exec(`CREATE TEMP TRIGGER trace_failure BEFORE UPDATE OF state ON native_lesson_jobs WHEN NEW.state='failed' BEGIN SELECT RAISE(ABORT,'PRIVATE_SQL_CANARY'); END`);
+   if(mode==='null')handle().exec(`CREATE TEMP TRIGGER trace_failure BEFORE UPDATE OF state ON native_lesson_jobs WHEN NEW.state='failed' BEGIN SELECT RAISE(IGNORE); END`);
+   const worker=controller({generate:async()=>{throw Object.assign(Error('PRIVATE_PROMPT_CANARY'),{kind:'native_review_failed'});}});
+   worker.queue();await worker.settled();
+   const current=J.getNativeLessonJob(bookingId);
+   assert.equal(current.state,mode==='persisted'?'failed':'preparing');assert.equal(current.attempts,1);
+   const event=events.map(x=>JSON.parse(x.slice(x.indexOf('{')))).find(e=>e.phase==='failure-persistence');
+   assert.ok(event,'failure persistence outcome must be retained');
+   assert.equal(event.code,'native_review_failed');assert.equal(event.outcome,mode);assert.equal(event.attempt,1);
+   if(mode==='throw'){assert.equal(event.secondaryCode,'ERR_SQLITE_ERROR');assert.equal(event.secondarySqliteCode,1811);}
+   assert.doesNotMatch(events.join('\n'),/PRIVATE|worker-\d|Same name/);
+  }finally{console.warn=warn;handle().exec('DROP TRIGGER IF EXISTS trace_failure');E.cancelBooking(bookingId);}
+ }
+});
+
+test('queue drain errors are retained without private error messages',async()=>{
+ const events=[],warn=console.warn;console.warn=(...args)=>events.push(args.join(' '));
+ const {bookingId}=booking();
+ handle().exec(`CREATE TEMP TRIGGER trace_drain BEFORE UPDATE OF state ON native_lesson_jobs WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'PRIVATE_DRAIN_CANARY'); END`);
+ try{const worker=controller();worker.queue();await worker.settled();assert.match(events.join('\n'),/"phase":"drain"/);assert.doesNotMatch(events.join('\n'),/PRIVATE_DRAIN_CANARY/);}
+ finally{console.warn=warn;handle().exec('DROP TRIGGER trace_drain');E.cancelBooking(bookingId);}
+});
+
+test('throwing diagnostic metadata cannot prevent durable failure persistence',async()=>{
+ const {bookingId}=booking(),primary=Object.assign(Error('PRIVATE_MESSAGE'),{kind:'engine-auth'}),warn=console.warn;
+ Object.defineProperty(primary,'errcode',{get(){throw Error('PRIVATE_GETTER');}});
+ console.warn=()=>{throw Error('PRIVATE_LOGGER');};
+ try{
+  const worker=controller({generate:async()=>{throw primary;},publish:async()=>assert.fail('must not publish')});
+  worker.queue();await worker.settled();
+  assert.equal(J.getNativeLessonJob(bookingId).state,'failed');
+  assert.equal(J.getNativeLessonJob(bookingId).errorCode,'engine-auth');
+ }finally{console.warn=warn;E.cancelBooking(bookingId);}
+});
+
+test('cross-process reader locks cannot produce a persisted failure trace before COMMIT',async()=>{
+ const {spawn,spawnSync}=await import('node:child_process'),{once}=await import('node:events');
+ for(const hold of [150,4500]){
+  const {bookingId}=booking(),events=[],warn=console.warn;let reader;
+  console.warn=(...args)=>events.push(args.join(' '));
+  try{
+   const worker=controller({generate:async()=>{
+    reader=spawn(process.execPath,['--input-type=module','-e',`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync(process.env.DB_PATH,{readOnly:true});db.exec('PRAGMA busy_timeout=5000; BEGIN');db.prepare('SELECT * FROM native_lesson_jobs').all();process.stdout.write('locked\\n');setTimeout(()=>{db.exec('ROLLBACK');db.close();},${hold});`],{env:process.env,stdio:['ignore','pipe','pipe']});
+    await once(reader.stdout,'data');throw Object.assign(Error('PRIVATE_PRIMARY'),{kind:'native_review_failed'});
+   }});
+   worker.queue();await worker.settled();
+   const event=events.map(x=>JSON.parse(x.slice(x.indexOf('{')))).find(e=>e.phase==='failure-persistence');
+   assert.equal(event.code,'native_review_failed');assert.equal(event.outcome,hold===150?'persisted':'throw');
+   if(hold!==150){assert.equal(event.secondarySqliteCode,5);assert.ok(!events.some(x=>x.includes('"outcome":"persisted"')));}
+   assert.equal(handle().isTransaction,false);assert.equal(handle().prepare('PRAGMA busy_timeout').get().timeout,0);
+   const read=spawnSync(process.execPath,['--input-type=module','-e',`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync(process.env.DB_PATH,{readOnly:true});console.log(db.prepare('SELECT state FROM native_lesson_jobs WHERE booking_id=?').get(${bookingId}).state);`],{env:process.env,encoding:'utf8'});
+   assert.equal(read.status,0,read.stderr);assert.equal(read.stdout.trim(),hold===150?'failed':'preparing');assert.doesNotMatch(events.join('\n'),/PRIVATE_PRIMARY/);
+  }finally{
+   console.warn=warn;
+   if(reader?.exitCode===null){const exited=once(reader,'exit');reader.kill();await exited;}
+   E.cancelBooking(bookingId);
+  }
+ }
 });

@@ -591,7 +591,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       const booking = { enrolled, tutor, occurrences };
       writeBookingDetails(body, enrolled, occurrences, intake, bookingSource, ctx);
       const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
-      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: delivery.fallback });
+      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, questionnaireBookingId: occurrences[0].id } });
       return { prepared: delivery, reservation: booking };
     }));
   } catch (err) {
@@ -621,12 +621,13 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     console.error('[book] delivery failed:', err);
     return prepared.fallback;
   });
+  const responseBody = { ...response, ...(ids[0] != null && (reservation.enrolled?.accountCreated || reservation.enrolled?.account.id === ctx.sessionAccountId) ? { questionnaireBookingId: ids[0] } : {}) };
   if (hold) {
-    saveConfirmationOutcome(hold.id, { status: 200, body: response });
+    saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });
   } else if (reservation.enrolled?.accountCreated) {
     signInConfirmed(cookies, reservation.enrolled.account.id);
   }
-  return json(response);
+  return json(responseBody);
 }
 
 function writeBookingDetails(

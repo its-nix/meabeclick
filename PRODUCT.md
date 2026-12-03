@@ -88,9 +88,7 @@ release remains blocked until actual owner teaching review and approval.
 
 With `NATIVE_STUDENT_DELIVERY_ENABLED=true`, confirming a report can release the
 selected homework and games. SQLite records authorization for the exact workspace,
-lesson receipt, material and assignment. Each sync applies these authorizations
-only while the owner flag is enabled. It still processes manual Sheet approvals
-and records withdrawals while the flag is off. The Sheet’s editable approval cells keep
+lesson receipt, material and assignment. The Sheet’s editable approval cells keep
 their values. Tutors can still approve materials manually in Sheets. To withdraw
 report-authorized practice, retire its material or cancel its assignment and allow
 the next sync to reconcile access. Family report emails list homework visible to
@@ -335,7 +333,7 @@ One noun each, everywhere — these replace the older, drifting mix of
   reservation, intake snapshot and charge. A parent or self-paying learner can move
   or cancel an individual occurrence from their portal.
 - **Dashboard** — the tutor's view: upcoming lessons, balance owed, student
-  cards, lessons awaiting a report, and unresolved calendar-write failures.
+  cards, lessons awaiting a report, practice deliveries awaiting attention, and unresolved calendar-write failures.
 - **Family portal** — passwordless entry (`/enter`) via a signed link;
   parent and student views, each scoped to what that identity may see.
 - **Games** — twelve interactive templates run by one engine against
@@ -343,10 +341,15 @@ One noun each, everywhere — these replace the older, drifting mix of
 - **Lesson generation** — Codex produces a plan, slides, and homework per
   booked lesson, fire-and-forget so it never blocks the booking response.
 - **Learning plans & reports** — a per-enrollment skill tree, updated by an
-  append-only event log; a one-line end-of-lesson report from the tutor.
-  A substitute can file the booking’s lesson note. Recording skill assessments
-  in that report requires the booking tutor to also teach the enrollment, or the
-  enrollment to have no assigned tutor. The owner can file either kind of report.
+  append-only event log. The assigned tutor confirms which objectives were taught,
+  records any skill assessments, and selects practice to deliver. New reports
+  start with no materials selected. A substitute may report on their lesson.
+  The booking tutor can record plan assessments when they also teach the enrollment,
+  or when the enrollment has no assigned tutor. The owner can record either kind of report.
+  Outside the report, the plan page and plan API serve only the owner and the enrollment’s tutor; a subject another tutor teaches looks the same as one the learner never took.
+  A single submission saves the report and its delivery selection. Once the
+  owner enables delivery, the tutor can retry from the saved report without
+  recording the evidence twice.
 - **Payments ledger** — integer-agorot records, marked paid by hand from
   the dashboard (or confirmed from a payer's claim); no automatic collection yet.
 - **Calendar** — per tutor, set on the dashboard's "מורים" card: private

@@ -58,11 +58,11 @@ async function fixture(t) {
   const aCharge = await payment(a);
   const bCharge = await payment(b);
   const booking = (student, teacherId, state, authored) => {
-    const enrollment = db.prepare('SELECT id FROM enrollments WHERE student_id=?').get(student.id);
+    const enrollment = db.prepare('SELECT id, subject, level FROM enrollments WHERE student_id=?').get(student.id);
     const insert = db.prepare(`INSERT INTO bookings_v2 (student_id, enrollment_id, teacher_id, start, "end", duration, at, status)
       VALUES (?, ?, ?, ?, ?, 45, ?, 'confirmed')`);
     const id = Number(insert.run(student.id, enrollment.id, teacherId, recent, recent, now).lastInsertRowid);
-    const snapshot = { bookingId: id, studentId: student.id, start: recent, brief: { missing: ['topic', 'readiness'] }, authored };
+    const snapshot = { bookingId: id, studentId: student.id, enrollmentId: enrollment.id, teacherId, subject: enrollment.subject, level: enrollment.level, durationMin: 45, start: recent, brief: { missing: ['topic', 'readiness'] }, authored };
     db.prepare('INSERT INTO native_lesson_jobs (booking_id, student_id, state, snapshot, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, student.id, state, JSON.stringify(snapshot), now, now);
     return id;

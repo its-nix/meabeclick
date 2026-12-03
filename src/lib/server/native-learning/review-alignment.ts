@@ -1,4 +1,5 @@
-import { templatesForSubject } from '../plans/templates.ts';
+import {nativeAuthoringContext} from './preparation-brief.ts';
+import { curriculumForLevel, isEarlierFoundation, templateById, templatesForSubject } from '../plans/templates.ts';
 import { SUBJECT } from '../../subjects.ts';
 import type { PreparationBrief } from './preparation-brief.ts';
 import type { VisualLesson } from '../../learning/deck/model.ts';
@@ -104,12 +105,43 @@ for (const [label, aliases] of Object.entries(concepts)) {
 for (const template of templatesForSubject(SUBJECT)) {
   for (const topic of template.topics) {
     for (const row of [topic, ...topic.branches, ...topic.branches.flatMap(branch => branch.skills)]) {
-      const label = titles.get(normalize(row.title)) ?? row.title;
+      const label = template.id==='math-7' && row.key==='alg.eq.linear' ? 'linear equations' : titles.get(normalize(row.title)) ?? row.title;
       addTitle(row.title, label);
       if ('gloss' in row && typeof row.gloss === 'string') addTitle(row.gloss, label);
     }
   }
 }
+// Catalog gloss clauses supply whole-phrase aliases for stable skills, never substring guesses.
+const conceptAliases=new Map<string,string>();
+for(const [label,aliases] of Object.entries(concepts))for(const alias of aliases.split('|'))conceptAliases.set(normalize(alias),label);
+const skillConcepts=new Map<string,Set<string>>();
+for(const template of templatesForSubject(SUBJECT))for(const topic of template.topics)for(const branch of topic.branches)for(const skill of branch.skills){
+ const aliases=[skill.title,skill.gloss??''].flatMap(value=>value.split(/[;,|]/u)).map(normalize);
+ skillConcepts.set(`${template.id}:${skill.key}`,new Set(aliases.flatMap(alias=>conceptAliases.has(alias)?[conceptAliases.get(alias)!]:[])));
+}
+
+// Live whole-clause aliases must never enter the frozen v1 vocabulary above.
+for (const alias of ['משוואות קוויות', 'משוואה קווית', 'משוואות קוויות עם נעלם אחד',
+  'משוואה קווית עם נעלם אחד', 'משוואה ממעלה ראשונה', 'משוואות ממעלה ראשונה',
+  'linear equation', 'linear equations in one variable', 'first-degree equations']) addTitle(alias, 'linear equations');
+for (const alias of ['משוואה עם נעלם אחד', 'משוואות עם נעלם אחד', 'equations in one variable']) addTitle(alias, 'equations');
+skillConcepts.get('math-7:alg.eq.linear')?.add('linear equations');
+
+/** The existing attachment contract allows explicit earlier foundations, never other tracks. */
+export function goalTargetMappings(mappings: ReturnType<typeof curriculumForLevel>) {
+  if (mappings.length !== 1) return mappings;
+  const target = templateById(mappings[0].templateId);
+  if (!target) return mappings;
+  const foundations = templatesForSubject(SUBJECT).filter(t=>isEarlierFoundation(t,target)).flatMap(t=>
+    [...new Set(t.curriculum?.placements.map(p=>p.grade)??[])].flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===t.id)));
+  const unique = new Map(mappings.map(m=>[m.templateId,m]));
+  for (const mapping of foundations) {
+    const prior=unique.get(mapping.templateId);
+    unique.set(mapping.templateId,prior?{...prior,skills:[...new Map([...prior.skills,...mapping.skills].map(s=>[s.ref,s])).values()]}:mapping);
+  }
+  return [...unique.values()];
+}
+
 function title(text: string) {
   // Try an exact title first. Remove only a definite article, never a negator.
   const key = titles.has(text) ? text : text.replace(/^(?:the |a |ה(?=[א-ת]))/u, '');
@@ -183,7 +215,24 @@ function parseField(raw: unknown, prior: boolean): Field {
   return {status,clauses};
 }
 
+/** Shared bounded goal interpretation; unsupported clauses stay unsupported. */
+export function parseGoal(raw: unknown) { return parseField(raw,false); }
+
+/** Explicit stable identities or whole affirmative clauses; keyword presence never establishes a target. */
+export function goalSelectsSkill(raw: unknown, skill: {ref:string;key:string;title:string}) {
+ if(raw===skill.ref||raw===skill.key)return true;
+ const goal=parseGoal(raw);
+ return goal.status==='verified'&&goal.clauses.some(c=>c.concept===skill.title||skillConcepts.get(skill.ref)?.has(c.concept)||c.concept==='normal distribution'&&skill.key==='stats.normal.curve');
+}
+
+
 export function tutorAlignment(brief: PreparationBrief | undefined) {
+  const teaching=nativeAuthoringContext(brief);
+  if(teaching?.mode==='diagnostic-scaffolded'){
+    // Whole-clause parsing retains polarity; keyword matches cannot rescue rejected prose.
+    const goal=parseGoal(teaching.request);
+    return {goal,priorKnowledge:parseField('unknown',true),mode:teaching.mode,goalSource:teaching.requestSource};
+  }
   const confirmed = brief?.readiness === 'tutor-reported';
   return {goal:parseField(confirmed && brief.request,false), priorKnowledge:parseField(confirmed && brief.priorKnowledge,true)};
 }
@@ -257,15 +306,62 @@ function goalEvidence(text: string): string[] {
     if (showsPercentageAddition(sentence)) evidence.add('percentages');
     // Identify the object of a learner direction or an explained relationship.
     // A concept elsewhere in the same block can be a label or a scope note.
-    const activity = /(?:^|\s)(?:calculate|find|compare|solve|add|explain|מהו|מהי|חשבו|מצאו|השוו|חברו)\s+(.+?)(?:[.!?;]|$)/iu.exec(sentence);
+    const activity = /(?:^|\s)(?:calculate|find|compare|solve|add|explain|מהו|מהי|חשבו|מצאו|פתרו|השוו|חברו)\s+(.+?)(?:[.!?;]|$)/iu.exec(sentence);
     const relation = /(?:^|\s)([\p{L} ]{1,80}?)\s+(?:מייצג(?:ת)?|represents)\s+.+/iu.exec(sentence);
-    if (activity) for (const term of terms(activity[1])) if (term.concept) evidence.add(term.label);
+    if (activity) for (const term of terms(activity[1])) if (term.concept && !['equations','linear equations','normal distribution'].includes(term.label)) evidence.add(term.label);
     if (relation) {
       const subject = terms(relation[1].replace(/(?:^|\s)שה(?=[א-ת])/gu, ' ה')).at(-1);
-      if (subject?.concept) evidence.add(subject.label);
+      if (subject?.concept && !['equations','linear equations','normal distribution'].includes(subject.label)) evidence.add(subject.label);
     }
   }
   return [...evidence];
+}
+
+// Deliberately bounded first-degree arithmetic: no powers, other variables, functions or prose.
+// More complex algebra still requires independent review; this is evidence of scope, not correctness.
+function firstDegreeEquation(raw: string): boolean {
+  const text = raw.replace(/\\[()[\]]/gu, '').replace(/\s/gu, '');
+  const number = String.raw`(?:\d+(?:\.\d+)?)`;
+  const term = `(?:${number}\\*?x|x|${number})`;
+  const side = `[+-]?${term}(?:[+-]${term})*`;
+  if (!new RegExp(`^${side}=${side}$`, 'u').test(text) || !text.includes('x')) return false;
+  const coefficient = (value: string) => [...value.matchAll(/([+-]?)(?:(\d+(?:\.\d+)?)\*?)?x/gu)]
+    .reduce((sum,m)=>sum+(m[1]==='-'?-1:1)*Number(m[2]??1),0);
+  const [left,right]=text.split('=');
+  return coefficient(left)!==coefficient(right);
+}
+function linearTask(prompt: string): boolean {
+  const text=normalize(prompt).replace(/(?:\. לאחר מכן בדקו בהצבה\.?| ובדקו בהצבה\.?)$/u,'');
+  const direction = /^(?:פתרו|לפתור|solve)(?: את(?: המשוואה)?| the equation)?\s*[:：]?\s+(.+?)[.!?]?$/iu.exec(text);
+  return !!direction && firstDegreeEquation(direction[1]);
+}
+function hasLinearWork(bundle: VisualLesson): boolean {
+  if ([...bundle.tasks,...bundle.homework,...bundle.games.flatMap(g=>g.rounds)].some(t=>linearTask(t.prompt))) return true;
+  return bundle.slides.some(slide=>linearTask(slide.prompt) ||
+    /^(?:מחלקים|מחסרים|מכפילים|מוסיפים) (?:את )?שני האגפים ב(?:[0-9]+|אחת|שתיים|שניים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר)[.]?$/u.test(normalize(slide.presenterNotes.explanation)) &&
+    slide.blocks.some(block=>firstDegreeEquation(block.text)));
+}
+
+// A region question binds learner work to the existing normal stimulus. Labels and
+// decorative models do not establish scope; schema + independent review check the math.
+function hasNormalRegionWork(bundle: VisualLesson): boolean {
+  return [...bundle.tasks,...bundle.homework,...bundle.games.flatMap(g=>g.rounds)].some(task=>{
+    if (!task.model || !['population','curve','spread','bands','cumulative','axis','position'].includes(task.model.mode) || task.check?.kind!=='region') return false;
+    const prompt=normalize(task.prompt);
+    if (/[;\n]/u.test(task.prompt) || /(?<![\p{L}\p{N}])(?:לא|בלי|ללא|אל|התעלמו|התעלם|התעלמי|not|no|without|ignore|disregard)(?![\p{L}\p{N}])/iu.test(prompt)) return false;
+    // Match the complete instruction, not a region prefix plus an unrelated
+    // percentage later in the sentence. The task's model supplies the stimulus.
+    const text=prompt.replace(/\\[()]/gu,'').replace(/\\%/gu,'%').replace(/\s+/gu,' ').trim();
+    const number=String.raw`-?\d+(?:\.\d+)?`,percent=String.raw`\d+(?:\.\d+)?\s*%`;
+    const hebrew=String.raw`(?:בנו|סמנו|הצלילו|מצאו|בחרו|תארו|הסבירו)\s+(?:(?:בעקומה|בגרף)\s+)?(?:את\s+)?ה?(?:אזור|תחום|שטח)(?:\s+המרכזי)?\s+`;
+    const english=String.raw`(?:construct|mark|shade|find|select|describe|explain)\s+(?:the\s+)?(?:central\s+)?(?:region|interval|area)\s+`;
+    return [
+      hebrew+String.raw`(?:שמכיל|המכיל|של)\s+`+percent+String.raw`(?:\s+(?:מן\s+הקבוצה|מהקבוצה|מן\s+האוכלוסייה|מהאוכלוסייה))?`,
+      hebrew+String.raw`בין\s+z\s*=\s*`+number+String.raw`\s+ל[-־]?\s*z\s*=\s*`+number,
+      english+String.raw`(?:containing|covering|of)\s+`+percent+String.raw`(?:\s+of\s+(?:the\s+)?(?:population|group))?`,
+      english+String.raw`between\s+z\s*=\s*`+number+String.raw`\s+and\s+z\s*=\s*`+number,
+    ].some(pattern=>new RegExp('^'+pattern+'[.!?]?$','iu').test(text));
+  });
 }
 
 export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment>, bundle: VisualLesson) {
@@ -276,6 +372,8 @@ export function hasAlignmentEvidence(alignment: ReturnType<typeof tutorAlignment
     ...bundle.games.flatMap(game => game.rounds.map(round => round.prompt)),
   ];
   const evidence = new Set(instruction.flatMap(goalEvidence));
+  if (hasLinearWork(bundle)) { evidence.add('linear equations'); evidence.add('equations'); }
+  if (hasNormalRegionWork(bundle)) evidence.add('normal distribution');
   if (!alignment.goal.clauses.every(clause => evidence.has(clause.concept))) return false;
 
   // A missing prerequisite needs instruction before independent use. Slide order

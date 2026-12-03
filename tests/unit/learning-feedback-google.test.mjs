@@ -122,3 +122,42 @@ test('native Google dotted comment and reply identifiers work without accepting 
  const listed=await listFeedbackComments({async json(url){return url.includes('/replies')?{replies:[{id:'qa.reply-456',content:'תשובה'}]}:{comments:[{id:'qa.comment-123',content:'משוב'}]};}},fileId);
  assert.equal(listed[0].replies[0].id,'qa.reply-456');
 });
+
+test('delivery beginning during native readback prevents the correction write',async()=>{
+ const api=slideApi();const before=await readFeedbackSnapshot(api,fileId,FEEDBACK_SLIDES);
+ let checked=false,reserved=false;const read=api.json;
+ api.json=async(url,init)=>{const result=await read(url,init);if(!init)reserved=true;return result;};
+ await assert.rejects(applyFeedbackPatches(api,before,[{targetId:'slide:body11',oldText:'מסורבל',newText:'ברור'}],()=>{checked=true;if(reserved)throw Error('feedback_assigned_material');}),/feedback_assigned_material/);
+ assert.equal(checked,true);assert.equal(api.writes,0);
+});
+
+test('actual central transport rechecks document reservation after token renewal',async()=>{
+ const {centralDriveApi}=await import('../../src/lib/server/central-drive/api.ts');
+ let now=Date.now(),renewals=0,writes=0,reserved=false;const originalNow=Date.now;Date.now=()=>now;
+ const api=centralDriveApi({access:{config:{ownerEmail:'fixture@example.test',learningFolderId:'fixtureRoot123'},credentials:{clientId:'fixture',clientSecret:'fixture',refreshToken:'fixture'},epoch:'fixture',assertCurrent(){}},checkpoint:{read:()=>null,write(){}},fetch:async(url,init)=>{
+  if(String(url).includes('oauth2.googleapis.com')){if(++renewals===2)reserved=true;return Response.json({access_token:'synthetic'});}
+  if(init?.method==='POST'){writes++;return Response.json({});}
+  return Response.json({documentId:fileId,revisionId:'r1',body:{content:[{startIndex:1,endIndex:5,paragraph:{elements:[{startIndex:1,endIndex:5,textRun:{content:'Old\n'}}]}}]}});
+ }});
+ try{
+  const snapshot=await readFeedbackSnapshot(api,fileId,FEEDBACK_DOC);
+  await assert.rejects(applyFeedbackPatches(api,snapshot,[{targetId:snapshot.targets[0].id,oldText:'Old',newText:'Clear'}],()=>{now+=46*60*1000;},()=>{if(reserved)throw Error('feedback_assigned_material');}),/feedback_assigned_material/);
+  assert.equal(renewals,2);assert.equal(writes,0);
+ }finally{Date.now=originalNow;}
+});
+
+
+test('H1 review: actual transport awaits the final live Sheet check after renewal',async()=>{
+ const {centralDriveApi}=await import('../../src/lib/server/central-drive/api.ts');
+ let now=Date.now(),renewals=0,writes=0,assigned=false;const originalNow=Date.now;Date.now=()=>now;
+ const api=centralDriveApi({access:{config:{ownerEmail:'fixture@example.test',learningFolderId:'fixtureRoot123'},credentials:{clientId:'fixture',clientSecret:'fixture',refreshToken:'fixture'},epoch:'fixture',assertCurrent(){}},checkpoint:{read:()=>null,write(){}},fetch:async(url,init)=>{
+  if(String(url).includes('oauth2.googleapis.com')){if(++renewals===2)assigned=true;return Response.json({access_token:'synthetic'});}
+  if(init?.method==='POST'){writes++;return Response.json({});}
+  return Response.json({documentId:fileId,revisionId:'r1',body:{content:[{startIndex:1,endIndex:5,paragraph:{elements:[{startIndex:1,endIndex:5,textRun:{content:'Old\n'}}]}}]}});
+ }});
+ try{
+  const snapshot=await readFeedbackSnapshot(api,fileId,FEEDBACK_DOC);
+  await assert.rejects(applyFeedbackPatches(api,snapshot,[{targetId:snapshot.targets[0].id,oldText:'Old',newText:'Clear'}],()=>{now+=46*60*1000;},async()=>{await Promise.resolve();if(assigned)throw Error('feedback_assigned_material');}),/feedback_assigned_material/);
+  assert.equal(renewals,2);assert.equal(writes,0);
+ }finally{Date.now=originalNow;}
+});

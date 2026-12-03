@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ReportDelivery from './ReportDelivery.svelte';
   import { fmtDate, fmtTime } from './report-time.ts';
   import { page } from '$app/state';
   import { safeTutorReturn } from '$lib/tutor-return.ts';
@@ -68,8 +67,21 @@
   );
   let confirmed = $state(false);
   let topics = $state<Topic[]>(untrack(() => topicsFor(startMode(), priorCoverage, nativeSource?.objectives)));
-  const startSelection = () => data.reportable ? [...(data.delivery?.intent?.materialIds ?? [])] : [];
+  let delivery = $derived(data.reportable ? data.delivery : null);
+  const startSelection = (): string[] => {
+    const offer = data.reportable ? data.delivery : null;
+    if (!offer) return [];
+    return offer.intent ? [...offer.intent.materialIds] : [];
+  };
+  let diagnosticObjectiveIds=$state<string[]>([]);
   let deliverySelection = $state<string[]>(untrack(startSelection));
+  // A file is reusable only when every exercise has a known, taught objective.
+  function suitableMaterial(m: { objectiveIds: string[] | null }): boolean {
+    return (mode === 'current' || mode === 'saved') && !!m.objectiveIds?.length &&
+      m.objectiveIds.every(id => topics.some(topic => topic.objectiveId === id && topic.covered === true));
+  }
+  let suitableSelection = $derived(deliverySelection.filter(id =>
+    delivery?.materials.some(m => m.materialId === id)));
   let retrying = $state(false);
   let submitting = $state(false);
   let initialized = $state(false);
@@ -93,6 +105,7 @@
     note = data.report?.note ?? '';
     resetCoverage(startMode());
     deliverySelection = startSelection();
+    diagnosticObjectiveIds=[];
     submitting = false;
     formError = null;
     searchOpen = false;
@@ -129,6 +142,35 @@
     const covered = raw === 'true' ? true : raw === 'false' ? false : '';
     topic.covered = covered;
     coveredSkillIds = skillsForTopic(topic, topics, objectiveSkills, skillTitle, coveredSkillIds);
+  }
+
+  function toggleDelivery(id: string) {
+    deliverySelection = deliverySelection.includes(id)
+      ? deliverySelection.filter(selected => selected !== id)
+      : [...deliverySelection, id];
+  }
+  let deliverySelectionChanged=$derived(!!delivery?.intent&&(deliverySelection.length!==delivery.intent.materialIds.length||deliverySelection.some(id=>!delivery?.intent?.materialIds.includes(id))));
+  const alreadyDelivered = (id: string) =>
+    delivery?.intent?.status === 'applied' && delivery.intent.materialIds.includes(id);
+
+  async function retryDelivery() {
+    if (!data.reportable || controlsDisabled || retrying || deliverySelectionChanged) return;
+    retrying = true;
+    formError = null;
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId: data.booking.id, retryDelivery: true, revision: delivery?.intent?.revision }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'הניסיון החוזר נכשל');
+      await invalidateAll();
+    } catch (err) {
+      formError = (err as Error).message;
+    } finally {
+      retrying = false;
+    }
   }
 
   let filteredRest = $derived(
@@ -176,7 +218,7 @@
           } : undefined,
           note: note.trim() ? note.trim() : null,
           coveredSkillIds: data.planId === null ? undefined : coveredSkillIds.filter(id => skillTitle.has(id)),
-          delivery: data.delivery ? { materialIds: deliverySelection, binding: data.delivery.binding } : undefined,
+          delivery: data.delivery ? { materialIds: suitableSelection, binding: data.delivery.binding,homeworkToken:data.delivery.homeworkApproval?.token,diagnosticObjectiveIds:diagnosticObjectiveIds.filter(id=>topics.some(t=>t.objectiveId===id&&!t.covered)) } : undefined,
           entries: Object.entries(statusChoice).filter(([, status]) => status)
             .map(([id, status]) => ({ nodeId: Number(id), status })),
         }),
@@ -455,9 +497,76 @@
     </div>
   {/if}
 
-  {#if data.reportable && data.delivery}
-    <ReportDelivery offer={data.delivery} bookingId={data.booking.id} saving={controlsDisabled}
-      bind:deliverySelection bind:retrying bind:formError />
+  {#if data.reportable && delivery}
+    <fieldset class="coverage delivery">
+      <legend class="section-title">מסירה לתלמיד/ה</legend>
+      {#if !delivery.enabled}
+        <p class="notice">מסירה אוטומטית לתלמיד/ה ממתינה להפעלה על ידי הבעלים. הדיווח יישמר והבחירה תירשם, אבל שום חומר לא ייחשף לתלמיד/ה.</p>
+      {:else}
+        <p class="empty">שליחת הדיווח מאשרת את החומרים המסומנים ומוסרת אותם לתלמיד/ה. הערות המורה, הערות הדוברים ומפתחות הפתרון לא נמסרים.</p>
+      {/if}
+      {#if data.nativeSource && topics.some(t=>!t.covered)}
+        <p class="empty">אם נדרש תרגול מקדים או אבחוני בנושא שלא נלמד, בחרו אותו במפורש. הבחירה אינה מסמנת שהנושא נלמד או שקיים פער מאומת.</p>
+        {#each data.nativeSource.objectives.filter(o=>topics.some(t=>t.objectiveId===o.id&&!t.covered)) as objective}
+          <label class="skill-check"><input type="checkbox" checked={diagnosticObjectiveIds.includes(objective.id)} disabled={controlsDisabled} onchange={()=>{diagnosticObjectiveIds=diagnosticObjectiveIds.includes(objective.id)?diagnosticObjectiveIds.filter(id=>id!==objective.id):[...diagnosticObjectiveIds,objective.id];}} />אבחון / תרגול מקדים: {objective.title}</label>
+        {/each}
+      {/if}
+      {#if delivery.homeworkApproval}
+        <p class="empty"><a href={delivery.homeworkApproval.url} target="_blank" rel="noreferrer">בדיקת דף העבודה הנוכחי</a> · אישור המסירה מאשר שדף זה מכיל רק את הנושאים שסומנו. שינוי בדף יחייב אישור מחדש.</p>
+      {/if}
+      {#if delivery.practiceReview}
+        {#if delivery.practiceReview.reviewError}<p class="empty">הבדיקה העצמאית טרם אושרה. התרגול נשאר פרטי; אפשר לתקן את הדף ולנסות בדיקה חוזרת.</p>{/if}
+        {#each delivery.practiceReview.reviewFindings as finding}<p class="empty">{finding.issue} — {finding.requestedChange}</p>{/each}
+        <p class="empty">{#if delivery.practiceReview.homeworkEditedAfterReview}דף העבודה נערך. הפעולה הבאה תפעיל בדיקה עצמאית של הדף הנוכחי; אחריה נדרש אישור חדש.{/if} תרגול חלופי מוכן לבדיקה: {delivery.practiceReview.objectives.map(o=>o.title).join(' · ')}.
+          <a href={delivery.practiceReview.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a> ·
+          <a href={delivery.practiceReview.slidesUrl} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a></p>
+        <button type="button" disabled={controlsDisabled || retrying} onclick={async()=>{
+          retrying=true;
+          try{
+            const response=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bookingId:data.booking.id,approvePractice:delivery?.practiceReview})});
+            const result=await response.json();if(!response.ok)throw Error(result.error);
+            await invalidateAll();
+          }catch(e){formError=(e as Error).message;}finally{retrying=false;}
+        }}>{delivery.practiceReview.homeworkEditedAfterReview || delivery.practiceReview.reviewError ? 'בדיקה עצמאית מחדש של הדף הנוכחי' : 'בדקתי את התרגול החלופי והוא מתאים לכיסוי — אישור ומסירה'}</button>
+      {/if}
+      {#each delivery.materials as m (m.materialId)}
+        <label class="skill-check delivery-material">
+          <input type="checkbox" checked={suitableSelection.includes(m.materialId)}
+            disabled={controlsDisabled || retrying || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
+          <span class="skill-text">
+            <span class="skill-title"><bdi>{m.title}</bdi></span>
+            <span class="skill-branch">{m.kind === 'homework' ? 'דף עבודה ב־Google Docs' : 'משחקי תרגול באתר'}</span>
+            {#if !suitableMaterial(m)}
+              <span class="skill-branch">יוכן תרגול מתאים לנושאים שסומנו בלבד. לאחר בדיקה עצמאית תידרש בדיקתכם ואישור התוכן החדש לפני מסירה.</span>
+            {/if}
+          </span>
+        </label>
+      {:else}
+        <p class="empty">אין לשיעור הזה חומרים מוכנים לתלמיד/ה.</p>
+      {/each}
+      {#if delivery.intent && delivery.intent.materialIds.length}
+        {@const intent = delivery.intent}
+        {#if intent.status === 'applied'}
+          <p class="delivery-status">נמסר לתלמיד/ה{intent.appliedAt ? ` · ${fmtDate(intent.appliedAt)} ${fmtTime(intent.appliedAt)}` : ''}: <bdi>{intent.titles.join(' · ')}</bdi></p>
+        {:else if intent.status === 'pending'}
+          <p class="delivery-status" aria-live="polite">המסירה בתהליך. רעננו את העמוד בעוד רגע כדי לראות אם הושלמה.</p>
+        {:else if intent.status === 'disabled'}
+          <p class="delivery-status">{delivery.enabled
+            ? 'הבחירה נרשמה לפני שהמסירה הופעלה. אפשר למסור עכשיו.'
+            : 'הבחירה נרשמה. המסירה ממתינה להפעלה על ידי הבעלים.'}</p>
+        {:else}
+          <p class="banner error" role="alert">המסירה לתלמיד/ה נכשלה{intent.lastError ? ` (${intent.lastError})` : ''}. הדיווח עצמו נשמר.</p>
+        {/if}
+        <!-- A failure, a run cut short by a restart (stuck pending), or a choice
+             recorded before the owner enabled delivery can all be run again;
+             a retry joins a run in flight and never re-files the report. -->
+        {#if intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery.enabled)}
+          <button type="button" class="retry-btn" disabled={retrying || controlsDisabled || deliverySelectionChanged} onclick={retryDelivery}>
+            {retrying ? 'מנסה שוב…' : intent.status === 'failed' ? 'ניסיון חוזר למסירה' : 'מסירה עכשיו'}
+          </button>
+        {/if}
+      {/if}
+    </fieldset>
   {/if}
 
   {#if data.reportable}

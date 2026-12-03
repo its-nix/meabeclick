@@ -11,11 +11,11 @@
  * a record that lies.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { BOOKING_TEACHER_SCOPE } from '../reports/teacher-scope.ts';
+import { planObjectiveSkills } from './prepopulate.ts';
+import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import { enrollmentsForStudent } from '../entities.ts';
 import { nodeInPlan, planForEnrollment } from '../plans/store.ts';
-import { planObjectiveSkills } from './prepopulate.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
 import { nativeReportBundle, type NativeReportSource } from './native-source.ts';
 import type { SkillStatus } from '../../plan-status.ts';

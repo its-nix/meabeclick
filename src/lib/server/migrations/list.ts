@@ -1,3 +1,8 @@
+import { sql as sql071, apply as apply071 } from './071_homework_assigner.ts';
+import type {DatabaseSync} from 'node:sqlite';
+import {sql as sql070} from './070_report_retained_material.ts';
+import {sql as sql069,apply as apply069} from './069_booking_event_calendar.ts';
+import { sql as sql066 } from './066_booking_questionnaires.ts';
 import { sql as sql001 } from './001_entities.ts';
 import { sql as sql002 } from './002_family_access.ts';
 import { sql as sql003 } from './003_payment_kinds.ts';
@@ -51,24 +56,25 @@ import { sql as sql049 } from './049_native_result_assist.ts';
 import { sql as sql050 } from './050_remove_legacy_generator.ts';
 import { sql as sql051 } from './051_payment_claims.ts';
 import { sql as sql053 } from './053_native_homework_delivery.ts';
+import { sql as sql057 } from './057_lesson_delivery.ts';
+import { sql as sql058 } from './058_native_homework_row.ts';
 import { sql as sql052 } from './052_native_result_difficulty.ts';
 import { sql as sql054 } from './054_payment_ledger.ts';
 import { sql as sql055 } from './055_booking_intake.ts';
 import { sql as sql056 } from './056_booking_schedule.ts';
-import { sql as sql057 } from './057_lesson_delivery.ts';
-import { sql as sql058 } from './058_native_homework_row.ts';
 import { sql as sql059 } from './059_teacher_identity.ts';
 import { sql as sql060 } from './060_manual_payments.ts';
 import { sql as sql061 } from './061_booking_hold_slots.ts';
 import { sql as sql062 } from './062_calendar_occurrence_start.ts';
 import { sql as sql063 } from './063_homework_history.ts';
 import { sql as sql064 } from './064_homework_portal_authority.ts';
+import {sql as sql068} from './068_coverage_practice.ts';
 import { sql as sql065 } from './065_report_material_authorizations.ts';
-import { sql as sql066 } from './066_booking_event_calendar.ts';
-import { sql as sql067 } from './067_feedback_review_history.ts';
-import { sql as sql068 } from './068_homework_assigner.ts';
+
+import { sql as sql067 } from './067_feedback_edit_hold.ts';
 
 export interface Migration {
+  apply?: (db:DatabaseSync)=>void;
   version: number;
   name: string;
   sql: string;
@@ -144,8 +150,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 57, name: '057_lesson_delivery', sql: sql057 },
   { version: 58, name: '058_native_homework_row', sql: sql058 },
   { version: 59, name: '059_teacher_identity', sql: sql059 },
-  // Keep 060 stable across release branches. pending() in index.ts selects every
-  // missing schema_version row, including 060 on installations already at 062.
   { version: 60, name: '060_manual_payments', sql: sql060 },
   // pending() in index.ts checks each schema_version row. A database with 062
   // recorded still runs missing 061 and backfills its pending reservation slots.
@@ -154,7 +158,12 @@ export const MIGRATIONS: Migration[] = [
   { version: 63, name: '063_homework_history', sql: sql063 },
   { version: 64, name: '064_homework_portal_authority', sql: sql064 },
   { version: 65, name: '065_report_material_authorizations', sql: sql065 },
-  { version: 66, name: '066_booking_event_calendar', sql: sql066 },
-  { version: 67, name: '067_feedback_review_history', sql: sql067 },
-  { version: 68, name: '068_homework_assigner', sql: sql068 },
+  { version: 66, name: '066_booking_questionnaires', sql: sql066 },
+
+
+  { version: 67, name: '067_feedback_edit_hold', sql: sql067 },
+  { version: 68, name: '068_coverage_practice', sql: sql068 },
+  { version: 69, name: '069_booking_event_calendar', sql: sql069, apply: apply069 },
+  { version: 70, name: '070_report_retained_material', sql: sql070 },
+  { version: 71, name: '071_homework_assigner', sql: sql071, apply: apply071 },
 ];

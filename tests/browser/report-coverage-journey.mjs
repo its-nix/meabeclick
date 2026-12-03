@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { nativeLesson } from '../characterization/report-native-fixture.mjs';
-import { isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
+import { browser, pageErrors, isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
 
 async function rejectRemappedObjective(viewport) {
   const lesson = await nativeLesson();
@@ -175,4 +176,14 @@ export async function verifyCoverage(viewport) {
   await correctDeletedSkill(viewport);
   await manualCoverage(viewport);
   await manualCoverage(viewport, true);
+}
+
+// This module is also the command-line journey. Close its shared browser even
+// when an assertion fails, so an invoked verification cannot idle indefinitely.
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ try{
+  for(const viewport of [{width:1280,height:800},{width:390,height:844}])await verifyCoverage(viewport);
+  assert.deepEqual(pageErrors,[],'no uncaught page errors');
+  console.log(JSON.stringify({syntheticOnly:true,viewports:['desktop','phone'],coverageVerified:true}));
+ }finally{await browser.close();}
 }

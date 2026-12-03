@@ -40,8 +40,7 @@ function fixture(docId='homeworkDocAAAA'){
  const writes=[];
  let failCreate=false,failDelete=false,afterCreate=()=>{},keepPermissionOnDelete=false,inherited=false,value='original worksheet',differentFolders=false;
  const api={scope:'fixture',ownerEmail:owner,
-  async json(raw,init,beforeSend){
-   beforeSend?.();
+  async json(raw,init){
    const url=new URL(raw),fileId=url.pathname.split('/')[4];
    if([review,target].includes(fileId)){
     assert.equal(init?.method,undefined);
@@ -543,6 +542,62 @@ test('upgrading preserves table authority after an old deletion even after the r
  assert.deepEqual(await tasks(),['Remaining assignment']);
  L.deleteHomework(remaining);
  assert.deepEqual(await tasks(),[]);
+});
+
+
+test('report-assigned named homework is excluded from feedback even while its job remains review',async t=>{
+ const {registeredSources}=await import('../../src/lib/server/learning-feedback/worker.ts');
+ const F=await import('../../src/lib/server/learning-feedback/store.ts');
+ const {fileReport,reportForBooking}=await import('../../src/lib/server/reports/store.ts');
+ const {visualDeckFixture}=await import('../visual-deck-fixture.mjs');
+ const previousDataDir=process.env.DATA_DIR;
+ process.env.DATA_DIR=mkdtempSync(join(tmpdir(),'feedback-report-assigned-'));
+ try{
+  const docId='reportAssignedDocAAAA',f=fixture(docId);f.linkAccount();
+  const db=handle(),bookingId=jobBooking(f.student.id);
+  const job=db.prepare('SELECT id,snapshot FROM native_lesson_jobs WHERE booking_id=?').get(bookingId);
+  db.prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify({...JSON.parse(job.snapshot),authored:{bundle:visualDeckFixture(),version:hash,model:'fixture'}}),job.id);
+  const discoveryApi={scope:'fixture',ownerEmail:owner,async request(){throw Error('unexpected write');},async json(raw,init){
+   assert.equal(init,undefined);const url=new URL(raw);
+   if(url.hostname==='www.googleapis.com')return{id:'syntheticIndexAAAA',mimeType:'application/vnd.google-apps.spreadsheet',parents:['workspaceParentAAAA'],version:'1',owners:[{emailAddress:owner}],permissions:[{type:'user'}],appProperties:{meaCentralScope:'fixture'}};
+   if(url.pathname.endsWith('/values:batchGet')){const {grids}=await f.sheet.read();return{valueRanges:url.searchParams.getAll('ranges').map(range=>({range,values:grids[range.match(/Native (\w+)/)[1]]}))};}
+   return{sheets:['Materials','Assignments'].map(name=>({properties:{title:'Native '+name}}))};
+  }};
+  const discover=()=>registeredSources({indexId:'syntheticIndexAAAA'},discoveryApi);
+  const source=(await discover()).find(source=>source.fileId===docId);
+  assert.ok(source,'the private draft was discoverable before report delivery');
+  F.registerFeedbackArtifact({fileId:docId,title:'Synthetic homework',kind:'homework',mimeType:docType,bookingId,sourceVersion:hash});
+  F.ingestFeedbackComments(docId,[{id:'synthetic-comment',content:'Clarify this wording'}]);
+  const queued=F.queueFeedbackReview(docId,'native-revision',hash),claim=F.claimFeedbackReview({id:queued.id});
+  const run=F.completeFeedbackReview({id:claim.id,attempt:claim.attempts,proposal:{summary:'Synthetic wording review',patches:[{targetId:'paragraph',oldText:'original',newText:'clarified'}]},validation:{status:'pass'}});
+  db.prepare("UPDATE bookings_v2 SET start='2020-01-01T10:00:00Z',end='2020-01-01T11:30:00Z' WHERE id=?").run(bookingId);
+  fileReport({bookingId,note:'Synthetic taught topic',entries:[],expectedFiling:0,coverage:{source:'manual',topics:[{title:'Synthetic taught topic',covered:true,comment:null}]}});
+  assert.ok(reportForBooking(bookingId));
+  // These are the exact register transitions made by report delivery before its share sync.
+  f.approve();assert.equal((await f.sync()).shared,2);
+  assert.equal(db.prepare('SELECT state FROM native_lesson_jobs WHERE id=?').get(job.id).state,'review');
+  const delivery=db.prepare('SELECT ready,access_mode FROM native_homework_delivery WHERE material_id=?').get(f.material.material_id);
+  assert.deepEqual({...delivery},{ready:1,access_mode:'named'});
+  assert.ok(f.permissions.some(p=>p.emailAddress===writer&&p.role==='writer'));
+  assert.ok(f.permissions.every(p=>['user','group'].includes(p.type)));
+  // Named student ACLs pass privacy validation; delivery/assignment is a separate fence.
+  await verifyFeedbackFile(f.api,docId,target,owner);
+  const before=f.value,writes=f.writes.length;
+  await t.test('registration excludes the delivered Doc',async()=>{assert.ok(!(await discover()).some(source=>source.fileId===docId),'report-delivered Doc must not be recollected');});
+  await t.test('previously discovered review cannot apply after delivery',()=>{
+   assert.throws(()=>F.beginFeedbackApply({id:run.id,sourceRevision:run.sourceRevision,contentHash:run.contentHash}),/feedback_assigned_material/,'an already discovered review cannot apply after report delivery');
+   assert.equal(F.getFeedbackReview(run.id).acceptedAt,null);
+  });
+  assert.equal(f.value,before);assert.equal(f.writes.length,writes);
+  await t.test('replacement cannot reopen the previously assigned document',async()=>{
+   assert.ok(db.prepare('SELECT 1 FROM native_homework_documents WHERE doc_id=?').get(docId));
+   db.prepare("UPDATE native_homework_delivery SET doc_id='replacementDocAAAA' WHERE material_id=?").run(f.material.material_id);
+   db.prepare('DELETE FROM native_homework_grants WHERE doc_id=?').run(docId);
+   assert.ok(!(await discover()).some(source=>source.fileId===docId));
+   assert.throws(()=>F.beginFeedbackApply({id:run.id,sourceRevision:run.sourceRevision,contentHash:run.contentHash}),/feedback_assigned_material/);
+   assert.equal(f.value,before);assert.equal(f.writes.length,writes);
+  });
+ }finally{if(previousDataDir===undefined)delete process.env.DATA_DIR;else process.env.DATA_DIR=previousDataDir;}
 });
 
 test('an active correction holds homework delivery and a delivered worksheet stays protected after withdrawal',async()=>{

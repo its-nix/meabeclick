@@ -16,7 +16,7 @@ import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
 import*as F from'../../src/lib/server/learning-feedback/store.ts';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let serial=0;
-function booking({request='להבין את השטח והאחוזים',priorKnowledge='מבין ממוצע ומתקשה באחוזים'}={}) {
+function booking({request='להבין את השטח והאחוזים',priorKnowledge='מבין ממוצע ומתקשה באחוזים',claim=true}={}) {
  serial++;
  const account=E.createAccount({name:'Synthetic',credential:'review-account-'+serial});
  const student=E.createStudent({code:'review-'+serial,name:'Private synthetic name',accountId:account.id,credential:'review-'+serial});
@@ -26,7 +26,7 @@ function booking({request='להבין את השטח והאחוזים',priorKnowl
  const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,teacherId:teacher.id,start:new Date(start).toISOString(),end:new Date(start+90*60_000).toISOString(),durationMin:90});
  J.enqueueNativeLesson({bookingId,studentId:student.id});
  bindNativePreparation({bookingId,studentId:student.id,request,priorKnowledge});
- const job=J.claimNativeLessonJob({bookingId});
+ const job=claim?J.claimNativeLessonJob({bookingId}):J.getNativeLessonJob(bookingId);
  assert.ok(job,'next-day lesson is claimable under the default preparation horizon');
  return job;
 }
@@ -158,7 +158,7 @@ test('historical repair quotes stay out of the serialized independent prompt aft
   const data=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"bundle":')));
   assert.deepEqual(data.context,{subject:'מתמטיקה',level:calls===0?'3 יחידות':null,durationMin:90,
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
-   failedChecks:['teachingClear']});
+   failedChecks:['teachingClear'],evidence:{track:calls===0?'math-3u':null,curriculum:[],prerequisiteDiagnostics:[],reports:[{source:'report',coverage:null,skills:[]}],homework:[],practice:[]}});
   assert.deepEqual(data.feedback,[{section:'lesson'},{section:'slides',position:2}]);
   assert.ok(!prompt.includes(privateQuote));
   assert.doesNotMatch(prompt,/PRIVATE_|8473001|https?:\/\/|familyReported|Private synthetic name|acceptedGuidance/);
@@ -426,4 +426,53 @@ test('a quota refusal during repair preserves the reviewed parent and permits a 
  const result=await prepareReviewedNativeLesson(resumed,d.deps);
  assert.equal(result.validation.status,'pass');
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);
+});
+
+test('linear family wording still renders and invokes independent review before a bound pass',async()=>{
+ const job=booking({request:'משוואות קוויות עם נעלם אחד',priorKnowledge:'טרם נבדק'});let generated=0;
+ const d=dependencies({generate:current=>authorNativeLesson(current,async()=>{
+  generated++;const bundle=structuredClone(visualDeckFixture());
+  bundle.tasks[0].prompt='פתרו את \\(x+5=14\\). לאחר מכן בדקו בהצבה.';
+  return bundle;
+ },()=>({model:'same-model',cliVersion:'fixture'}))});
+ const result=await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(result.validation.status,'pass');assert.equal(generated,1);
+ assert.equal(d.counts().rendered,1);assert.equal(d.counts().reviewed,1);
+});
+
+test('local cleanup failure preserves review failure and a valid persisted review return',async()=>{
+ const fs=(await import('node:fs/promises')).default,{syncBuiltinESMExports}=await import('node:module');
+ for(const fails of [true,false]){
+  const job=booking(),primary=Object.assign(Error('PRIVATE_REVIEW_CANARY'),{kind:'engine-auth'}),d=dependencies({review:async input=>{if(fails)throw primary;return report(input);}});
+  const events=[],warn=console.warn,original=fs.rm;
+  console.warn=(...args)=>events.push(args.join(' '));fs.rm=async path=>{if(d.dirs.includes(path))throw Object.assign(Error('PRIVATE_PATH_CANARY'),{code:'EIO'});return original(path,{recursive:true,force:true});};syncBuiltinESMExports();
+  try{
+   if(fails)await assert.rejects(prepareReviewedNativeLesson(job,d.deps),e=>e===primary);
+   else assert.equal((await prepareReviewedNativeLesson(job,d.deps)).validation.status,'pass');
+   assert.match(events.join('\n'),/"phase":"cleanup"/);assert.match(events.join('\n'),/"code":"EIO"/);
+   if(fails){assert.match(events.join('\n'),/"phase":"review".*"code":"engine-auth"/);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);}
+   assert.doesNotMatch(events.join('\n'),/PRIVATE|mea-preparation-review-|Private synthetic/);
+  }finally{fs.rm=original;syncBuiltinESMExports();console.warn=warn;for(const dir of d.dirs)await original(dir,{recursive:true,force:true});E.cancelBooking(job.bookingId);}
+ }
+});
+
+
+test('review rejection plus failed or null failure persistence retains preparing and both boundary traces',async()=>{
+ const {nativeLessonWorker}=await import('../../src/lib/server/native-learning/worker.ts');
+ for(const mode of ['throw','null']){
+  const job=booking({claim:false}),events=[],warn=console.warn;
+  const d=dependencies({review:async()=>{throw Object.assign(Error('PRIVATE_REVIEW_FAILURE'),{kind:'engine-auth'});}});
+  handle().exec(`CREATE TEMP TRIGGER review_failure_persistence BEFORE UPDATE OF state ON native_lesson_jobs WHEN NEW.state='failed' AND NEW.booking_id=${job.bookingId} BEGIN SELECT RAISE(${mode==='throw'?"ABORT,'PRIVATE_DB_FAILURE'":"IGNORE"}); END`);
+  console.warn=(...args)=>events.push(args.join(' '));
+  try{
+   const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'synthetic'}),access:()=>({assertCurrent(){}}),generate:current=>{if(current.bookingId!==job.bookingId)throw Error('paused');return prepareReviewedNativeLesson(current,d.deps);},publish:async()=>assert.fail('must not publish'),register:async()=>assert.fail('must not register'),activityBaseUrl:()=>assert.fail('must not publish')});
+   worker.queue();await worker.settled();
+   const current=J.getNativeLessonJob(job.bookingId);assert.equal(current.state,'preparing');assert.equal(current.attempts,1);assert.equal(current.snapshot.validation,undefined);assert.ok(current.snapshot.authored);
+   const parsed=events.map(line=>JSON.parse(line.slice(line.indexOf('{'))));
+   const review=parsed.find(e=>e.phase==='review'&&e.outcome==='failed');assert.equal(review.code,'engine-auth');assert.equal(review.candidateHash,current.snapshot.authored.version);
+   const persistence=parsed.find(e=>e.phase==='failure-persistence'&&e.code==='engine-auth');assert.equal(persistence.outcome,mode);assert.equal(persistence.code,'engine-auth');
+   if(mode==='throw'){assert.equal(persistence.secondaryCode,'ERR_SQLITE_ERROR');assert.equal(persistence.secondarySqliteCode,1811);}
+   assert.doesNotMatch(events.join('\n'),/PRIVATE|mea-preparation-review-|Private synthetic/);
+  }finally{console.warn=warn;handle().exec('DROP TRIGGER review_failure_persistence');E.cancelBooking(job.bookingId);}
+ }
 });

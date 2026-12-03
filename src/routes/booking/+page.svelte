@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import BookingQuestions from '$lib/components/BookingQuestions.svelte';
   import BookingIntake from '$lib/components/BookingIntake.svelte';
   import type { AssignmentPreview } from '$server/booking-contracts.ts';
   import GoogleSignIn from '$lib/components/GoogleSignIn.svelte';
@@ -479,6 +480,9 @@
       if (!validatePane1()) { focusFirstError(); return; }
       pane = 2;
       requestAnimationFrame(() => {
+        // A slow frame must not undo the user's move to another contact field.
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && sheetEl?.contains(active) && active.matches('input, select, textarea')) return;
         if (sheetBodyEl) sheetBodyEl.scrollTop = 0;
         sheetEl?.querySelector<HTMLElement>('#inp-email')?.focus({ preventScroll: true });
       });
@@ -501,6 +505,7 @@
   // nothing was actually recorded for them, so the screen below must say
   // "received", never "booked", and there is no portal to hand over.
   let pending = $state(false);
+  let questionnaireBookingId = $state<number | null>(null);
   /* The email belongs to a family we know, and this device is not signed in
      as them: nothing is booked until the address on file confirms it
      (/api/book's holdForConfirmation). */
@@ -590,6 +595,7 @@
       });
 
       const data = await res.json().catch(() => ({}));
+      questionnaireBookingId = Number.isSafeInteger(data.questionnaireBookingId) ? data.questionnaireBookingId : null;
 
       if (res.status === 400 && data.error) {
         submitError = data.error;
@@ -837,6 +843,9 @@
         {/if}
       {/if}
 
+      {#if questionnaireBookingId && !awaiting && !pending}
+        {#key questionnaireBookingId}<BookingQuestions bookingId={questionnaireBookingId} />{/key}
+      {/if}
       <div class="success-detail">
         <div class="bk-summary">
           {#each successRows as row (row.label)}

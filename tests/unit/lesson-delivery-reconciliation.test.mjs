@@ -138,7 +138,7 @@ test('a correction during a scheduled games download fences the pending publicat
 for (const refile of [false,true]) {
  test(`replacing the receipt during a scheduled game download prevents publication (refile=${refile})`,async()=>{
   const f=lesson(),reportId=fileManual(f.bookingId),id=f.prefix+'-games-file';
-  const save=()=>D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[id]});
+  const save=()=>{fileManual(f.bookingId);return D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[id]});};
   const original=save();
   const failed=await D.deliverLesson(f.bookingId,{context:async()=>({...await f.context(),sync:async()=>{throw Error('interrupted');}})});
   assert.equal(failed.status,'failed');

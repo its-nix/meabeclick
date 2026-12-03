@@ -9,7 +9,7 @@ const CODES=new Set([
 function field(error:unknown,key:'kind'|'code'|'errcode'):unknown{
  try{return error==null?undefined:(error as Record<string,unknown>)[key];}catch{return undefined;}
 }
-function nativeSqliteCode(error:unknown):number|null{
+export function nativeSqliteCode(error:unknown):number|null{
  const value=field(error,'errcode');
  return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:null;
 }
@@ -17,11 +17,15 @@ function errorFields(error:unknown){
  const code=[field(error,'kind'),field(error,'code')].find(value=>typeof value==='string'&&CODES.has(value));
  return {code:typeof code==='string'?code:'unknown',sqliteCode:nativeSqliteCode(error)};
 }
-export type NativeTracePhase='review'|'output-read'|'validate'|'context'|'cleanup';
-export function traceNative(phase:NativeTracePhase,outcome:'start'|'completed'|'failed',input:{error?:unknown}={}){
+export type NativeTracePhase='generate'|'render'|'review'|'output-read'|'validate'|'rules-alignment'|'context'|'saveReport'|'cleanup'|'failure-persistence'|'drain'|'recheck-reservation'|'persistence-timeout';
+export function traceNative(phase:NativeTracePhase,outcome:'start'|'completed'|'failed'|'persisted'|'null'|'throw',input:{error?:unknown;secondaryError?:unknown;attempt?:number;candidateHash?:string}={}){
  try{
- const {error}=input;
+ const {error,secondaryError,attempt,candidateHash}=input;
+ const primary=errorFields(error),secondary=errorFields(secondaryError);
  console.warn('[native-preparation]',JSON.stringify({time:new Date().toISOString(),phase,outcome,
-  ...(error===undefined?{}:errorFields(error))}));
+  ...(error===undefined?{}:primary),
+  ...(secondaryError===undefined?{}:{secondaryCode:secondary.code,secondarySqliteCode:secondary.sqliteCode}),
+  ...(Number.isSafeInteger(attempt)&&Number(attempt)>0?{attempt:attempt}:{}),
+  ...(typeof candidateHash==='string'&&/^[a-f0-9]{64}$/.test(candidateHash)?{candidateHash:candidateHash}:{})}));
  }catch{/* Diagnostics are best-effort, including property extraction and journal failure. */}
 }

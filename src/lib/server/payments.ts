@@ -271,6 +271,88 @@ export function balanceAllAccounts(asOf: string): AccountBalance {
   return toBalance(row);
 }
 
+type CollectedMonth = { month: string; amountAgorot: number; approximateAgorot: number };
+type FinanceException = {
+  type: 'paid_cancelled_booking' | 'stale_claim';
+  chargeId: number;
+  studentCode: string;
+  studentName: string;
+  date: string;
+  amountAgorot: number;
+};
+
+/** Dates are inclusive Israel calendar days. Collections use the full range.
+ * Outstanding debt and claims use the current ledger with `to` as the age
+ * cutoff. Paid cancellations stay visible for reconciliation across ranges. */
+export function financeSummary({ from, to }: { from: string; to: string }) {
+  const db = handle();
+  const totals = db.prepare(`
+    SELECT ${BALANCE_COLUMNS},
+      COALESCE(SUM(amount_agorot) FILTER (WHERE status = 'owed' AND date BETWEEN date(?, '-30 days') AND ?), 0) AS recent,
+      COALESCE(SUM(amount_agorot) FILTER (WHERE status = 'owed' AND date >= date(?, '-60 days') AND date < date(?, '-30 days')), 0) AS middle,
+      date(?, '-7 days') AS staleBefore
+    FROM payments
+  `).get(to, to, to, to, to, to, to) as BalanceRow & { recent: number; middle: number; staleBefore: string };
+
+  const paid = db.prepare(`
+    SELECT amount_agorot, paid_at, date FROM payments
+    WHERE status = 'paid' AND (
+      (paid_at IS NULL AND date BETWEEN ? AND ?)
+      OR (paid_at >= date(?, '-1 day') AND paid_at < date(?, '+1 day'))
+    )
+  `).all(from, to, from, to) as Pick<LedgerPaymentRow, 'amount_agorot' | 'paid_at' | 'date'>[];
+  const months = new Map<string, CollectedMonth>();
+  for (const row of paid) {
+    const day = row.paid_at === null ? row.date : israelDay(row.paid_at);
+    if (day < from || day > to) continue;
+    const month = day.slice(0, 7);
+    const totals = months.get(month) ?? { month, amountAgorot: 0, approximateAgorot: 0 };
+    totals.amountAgorot += row.amount_agorot;
+    if (row.paid_at === null) totals.approximateAgorot += row.amount_agorot;
+    months.set(month, totals);
+  }
+
+  const followups = db.prepare(`
+    SELECT p.id AS chargeId, s.code AS studentCode, s.name AS studentName,
+      p.date, p.amount_agorot AS amountAgorot, p.status, p.claimed_at
+    FROM payments p
+    JOIN students_v2 s ON s.id = p.student_id
+    LEFT JOIN bookings_v2 b ON b.id = p.booking_id
+    WHERE (p.status = 'paid' AND b.status = 'cancelled')
+      OR (p.status = 'owed' AND p.claimed_at IS NOT NULL)
+    ORDER BY p.date DESC, p.id DESC
+  `).all() as (Omit<FinanceException, 'type'> & { status: string; claimed_at: string | null })[];
+  const exceptions: FinanceException[] = [];
+  let pendingClaims = 0;
+  for (const { status, claimed_at, ...charge } of followups) {
+    if (status === 'paid') {
+      exceptions.push({ ...charge, type: 'paid_cancelled_booking' });
+    } else if (claimed_at) {
+      const day = israelDay(claimed_at);
+      if (!day || day > to) continue;
+      pendingClaims++;
+      if (day < totals.staleBefore) {
+        exceptions.push({ ...charge, date: day, type: 'stale_claim' });
+      }
+    }
+  }
+
+  return {
+    from, to,
+    collectedByMonth: [...months.values()].sort((a, b) => b.month.localeCompare(a.month)),
+    dueAgorot: totals.due,
+    ageing: {
+      days0To30: totals.recent,
+      days31To60: totals.middle,
+      daysOver60: totals.due - totals.recent - totals.middle,
+    },
+    pendingClaims,
+    exceptions,
+  };
+}
+
+export type FinanceSummary = ReturnType<typeof financeSummary>;
+
 /**
  * Dates here are Israel's (see israelDay in $lib/dates.ts), never
  * `iso.slice(0, 10)`. Booking slots are minted with `toISOString()`,

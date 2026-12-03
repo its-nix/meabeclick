@@ -25,10 +25,13 @@ const G=await import('../../src/lib/server/native-learning/games.ts');
 const R=await import('../../src/lib/server/native-learning/register.ts');
 const S=await import('../../src/lib/server/native-learning/approval-sync.ts');
 const H=await import('../../src/lib/server/native-learning/homework-share.ts');
-const D=await import('../../src/lib/server/native-learning/delivery.ts');
+const Delivery=await import('../../src/lib/server/native-learning/delivery.ts');
+const proofs=new Map();
+const D={...Delivery,reportApprovalSheet(sheet,workspace,readDoc){return Delivery.reportApprovalSheet(sheet,workspace,readDoc??(async id=>{const found=[...proofs.values()].find(p=>p.docId===id);if(!found)throw Error('missing_doc');return {...found};}));},recordDeliveryIntent(input){return Delivery.recordDeliveryIntent({...input,homeworkApproval:proofs.get(input.bookingId)});}};
 const Store=await import('../../src/lib/server/reports/store.ts');
 const N=await import('../../src/lib/server/notices.ts');
 const W=await import('../../src/lib/learning/workspace.ts');
+const {nativeReportBundle}=await import('../../src/lib/server/reports/native-source.ts');
 const {visualDeckFixture}=await import('../visual-deck-fixture.mjs');
 
 const sha=t=>createHash('sha256').update(t).digest('hex');
@@ -60,7 +63,12 @@ function lesson(suffix='', {bookingTutor, enrollmentTutor} = {}){
  const sheet=sheetDouble(records);
  const drive={read:async id=>{if(id!==fid)throw Error('missing');return {revisionId:'rev1',text};}};
  const hw=homeworkApi();
- const workspace='fixture-'+bookingId, effective=D.reportApprovalSheet(sheet,workspace);
+ hw.approval={docId:doc,revision:'doc-rev-1',contentHash:sha('original doc'),token:sha(doc)};
+ proofs.set(bookingId,{...hw.approval});
+ const workspace='fixture-'+bookingId, effective=D.reportApprovalSheet(sheet,workspace,async id=>{
+  if(hw.replacementApproval?.docId===id)return {...hw.replacementApproval};
+  if(id!==doc)throw Error('missing_doc');return {...hw.approval};
+ });
  const sync=async()=>({...await S.syncNativeGameApprovals({sheet:effective,drive}),homework:await H.syncHomeworkShares({sheet:effective,api:hw})});
  let contextCalls=0;
  const context=async()=>{contextCalls++;return {workspace,sheet,sync};};
@@ -102,8 +110,12 @@ function homeworkApi(){
   async revoke(){return true;},async verifyDelivery(){return null;}};
  return api;
 }
-const fileManual=bookingId=>Store.fileReport({bookingId,note:'PRIVATE-TUTOR-NOTE',entries:[],expectedFiling:0,
- coverage:{source:'manual',topics:[{title:'נושא',covered:true,comment:'PRIVATE-TOPIC-COMMENT'}]}});
+const fileManual=bookingId=>{
+ const source={...nativeReportBundle(Store.bookingForReport(bookingId)),token:'f'.repeat(64),slides:{version:'1',name:'Synthetic deck',modifiedAt:'2026-01-01T00:00:00Z'}};
+ return Store.fileReport({bookingId,note:'PRIVATE-TUTOR-NOTE',entries:[],expectedFiling:Store.reportForBooking(bookingId)?Store.lastReportFiling(Store.reportForBooking(bookingId).id):0,verifiedNative:source,
+  coverage:{source:'native',selection:'current',confirmed:true,token:source.token,
+   topics:source.objectives.map(o=>({objectiveId:o.id,covered:true,comment:'PRIVATE-TOPIC-COMMENT'}))}});
+};
 const visible=f=>({games:G.approvedGamesForStudent(f.student.id,f.bookingId).length,
  homework:H.studentHomeworkLinks({identity:{kind:'student',id:f.student.id},students:[f.student],isSelf:false},f.student.id).length});
 

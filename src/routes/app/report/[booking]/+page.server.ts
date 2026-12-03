@@ -1,3 +1,5 @@
+import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
+import {coveragePractice} from '$server/native-learning/coverage-practice.ts';
 /**
  * One lesson's report form. Tutor-only.
  *
@@ -139,6 +141,10 @@ export const load: PageServerLoad = async (event) => {
       : coverage,
   }));
 
+  const intent=lessonDelivery(booking.id);
+  const practice=intent?coveragePractice(intent.releaseId):null;
+  const practiceDocApproval=practice?.state==='review'&&practice.candidate?await readHomeworkApproval(practice.candidate.receipt.homework.id).catch(()=>null):null;
+  const homeworkApproval=bundle?await readHomeworkApproval(bundle.homeworkId).catch(()=>null):null;
   return {
     reportable: true as const,
     booking: { id: booking.id, start: booking.start, end: booking.end },
@@ -164,6 +170,9 @@ export const load: PageServerLoad = async (event) => {
     defaultMode: !report && current ? 'current' as const : '' as const,
     delivery: bundle ? {
       binding: bundle.binding,
+      homeworkApproval:homeworkApproval?{token:homeworkApproval.token,revision:homeworkApproval.revision,url:`https://docs.google.com/document/d/${bundle.homeworkId}/edit`}:null,
+      practiceReview:practice?.state==='review'&&practice.candidate&&practiceDocApproval?{homeworkToken:practiceDocApproval.token,homeworkEditedAfterReview:practiceDocApproval.token!==practice.candidate.homeworkApproval.token,reviewError:practice.candidate.docReviews?.at(-1)?.error??null,reviewFindings:practice.candidate.docReviews?.at(-1)?.review?.findings??[],releaseId:intent!.releaseId,token:practice.candidate.token,homeworkUrl:practice.candidate.receipt.homework.url,slidesUrl:practice.candidate.receipt.slides.url,
+        objectives:bundle.objectives.filter(o=>practice.candidate!.bundle.homework.some(t=>t.objectiveId===o.id)||practice.candidate!.bundle.games.some(g=>g.rounds.some(t=>t.objectiveId===o.id)))}:null,
       enabled: studentDeliveryEnabled(),
       materials: deliverableMaterials(booking),
       intent: publicDelivery(lessonDelivery(booking.id)),

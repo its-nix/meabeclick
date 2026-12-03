@@ -60,16 +60,22 @@ test('intake to next lesson: the tutor confirmation releases the drafted lesson 
     const agedJob = aged.prepare('SELECT id, snapshot FROM native_lesson_jobs WHERE booking_id=?').get(bookingId);
     aged.prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?')
       .run(JSON.stringify({ ...JSON.parse(String(agedJob.snapshot)), start: '2026-01-05T10:00:00.000Z' }), agedJob.id);
-    const job = aged.prepare('SELECT id, bundle FROM native_lesson_jobs WHERE booking_id=?').get(bookingId);
+    const job = aged.prepare('SELECT id, bundle, snapshot FROM native_lesson_jobs WHERE booking_id=?').get(bookingId);
     const booking = aged.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(bookingId);
     aged.close();
     const receipt = JSON.parse(String(job.bundle));
     const binding = sha([Number(job.id), bookingId, booking.student_id, booking.enrollment_id, booking.start, receipt]);
     const prefix = `native-${job.id}`;
+    // The tutor confirms the current deck over the same read-only Drive boundary as the form.
+    const reportPage = await (await get('/app/report/' + bookingId, tutor)).text();
+    const token = /nativeSource:\{token:"([a-f0-9]{64})"/.exec(reportPage)?.[1];
+    assert.ok(token, 'the current native source is verified before confirmation: ' + reportPage.match(/nativeSource[^<]{0,180}/)?.[0]);
+    const objectives = JSON.parse(String(job.snapshot)).authored.bundle.objectives;
 
     const filed = await post(`${baseUrl}/api/reports`, {
-      bookingId, expectedFiling: 0, coverage: { source: 'manual', topics: [{ title: 'הסתברות', covered: true, comment: null }] }, note: 'נתקעה בשאלה ראשונה', entries: [],
-      delivery: { materialIds: [`${prefix}-homework`, `${prefix}-games-file`], binding },
+      bookingId, expectedFiling: 0, coverage: { source: 'native', selection: 'current', confirmed: true, token,
+        topics: objectives.map(o => ({ objectiveId: o.id, covered: true, comment: null })) }, note: 'נתקעה בשאלה ראשונה', entries: [],
+      delivery: {homeworkToken:sha([receipt.homework.id,'1',sha([])]), materialIds: [`${prefix}-homework`, `${prefix}-games-file`], binding },
     }, tutor);
     assert.equal(filed.status, 200, await filed.clone().text());
     const reported = await filed.json();

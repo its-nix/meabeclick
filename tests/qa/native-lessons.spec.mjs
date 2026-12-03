@@ -59,8 +59,12 @@ test.describe('explicit tutor context',()=>{
   await expect.poll(()=>qa.row('SELECT state FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).state).toBe('failed');
   expect(qa.row('SELECT bundle FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).bundle).toBeNull();await qa.evidence(page,'native-explicit-context');
   expect((await bind(qa,{...booking,studentId:qa.learner.studentId})).status).toBe(409);
-  await openBrief(()=>page.reload());await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
-  await page.route(`**/api/native-lessons/${booking.bookingId}`,route=>route.fulfill({status:401,json:{error:'unauthorized'}}));
+  // The failed job can be waiting for worker backoff, so it must not be reopened
+  // through the initial-context form. Exercise expiry on a separate eligible booking.
+  const later=await book(qa,{hoursAhead:DISTANT_HOURS,email:'native-expired-session@example.test'});
+  await openBrief(()=>page.goto(`/app/students/${later.code}`));
+  await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
+  await page.route(`**/api/native-lessons/${later.bookingId}`,route=>route.fulfill({status:401,json:{error:'unauthorized'}}));
   await button.click();await expect(page.getByText('ההתחברות הסתיימה, והשינוי האחרון לא נשמר. צריך להתחבר מחדש.')).toBeVisible();
   await expect(page.getByRole('link',{name:'להתחברות',exact:true})).toHaveAttribute('href','/login?next=/app/dashboard');
  });

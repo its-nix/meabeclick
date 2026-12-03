@@ -19,6 +19,7 @@
  */
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
+import {israelDay} from '../../dates.ts';
 
 export type MemoryTier='confirmed'|'measured'|'family'|'inferred';
 export type MemorySection='student-visible'|'tutor-private';
@@ -198,7 +199,7 @@ export function memoryGroups(items:MemoryItem[],audience:MemoryAudience):MemoryG
 export function memoryLine(item:MemoryItem,audience:MemoryAudience):string {
  if(audience==='student')return `- ${item.text}`;
  const tag=item.state==='proposed'?'[השערה, לא אושרה] ':'';
- return `- ${tag}${item.text} (${SOURCE_LABEL[item.sourceKind]} · ${item.createdAt.slice(0,10)} · #${item.id})`;
+ return `- ${tag}${item.text} (${SOURCE_LABEL[item.sourceKind]} · ${israelDay(item.createdAt)} · #${item.id})`;
 }
 
 /**

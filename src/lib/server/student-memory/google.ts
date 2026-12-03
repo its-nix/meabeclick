@@ -16,6 +16,7 @@
  */
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
+import {israelDay} from '../../dates.ts';
 import {listFeedbackComments,appendReplyOnce,type FeedbackGoogleApi,type FeedbackGoogleComment} from '../learning-feedback/google.ts';
 import {listStudentMemory,memoryGroups,getMemoryItem,confirmMemoryItem,rejectMemoryItem,SOURCE_LABEL,type MemoryItem} from './store.ts';
 import {recordConsolidation,listMemoryChanges,getMemoryChange,acceptMemoryChange,rejectMemoryChange,type MemoryChange} from './consolidation.ts';
@@ -47,7 +48,7 @@ function changeLine(change:MemoryChange){
  return `• [שינוי #${change.id}] ${what}: ${oneLine(change.reason)} — יוצאו משימוש: ${change.itemIds.map(i=>'#'+i).join(', ')}${change.keepItemId?` · נשמר: #${change.keepItemId}`:''}`;
 }
 function itemLine(item:MemoryItem){
- return `• ${item.state==='proposed'?`[השערה #${item.id}] `:''}${oneLine(item.text)} — מקור: ${SOURCE_LABEL[item.sourceKind]} · ${item.createdAt.slice(0,10)} · #${item.id}`;
+ return `• ${item.state==='proposed'?`[השערה #${item.id}] `:''}${oneLine(item.text)} — מקור: ${SOURCE_LABEL[item.sourceKind]} · ${israelDay(item.createdAt)} · #${item.id}`;
 }
 /** The Doc's paragraphs, deterministic for one database state. */
 export function renderMemoryDoc(student:{name:string},items:MemoryItem[],changes:MemoryChange[]):Paragraph[] {
@@ -206,7 +207,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
 
  // 3. One thread per open proposal, replay-safe by marker.
  let opened=0;
- const targets=[...items.filter(i=>i.state==='proposed').map(i=>({target:`item:${i.id}`,body:`השערה: ${oneLine(i.text)}\nמקור: ${SOURCE_LABEL[i.sourceKind]} · ${i.createdAt.slice(0,10)}`})),
+ const targets=[...items.filter(i=>i.state==='proposed').map(i=>({target:`item:${i.id}`,body:`השערה: ${oneLine(i.text)}\nמקור: ${SOURCE_LABEL[i.sourceKind]} · ${israelDay(i.createdAt)}`})),
   ...changes.filter(c=>c.state==='proposed').map(c=>({target:`change:${c.id}`,body:changeLine(c).replace(/^• /,'')}))];
  for(const t of targets){
   if(open.has(t.target)||opened>=COMMENTS_PER_SYNC)continue;

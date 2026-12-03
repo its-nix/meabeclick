@@ -12,6 +12,7 @@
  * primary write has committed.
  */
 import {handle} from '../db.ts';
+import {israelDay} from '../../dates.ts';
 import {STATUS_LABEL,EVIDENCE_LABEL,type SkillStatus,type Evidence} from '../../plan-status.ts';
 import {getLearnerIntake} from '../booking-intake.ts';
 import {boundMemoryText,upsertSourceItem,withdrawSourceItem,type MemorySection,type MemoryTier,type TrustedSource} from './store.ts';
@@ -36,7 +37,8 @@ export function safeMemoryWrite(label:string,fn:()=>void):boolean {
  }
 }
 
-const day=(iso:unknown)=>typeof iso==='string'&&/^\d{4}-\d{2}-\d{2}/.test(iso)?iso.slice(0,10):'';
+/** The Israel calendar day a person reads; a plain YYYY-MM-DD date is already one. */
+const day=(iso:unknown)=>typeof iso!=='string'?'':/^\d{4}-\d{2}-\d{2}$/.test(iso)?iso:israelDay(iso);
 const put=(studentId:number,sourceKind:TrustedSource,sourceRef:string,tier:MemoryTier,section:MemorySection,text:string|null,subjectKey:string|null=null)=>{
  if(text&&boundMemoryText(text))upsertSourceItem({studentId,tier,section,sourceKind,sourceRef,subjectKey,text});
  else withdrawSourceItem(studentId,sourceKind,sourceRef);

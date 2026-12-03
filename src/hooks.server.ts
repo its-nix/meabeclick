@@ -55,6 +55,8 @@ if (!dev) {
   startNativeLessonWorker();
   const {startLearningFeedbackWorker}=await import('$server/learning-feedback/worker.ts');
   startLearningFeedbackWorker();
+  const {startStudentMemorySync}=await import('$server/student-memory/sync.ts');
+  startStudentMemorySync();
 }
 
 const { PERMISSIONS_POLICY } = await import('$server/document-policy.ts');

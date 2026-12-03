@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
 import { sql as sql070 } from './070_report_retained_material.ts';
 import { sql as sql071, apply as apply071 } from './071_homework_assigner.ts';
+import { sql as sql072 } from './072_student_memory.ts';
 import { sql as sql001 } from './001_entities.ts';
 import { sql as sql002 } from './002_family_access.ts';
 import { sql as sql003 } from './003_payment_kinds.ts';
@@ -165,4 +166,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 69, name: '069_booking_event_calendar', sql: sql069, apply: apply069 },
   { version: 70, name: '070_report_retained_material', sql: sql070 },
   { version: 71, name: '071_homework_assigner', sql: sql071, apply: apply071 },
+  { version: 72, name: '072_student_memory', sql: sql072 },
 ];

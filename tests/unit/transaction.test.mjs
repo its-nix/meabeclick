@@ -81,13 +81,20 @@ test('a throw inside a nested call rolls back the whole outer transaction', () =
 test('automatic SQLite rollback and a broken rollback logger preserve the primary error', () => {
   const db = handle(), before = labels(), originalLogger = console.error;
   db.exec("CREATE TEMP TRIGGER txn_force_rollback BEFORE INSERT ON txn_probe WHEN NEW.label='force-rollback' BEGIN SELECT RAISE(ROLLBACK,'primary-rollback'); END");
-  console.error = () => { throw Error('logger-error'); };
+  const rollbackLogs = [];
+  console.error = (...args) => { rollbackLogs.push(args); throw Error('logger-error'); };
+  let failure;
   try {
-    assert.throws(() => inTransaction(() => insert('force-rollback')), error => error.errcode === 1811 && error.message === 'primary-rollback');
+    try { inTransaction(() => insert('force-rollback')); } catch (error) { failure = error; }
   } finally {
     console.error = originalLogger;
     db.exec('DROP TRIGGER txn_force_rollback');
   }
+  assert.equal(rollbackLogs.length, 1, 'the explicit rollback failure must reach the throwing logger');
+  assert.equal(rollbackLogs[0][0], '[db] ROLLBACK failed:');
+  assert.equal(rollbackLogs[0][1].code, 'ERR_SQLITE_ERROR');
+  assert.equal(failure?.errcode, 1811);
+  assert.equal(failure?.message, 'primary-rollback');
   assert.equal(db.isTransaction, false);
   assert.deepEqual(labels(), before);
   assert.equal(inTransaction(() => 17), 17);

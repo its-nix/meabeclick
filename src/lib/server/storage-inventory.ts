@@ -163,9 +163,11 @@ export const STORAGE: Record<string, TableFact> = {
 
   learning_feedback_artifacts: {status: 'live', note: 'Registered private native review files and their collection state; never student release.'},
   learning_feedback_comments: {status: 'live', note: 'Durable comment fingerprints and human reply snapshots used to fence stale reviews.'},
-  learning_feedback_runs: {status: 'live', note: 'Leased feedback proposals, exact-version human acceptance and independent verification audit.'},
+  learning_feedback_runs: {status: 'live', note: 'Leased feedback proposals, exact-version human acceptance, verification audit and one recheck per lesson candidate.'},
   learning_feedback_policies: {status: 'live', note: 'Separately accepted future generation guidance with an immutable revocation audit.'},
   learning_feedback_notifications: {status: 'live', note: 'Idempotent Google thread reply outbox; notification retries never rerun generation.'},
+  review_finding_comments: {status: 'live', note: 'Independent-reviewer findings posted as comments on the tutor-private deck, keyed by finding id, with the tutor reply disposition.'},
+  review_finding_counterexamples: {status: 'live', note: 'Append-only reviewer counterexamples from disputed findings (finding, artifact evidence, tutor reply); input for future reviewer rules.'},
 
   // ── Bookkeeping ───────────────────────────────────────────────────
   schema_version: { status: 'live', note: 'Which migrations have run.' },

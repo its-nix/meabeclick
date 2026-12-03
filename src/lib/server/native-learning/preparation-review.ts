@@ -11,7 +11,7 @@ import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
-import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback,type PinnedAuthoringPolicy}from'./authoring.ts';
+import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
 import type{NativeLessonJob}from'./jobs.ts';
 import{reviewNativeCandidate,type NativeValidation,type ReviewImage}from'./validation.ts';
 export interface PreparationReviewDependencies{
@@ -122,10 +122,8 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    }
    throw Error('native_review_blocked');
   }
-  const {authoringPolicy}=current.snapshot as typeof current.snapshot&{authoringPolicy?:PinnedAuthoringPolicy};
-  const rules=authoringPolicy?.guidance??[];
   if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash||
-   binding.runFolderHash!==undefined&&binding.runFolderHash!==teachingGuidanceHash(rules))report=undefined;
+   binding.runFolderHash!==undefined&&binding.runFolderHash!==teachingGuidanceHash([]))report=undefined;
   if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
   if(submitted.context.alignment.goal.status!=='verified'||submitted.context.alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
   if(!report){
@@ -135,7 +133,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
     const images=await render(candidate.bundle,directory);
     current=currentAuthoringJob(job);
     if(submission(current,candidate).contextHash!==submitted.contextHash)throw Error('paused');
-    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback,rules});
+    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback});
     validReport(report,candidate,images);
     if(report.status==='pass'&&!hasAlignmentEvidence(submitted.context.alignment,candidate.bundle))throw Error('native_review_blocked');
     if(report.rulesHash!==reviewRulesHash)throw Error('native_review_invalid');

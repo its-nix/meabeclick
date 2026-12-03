@@ -118,7 +118,7 @@ test('cancellation or reclaimed lease during review cannot save a pass or overwr
 
 test('unmatched pass hashes and missing rendered-image coverage cannot be persisted',async()=>{for(const mode of ['hash','coverage']){const job=booking(),d=dependencies();d.deps.review=async input=>({...report(input),...(mode==='hash'?{contentHash:'f'.repeat(64)}:{reviewedImages:[]})});await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_invalid/);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);assert.equal(d.counts().authored,1);}});
 
-test('only human-approved guidance reaches generation and review, and cached candidates keep their hashes',async()=>{
+test('only human-approved guidance reaches generation, and cached candidates keep their hashes',async()=>{
  const rule='HUMAN_APPROVED_PERCENTAGE_BRIDGE';
  const artifact=F.registerFeedbackArtifact({fileId:'policy-file-12345',title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});
  F.ingestFeedbackComments(artifact.fileId,[{id:'policy-comment',content:'Use a concrete percentage bridge.'}]);
@@ -151,12 +151,12 @@ test('only human-approved guidance reaches generation and review, and cached can
 
  const d=dependencies();
  d.deps.review=async input=>{
-  assert.deepEqual(input.rules,[rule]);
+  assert.equal(input.rules,undefined);
   return report(input);
  };
  await prepareReviewedNativeLesson(nextJob,d.deps);
  await prepareReviewedNativeLesson(pendingJob,{...d.deps,review:async input=>{
-  assert.deepEqual(input.rules,[]);
+  assert.equal(input.rules,undefined);
   return report(input);
  }});
  const cached=await authorNativeLesson(pendingJob,async()=>{throw Error('must use cached candidate');});
@@ -503,6 +503,21 @@ function acceptedPolicyProposal(rule){
  return applying.id;
 }
 
+test('generation-approved guidance is omitted from the independent review',async()=>{
+ const job=booking(),d=dependencies(),rule='GENERATION_ONLY_BRIDGE';
+ const id=acceptedPolicyProposal(rule);
+ F.approveFeedbackPolicy(id);
+ try {
+  d.deps.review=async input=>{
+   assert.equal(input.rules,undefined);
+   assert.doesNotMatch(JSON.stringify(input.context),/GENERATION_ONLY_BRIDGE/);
+   return report(input);
+  };
+  await prepareReviewedNativeLesson(job,d.deps);
+  assert.ok(J.getNativeLessonJob(job.bookingId).snapshot.authoringPolicy.guidance.includes(rule));
+ } finally {F.revokeFeedbackPolicy(id);}
+});
+
 test('changed general guidance invalidates both saved unpublished verdicts',async()=>{
  for(const status of ['pass','blocked']){
   const job=booking(),d=dependencies();
@@ -534,7 +549,7 @@ test('revocation re-pins the affected unpublished candidate on its next attempt 
  F.revokeFeedbackPolicy(id);
  assert.equal(J.getNativeLessonJob(job.bookingId).attempts,job.attempts);
  d.deps.review=async input=>{
-  assert.ok(!input.rules.includes(rule));
+  assert.equal(input.rules,undefined);
   return report(input);
  };
  const restarted=retry(job);

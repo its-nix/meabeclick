@@ -8,7 +8,8 @@
  *   retire — an older confirmed item superseded by a newer confirmed item of the
  *            same source kind about the same subject (e.g. two statuses of one skill).
  * Recording a proposal changes no item, and stores a snapshot of what the tutor
- * is shown: each member's id, state, tier, section, subject and normalized text.
+ * is shown: each member's id, state, tier, section, subject and exact text (not
+ * the normalized key, which folds `x < 5` and `x > 5` together).
  * The tutor accepts (items retire, with the proposal as the reason) or rejects
  * (nothing changes, and it is not raised again). An acceptance is revalidated
  * against the snapshot first: if any member changed since — its text rewritten
@@ -84,7 +85,7 @@ function snapshotOf(studentId:number,ids:number[]):string|null {
  const out:unknown[]=[];
  for(const id of [...ids].sort((a,b)=>a-b)){
   const r=get.get(id,studentId) as Record<string,unknown>|undefined;if(!r)return null;
-  const i=decodeMemoryRow(r);out.push([i.id,i.state,i.tier,i.section,i.subjectKey,memoryTextKey(i.text)]);
+  const i=decodeMemoryRow(r);out.push([i.id,i.state,i.tier,i.section,i.subjectKey,i.text]);
  }
  return JSON.stringify(out);
 }

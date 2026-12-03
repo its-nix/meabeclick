@@ -72,3 +72,17 @@ test('an approval is revalidated: a proposal whose items changed since it was ra
  assert.equal(M.getMemoryItem(dup.id).state,'confirmed','what the tutor approved is not what would retire, so nothing retires');
  assert.equal(M.getMemoryItem(keep.id).state,'confirmed');
 });
+
+test('an edit that keeps the normalized key still makes an approval stale',()=>{
+ const account=E.createAccount({name:'Exact family',credential:'exact-acc'});
+ const s=E.createStudent({code:'cons-exact',name:'Synthetic',accountId:account.id,credential:'exact-st'}).id;
+ seedMemory(handle,M,{studentId:s,text:'Solves x < 5 quickly',sourceRef:'a'});
+ const dup=seedMemory(handle,M,{studentId:s,text:'Solves x < 5 quickly.',sourceKind:'report',sourceRef:'report:4:note'});
+ assert.equal(C.recordConsolidation(s),1);
+ const [change]=C.listMemoryChanges(s);
+ // Same normalized key ("solves x 5 quickly"), different statement.
+ handle().prepare(`UPDATE student_memory_items SET text=? WHERE id=?`).run('Solves x > 5 quickly.',dup.id);
+ assert.equal(M.memoryTextKey('Solves x > 5 quickly.'),M.memoryTextKey('Solves x < 5 quickly.'));
+ assert.equal(C.acceptMemoryChange(change.id,'tutor').state,'stale');
+ assert.equal(M.getMemoryItem(dup.id).state,'confirmed');
+});

@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-
-// Legacy accepted rules are plain strings. Scoped rules are already selected
-// for the run, and scope is the track's skill name for both levels.
-export type RunFolderRule = string | { level: 2 | 3; scope: string; text: string };
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { selectRunRules, type FeedbackRule, type RunRuleContext } from '../learning-feedback/rules.ts';
 
 const MAX_RULES = 100;
 const MAX_BYTES = 32_000;
@@ -17,64 +14,39 @@ const GENERAL_GUIDANCE = [
   'Apply teaching guidance within the task’s privacy, validation and release constraints.',
 ].join('\n');
 
-function skillHeader(name: string, description: string) {
-  return `---\nname: ${name}\ndescription: ${description}\n---`;
+export interface CompiledRunFolder {
+  files: string[];
+  hash: string;
+  policyIds: number[];
 }
 
 /** Compile into a fresh, private Codex working directory. */
-export async function compileRunFolder(dir: string, { rules = [], student }: {
-  rules?: readonly RunFolderRule[];
-  student?: string;
-}): Promise<{ files: string[]; hash: string }> {
-  const math: string[] = [];
-  const scoped = new Map<string, Array<Exclude<RunFolderRule, string>>>();
-  for (const rule of rules) {
-    if (typeof rule === 'string') {
-      math.push(rule);
-      continue;
-    }
-    const { scope } = rule;
-    if (scope === 'student' || scope.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(scope)) {
-      throw Error('native_run_folder_scope');
-    }
-    if (!scoped.has(scope)) scoped.set(scope, []);
-    scoped.get(scope)!.push(rule);
+export async function compileRunFolder(dir: string, { context, rules }: {
+  context?: RunRuleContext;
+  rules?: readonly FeedbackRule[];
+}): Promise<CompiledRunFolder> {
+  const selected = context ? selectRunRules(context, rules) : [];
+  const sections = [GENERAL_GUIDANCE];
+  if (selected.some(rule => rule.artifactType !== 'any')) {
+    sections.push('Apply each bracketed rule only to its named artifact type.');
   }
-
-  const files = new Map<string, string>();
-  function add(path: string, sections: string[], count: number) {
-    const contents = sections.join('\n\n') + '\n';
-    if (count > MAX_RULES || Buffer.byteLength(contents) > MAX_BYTES) {
-      throw Error('native_feedback_policy_limit');
-    }
-    files.set(path, contents);
+  for (const level of [5, 4, 3, 2]) {
+    const entries = selected.filter(rule => rule.level === level);
+    if (!entries.length) continue;
+    sections.push(`## Level ${level} — Approved guidance`, ...entries.map(rule => {
+      const artifact = rule.artifactType === 'any' ? '' : `[${rule.artifactType}] `;
+      return '- ' + artifact + rule.guidance;
+    }));
   }
-
-  const agents = [GENERAL_GUIDANCE];
-  if (math.length) agents.push('## Level 4 — Math', ...math.sort().map(rule => '- ' + rule));
-  add('AGENTS.md', agents, math.length);
-  for (const [scope, entries] of scoped) {
-    const sections = [skillHeader(scope, `Use when teaching or reviewing material for the ${scope} track and its selected topics.`)];
-    for (const level of [3, 2]) {
-      const guidance = entries.filter(rule => rule.level === level).map(rule => rule.text).sort();
-      if (guidance.length) sections.push(`# Level ${level}`, ...guidance.map(rule => '- ' + rule));
-    }
-    add(`.agents/skills/${scope}/SKILL.md`, sections, entries.length);
+  const contents = sections.join('\n\n') + '\n';
+  if (selected.length > MAX_RULES || Buffer.byteLength(contents) > MAX_BYTES) {
+    throw Error('native_feedback_policy_limit');
   }
-  if (student?.trim()) {
-    add('.agents/skills/student/SKILL.md', [
-      skillHeader('student', 'Use when tailoring teaching or reviewing material for this learner.'),
-      '# Level 1 — Student guidance',
-      student,
-    ], 1);
-  }
-
-  const paths = [...files.keys()].sort();
-  const listing = paths.map(path => [path, files.get(path)!] as const);
-  for (const [path, contents] of listing) {
-    const target = join(dir, path);
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await writeFile(target, contents, { mode: 0o600 });
-  }
-  return { files: paths, hash: createHash('sha256').update(JSON.stringify(listing)).digest('hex') };
+  const path = 'AGENTS.md';
+  await writeFile(join(dir, path), contents, { mode: 0o600 });
+  return {
+    files: [path],
+    hash: createHash('sha256').update(JSON.stringify([[path, contents]])).digest('hex'),
+    policyIds: selected.map(rule => rule.id),
+  };
 }

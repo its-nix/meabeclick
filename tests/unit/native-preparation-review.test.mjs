@@ -130,7 +130,7 @@ test('only human-approved guidance reaches generation and review, and cached can
  const pendingJob=booking();
  const pending=await authorNativeLesson(pendingJob,async input=>{
   assert.deepEqual(input.rules,[]);
-  input.onRunFolder(hash('pending folder'));
+  input.onRunFolder({hash:hash('pending folder'),policyIds:[]});
   return visualDeckFixture();
  },info);
  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
@@ -140,8 +140,8 @@ test('only human-approved guidance reaches generation and review, and cached can
  const nextJob=booking();
  const next=await authorNativeLesson(nextJob,async input=>{
   assert.ok(!JSON.stringify(input.context).includes(rule));
-  assert.deepEqual(input.rules,[rule]);
-  input.onRunFolder(hash('approved folder'));
+  assert.deepEqual(input.rules.map(r=>r.guidance),[rule]);
+  input.onRunFolder({hash:hash('approved folder'),policyIds:input.rules.map(r=>r.id)});
   return visualDeckFixture();
  },info);
  assert.notEqual(next.feedbackPolicyHash,pending.feedbackPolicyHash);
@@ -150,7 +150,7 @@ test('only human-approved guidance reaches generation and review, and cached can
 
  const d=dependencies();
  d.deps.review=async input=>{
-  assert.deepEqual(input.rules,[rule]);
+  assert.deepEqual(input.rules.map(r=>r.guidance),[rule]);
   return report(input);
  };
  await prepareReviewedNativeLesson(nextJob,d.deps);
@@ -472,4 +472,67 @@ test('a quota refusal during repair preserves the reviewed parent and permits a 
  const result=await prepareReviewedNativeLesson(resumed,d.deps);
  assert.equal(result.validation.status,'pass');
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);
+});
+
+test('booking context selects track and plan focus for each role and stores compiler lineage', async t => {
+ const {createPlan}=await import('../../src/lib/server/plans/store.ts');
+ const {templateById}=await import('../../src/lib/server/plans/templates.ts');
+ const {compileRunFolder}=await import('../../src/lib/server/native-learning/run-folder.ts');
+ const {reviewNativeCandidate}=await import('../../src/lib/server/native-learning/validation.ts');
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {selectRules}=await import('../../src/lib/server/learning-feedback/rules.ts');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+ function approve(label, metadata) {
+  const {fileId}=F.registerFeedbackArtifact({fileId:'scoped-policy-'+label,title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'v1'});
+  F.ingestFeedbackComments(fileId,[{id:'fixture',content:'Synthetic suggestion'}]);
+  const queued=F.queueFeedbackReview(fileId,'revision',hash(label));
+  const claimed=F.claimFeedbackReview({id:queued.id});
+  F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:label,policySuggestion:label,...metadata},validation:{status:'pass'}});
+  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'revision',contentHash:hash(label)});
+  F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
+  F.approveFeedbackPolicy(applying.id);
+  t.after(()=>F.revokeFeedbackPolicy(applying.id));
+  return F.listFeedbackPolicies().find(rule=>rule.runId===applying.id).id;
+ }
+ const generator=approve('GENERATOR_SCOPED_FIXTURE',{level:2,scopeKey:'math-3u:stats.normal',target:'generator',artifactType:'slides'});
+ const reviewer=approve('REVIEWER_SCOPED_FIXTURE',{level:3,scopeKey:'math-3u',target:'reviewer',artifactType:'homework'});
+ approve('CHAT_SCOPED_FIXTURE',{level:5,scopeKey:null,artifactType:'chat'});
+ const original=booking();
+ createPlan({studentId:original.studentId,enrollmentId:original.snapshot.enrollmentId,template:templateById('math-3u'),
+  goal:'Synthetic',focus:'stats.normal.curve'});
+ const job=retry(original);
+ assert.ok(selectRules({templateId:'math-3u',skillKeys:['stats.normal.curve'],subject:'math',artifactType:'slides',role:'generator'}).some(rule=>rule.id===generator));
+ const directory=await mkdtemp(join(tmpdir(),'native-guidance-integration-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ let generation;
+ const d=dependencies({
+  generate:current=>authorNativeLesson(current,async input=>{
+   generation=await compileRunFolder(directory,{context:input.ruleContext,rules:input.rules});
+   input.onRunFolder(generation);
+   const contents=await readFile(join(directory,'AGENTS.md'),'utf8');
+   assert.match(contents,/\[slides\] GENERATOR_SCOPED_FIXTURE/);
+   assert.doesNotMatch(contents,/REVIEWER_SCOPED_FIXTURE|CHAT_SCOPED_FIXTURE/);
+   return visualDeckFixture();
+  },()=>({model:'fixture',cliVersion:'fixture'})),
+  render:async(_bundle,dir)=>{
+   const path=join(dir,'slide.png');await writeFile(path,png);
+   return [{name:'slide.png',path,sha256:hash(png)}];
+  },
+  review:input=>reviewNativeCandidate(input,{run:async({directory})=>{
+   const contents=await readFile(join(directory,'AGENTS.md'),'utf8');
+   assert.match(contents,/\[homework\] REVIEWER_SCOPED_FIXTURE/);
+   assert.doesNotMatch(contents,/GENERATOR_SCOPED_FIXTURE|CHAT_SCOPED_FIXTURE/);
+   const {status,findings,checks,reviewedImages}=report(input);
+   return {status,findings,checks,reviewedImages};
+  }}),
+ });
+ await prepareReviewedNativeLesson(job,d.deps);
+ const saved=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.deepEqual(saved.authored.feedbackPolicyIds,generation.policyIds);
+ assert.ok(saved.authored.feedbackPolicyIds.includes(generator));
+ assert.equal(saved.authored.runFolderHash,generation.hash);
+ assert.ok(saved.validation.feedbackPolicyIds.includes(reviewer));
+ assert.ok(!saved.validation.feedbackPolicyIds.includes(generator));
+ assert.deepEqual(saved.validationBinding.feedbackPolicyIds,saved.validation.feedbackPolicyIds);
 });

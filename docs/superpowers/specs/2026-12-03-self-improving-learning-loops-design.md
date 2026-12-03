@@ -55,23 +55,16 @@ is proposed for narrowing. Both need approval.
 
 ## Run folder (how Codex reads it)
 
-Each Codex run already executes in its own temporary folder
-(`codex exec -C <dir> --ephemeral --ignore-user-config`). The run builder
-compiles into that folder:
+Each Codex run executes in a private temporary folder with
+`codex exec -C <dir> --ephemeral --ignore-user-config`. The server selects
+approved guidance for the booking's subject, track, target skills, artifact and
+run role, then writes it into `AGENTS.md` in levels 5 through 2. Student chat
+receives only applicable level 5 guidance.
 
-```
-<dir>/AGENTS.md                         level 5 + 4 essentials, short
-<dir>/.agents/skills/<track>/SKILL.md   levels 3–2 for this booking's track/topic
-<dir>/.agents/skills/student/SKILL.md   level 1 (audience-filtered)
-```
-
-Codex loads skills progressively (descriptions first, bodies when relevant). The
-user config and Codex's built-in automatic memories stay disabled: memory is
-curated, not self-written. The compiled set's hash is recorded on the run.
-
-**First build step verifies** that Codex reads run-folder `AGENTS.md` and skills
-while `--ignore-user-config` is set. If not, the compiled text is passed in the
-prompt (as accepted guidance is today); nothing else changes.
+The production probe confirmed that Codex reads `AGENTS.md` with shell tools
+disabled. The server compiles the full selected text there. Booking generation
+and independent review store the compiled hash and applied policy IDs on the
+job.
 
 ## Student memory
 

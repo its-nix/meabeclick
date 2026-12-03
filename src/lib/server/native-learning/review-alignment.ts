@@ -1,4 +1,4 @@
-import { templatesForSubject } from '../plans/templates.ts';
+import { templatesForSubject, type PlanTemplate } from '../plans/templates.ts';
 import { SUBJECT } from '../../subjects.ts';
 import type { PreparationBrief } from './preparation-brief.ts';
 import type { VisualLesson } from '../../learning/deck/model.ts';
@@ -186,6 +186,41 @@ function parseField(raw: unknown, prior: boolean): Field {
 export function tutorAlignment(brief: PreparationBrief | undefined) {
   const confirmed = brief?.readiness === 'tutor-reported';
   return {goal:parseField(confirmed && brief.request,false), priorKnowledge:parseField(confirmed && brief.priorKnowledge,true)};
+}
+
+// Resolve only stated targets against the selected public curriculum.
+export function curriculumGoalKeys(brief: PreparationBrief, template: PlanTemplate): string[] {
+  const goal = tutorAlignment(brief).goal;
+  const targetKeys = new Set(brief.targetSkillKeys ?? []);
+  const goalConcepts = goal.status === 'verified' ? goal.clauses.map(clause => clause.concept) : [];
+  const aliases = goalConcepts.flatMap(concept => concepts[concept]?.split('|') ?? []);
+  const focus = normalize(brief.planGoal?.focus ?? '');
+  const requested = normalize(brief.request ?? brief.topic ?? '');
+  const matched = new Set<string>();
+  const applies = (row: { key: string; title: string }) => {
+    const key = normalize(row.key);
+    const label = normalize(row.title);
+    return targetKeys.has(row.key) || targetKeys.has(`${template.id}:${row.key}`) ||
+      [key, `${template.id}:${key}`, label].some(value => value === focus || value === requested) ||
+      goalConcepts.some(concept => title(label) === concept) ||
+      // A catalog title can append detail to a named topic, e.g. normal distribution and z-scores.
+      aliases.some(alias => label.startsWith(alias + ' ו') || label.startsWith(alias + ':'));
+  };
+  for (const topic of template.topics) {
+    if (applies(topic)) matched.add(topic.key);
+    for (const branch of topic.branches) {
+      if (applies(branch)) {
+        matched.add(topic.key);
+        matched.add(branch.key);
+      }
+      for (const skill of branch.skills) if (applies(skill)) {
+        matched.add(topic.key);
+        matched.add(branch.key);
+        matched.add(skill.key);
+      }
+    }
+  }
+  return [...matched];
 }
 
 // Require an explained method or a worked calculation. A label, question,

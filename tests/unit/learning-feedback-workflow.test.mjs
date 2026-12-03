@@ -12,7 +12,7 @@ function harness(){
  const proposal={patches:[{targetId:'shape1',oldText:'השטח מלמד',newText:'השטח מסביר'}],summary:'ניסוח ידידותי'};
  const services={enabled:()=>true,assertCurrent(){},sources:async()=>[source],comments:async()=>structuredClone(comments),read:async()=>structuredClone(snapshot),sheet:async rows=>{display=rows;return{commands:command?[command]:[]};},ack:async c=>{calls.acks++;if(c.command==='accept')assert.equal(S.listFeedbackReviews(id)[0].state,'applying','human acceptance is durable before ack');command=null;},propose:async()=>{calls.proposals++;return structuredClone(proposal);},review:async input=>{calls.reviews++;return{version:1,status:'pass',model:'fixture',provider:'openai',session:'fresh',contentHash:version,rulesHash:'a'.repeat(64),evidenceHash:'b'.repeat(64),checks:{mathCorrect:true,studentAnswersHidden:true,teachingClear:true,brandConsistent:true,visualEvidenceReviewed:true,feedbackAddressed:true},reviewedImages:['native.png'],findings:[]};},evidence:async()=>[{name:'native.png',path:'/private/fixture.png',sha256:'c'.repeat(64)}],apply:async(old,patches)=>{calls.applies++;assert.equal(old.revision,'revision-1');snapshot={...snapshot,revision:'revision-2',contentHash:'content-2',targets:[{...snapshot.targets[0],text:'השטח מסביר על חלק מהקבוצה'}]};return structuredClone(snapshot);},reply:async(_s,_c,_r,_t,resolve)=>{calls.replies++;if(resolve)comments[0].resolved=true;}};
  const flow=feedbackWorkflow(services);
- return{flow,services,calls,id,source,proposal,get snapshot(){return snapshot;},editNative(){snapshot={...snapshot,revision:'human-edited',contentHash:'human-edited'};},setComment(text){comments[0].content=text;},command(action,token){command={fileId:id,command:action,value:action,reviewToken:token??String(display[0]?.runId??''),row:1,sheetId:1};},async cycle(){flow.queue();await flow.settled();},run:()=>S.listFeedbackReviews(id)[0]};
+ return{flow,services,calls,id,source,proposal,get snapshot(){return snapshot;},get display(){return display;},editNative(){snapshot={...snapshot,revision:'human-edited',contentHash:'human-edited'};},setComment(text){comments[0].content=text;},command(action,token){command={fileId:id,command:action,value:action,reviewToken:token??String(display[0]?.runId??''),row:1,sheetId:1};},async cycle(){flow.queue();await flow.settled();},run:()=>S.listFeedbackReviews(id)[0]};
 }
 test('human-ready -> fresh proposal review -> exact human accept -> native verification, no replayed edits',async()=>{
  const h=harness();h.command('ready');await h.cycle();assert.equal(h.run().state,'awaiting-review');assert.equal(h.calls.applies,0);assert.equal(h.calls.reviews,1);
@@ -70,7 +70,7 @@ test('correcting the current explanation and adopting it for future booking gene
   const job = J.claimNativeLessonJob({bookingId});
   let guidance;
   const result = await authorNativeLesson(job, async ({rules}) => {
-   guidance = rules;
+   guidance = rules.map(rule=>rule.guidance);
    return visualDeckFixture();
   }, info);
   return {guidance, result, job};
@@ -92,6 +92,7 @@ test('correcting the current explanation and adopting it for future booking gene
  assert.deepEqual(future.guidance,[rule]);
  assert.notEqual(future.result.feedbackPolicyHash,baseline.result.feedbackPolicyHash);
  assert.notEqual(future.result.rulesHash,baseline.result.rulesHash);
+ assert.equal(S.learningFeedbackEvidence().lessonsWithCurrentPolicy,1);
  h.command('revoke-policy');
  await h.cycle();
  assert.deepEqual((await draft('03')).guidance,[]);
@@ -124,4 +125,47 @@ test('a private correction stops when the tutor has released the exact material'
  assert.equal(h.run().state,'blocked');
  assert.equal(h.run().acceptedAt,null);
  assert.equal(h.run().errorCode,'feedback_assigned_material');
+});
+
+test('proposal policy metadata validates curriculum scopes and strict enum values', () => {
+ const h = harness();
+ const proposal = {patches: [], summary: 'Explain the curve', policySuggestion: 'Draw the curve first'};
+ for (const metadata of [
+  {level: 2, scopeKey: 'math-3u:stats.normal'},
+  {level: 2, scopeKey: 'math-3u:stats.normal.curve'},
+  {level: 3, scopeKey: 'math-3u'},
+  {level: 5, scopeKey: null, target: 'both', artifactType: 'chat'},
+ ]) {
+  const checked = checkedFeedbackProposal({...proposal, ...metadata}, h.snapshot);
+  for (const [key, value] of Object.entries(metadata)) assert.equal(checked[key], value);
+ }
+ for (const metadata of [
+  {level: '2', scopeKey: 'math-3u:stats.normal'}, {level: 1},
+  {level: 2}, {level: 2, scopeKey: 'math-3u:stats.norm'},
+  {level: 3, scopeKey: 'math-99u'}, {level: 3, scopeKey: 'math-3u:stats.normal'},
+  {level: 5, scopeKey: 'math'}, {level: 4, scopeKey: null},
+  {target: 'chat'}, {artifactType: 'pdf'}, {scopeKey: ['math']},
+ ]) assert.throws(() => checkedFeedbackProposal({...proposal, ...metadata}, h.snapshot), /feedback_proposal_invalid/);
+});
+
+test('Google commands display and persist the proposed rule metadata', async () => {
+ const h = harness();
+ h.services.propose = async () => ({
+  patches: [], summary: 'Explain the curve', policySuggestion: 'Draw the curve first',
+  level: 2, scopeKey: 'math-3u:stats.normal', target: 'reviewer', artifactType: 'slides',
+ });
+ h.command('ready');
+ await h.cycle();
+ assert.equal(h.run().state, 'awaiting-review');
+ assert.match(h.display.find(row => row.fileId === h.id).summary, /2.*math-3u:stats.normal.*reviewer.*slides/);
+ h.command('accept');
+ await h.cycle();
+ h.command('accept-policy');
+ await h.cycle();
+ const saved = handle().prepare('SELECT level,scope_key,target,artifact_type FROM learning_feedback_policies WHERE run_id=?').get(h.run().id);
+ assert.deepEqual(Object.values(saved), [2, 'math-3u:stats.normal', 'reviewer', 'slides']);
+ assert.match(h.display.find(row => row.fileId === 'policy:' + h.run().id).summary, /2.*math-3u:stats.normal.*reviewer.*slides/);
+ h.command('revoke-policy');
+ await h.cycle();
+ assert.ok(handle().prepare('SELECT revoked_at FROM learning_feedback_policies WHERE run_id=?').get(h.run().id).revoked_at);
 });

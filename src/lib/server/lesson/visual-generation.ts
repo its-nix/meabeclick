@@ -9,7 +9,8 @@ import {engineBin,LessonGenerationError} from './engine.ts';
 import {spawnAgent} from './spawn.ts';
 import {newFence} from './prompt.ts';
 import {officialQuestion} from './official-questions.ts';
-import {compileRunFolder} from '../native-learning/run-folder.ts';
+import type {FeedbackRule,RunRuleContext} from '../learning-feedback/rules.ts';
+import {compileRunFolder,type CompiledRunFolder} from '../native-learning/run-folder.ts';
 
 export interface VisualContext {purpose:'review'|'booking';readiness?:string;subject:string;level:string;request:string;durationMin:number;history:unknown[]}
 export interface VisualRevision {parent:VisualLesson;feedback:string;fields:string[]}
@@ -42,7 +43,7 @@ export function applyVisualRevision(parent:VisualLesson,raw:unknown,fields:strin
  for(const row of rows){if(!row||typeof row!=='object'||!fields.includes(row.path)||seen.has(row.path)||typeof row.value!=='string'||row.value.length>2000)throw Error('invalid revision replacement');const {node,key}=revisionSlot(result,row.path);if(node[key]===row.value)throw Error('revision did not change selected field: '+row.path);node[key]=row.value;seen.add(row.path);}
  return result;
 }
-export async function generateVisualLesson({context,sourceIds,model,timeoutMs=900000,onRejected,revision,rules,onRunFolder}:{context:VisualContext;sourceIds:string[];model?:string;timeoutMs?:number;onRejected?:(event:{attempt:number;issues:string[];response:string;diagnostic:VisualOutputDiagnostic})=>unknown;revision?:VisualRevision;rules?:readonly string[];onRunFolder?:(hash:string)=>void}):Promise<VisualLesson>{
+export async function generateVisualLesson({context,sourceIds,model,timeoutMs=900000,onRejected,revision,rules,ruleContext,onRunFolder}:{context:VisualContext;sourceIds:string[];model?:string;timeoutMs?:number;onRejected?:(event:{attempt:number;issues:string[];response:string;diagnostic:VisualOutputDiagnostic})=>unknown;revision?:VisualRevision;rules?:readonly FeedbackRule[];ruleContext?:RunRuleContext;onRunFolder?:(folder:CompiledRunFolder)=>void}):Promise<VisualLesson>{
  if(!['review','booking'].includes(context.purpose))throw Error('unsupported visual review context');
  if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>1800000)throw Error('invalid visual timeout');
  if(revision){revisionFields(revision.parent,revision.fields);if(typeof revision.feedback!=='string'||!revision.feedback.trim()||revision.feedback.length>12000)throw Error('invalid revision feedback');}
@@ -50,8 +51,8 @@ export async function generateVisualLesson({context,sourceIds,model,timeoutMs=90
  const sourceAnswers=Object.fromEntries(sources.map(q=>[q.id,q.answers!]));
  const dir=await mkdtemp(join(tmpdir(),'mea-visual-author-'));
  try{
-  const runFolder=await compileRunFolder(dir,{rules});
-  onRunFolder?.(runFolder.hash);
+  const runFolder=await compileRunFolder(dir,{rules,context:ruleContext});
+  onRunFolder?.(runFolder);
   const schemaPath=join(dir,'schema.json'),outputPath=join(dir,'answer.json');
   const solution=VISUAL_LESSON_SCHEMA.properties!.sourceSolutions.items!;
   const branches=sources.flatMap(q=>Object.entries(q.answers!).map(([part,answer])=>({...solution,properties:{...solution.properties!,questionId:{type:'string',enum:[q.id]},part:{type:'string',enum:[part]},answer:{type:'string',enum:[answer]}}})));

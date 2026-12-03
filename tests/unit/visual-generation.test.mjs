@@ -127,9 +127,11 @@ test('booking generation and its retry use the same compiled guidance and hash',
   let runFolderHash;
   const rule='APPROVED_MATH_GENERATION_RULE';
   await generateVisualLesson({context:{...context,purpose:'booking'},sourceIds:[],timeoutMs:3000,
-   rules:[rule],onRunFolder:hash=>{runFolderHash=hash;}});
+   ruleContext:{role:'generator',subject:'math',templateId:null,skillKeys:[],artifactTypes:['slides']},
+   rules:[{id:1,runId:1,level:4,scopeKey:'math',target:'generator',artifactType:'slides',guidance:rule,revokedAt:null}],
+   onRunFolder:folder=>{runFolderHash=folder.hash;assert.deepEqual(folder.policyIds,[1]);}});
   const guidance=await readFile(join(dir,'guidance-0'),'utf8');
-  assert.match(guidance,/Level 4.*Math/);
+  assert.match(guidance,/Level 4.*Approved guidance/);
   assert.match(guidance,new RegExp(rule));
   assert.equal(await readFile(join(dir,'guidance-1'),'utf8'),guidance);
   assert.equal(runFolderHash,createHash('sha256').update(JSON.stringify([['AGENTS.md',guidance]])).digest('hex'));

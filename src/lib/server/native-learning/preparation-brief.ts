@@ -24,6 +24,8 @@ export interface PreparationBrief {
  /** What the family (or tutor) wrote when booking. Never fills the tutor-input `request` field. */
  bookingRequest?:BriefBookingRequest|null;
  planGoal?:BriefPlanGoal|null;
+ planTemplateId?:string;
+ targetSkillKeys?:string[];
  profileGoals?:{text:string;source:'tutor'}|null;
  recommendations?:BriefRecommendation[];
  prerequisiteBlockers?:BriefPrerequisiteBlocker[];
@@ -53,7 +55,7 @@ type Node={id:number;parent_id:number|null;kind:string;title:string;visibility:s
 type ReportSkills=Map<number,Map<number,BriefReport['skills'][number]>>;
 function planEvidence(studentId:number,enrollmentId:number){
  const db=handle();
- const plan=db.prepare(`SELECT id,goal,exam_date,focus FROM plans WHERE enrollment_id=? AND student_id=?`).get(enrollmentId,studentId);
+ const plan=db.prepare(`SELECT id,template_id,goal,exam_date,focus FROM plans WHERE enrollment_id=? AND student_id=?`).get(enrollmentId,studentId);
  const reportSkills:ReportSkills=new Map();
  if(!plan)return{plan:null,reportSkills,visibleSkills:new Map<number,string>(),recommendations:[],prerequisiteBlockers:[]};
  const nodes=new Map((db.prepare(`SELECT id,parent_id,kind,title,visibility FROM plan_nodes WHERE plan_id=?`).all(plan.id) as unknown as Node[]).map(n=>[Number(n.id),n]));
@@ -175,6 +177,7 @@ export function preparationBriefForBooking(input:{bookingId:number;studentId:num
  return{practice,previousAssignedSourceIds:[...previousAssignedSourceIds].slice(0,20),version:1,subject:booking.subject as string|null,level:booking.level as string|null,durationMin:booking.duration as number|null,topic:null,readiness:'unknown',missing,observations,
   assembledAt:new Date().toISOString(),
   bookingRequest:bookingRequestFor(input.studentId,input.bookingId,enrollmentId,String(booking.start)),
+  ...(plan?.plan?{planTemplateId:String(plan.plan.template_id)}:{}),
   planGoal:plan?.plan?{goal:plan.plan.goal==null?null:clip(plan.plan.goal,500),examDate:plan.plan.exam_date==null?null:String(plan.plan.exam_date),focus:plan.plan.focus==null?null:clip(plan.plan.focus,500),source:'plan'}:null,
   profileGoals:typeof goals==='string'&&goals.trim()?{text:clip(goals.trim(),500),source:'tutor'}:null,
   recommendations:plan?.recommendations??[],

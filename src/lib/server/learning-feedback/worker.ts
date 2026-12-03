@@ -17,6 +17,7 @@ import {nativeActivitySource} from '../native-learning/activities.ts';
 import {reviewNativeCandidate,type NativeValidation,type ReviewImage} from '../native-learning/validation.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
 import * as S from './store.ts';
+import {checkedPolicyScope,type PolicyScope} from './rules.ts';
 import {markLearningFeedbackWorkerCycle} from '../runtime-health.ts';
 import * as G from './google.ts';
 import {proposeFeedbackFix,checkedFeedbackProposal} from './proposal.ts';
@@ -41,10 +42,17 @@ function latest(fileId:string){return S.listFeedbackReviews(fileId)[0]??null;}
 const humanError=(code:string)=>code==='feedback_assigned_material'?'החומר אושר או הוקצה לתלמיד. לתיקון חומר שנמסר יש להשתמש בגרסה חדשה. אם השיתוף עדיין ממתין לבדיקה, החזירו את החומר וההקצאה לטיוטה ובקשו בדיקה מחדש.':code==='api_setup'?'יש להפעיל את ממשקי Google הנדרשים.':code==='feedback_stale_approval'?'האישור התייחס לבדיקה קודמת. יש לעיין בהצעה המעודכנת ולבחור אישור מחדש.':code==='feedback_conflict'?'הקובץ השתנה במהלך הבדיקה. יש להגיש את הגרסה המעודכנת לבדיקה.':code==='engine-quota'?'מכסת המנוע נוצלה. הבקשה נשמרה לניסיון נוסף.':code==='feedback_validation'?'הבודק ביקש תיקונים נוספים; השינוי טרם אושר.':'הטיפול לא הושלם. הבקשה נשמרה לבדיקה נוספת.';
 function verificationText(run:S.FeedbackRun|null){if(!run)return '';const final=run.result as any,validation=final?.validation??run.validation,outcome=final?.finalOutcome??validation?.status;return[(outcome==='pass'?'עבר בדיקה עצמאית':outcome==='blocked'||outcome==='revise'?'נדרשים תיקונים':'טרם אומת'),...(run.errorCode?[humanError(run.errorCode)]:[]),...(validation?.findings??[]).map((f:any)=>[f.issue,f.requestedChange].filter(Boolean).join(' — '))].join('\n');}
 const commentSignature=(c:S.FeedbackComment)=>hash([c.content,c.quotedText??'',c.location??'',c.author??'',(c.replies??[]).filter(r=>!r.agent).map(r=>({id:r.id,content:r.content,author:r.author??'',deleted:!!r.deleted})).sort((a,b)=>a.id.localeCompare(b.id))]);
+function policyText({level,scopeKey,target,artifactType}:PolicyScope){
+ return `רמה ${level} · תחולה ${scopeKey??'כללי'} · יעד ${target} · סוג חומר ${artifactType}`;
+}
+function proposalPolicyText(proposal:S.FeedbackProposal|undefined|null){
+ const scope=proposal?.policySuggestion&&checkedPolicyScope(proposal);
+ return scope?`${proposal.policySuggestion} · ${policyText(scope)}`:'';
+}
 function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
- const artifacts:G.FeedbackArtifactRow[]=sources.map(source=>{const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId);return{fileId:source.fileId,title:source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:source.kind,sourceVersion:source.version,state:errors.has(source.fileId)&&errors.get(source.fileId)!=='feedback_stale_approval'?'blocked':artifact.state,summary:[errors.has(source.fileId)?humanError(errors.get(source.fileId)!):run?.errorCode?humanError(run.errorCode):'',run?.proposal?.summary??''].filter(Boolean).join(' · '),runId:run?approvalToken(run):'',updatedAt:artifact.updatedAt};});
- for(const policy of S.listFeedbackPolicies()){const run=S.getFeedbackReview(policy.runId),source=run&&(sources.find(s=>s.fileId===run.fileId)??S.getFeedbackArtifact(run.fileId));if(run&&source)artifacts.push({fileId:'policy:'+run.id,title:'כלל לשיעורים עתידיים · '+source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:'policy',sourceVersion:run.sourceVersion,state:policy.revokedAt?'revoked':'accepted',summary:policy.guidance,runId:approvalToken(run),updatedAt:run.updatedAt});}
- const items=sources.flatMap(source=>{const run=latest(source.fileId);return S.listFeedbackComments(source.fileId).filter(c=>!c.deleted).map(c=>({id:source.fileId+':'+c.id,fileId:source.fileId,location:c.quotedText??c.location??'כל הקובץ',content:c.content,state:c.resolved?'resolved':run?.state??'collecting',proposal:run?.proposal?[run.proposal.summary,...run.proposal.patches.map(p=>`${p.targetId}: ${p.oldText} → ${p.newText}`),...(run.proposal.policySuggestion?[`הצעה נפרדת לכללי יצירה עתידיים: ${run.proposal.policySuggestion}`]:[])].join('\n'):'',verification:verificationText(run)}));});
+ const artifacts:G.FeedbackArtifactRow[]=sources.map(source=>{const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId);return{fileId:source.fileId,title:source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:source.kind,sourceVersion:source.version,state:errors.has(source.fileId)&&errors.get(source.fileId)!=='feedback_stale_approval'?'blocked':artifact.state,summary:[errors.has(source.fileId)?humanError(errors.get(source.fileId)!):run?.errorCode?humanError(run.errorCode):'',run?.proposal?.summary??'',proposalPolicyText(run?.proposal)].filter(Boolean).join(' · '),runId:run?approvalToken(run):'',updatedAt:artifact.updatedAt};});
+ for(const policy of S.listFeedbackPolicies()){const run=S.getFeedbackReview(policy.runId),source=run&&(sources.find(s=>s.fileId===run.fileId)??S.getFeedbackArtifact(run.fileId));if(run&&source)artifacts.push({fileId:'policy:'+run.id,title:'כלל לשיעורים עתידיים · '+source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:'policy',sourceVersion:run.sourceVersion,state:policy.revokedAt?'revoked':'accepted',summary:`${policy.guidance} · ${policyText(policy)}`,runId:approvalToken(run),updatedAt:run.updatedAt});}
+ const items=sources.flatMap(source=>{const run=latest(source.fileId);return S.listFeedbackComments(source.fileId).filter(c=>!c.deleted).map(c=>({id:source.fileId+':'+c.id,fileId:source.fileId,location:c.quotedText??c.location??'כל הקובץ',content:c.content,state:c.resolved?'resolved':run?.state??'collecting',proposal:run?.proposal?[run.proposal.summary,...run.proposal.patches.map(p=>`${p.targetId}: ${p.oldText} → ${p.newText}`),...(run.proposal.policySuggestion?[`הצעה נפרדת להנחיה עתידית: ${proposalPolicyText(run.proposal)}`]:[])].join('\n'):'',verification:verificationText(run)}));});
  return{artifacts,items};
 }
 /** Only the registered, unpublished draft can receive an in-place correction. */
@@ -81,7 +89,7 @@ export function feedbackWorkflow(services:Services){
   const dir=await mkdtemp(join(tmpdir(),'mea-feedback-review-'));
   try{
    const images=await services.evidence(source,snapshot,dir,proposal.patches.map(p=>p.targetId));enabled();
-   return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,...(unverifiedHomework.length?{unverifiedHomework,instruction:'Verify the entire resulting homework document, including the previous unresolved edits and current human feedback. Require revision if any earlier concern remains unaddressed.'}:{}),nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,scope:source.kind==='sheet'?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
+   return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,...(unverifiedHomework.length?{unverifiedHomework,instruction:'Verify the entire resulting homework document, including the previous unresolved edits and current human feedback. Require revision if any earlier concern remains unaddressed.'}:{}),nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,policyMetadata:proposal.policySuggestion?checkedPolicyScope(proposal):null,scope:source.kind==='sheet'?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
   }finally{await rm(dir,{recursive:true,force:true});}
  }
  async function apply(source:FeedbackSource,run:S.FeedbackRun,recordError:(code:string)=>void,command?:G.FeedbackSheetCommand){
@@ -94,7 +102,8 @@ export function feedbackWorkflow(services:Services){
    if(command)await services.ack(command);
    fence(current,'applying');const proposal=current.proposal!,snapshot=proposal.sourceSnapshot as G.FeedbackSnapshot;
    if(!snapshot||snapshot.fileId!==source.fileId||snapshot.revision!==current.sourceRevision||snapshot.contentHash!==current.contentHash)throw Error('feedback_conflict');
-   checkedFeedbackProposal({scope:proposal.scope,topic:proposal.topic,patches:proposal.patches,summary:proposal.summary,policySuggestion:proposal.policySuggestion},snapshot);
+   const {sourceSnapshot:_snapshot,reviewBundle:_bundle,...proposalFields}=proposal;
+   checkedFeedbackProposal(proposalFields,snapshot);
    const after=proposal.patches.length?await services.apply(snapshot,proposal.patches):await services.read(source);
    if(!proposal.patches.length&&(after.revision!==snapshot.revision||after.contentHash!==snapshot.contentHash))throw Error('feedback_conflict');
    fence(current,'applying');
@@ -139,7 +148,7 @@ export function feedbackWorkflow(services:Services){
     }else if(command.command==='accept'){
      if(!run)continue;await apply(source,run,recordError,command);
     }else if(command.command==='accept-policy'){
-     if(!run)continue;S.approveFeedbackPolicy(run.id);await services.ack(command);await notify(source,run,'ההנחיה אושרה בנפרד ונוספה לכללי היצירה של שיעורים חדשים. חומרים קיימים ונתוני תלמידים לא הוחלפו.',true,'policy');
+     if(!run)continue;S.approveFeedbackPolicy(run.id);await services.ack(command);await notify(source,run,'ההנחיה אושרה לשימוש עתידי לפי הרמה, התחולה, היעד וסוג החומר שנבחרו.',true,'policy');
     }else if(command.command==='revoke-policy'){
      if(run)S.revokeFeedbackPolicy(run.id);await services.ack(command);
     }
@@ -156,7 +165,8 @@ export function feedbackWorkflow(services:Services){
    try{
     const snapshot=await services.read(source);fence(run,'working');
     if(snapshot.revision!==run.sourceRevision||snapshot.contentHash!==run.contentHash)throw Error('feedback_conflict');
-    const proposal=await services.propose({snapshot,comments:run.comments,model:source.model});fence(run,'working');
+    const rawProposal=await services.propose({snapshot,comments:run.comments,model:source.model});fence(run,'working');
+    const proposal=checkedFeedbackProposal(rawProposal,snapshot);
     if(proposal.scope==='generator-change'||!proposal.patches.length&&!proposal.policySuggestion){S.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{...proposal,sourceSnapshot:snapshot},validation:{status:'blocked',kind:'requires-generator-change',findings:[{severity:'major',target:source.fileId,issue:proposal.summary,requestedChange:'נדרש שינוי במחולל או בעיצוב ולא תיקון טקסט אוטומטי.'}]}});continue;}
     const validation=await validate(source,snapshot,proposal,run.comments,'proposal');
     await refresh(source);const verified=await services.read(source);if(verified.revision!==snapshot.revision||verified.contentHash!==snapshot.contentHash)throw Error('feedback_conflict');fence(run,'working');

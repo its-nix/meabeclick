@@ -67,12 +67,21 @@ test('compiles all selected levels into AGENTS.md with a deterministic hash and 
   assert.notEqual((await changed(2)).hash, first.hash);
 });
 
-test('allows 100 rules per level within the aggregate UTF-8 byte limit on selected guidance before writing', async t => {
+test('a booking compiles 100 matching math rules and one matching topic rule', async t => {
+  const mathRules = Array.from({ length: 100 }, (_, i) => rule(i + 1, 4, 'math'));
+  const topicRule = rule(101, 2, 'math-3u:stats', { guidance: 'Include a worked statistics example.' });
+  const dir = await scratch(t);
+  const mixed = await compileRunFolder(dir, { context: runContext, rules: [...mathRules, topicRule] });
+  assert.deepEqual(mixed.policyIds, [...mathRules.map(rule => rule.id), topicRule.id]);
+  const guidance = await readFile(join(dir, 'AGENTS.md'), 'utf8');
+  assert.match(guidance, /Level 4[\s\S]*Rule 100\b/);
+  assert.match(guidance, /Level 2[\s\S]*Include a worked statistics example\./);
+});
+
+test('enforces the per-level count and aggregate UTF-8 byte limits before writing', async t => {
   const hundred = Array.from({ length: 100 }, (_, i) => rule(i + 1, 4, 'math'));
   const atLimit = await compileRunFolder(await scratch(t), { context: runContext, rules: [...hundred, rule(101, 4, 'physics')] });
   assert.equal(atLimit.policyIds.length, 100);
-  const mixed = await compileRunFolder(await scratch(t), { context: runContext, rules: [...hundred, rule(101, 2, 'math-3u:stats')] });
-  assert.equal(mixed.policyIds.length, 101);
   const dir = await scratch(t);
   for (const rules of [
     [...hundred, rule(101, 4, 'math')],

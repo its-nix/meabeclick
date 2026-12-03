@@ -1,3 +1,4 @@
+import {CANDIDATE_MIGRATIONS} from '../candidate-migration-lineage.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -554,10 +555,10 @@ test('boot installs weekly holds when 062 is recorded and 061 is missing', () =>
   }
 });
 
-test('066 keeps the linked event calendar when the assigned tutor changes', async () => {
+test('069 keeps the linked event calendar when the assigned tutor changes', async () => {
   const { db } = await ledgerBefore054();
   try {
-    migrate(db, MIGRATIONS.filter(m => m.version < 66));
+    migrate(db, CANDIDATE_MIGRATIONS);
     db.exec(`UPDATE teachers SET calendar_id='old@example.test' WHERE id=1;
       UPDATE bookings_v2 SET teacher_id=1, calendar_event_id='original-event' WHERE id=1`);
     migrate(db);
@@ -565,4 +566,30 @@ test('066 keeps the linked event calendar when the assigned tutor changes', asyn
     const link = db.prepare('SELECT calendar_event_id, event_calendar_id, event_create_pending FROM bookings_v2 WHERE id=1').get();
     assert.deepEqual({ ...link }, { calendar_event_id: 'original-event', event_calendar_id: 'old@example.test', event_create_pending: 0 });
   } finally { db.close(); }
+});
+
+
+for (const homeworkAssigner of [false, true]) test(`released main Calendar066/history067/homework068=${homeworkAssigner} upgrades without losing candidate migration identities or data`,async()=>{
+ const {db}=await ledgerBefore054();
+ try{
+  migrate(db,MIGRATIONS.filter(m=>m.version<=65));
+  db.exec("UPDATE bookings_v2 SET calendar_event_id='retained-event' WHERE id=1");
+  const main066="\nALTER TABLE bookings_v2 ADD COLUMN event_calendar_id TEXT;\nALTER TABLE bookings_v2 ADD COLUMN event_create_pending INTEGER NOT NULL DEFAULT 0;\n\n-- Earlier releases stored only the event id. Capture the best available\n-- calendar before an assignment or tutor setting can change.\nUPDATE bookings_v2 SET event_calendar_id = (\n  SELECT calendar_id FROM teachers WHERE id = COALESCE(bookings_v2.teacher_id,\n    (SELECT MIN(id) FROM teachers WHERE active = 1))\n) WHERE calendar_event_id IS NOT NULL;\n";
+  const main067="\nALTER TABLE learning_feedback_runs ADD COLUMN prior_reviews TEXT NOT NULL DEFAULT '[]';\nALTER TABLE learning_feedback_runs ADD COLUMN homework_edit_pending INTEGER NOT NULL DEFAULT 0;\nUPDATE learning_feedback_runs AS r SET homework_edit_pending=1\n WHERE accepted_at IS NOT NULL AND state NOT IN ('accepted','cancelled')\n AND json_array_length(proposal,'$.patches')>0\n AND EXISTS(SELECT 1 FROM learning_feedback_artifacts a WHERE a.file_id=r.file_id AND a.kind='homework')\n AND NOT EXISTS(SELECT 1 FROM native_homework_delivery d WHERE d.doc_id=r.file_id)\n AND NOT EXISTS(SELECT 1 FROM learning_feedback_runs n WHERE n.file_id=r.file_id AND n.id>r.id\n   AND n.state='accepted' AND json_array_length(n.proposal,'$.patches')>0);\n";
+  migrate(db,[{version:66,name:'released-main-calendar',sql:main066},{version:67,name:'released-main-feedback',sql:main067}]);
+  if (homeworkAssigner) migrate(db,[{version:68,name:'released-main-homework',sql:'ALTER TABLE homework ADD COLUMN assigned_by_teacher_id INTEGER REFERENCES teachers(id);'}]);
+  const stamps = db.prepare('SELECT * FROM schema_version ORDER BY version').all();
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_questionnaires'").get(),undefined);
+  migrate(db);
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_questionnaires'").get());
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='learning_feedback_homework_hold'").get());
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='native_practice_candidates'").get());
+  assert.equal(db.prepare('SELECT calendar_event_id FROM bookings_v2 WHERE id=1').get().calendar_event_id,'retained-event');
+  assert.deepEqual(MIGRATIONS.filter(m=>m.version>=65&&m.version<=68).map(m=>m.name),['065_report_material_authorizations','066_booking_event_calendar','067_feedback_review_history','068_homework_assigner']);
+  migrate(db);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM schema_version WHERE version>=65').get().n,MIGRATIONS.filter(m=>m.version>=65).length);
+  for (const stamp of stamps) assert.deepEqual(db.prepare('SELECT * FROM schema_version WHERE version=?').get(stamp.version), stamp);
+  assert.equal(db.prepare('PRAGMA table_info(homework)').all().filter(row=>row.name==='assigned_by_teacher_id').length,1);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{db.close();}
 });

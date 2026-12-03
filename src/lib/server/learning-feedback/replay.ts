@@ -18,6 +18,7 @@ import type { FeedbackRun } from './store.ts';
 
 const CANDIDATE_LOOKBACK = 60;
 const MAX_REVIEWS = 5;
+const MAX_ATTEMPTS = 3;
 const MAX_SAMPLE = 3; // At most six Codex calls, one generation and one review per booking.
 const WALL_MS = 12 * 60_000;
 const CALL_MS = 5 * 60_000;
@@ -44,7 +45,7 @@ type ReplayResult = {
  candidates: Outcome[]; sample: boolean; timedOut: boolean;
  wouldPass: number; newlyFail: number; passToRevise: number; reviseToPass: number; blocked: number;
 };
-type Receipt = { inputHash: string; expiresAt: number; refs: CandidateRef[]; result?: ReplayResult };
+type Receipt = { attempt?: number; inputHash: string; expiresAt: number; refs: CandidateRef[]; result?: ReplayResult };
 type ReplayDependencies = Pick<PreparationReviewDependencies, 'review' | 'render'> & {
  generate?: typeof generateVisualLesson; sampleSize?: number; wallMs?: number;
 };
@@ -130,41 +131,50 @@ export function hasReplayReceipt(id: number) {
  return Boolean(handle().prepare('SELECT 1 FROM learning_feedback_runs WHERE id=? AND rule_replay IS NOT NULL').get(id));
 }
 
-function storedReceipt(id: number): Receipt | undefined {
+function storedReceipt(id: number): string | null {
  const row = handle().prepare('SELECT rule_replay FROM learning_feedback_runs WHERE id=?').get(id);
- return row?.rule_replay ? JSON.parse(String(row.rule_replay)) as Receipt : undefined;
+ return row?.rule_replay == null ? null : String(row.rule_replay);
 }
 
 export function replayState(run: FeedbackRun) {
- if (!replayEnabled()) return { status: 'off' } as const;
- const rule = proposedRule(run), receipt = storedReceipt(run.id);
- if (!rule || !receipt) return { status: 'pending' } as const;
+ return readReplayState(run, replayEnabled() ? storedReceipt(run.id) : null);
+}
+
+function readReplayState(run: FeedbackRun, raw: string | null) {
+ if (!replayEnabled()) return { status: 'off', attempt: 0, retryable: false } as const;
+ const rule = proposedRule(run), receipt = raw ? JSON.parse(raw) as Receipt : undefined;
+ if (!rule || !receipt) return { status: 'pending', attempt: 0, retryable: false } as const;
+ const attempt = receipt.attempt ?? 1;
+ const running = !receipt.result && Date.now() < receipt.expiresAt;
+ const retryable = attempt < MAX_ATTEMPTS && !running;
  const hasFindingTable = findingDispositionsAvailable(), sample = rule.target !== 'reviewer';
  const read = handle().prepare(`SELECT j.id,j.booking_id,j.snapshot,b.start ${jobSource} AND j.id=?`);
  if (receipt.inputHash !== proposalHash(run, rule) || receipt.refs.some(ref => {
   const row = read.get(ref.jobId);
   return !row || candidateFrom(row, ref.parent, sample, hasFindingTable, run.id)?.ref.inputHash !== ref.inputHash;
- })) return { status: 'stale' } as const;
- if (!receipt.result) return { status: Date.now() < receipt.expiresAt ? 'running' : 'interrupted' } as const;
- return { status: 'complete', result: receipt.result, token: fingerprint(receipt).slice(0, 16) } as const;
+ })) return { status: 'stale', attempt, retryable } as const;
+ if (!receipt.result) return { status: running ? 'running' : 'interrupted', attempt, retryable } as const;
+ return { status: 'complete', result: receipt.result, token: fingerprint(receipt).slice(0, 16),
+  attempt, retryable: retryable && !receipt.result.candidates.some(candidate => candidate.after !== 'unavailable') } as const;
 }
 
 export function replayApprovalToken(state: ReturnType<typeof replayState>) {
  if (state.status === 'off') return '';
  if (state.status === 'complete' && state.result.candidates.some(candidate => candidate.after !== 'unavailable')) return '.r' + state.token;
- return '.pending';
+ return state.attempt > 1 ? '.p' + state.attempt : '.pending';
 }
 
-export function replayText(run: FeedbackRun, state = replayState(run)) {
+export function replayText(run: FeedbackRun, state = replayState(run), { retryReplay = state.retryable } = {}) {
  if (state.status === 'off') return 'replay not run';
- if (state.status === 'stale') return 'replay stale · submit a fresh proposal';
- if (state.status === 'interrupted') return 'replay interrupted · submit a fresh proposal';
+ const retry = retryReplay ? ' · בחרו בדיקה חוזרת' : state.attempt >= MAX_ATTEMPTS ? ' · replay attempt limit reached' : '';
+ if (state.status === 'stale') return 'replay stale' + retry;
+ if (state.status === 'interrupted') return 'replay interrupted' + retry;
  if (state.status !== 'complete') return 'replay pending';
  const r = state.result, compared = r.candidates.filter(c => c.after !== 'unavailable').length;
- if (!r.candidates.length) return 'replay unavailable · no matching candidates';
+ if (!r.candidates.length) return 'replay unavailable · no matching candidates' + retry;
  const label = r.sample ? 'sample' : 'replay';
  return `would pass ${r.wouldPass}, newly fail ${r.newlyFail} (${label} of ${compared}) · pass→revise ${r.passToRevise}, revise→pass ${r.reviseToPass}, blocked ${r.blocked}` +
-  (compared < r.candidates.length ? ` · unavailable ${r.candidates.length - compared}` : '') + (r.timedOut ? ' · time limit reached' : '');
+  (compared < r.candidates.length ? ` · unavailable ${r.candidates.length - compared}` : '') + (r.timedOut ? ' · time limit reached' : '') + (compared === 0 ? retry : '');
 }
 
 async function replayCandidate(candidate: Candidate, rule: FeedbackRule, deps: ReplayDependencies, signal: AbortSignal) {
@@ -189,19 +199,26 @@ async function replayCandidate(candidate: Candidate, rule: FeedbackRule, deps: R
  } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
-/** Reserve the whole per-proposal budget before the first Codex call, including across worker restarts. */
-export async function replayProposal(run: FeedbackRun, deps: ReplayDependencies = {}) {
- if (!replayEnabled() || !['awaiting-review', 'accepted'].includes(run.state) || hasReplayReceipt(run.id)) return;
+/** Reserve an attempt before the first Codex call, including across worker restarts. */
+export async function replayProposal(run: FeedbackRun, deps: ReplayDependencies = {}, { retry = false } = {}) {
+ if (!replayEnabled() || !['awaiting-review', 'accepted'].includes(run.state)) return;
+ const prior = storedReceipt(run.id);
+ if (retry !== (prior !== null)) return;
+ const state = readReplayState(run, prior);
+ if (retry && !state.retryable) return;
  const rule = proposedRule(run);
  if (!rule) return;
  const sample = rule.target !== 'reviewer';
  const cap = sample ? Math.max(1, Math.min(MAX_SAMPLE, Math.trunc(deps.sampleSize || 2))) : MAX_REVIEWS;
  const deadline = Math.max(1, Math.min(WALL_MS, deps.wallMs || WALL_MS));
  const candidates = selectCandidates(rule, sample, cap);
- const receipt: Receipt = { inputHash: proposalHash(run, rule), refs: candidates.map(c => c.ref), expiresAt: Date.now() + deadline };
+ const receipt: Receipt = { attempt: state.attempt + 1, inputHash: proposalHash(run, rule),
+  refs: candidates.map(c => c.ref), expiresAt: Date.now() + deadline };
  const initial = JSON.stringify(receipt);
  const claimed = handle().prepare(`UPDATE learning_feedback_runs SET rule_replay=?
-  WHERE id=? AND attempts=? AND state=? AND rule_replay IS NULL`).run(initial, run.id, run.attempts, run.state);
+  WHERE id=? AND attempts=? AND state=? AND rule_replay IS ?
+  AND NOT EXISTS (SELECT 1 FROM learning_feedback_policies WHERE run_id=learning_feedback_runs.id)`)
+  .run(initial, run.id, run.attempts, run.state, prior);
  if (!claimed.changes) return;
 
  const timer = new AbortController();

@@ -17,6 +17,7 @@ const { authorNativeLesson } = await import('../../src/lib/server/native-learnin
 const { prepareReviewedNativeLesson } = await import('../../src/lib/server/native-learning/preparation-review.ts');
 const { reviewNativeCandidate } = await import('../../src/lib/server/native-learning/validation.ts');
 const S = await import('../../src/lib/server/learning-feedback/store.ts');
+const { feedbackWorkflow } = await import('../../src/lib/server/learning-feedback/worker.ts');
 const { replayProposal, replayState, replayText } = await import('../../src/lib/server/learning-feedback/replay.ts');
 
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -161,6 +162,43 @@ test('deadline prevents a new model call after evidence rendering stalls', async
  assert.equal(replayState(run).result.timedOut, true);
 });
 
+test('a retry replaces an empty receipt when a matching candidate appears', async t => {
+ useReplay(t);
+ const run = proposal({ scopeKey: 'math-5u' });
+ const deps = { render, review: review('pass') };
+ const source = { fileId: run.fileId, title: 'Synthetic', version: run.sourceVersion, mimeType: 'application/vnd.google-apps.presentation', kind: 'slides' };
+ let row, action;
+ const worker = feedbackWorkflow({
+  enabled: () => true, assertCurrent() {}, sources: async () => [source],
+  comments: async () => run.comments, read: async () => ({ revision: run.sourceRevision, contentHash: run.contentHash }),
+  sheet: async rows => { row = rows[0]; return { commands: action ? [action] : [] }; },
+  ack: async () => { action = null; }, replay: (run, _, options) => replayProposal(run, deps, options),
+  assertPolicyApproval: async () => {}, reply: async () => {},
+ });
+ async function cycle(command, reviewToken = row?.runId) {
+  action = command && { fileId: run.fileId, command, reviewToken };
+  worker.queue();
+  await worker.settled();
+ }
+ await cycle();
+ assert.deepEqual(replayState(run).result.candidates, []);
+ assert.equal(row.retryReplay, true);
+ const before = row.runId;
+ const job = await candidate('5 יחידות', 'pass');
+ await cycle('retry-replay');
+ const after = replayState(run);
+ assert.deepEqual(after.result.candidates.map(({ candidate, after }) => [candidate.jobId, after]), [[job.id, 'pass']]);
+ assert.match(row.runId, /\.r[a-f0-9]{16}$/);
+ assert.notEqual(row.runId, before);
+ assert.equal(row.retryReplay, false);
+ await cycle('accept-policy', before);
+ assert.match(row.summary, /האישור התייחס לבדיקה קודמת/);
+ assert.deepEqual(S.acceptedFeedbackRules().guidance, []);
+ await cycle('accept-policy');
+ assert.deepEqual(S.acceptedFeedbackRules().guidance, [run.proposal.policySuggestion]);
+ S.revokeFeedbackPolicy(run.id);
+});
+
 test('changed pinned context or active rules invalidates a shown receipt and blocks stale policy approval', async t => {
  useReplay(t);
  const job = await candidate('5 יחידות', 'pass');
@@ -205,4 +243,22 @@ test('a rerender that cannot reproduce the stored evidence is reported without s
  assert.equal(calls, 0);
  assert.ok(replayState(run).result.candidates.every(candidate => candidate.after === 'unavailable'));
  assert.throws(() => S.approveFeedbackPolicy(run.id), /replay_required/);
+});
+
+test('explicit retries reserve at most three attempts, including concurrent requests', async t => {
+ useReplay(t);
+ const run = proposal({ scopeKey: 'math-5u' });
+ await candidate('5 יחידות', 'pass');
+ let calls = 0;
+ const deps = { render, review: async () => { calls++; throw Error('fixture unavailable'); } };
+ await replayProposal(run, deps);
+ await Promise.all([replayProposal(run, deps, { retry: true }), replayProposal(run, deps, { retry: true })]);
+ await replayProposal(run, deps, { retry: true });
+ const receipt = replayState(run);
+ assert.equal(receipt.attempt, 3);
+ const used = calls;
+ assert.ok(used > 0);
+ await replayProposal(run, deps, { retry: true });
+ assert.equal(calls, used);
+ assert.deepEqual(replayState(run), receipt);
 });

@@ -30,7 +30,7 @@ interface Services {
  enabled:()=>boolean;assertCurrent:()=>void;sources:()=>Promise<FeedbackSource[]>;
  comments:(source:FeedbackSource)=>Promise<S.FeedbackComment[]>;read:(source:FeedbackSource)=>Promise<G.FeedbackSnapshot>;
  sheet:(artifacts:G.FeedbackArtifactRow[],items:G.FeedbackItemRow[])=>Promise<{commands:G.FeedbackSheetCommand[]}>;
- ack:(command:G.FeedbackSheetCommand)=>Promise<void>;assertPolicyOwner?:()=>Promise<void>;
+ ack:(command:G.FeedbackSheetCommand)=>Promise<void>;assertPolicyApproval?:(command:G.FeedbackSheetCommand)=>Promise<void>;
  propose:typeof proposeFeedbackFix;review:typeof reviewNativeCandidate;replay?:typeof replayProposal;
  evidence:(source:FeedbackSource,snapshot:G.FeedbackSnapshot,directory:string,targetIds?:string[])=>Promise<ReviewImage[]>;
  assertEditable?:(source:FeedbackSource)=>Promise<void>;
@@ -57,16 +57,22 @@ function proposalPolicyText(proposal:S.FeedbackProposal|undefined|null){
  return scope?`${proposal.policySuggestion} · ${policyText(scope)}`:'';
 }
 function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
+ const policies=S.listFeedbackPolicies(),adopted=new Set(policies.map(policy=>policy.runId));
  const artifacts:G.FeedbackArtifactRow[]=sources.map(source=>{
   const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId);
   const replay=run?.proposal?.policySuggestion?replayState(run):undefined;
+  const suffix=replay?replayApprovalToken(replay):'';
+  const token=run?baseApprovalToken(run)+suffix:'';
+  const unadopted=run&&!adopted.has(run.id);
+  const retryReplay=Boolean(unadopted&&['awaiting-review','accepted'].includes(run.state)&&replay?.retryable);
   return{fileId:source.fileId,title:source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),
    kind:source.kind,sourceVersion:source.version,state:errors.has(source.fileId)&&errors.get(source.fileId)!=='feedback_stale_approval'?'blocked':artifact.state,
    summary:[errors.has(source.fileId)?humanError(errors.get(source.fileId)!):run?.errorCode?humanError(run.errorCode):'',run?.proposal?.summary??'',
-    proposalPolicyText(run?.proposal),run&&replay?replayText(run,replay):''].filter(Boolean).join(' · '),
-   runId:run?baseApprovalToken(run)+(replay?replayApprovalToken(replay):''):'',updatedAt:artifact.updatedAt};
+    proposalPolicyText(run?.proposal),run&&replay?replayText(run,replay,{retryReplay}):'',
+    unadopted&&run.state==='accepted'&&replay&&(!suffix||suffix.startsWith('.r'))?`לאישור הכלל, יש להוסיף מחשבון הבעלים הערה חדשה בגיליון: accept-policy ${token} ואז לבחור אישור כלל להמשך.`:''].filter(Boolean).join(' · '),
+   runId:token,retryReplay,updatedAt:artifact.updatedAt};
  });
- for(const policy of S.listFeedbackPolicies()){const run=S.getFeedbackReview(policy.runId),source=run&&(sources.find(s=>s.fileId===run.fileId)??S.getFeedbackArtifact(run.fileId));if(run&&source)artifacts.push({fileId:'policy:'+run.id,title:'כלל לשיעורים עתידיים · '+source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:'policy',sourceVersion:run.sourceVersion,state:policy.revokedAt?'revoked':'accepted',summary:`${policy.guidance} · ${policyText(policy)}`,runId:baseApprovalToken(run),updatedAt:run.updatedAt});}
+ for(const policy of policies){const run=S.getFeedbackReview(policy.runId),source=run&&(sources.find(s=>s.fileId===run.fileId)??S.getFeedbackArtifact(run.fileId));if(run&&source)artifacts.push({fileId:'policy:'+run.id,title:'כלל לשיעורים עתידיים · '+source.title,url:centralFileUrl({id:source.fileId,name:source.title,mimeType:source.mimeType}),kind:'policy',sourceVersion:run.sourceVersion,state:policy.revokedAt?'revoked':'accepted',summary:`${policy.guidance} · ${policyText(policy)}`,runId:baseApprovalToken(run),updatedAt:run.updatedAt});}
  const items=sources.flatMap(source=>{const run=latest(source.fileId);return S.listFeedbackComments(source.fileId).filter(c=>!c.deleted).map(c=>({id:source.fileId+':'+c.id,fileId:source.fileId,location:c.quotedText??c.location??'כל הקובץ',content:c.content,state:c.resolved?'resolved':run?.state??'collecting',proposal:run?.proposal?[run.proposal.summary,...run.proposal.patches.map(p=>`${p.targetId}: ${p.oldText} → ${p.newText}`),...(run.proposal.policySuggestion?[`הצעה נפרדת להנחיה עתידית: ${proposalPolicyText(run.proposal)}`]:[])].join('\n'):'',verification:verificationText(run)}));});
  return{artifacts,items};
 }
@@ -309,6 +315,7 @@ export function feedbackWorkflow(services:Services){
   const window=sources.length?Array.from({length:Math.min(50,sources.length)},(_,i)=>sources[(cursor+i)%sources.length]):[];cursor=sources.length?(cursor+window.length)%sources.length:0;
   for(const source of window)try{await refresh(source,sources,source.kind==='slides');}catch(e){errors.set(source.fileId,safeCode(e));}
   const view=rows(sources,errors),control=await services.sheet(view.artifacts,view.items);enabled();
+  let replayUsed=false;
   for(const command of control.commands){
    const policy=/^policy:([1-9]\d*)$/.exec(command.fileId);
    if(policy){const run=S.getFeedbackReview(Number(policy[1]));if(command.command==='revoke-policy'&&run&&command.reviewToken===baseApprovalToken(run)&&S.getFeedbackArtifact(run.fileId)){S.revokeFeedbackPolicy(run.id);await services.ack(command);}continue;}
@@ -322,9 +329,14 @@ export function feedbackWorkflow(services:Services){
      if(run)S.rejectFeedbackReview(run.id);await services.ack(command);
     }else if(command.command==='accept'){
      if(!run)continue;await apply(source,run,sources,recordError,command);
+    }else if(command.command==='retry-replay'){
+     if(replayUsed)continue;
+     if(!run||!['awaiting-review','accepted'].includes(run.state)||!replayState(run).retryable||S.listFeedbackPolicies().some(policy=>policy.runId===run.id))throw Error('feedback_stale_approval');
+     replayUsed=true;
+     await (services.replay??replayProposal)(run,undefined,{retry:true});
+     await services.ack(command);
     }else if(command.command==='accept-policy'){
      if(!run)continue;
-     await services.assertPolicyOwner?.();
      if(replayEnabled()){
       await refresh(source,sources);
       const snapshot=await services.read(source),applied=run.result as {revision?:string;contentHash?:string}|null;
@@ -334,6 +346,10 @@ export function feedbackWorkflow(services:Services){
          command.reviewToken!==approvalToken(current))throw Error('feedback_stale_approval');
      }
      enabled();
+     if(!services.assertPolicyApproval)throw Error('feedback_stale_approval');
+     await services.assertPolicyApproval(command);enabled();
+     const approved=latest(source.fileId);
+     if(!approved||command.reviewToken!==approvalToken(approved))throw Error('feedback_stale_approval');
      S.approveFeedbackPolicy(run.id);await services.ack(command);await notify(source,run,'ההנחיה אושרה לשימוש עתידי לפי הרמה, התחולה, היעד וסוג החומר שנבחרו. חומרים קיימים ונתוני תלמידים לא הוחלפו.',sources,true,'policy');
     }else if(command.command==='revoke-policy'){
      if(run)S.revokeFeedbackPolicy(run.id);await services.ack(command);
@@ -375,7 +391,7 @@ export function feedbackWorkflow(services:Services){
    if(policy&&(run.state!=='accepted'||S.listFeedbackPolicies().find(p=>p.runId===run.id)?.revokedAt)||!policy&&!accepted&&!['awaiting-review','blocked'].includes(run.state)||accepted&&run.state!=='accepted'){const obsolete=S.claimFeedbackNotification(run.id,delivery.phase);if(obsolete)S.finishFeedbackNotification(run.id,delivery.phase,obsolete.attempt);continue;}
    try{await notify(source,run,policy?'ההנחיה אושרה בנפרד לשיעורים עתידיים.':accepted?'השינוי שאושר הוחל ואומת בידי סוכן חדש.':`הצעה מאומתת ממתינה לאישור בגיליון. ${run.proposal?.summary??''}`,sources,policy||accepted&&Boolean(run.proposal?.patches.length),delivery.phase);}catch(e){recordError(safeCode(e));/* Retain the delivery claim for bounded retry after lease expiry. */}
   }
-  if(replayEnabled()){
+  if(replayEnabled()&&!replayUsed){
    const adopted=new Set(S.listFeedbackPolicies().map(policy=>policy.runId));
    const pending=sources.map(source=>latest(source.fileId))
     .filter(run=>run&&['awaiting-review','accepted'].includes(run.state)&&run.proposal?.policySuggestion&&!adopted.has(run.id))
@@ -462,8 +478,8 @@ export function learningFeedbackWorker(){
  singleton=feedbackWorkflow({
   enabled:()=>process.env.LEARNING_FEEDBACK_ENABLED==='true',assertCurrent(){access?.assertCurrent();if(workspace&&nativeWorkspace()?.archiveId!==workspace.archiveId)throw Error('paused');},
   async sources(){workspace=nativeWorkspace()!;if(!workspace)throw Error('workspace_unavailable');access=learningService().syncAccess();api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});await api.prepare();const sources=await registeredSources(workspace,api);const foundIndex=sources.find(s=>s.fileId===workspace.indexId&&s.kind==='sheet');if(!foundIndex)throw Error('conflict');index=foundIndex;await verify(index);return sources;},
-  async comments(source){await verify(source);const mapped=new Set(F.listFindingComments({fileId:source.fileId}).map(r=>r.commentId));return G.listFeedbackComments(api,source.fileId,undefined,c=>!mapped.has(c.id)&&!F.findingIdFromContent(c.content));},async read(source){await verify(source);if(source.kind==='sheet'){const comments=await G.listFeedbackComments(api,source.fileId),targets=comments.filter(c=>!c.deleted&&!c.resolved&&c.quotedText).map(c=>({id:'comment-quote:'+c.id,text:c.quotedText!,kind:'cell' as const,editable:false}));const version=hash(targets);return{fileId:source.fileId,mimeType:source.mimeType,revision:version,contentHash:version,targets};}return G.readFeedbackSnapshot(api,source.fileId,source.mimeType);},
-  async assertPolicyOwner(){await G.verifyFeedbackFile(api,index.fileId,index.parentId,access.config.ownerEmail,{ownerOnlyWrites:true});},
+  async comments(source){await verify(source);const mapped=new Set(F.listFindingComments({fileId:source.fileId}).map(r=>r.commentId));return G.listFeedbackComments(api,source.fileId,undefined,c=>!mapped.has(c.id)&&!F.findingIdFromContent(c.content)&&!(source.fileId===index.fileId&&G.isPolicyApprovalComment(c.content)));},async read(source){await verify(source);if(source.kind==='sheet'){const comments=await G.listFeedbackComments(api,source.fileId,undefined,c=>!G.isPolicyApprovalComment(c.content)),targets=comments.filter(c=>!c.deleted&&!c.resolved&&c.quotedText).map(c=>({id:'comment-quote:'+c.id,text:c.quotedText!,kind:'cell' as const,editable:false}));const version=hash(targets);return{fileId:source.fileId,mimeType:source.mimeType,revision:version,contentHash:version,targets};}return G.readFeedbackSnapshot(api,source.fileId,source.mimeType);},
+  assertPolicyApproval:command=>G.assertFeedbackPolicyApproval(api,index.fileId,index.parentId,access.config.ownerEmail,command),
   sheet:(artifacts,items)=>G.syncFeedbackSheet(api,workspace.indexId,artifacts,items),ack:command=>G.ackFeedbackCommand(api,workspace.indexId,command),
   propose:proposeFeedbackFix,review:reviewNativeCandidate,evidence:async(source,snapshot,dir,targetIds)=>{await verify(source);if(source.kind==='sheet'){const text='Human-quoted feedback context; NOT a rendered Sheet. No spreadsheet data may be edited.\n'+snapshot.targets.map(t=>t.text).join('\n');const png=await sharp({text:{text:text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),font:'Heebo 24',fontfile:join(process.cwd(),'static/learning-assets/native-fonts/Heebo.ttf'),width:1200,rgba:true}}).png().toBuffer();const file=join(dir,'quoted-feedback-context.png');await writeFile(file,png,{mode:0o600});return[{name:'quoted-feedback-context-not-sheet-render.png',path:file,sha256:createHash('sha256').update(png).digest('hex')}];}return G.feedbackVisualEvidence(api,snapshot,dir,targetIds);},
   async assertEditable(source){

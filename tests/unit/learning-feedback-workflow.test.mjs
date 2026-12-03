@@ -11,6 +11,7 @@ function harness(){
  let snapshot={fileId:id,mimeType:source.mimeType,revision:'revision-1',contentHash:'content-1',targets:[{id:'shape1',text:'השטח מלמד על חלק מהקבוצה',kind:'slide',pageId:'page123',editable:true}]},comments=[{id:'comment1',content:'הניסוח לא ברור',quotedText:'השטח מלמד',resolved:false,deleted:false,replies:[]}],command=null,display=[],calls={proposals:0,reviews:0,applies:0,replies:0,acks:0};
  const proposal={patches:[{targetId:'shape1',oldText:'השטח מלמד',newText:'השטח מסביר'}],summary:'ניסוח ידידותי'};
  const services={enabled:()=>true,assertCurrent(){},sources:async()=>[source],comments:async()=>structuredClone(comments),read:async()=>structuredClone(snapshot),sheet:async rows=>{display=rows;return{commands:command?[command]:[]};},ack:async c=>{calls.acks++;if(c.command==='accept')assert.equal(S.listFeedbackReviews(id)[0].state,'applying','human acceptance is durable before ack');command=null;},propose:async()=>{calls.proposals++;return structuredClone(proposal);},review:async input=>{calls.reviews++;return{version:1,status:'pass',model:'fixture',provider:'openai',session:'fresh',contentHash:version,rulesHash:'a'.repeat(64),evidenceHash:'b'.repeat(64),checks:{mathCorrect:true,studentAnswersHidden:true,teachingClear:true,brandConsistent:true,visualEvidenceReviewed:true,feedbackAddressed:true},reviewedImages:['native.png'],findings:[]};},evidence:async()=>[{name:'native.png',path:'/private/fixture.png',sha256:'c'.repeat(64)}],apply:async(old,patches)=>{calls.applies++;assert.equal(old.revision,'revision-1');snapshot={...snapshot,revision:'revision-2',contentHash:'content-2',targets:[{...snapshot.targets[0],text:'השטח מסביר על חלק מהקבוצה'}]};return structuredClone(snapshot);},reply:async(_s,_c,_r,_t,resolve)=>{calls.replies++;if(resolve)comments[0].resolved=true;}};
+ services.assertPolicyApproval = async () => {};
  const flow=feedbackWorkflow(services);
  return{flow,services,calls,id,source,proposal,get snapshot(){return snapshot;},get display(){return display;},editNative(){snapshot={...snapshot,revision:'human-edited',contentHash:'human-edited'};},setComment(text){comments[0].content=text;},command(action,token){command={fileId:id,command:action,value:action,reviewToken:token??String(display[0]?.runId??''),row:1,sheetId:1};},async cycle(){flow.queue();await flow.settled();},run:()=>S.listFeedbackReviews(id)[0]};
 }
@@ -232,4 +233,49 @@ test('the existing review row shows replay status before a separate policy appro
  await h.cycle();
  assert.equal(S.listFeedbackPolicies().length, before + 1);
  S.revokeFeedbackPolicy(h.run().id);
+});
+
+
+test('an editor-queued policy command is stale after writes narrow to the owner', async t => {
+ process.env.LEARNING_RULE_REPLAY_ENABLED = '1';
+ t.after(() => delete process.env.LEARNING_RULE_REPLAY_ENABLED);
+ const h = harness();
+ h.services.propose = async () => ({ patches: [], summary: 'Show the opening step', policySuggestion: 'Show a worked example.' });
+ h.services.replay = async run => {
+  const candidate = { before: 'pass', after: 'pass' };
+  handle().prepare('UPDATE learning_feedback_runs SET rule_replay=? WHERE id=?').run(JSON.stringify({
+   inputHash: digest([run.fingerprint, { level: 4, scopeKey: 'math', target: 'generator', artifactType: 'any',
+    id: Number.MAX_SAFE_INTEGER, runId: run.id, guidance: run.proposal.policySuggestion, revokedAt: null },
+    S.acceptedFeedbackRules().hash, manifest.fingerprint, renderer.rendererHash]),
+   refs: [], expiresAt: 0, result: { candidates: [candidate], wouldPass: 1, newlyFail: 0, passToRevise: 0, reviseToPass: 0, blocked: 0 },
+  }), run.id);
+ };
+ const { default: manifest } = await import('../../src/lib/server/native-learning/authoring-manifest.json', { with: { type: 'json' } });
+ const { default: renderer } = await import('../../src/lib/server/native-learning/renderer-manifest.json', { with: { type: 'json' } });
+ const { assertFeedbackPolicyApproval, FEEDBACK_SHEET } = await import('../../src/lib/server/learning-feedback/google.ts');
+ const indexId = 'index-fixture', parentId = 'parent-fixture', ownerEmail = 'owner@example.test';
+ let writers = ['owner', 'writer'], confirmation;
+ const api = { scope: 'test', async json(url) {
+  if (url.includes('/comments?')) return { comments: confirmation ? [confirmation] : [] };
+  return { id: indexId, mimeType: FEEDBACK_SHEET, parents: [parentId], owners: [{ emailAddress: ownerEmail, me: true }],
+   permissions: writers.map(role => ({ type: 'user', role })) };
+ } };
+ h.services.assertPolicyApproval = command => assertFeedbackPolicyApproval(api, indexId, parentId, ownerEmail, command);
+ h.command('ready'); await h.cycle();
+ h.command('accept'); await h.cycle();
+ const run = h.run(), token = h.display[0].runId;
+ assert.match(token, /\.r[a-f0-9]{16}$/);
+ const saved = () => S.listFeedbackPolicies().some(rule => rule.runId === run.id);
+ h.command('accept-policy', token);
+ confirmation = { content: 'accept-policy ' + token, author: { me: false, emailAddress: ownerEmail } };
+ writers = ['owner'];
+ await h.cycle();
+ assert.equal(saved(), false);
+ assert.match(h.display[0].summary, /האישור התייחס לבדיקה קודמת/);
+
+ confirmation = { content: 'accept-policy ' + token, author: { me: true } };
+ h.command('accept-policy', token);
+ await h.cycle();
+ assert.equal(saved(), true);
+ S.revokeFeedbackPolicy(run.id);
 });

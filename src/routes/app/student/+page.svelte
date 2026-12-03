@@ -362,26 +362,19 @@
   <title>הדף שלי — מאה בקליק</title>
 </svelte:head>
 
-<main class="wrap" class:home-view={activeView === 'home'} class:chat-view={activeView === 'ask' && view === 'app'}
-  class:payments-view={activeView === 'payments'} class:composing id="student-content" tabindex="-1">
-  <!-- Outside the {#if} so the loading and error views are branded too, and
-       above .hero rather than inside it: the hero fills with --accent, which
-       is the mark's own ink colour. -->
-  <!-- The sign-out is page chrome, not part of the board, so it is NOT
-       behind `view === 'app'`. Two reasons: `view` only becomes 'app' after
-       onMount, so a guarded button would be missing from the server-rendered
-       page entirely; and if the board fails to load, being able to leave the
-       session matters more, not less. -->
+<div class="student-shell" class:home-view={activeView === 'home'} class:chat-view={activeView === 'ask' && view === 'app'}
+  class:payments-view={activeView === 'payments'} class:composing>
+  <!-- Keep the logo and sign-out available during loading and errors. -->
   <header class="app-bar dashboard-header">
-    <DashboardBrand href={`/app/student?s=${encodeURIComponent(code)}`} />
-    <span class="who">
-      <span class="who-avatar">{DATA?.emoji || '🎓'}</span>
-      <span class="who-name">{DATA ? `היי ${firstName(DATA.name)}!` : 'הדף שלי'}</span>
-    </span>
-    <button class="sign-out" onclick={signOut} disabled={signingOut}>{signingOut ? 'יוצאים…' : 'יציאה'}</button>
+    <div class="app-bar-content">
+      <DashboardBrand href={`/app/student?s=${encodeURIComponent(code)}`} iconOnly />
+      <span class="who-name">{#if DATA}היי <bdi>{firstName(DATA.name)}</bdi>!{:else}הדף שלי{/if}</span>
+      <button class="sign-out" onclick={signOut} disabled={signingOut}>{signingOut ? 'יוצאים…' : 'יציאה'}</button>
       {#if logoutError}<p class="logout-error" role="alert">{logoutError}</p>{/if}
+    </div>
   </header>
 
+<main class="wrap" id="student-content" tabindex="-1">
   <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
 
   {#if view === 'app' && DATA}
@@ -647,6 +640,7 @@
     {/if}
   {/if}
 </main>
+</div>
 
 <!-- Outside <main>, and outside the `view === 'app'` guard: the bar is the
      app's chrome, so it is there while the board is loading and while it is
@@ -679,9 +673,9 @@
   .self-pay-text strong{font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}
   .student-progress.as-link{width:100%;background:none;border:0;min-height:44px;font:inherit;text-align:start;cursor:pointer;padding-bottom:16px}
   .student-progress p{flex:1;margin:0}
-  .home-view, .home-view #app { display:flex;flex-direction:column; }
+  .home-view, .home-view .wrap, .home-view #app { display:flex;flex-direction:column; }
   .home-view { min-block-size:100dvh; }
-  .home-view #app { flex:1; }
+  .home-view .wrap, .home-view #app { flex:1; }
   .student-chat-entry { display:flex;justify-content:flex-end;margin-block-start:auto;padding-block-start:8px; }
   .student-chat-entry button {
     display:grid;place-items:center;inline-size:48px;block-size:48px;border:0;border-radius:50%;
@@ -694,7 +688,7 @@
   .recent-lessons summary span{color:var(--text-muted);font-size:.875rem}
   .lesson-row{padding:16px 0;border-top:1px solid var(--border)}
   .lesson-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:.875rem}
-  @media(max-width:600px){.wrap{padding:20px 20px calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px)}.continue-card{padding:20px}.continue-action{width:100%}}
+  @media(max-width:600px){.continue-card{padding:20px}.continue-action{width:100%}}
 
   /* The child's own submission control. Deliberately quieter than the game
      button: pressing it is a claim, not an activity. */
@@ -717,26 +711,25 @@
   /* Bottom padding clears the fixed nav (56px bar + whatever the device
      reserves for its home indicator) so the last card is never trapped
      underneath it. */
-  .wrap { max-width:var(--content-width);margin:0 auto;padding:24px;padding-bottom:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
-  .wrap:is(.home-view,.payments-view) { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
-  .payments-view :global(.family-payments) { margin-block-end: 0; }
-  @media(max-width:600px){
-    .wrap:is(.home-view,.chat-view,.payments-view) { padding-block-start:16px;padding-inline:20px; }
-    .payments-view .app-bar, .payments-view .view-title { margin-block-end:12px; }
+  .student-shell { --student-gutter:24px; }
+  .wrap, .app-bar-content {
+    inline-size:100%;max-inline-size:var(--content-width);margin-inline:auto;padding-inline:var(--student-gutter);
   }
-  .app-bar { display:flex;align-items:center;gap:12px;min-block-size:56px;margin-block-end:24px; }
-  .who { display:flex;align-items:center;gap:.55rem;flex:1;min-inline-size:0; }
+  .wrap { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
+  :is(.home-view,.payments-view) .wrap { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
+  .payments-view :global(.family-payments) { margin-block-end: 0; }
+  .app-bar { margin-block-end:24px;flex:none; }
+  .app-bar-content {
+    display:flex;align-items:center;gap:12px;min-block-size:calc(56px + env(safe-area-inset-top,0px));
+    padding-block-start:env(safe-area-inset-top,0px);
+  }
+  .who-name { flex:1;min-inline-size:0;font-weight:600;font-size:.9375rem;color:var(--text-primary);overflow-wrap:anywhere; }
   @media(max-width:600px) {
-    .app-bar { gap:8px;flex-wrap:wrap; }
+    .student-shell { --student-gutter:20px; }
+    .payments-view .app-bar, .payments-view .view-title { margin-block-end:12px; }
+    .app-bar-content { gap:8px;flex-wrap:wrap; }
     .who-name { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
   }
-  .who-avatar {
-    inline-size: 34px; block-size: 34px; border-radius: 50%;
-    background: var(--accent-dim); display: flex; align-items: center;
-    justify-content: center; font-size: 1.05rem; flex: none;
-  }
-  @media(max-width:600px) { .who-avatar { display:none; } }
-  .who-name { font-weight:600;font-size:.9375rem;color:var(--text-primary);overflow-wrap:anywhere; }
 
   .sign-out {
     flex: none; margin-inline-start: auto;
@@ -795,13 +788,12 @@
   .progress-outer { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; margin: .6rem 0 .3rem; }
   .progress-inner { height:100%;border-radius:5px;background:var(--action-fill);transition:width var(--motion-normal); }
 
-  .wrap.chat-view {
-    display: flex;
-    flex-direction: column;
-    block-size: 100dvh;
+  .chat-view { display:flex;flex-direction:column;block-size:100dvh; }
+  .chat-view .wrap {
+    display:flex;flex:1;flex-direction:column;min-block-size:0;
     padding-block-end: calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 8px);
   }
-  .wrap.chat-view.composing { padding-block-end: max(8px, env(safe-area-inset-bottom)); }
+  .chat-view.composing .wrap { padding-block-end: max(8px, env(safe-area-inset-bottom)); }
   .chat-view #app { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
   .chat-view .app-bar { margin-block-end: 8px; }
   .ask-panel {

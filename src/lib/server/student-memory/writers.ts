@@ -52,7 +52,7 @@ function runMemoryWrite(label:string,fn:()=>void):boolean {
  }
 }
 /** Runs `fn` after the caller's transaction commits (now, if none), atomically, and logs its failure. */
-export function safeMemoryWrite(label:string,fn:()=>void):void {
+function safeMemoryWrite(label:string,fn:()=>void):void {
  afterCommit(()=>{runMemoryWrite(label,fn);});
 }
 

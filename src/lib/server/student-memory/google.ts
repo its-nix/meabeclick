@@ -4,25 +4,25 @@
  *
  * The Doc holds tutor-private text, so its privacy is proven, not assumed:
  *   - before the Doc is created or reused, the student folder's ACL must be
- *     owner-only: every grant a user grant whose email is the connected owner's
- *     — no group, domain or anyone grant, no grant without an email;
+ *     limited to named user grants for the connected owner and active tutors
+ *     assigned to this student, including any inherited grants;
  *   - before EVERY write to the Doc — the body, each new comment, each reply —
  *     the Doc itself is re-read and must be in that folder, carry this
- *     workspace's scope, be owned by the owner and have an owner-only ACL.
+ *     workspace's scope, be owned by the owner and satisfy the same ACL check.
  * If any check fails, nothing (more) is written.
  *
  * Each open hypothesis (and each consolidation proposal) gets one file-level
  * Drive comment whose text starts with a marker. Google Docs does not display
- * API comment anchors, so the comment quotes the item instead. Only a reply by
- * the connected owner account (Drive `author.me`), other than the agent's own
- * acknowledgements, can decide: exactly "נכון" confirms (accepts) and "שגוי"
- * rejects, after trimming whitespace only — quotes, punctuation, "לא נכון" or
- * any other text decide nothing. The thread is acknowledged once with what
- * actually happened (including a stale proposal) and resolved. Comment threads
- * are found by marker on every sync, so no thread table is kept. No Google
+ * API comment anchors, so the comment quotes the item instead. The connected
+ * owner (Drive `author.me`) and verifiably identified assigned tutors can
+ * decide. Exactly "נכון" confirms (accepts) and "שגוי" rejects, after trimming
+ * whitespace. Unverified votes stay pending with an agent note. The agent
+ * acknowledges decisions (including stale proposals) and resolves the thread.
+ * Threads are found by marker on every sync, so no thread table is kept. No Google
  * scopes beyond the workspace's.
  */
 import {israelDay} from '../../dates.ts';
+import {handle} from '../db.ts';
 import {listFeedbackComments,appendReplyOnce,type FeedbackGoogleApi,type FeedbackGoogleComment} from '../learning-feedback/google.ts';
 import {listStudentMemory,memoryGroups,getMemoryItem,confirmMemoryItem,rejectMemoryItem,SOURCE_LABEL,type MemoryItem} from './store.ts';
 import {recordConsolidation,listMemoryChanges,getMemoryChange,acceptMemoryChange,rejectMemoryChange,type MemoryChange} from './consolidation.ts';
@@ -110,29 +110,45 @@ export function renderMemoryDoc(student:{name:string},items:MemoryItem[],changes
 /* ---- Privacy ---- */
 
 const FIELDS='id,mimeType,parents,owners(emailAddress),permissions(id,type,role,emailAddress,deleted),trashed,appProperties';
-/** Every grant must be a live user grant to the connected owner's own email. */
-function ownerOnly(api:MemoryDocApi,perms:unknown,forbidden:Set<string>){
- if(!Array.isArray(perms)||!perms.length)fail('privacy');
- const owner=api.ownerEmail.toLowerCase();
- if(!owner||forbidden.has(owner))fail('privacy');
- for(const p of perms as {type?:unknown;emailAddress?:unknown;deleted?:unknown}[]){
-  if(p?.type!=='user'||typeof p.emailAddress!=='string'||p.emailAddress.toLowerCase()!==owner||p.deleted===true)fail('privacy');
+const PRIVACY_QUERY=`fields=${encodeURIComponent(FIELDS)}&includePermissionsForView=published`;
+const emailKey=(value:unknown)=>typeof value==='string'?value.toLowerCase():'';
+
+function assignedTutorEmails(ctx:MemoryDocContext){
+ const forbidden=new Set(ctx.forbiddenEmails.map(emailKey));
+ const rows=handle().prepare(`SELECT DISTINCT t.email FROM enrollments e
+  JOIN teachers t ON t.id=e.teacher_id
+  WHERE e.student_id=? AND t.active=1 AND t.email IS NOT NULL`).all(ctx.student.id);
+ return new Set(rows.map(row=>emailKey(row.email)).filter(email=>email&&!forbidden.has(email)));
+}
+
+type UserGrant={id?:string;type?:unknown;emailAddress?:unknown;deleted?:unknown};
+/** Check the complete My Drive ACL, including inherited grants. */
+function assertAllowedGrants(api:MemoryDocApi,ctx:MemoryDocContext,perms:unknown):UserGrant[]{
+ if(!Array.isArray(perms)||!perms.length)return fail('privacy');
+ const grants:UserGrant[]=perms;
+ const owner=emailKey(api.ownerEmail);
+ if(!owner||ctx.forbiddenEmails.some(email=>emailKey(email)===owner))fail('privacy');
+ const allowed=assignedTutorEmails(ctx);
+ allowed.add(owner);
+ for(const p of grants){
+  if(p?.type!=='user'||!allowed.has(emailKey(p.emailAddress))||p.deleted===true)fail('privacy');
  }
+ return grants;
 }
-const forbiddenSet=(ctx:MemoryDocContext)=>new Set(ctx.forbiddenEmails.filter((e):e is string=>typeof e==='string'&&!!e).map(e=>e.toLowerCase()));
-/** The student folder exists and only its owner can read it. Checked before the Doc is created. */
+/** Homework sharing grants access per homework file, so the memory Doc cannot inherit those grants.
+ * A student or family grant on the folder itself still blocks Doc creation. */
 async function assertFolderPrivate(api:MemoryDocApi,ctx:MemoryDocContext){
- const folder=await api.json(`${DRIVE}/${ctx.folderId}?fields=${encodeURIComponent(FIELDS)}`);
+ const folder=await api.json(`${DRIVE}/${ctx.folderId}?${PRIVACY_QUERY}`);
  if(folder?.id!==ctx.folderId||folder.mimeType!==FOLDER_MIME||folder.trashed)fail('conflict');
- ownerOnly(api,folder.permissions,forbiddenSet(ctx));
+ assertAllowedGrants(api,ctx,folder.permissions);
 }
-/** The Doc is ours, in the folder, owned by the owner and readable by nobody else. Checked before every write. */
+/** Check the Doc's location, ownership and allowed grants before every write. */
 async function assertDocPrivate(api:MemoryDocApi,fileId:string,ctx:MemoryDocContext){
- const file=await api.json(`${DRIVE}/${fileId}?fields=${encodeURIComponent(FIELDS)}`);
+ const file=await api.json(`${DRIVE}/${fileId}?${PRIVACY_QUERY}`);
  if(file?.id!==fileId||file.mimeType!==DOC_MIME||file.trashed||file.parents?.length!==1||file.parents[0]!==ctx.folderId)fail('conflict');
  if(file.appProperties?.meaCentralScope!==api.scope)fail('conflict');
- if(!file.owners?.some((o:{emailAddress?:string})=>o.emailAddress?.toLowerCase()===api.ownerEmail.toLowerCase()))fail('privacy');
- ownerOnly(api,file.permissions,forbiddenSet(ctx));
+ if(!file.owners?.some((o:{emailAddress?:string})=>emailKey(o.emailAddress)===emailKey(api.ownerEmail)))fail('privacy');
+ return assertAllowedGrants(api,ctx,file.permissions);
 }
 
 /* ---- Docs read and write ---- */
@@ -172,11 +188,21 @@ export function replyDecision(content:string):'confirm'|'reject'|null {
  const word=String(content??'').trim();
  return word==='נכון'?'confirm':word==='שגוי'?'reject':null;
 }
-/** The latest decision by the connected owner account; the agent's own acknowledgements never count. */
-function decisionOf(comment:FeedbackGoogleComment){
- const human=comment.replies.filter(r=>!r.deleted&&!r.agent&&r.me===true);
- for(let i=human.length-1;i>=0;i--){const d=replyDecision(human[i].content);if(d)return {decision:d,replyId:human[i].id};}
- return null;
+/** Drive usually omits both author identifiers. A display name cannot prove identity. */
+function decisionOf(comment:FeedbackGoogleComment,ctx:MemoryDocContext,ownerEmail:string,grants:UserGrant[]){
+ const tutors=assignedTutorEmails(ctx);
+ tutors.delete(emailKey(ownerEmail));
+ let pending=false;
+ for(const reply of [...comment.replies].reverse()){
+  if(reply.deleted||reply.agent)continue;
+  const decision=replyDecision(reply.content);
+  if(!decision)continue;
+  const email=reply.authorEmail??(reply.authorPermissionId
+   ?grants.find(grant=>grant.id===reply.authorPermissionId)?.emailAddress:undefined);
+  if(reply.me===true||tutors.has(emailKey(email)))return {decision,replyId:reply.id};
+  pending=true;
+ }
+ return pending?'pending':null;
 }
 /** Applies a decision to a still-open target. True when the target's state changed. */
 function applyDecision(studentId:number,kind:string,id:number,decision:'confirm'|'reject',by:string):boolean {
@@ -207,11 +233,13 @@ function commentText(target:string,body:string){
  */
 export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext):Promise<MemoryDocResult> {
  if(!idOk(ctx.folderId)||!Number.isSafeInteger(ctx.student.id))fail('conflict');
- // The folder must be owner-only before a Doc is created or reused in it.
+ // Check the folder before the Doc can inherit its grants.
  await assertFolderPrivate(api,ctx);
  const {file}=await api.native(`student-memory:${ctx.student.id}`,`זיכרון למידה — ${oneLine(ctx.student.name)}`,DOC_MIME,ctx.folderId);
  const fileId=file.id;if(!idOk(fileId))fail('google_response');
- await assertDocPrivate(api,fileId,ctx);
+ const checkDoc=()=>assertDocPrivate(api,fileId,ctx);
+ const grants=await checkDoc();
+ const beforeWrite=async()=>{await checkDoc();};
 
  // 1. Dispositions from existing threads (the learning-feedback collector, reused read-only).
  const threads:FeedbackGoogleApi={scope:api.scope,json:api.json,privateFolder:async()=>fail('conflict')};
@@ -220,15 +248,24 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
  for(const comment of comments){
   const m=MARKER.exec(comment.content);if(!m||comment.deleted)continue;
   const kind=m[1],id=Number(m[2]),target=`${kind}:${id}`;open.add(target);
-  const found=decisionOf(comment);if(!found)continue;
+  if(!comment.replies.length)continue;
+  const found=decisionOf(comment,ctx,api.ownerEmail,grants);if(!found)continue;
+  const targetState=()=>kind==='item'?getMemoryItem(id):getMemoryChange(id);
+  if(found==='pending'){
+   const current=targetState();
+   if(current?.studentId===ctx.student.id&&current.state==='proposed'){
+    await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}.pending`,
+     'לא ניתן לאמת את זהות הכותב/ת או את השיוך לתלמיד/ה. ההחלטה נשארה ממתינה.',{beforeWrite});
+   }
+   continue;
+  }
   const applied=applyDecision(ctx.student.id,kind,id,found.decision,`google-reply:${found.replyId}`);
   if(applied)decided++;
-  const current=kind==='item'?getMemoryItem(id):getMemoryChange(id);
+  const current=targetState();
   if(!current||current.studentId!==ctx.student.id)continue;
   const ack=ackFor(kind,current.state);
   if(!ack||(comment.resolved&&!applied))continue;
-  await assertDocPrivate(api,fileId,ctx);
-  await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}`,ack,{resolve:true});
+  await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}`,ack,{resolve:true,beforeWrite});
  }
 
  // 2. Upkeep proposals, then render from the decided state.
@@ -239,7 +276,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
  const current=await readDoc(api,fileId);
  let written=false;
  if(current.text!==expected){
-  await assertDocPrivate(api,fileId,ctx);
+  await checkDoc();
   await writeDoc(api,fileId,paragraphs,current);
   const after=await readDoc(api,fileId);
   if(after.text!==expected)fail('google_response');
@@ -252,7 +289,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
   ...changes.filter(c=>c.state==='proposed').map(c=>({target:`change:${c.id}`,body:changeLine(c).replace(/^• /,'')}))];
  for(const t of targets){
   if(open.has(t.target)||opened>=COMMENTS_PER_SYNC)continue;
-  await assertDocPrivate(api,fileId,ctx);
+  await checkDoc();
   const quoted=t.body.split('\n')[0].slice(0,1000);
   const created=await api.json(`${DRIVE}/${fileId}/comments?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({content:commentText(t.target,t.body),quotedFileContent:{mimeType:'text/plain',value:quoted}})});

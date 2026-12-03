@@ -17,6 +17,14 @@ let docSeq=0;const FOLDER_ID='student-folder-0001',OWNER='owner@example.test';
 let seq=0;
 function student(){seq++;const a=E.createAccount({name:'Family '+seq,credential:'g-acc-'+seq});return E.createStudent({code:'gmem-'+seq,name:'נועה '+seq,accountId:a.id,credential:'g-st-'+seq});}
 
+function tutor(email,studentId,{active=true}={}){
+ const t=E.createTeacher({name:email});
+ handle().prepare('UPDATE teachers SET email=?,active=? WHERE id=?').run(email,Number(active),t.id);
+ if(studentId)handle().prepare('INSERT INTO enrollments(student_id,subject,teacher_id) VALUES (?,?,?)').run(studentId,'math-'+t.id,t.id);
+ return t;
+}
+const userGrant=(emailAddress,id='p-tutor')=>({id,type:'user',role:'writer',emailAddress});
+
 /** A fake Drive + Docs pair, modelled on the shapes learning-feedback/google.ts reads. */
 function fakeGoogle(over={}){
  const DOC_ID='memory-doc-'+String(++docSeq).padStart(4,'0');
@@ -34,13 +42,17 @@ function fakeGoogle(over={}){
     return{documentId:DOC_ID,revisionId:'rev-'+state.revision,body:{content:[{startIndex:0,endIndex:1,sectionBreak:{}},{startIndex:1,endIndex:1+state.text.length,paragraph:{elements:[{textRun:{content:state.text}}]}}]}};
    }
    const path=u.pathname;
-   if(path.endsWith(`/files/${DOC_ID}`))return structuredClone(state.file);
+   if(path.endsWith(`/files/${DOC_ID}`)){
+    const file=structuredClone(state.file);
+    if(u.searchParams.get('includePermissionsForView')!=='published')file.permissions=file.permissions?.filter(p=>p.view!=='published');
+    return file;
+   }
    if(path.endsWith(`/files/${FOLDER_ID}`))return structuredClone(state.folder);
    if(path.endsWith('/comments')&&!init)return{comments:state.comments.map(c=>({id:c.id,content:c.content,author:{emailAddress:OWNER,me:true},resolved:c.resolved??false,deleted:c.deleted??false}))};
    if(path.endsWith('/comments')&&init){const body=JSON.parse(init.body);const c={id:'cm'+(++state.created),content:body.content,replies:[]};state.comments.push(c);state.onComment?.(state);return{id:c.id};}
    const replies=path.match(/\/comments\/([^/]+)\/replies$/);
    if(replies){const c=state.comments.find(x=>x.id===replies[1]);
-    if(!init)return{replies:c.replies.map(r=>({id:r.id,content:r.content,deleted:r.deleted??false,author:{emailAddress:r.email??OWNER,me:r.me??true}}))};
+    if(!init){state.onReadReplies?.(state,c,u);return{replies:c.replies.map(r=>({id:r.id,content:r.content,deleted:r.deleted??false,author:r.author??{emailAddress:r.email??OWNER,me:r.me??true}}))};}
     const body=JSON.parse(init.body);const r={id:'ack'+c.replies.length,content:body.content,me:true};c.replies.push(r);state.acks=(state.acks??0)+1;if(body.action==='resolve')c.resolved=true;return{id:r.id};}
    throw new Error('unexpected '+url);
   }};
@@ -93,11 +105,51 @@ test('an owner reply "נכון" confirms, "שגוי" rejects; quotes, punctuatio
  assert.equal(M.getMemoryItem(d.id).state,'proposed');
  assert.equal(M.getMemoryItem(e.id).state,'proposed','a quoted keyword is not a decision');
  assert.equal(M.getMemoryItem(f.id).state,'proposed','punctuation is not trimmed');
- assert.equal(M.getMemoryItem(g.id).state,'proposed','only the connected owner account decides');
+ assert.equal(M.getMemoryItem(g.id).state,'proposed','the author is not assigned to the student');
  const ack=api.state.comments.find(x=>x.content.includes(`item:${a.id}`));assert.equal(ack.resolved,true);assert.ok(ack.replies.some(r=>r.content.startsWith('[MeaBeclick agent')));
  assert.match(api.state.text,/השערה שאושרה על ידי המורה\n• צריכה הפסקה/);assert.doesNotMatch(api.state.text,/מעדיפה דוגמה פתורה/);
  const replay=await G.syncStudentMemoryDoc(api,ctx);assert.equal(replay.decided,0,'a re-sync decides nothing twice');
  assert.equal(ack.replies.filter(r=>r.content.startsWith('[MeaBeclick agent')).length,1);
+});
+
+test('a verified assigned tutor can confirm by email or reject by a Drive permission ID',async()=>{
+ const s=student();
+ tutor('Reply-Tutor@example.test',s.id);
+ const api=fakeGoogle(),ctx={student:s,folderId:FOLDER_ID,forbiddenEmails:[]};
+ api.state.file.permissions.push(userGrant('reply-tutor@example.test'));
+ const confirmed=M.proposeStudentMemory({studentId:s.id,sourceKind:'chat',sourceRef:'r1',text:'מעדיפה שאלות קצרות'});
+ const rejected=M.proposeStudentMemory({studentId:s.id,sourceKind:'chat',sourceRef:'r2',text:'צריכה לתרגל שברים'});
+ await G.syncStudentMemoryDoc(api,ctx);
+ api.state.comments[0].replies.push({id:'r-tutor-email',content:'נכון',author:{emailAddress:'REPLY-TUTOR@example.test',me:false}});
+ api.state.comments[1].replies.push({id:'r-tutor-permission',content:'שגוי',author:{permissionId:'p-tutor',me:false}});
+ const out=await G.syncStudentMemoryDoc(api,ctx);
+ assert.equal(out.decided,2);
+ assert.equal(M.getMemoryItem(confirmed.id).state,'confirmed');
+ assert.equal(M.getMemoryItem(confirmed.id).decidedBy,'google-reply:r-tutor-email');
+ assert.equal(M.getMemoryItem(rejected.id).state,'rejected');
+ assert.equal(api.state.comments.every(c=>c.resolved),true);
+});
+
+test('an unverifiable tutor reply stays pending with one agent note and can still be decided',async()=>{
+ const s=student();
+ tutor('Display-Name@example.test',s.id);
+ const api=fakeGoogle(),ctx={student:s,folderId:FOLDER_ID,forbiddenEmails:[]};
+ api.state.file.permissions.push({...userGrant('display-name@example.test'),displayName:'display-name@example.test'});
+ const item=M.proposeStudentMemory({studentId:s.id,sourceKind:'chat',sourceRef:'unknown',text:'אוהבת תרגילי גאומטריה'});
+ await G.syncStudentMemoryDoc(api,ctx);
+ const [thread]=api.state.comments;
+ thread.replies.push({id:'r-tutor-name',content:'נכון',author:{displayName:'display-name@example.test',me:false}});
+ const out=await G.syncStudentMemoryDoc(api,ctx);
+ assert.equal(out.decided,0);
+ assert.equal(M.getMemoryItem(item.id).state,'proposed');
+ assert.equal(thread.resolved??false,false);
+ assert.match(thread.replies[1]?.content??'',/לא ניתן לאמת.*ההחלטה נשארה ממתינה/);
+ await G.syncStudentMemoryDoc(api,ctx);
+ assert.equal(thread.replies.length,2);
+ thread.replies.push({id:'r-after-pending',content:'שגוי',author:{me:true}});
+ await G.syncStudentMemoryDoc(api,ctx);
+ assert.equal(M.getMemoryItem(item.id).state,'rejected');
+ assert.equal(thread.resolved,true);
 });
 
 test('a comment marker for another student\'s item is ignored',async()=>{
@@ -127,9 +179,33 @@ test('consolidation proposals are shown and decided through the same replies',as
  assert.equal(M.getMemoryItem(dup.id).state,'retired');assert.equal(M.getMemoryItem(keep.id).state,'confirmed');
 });
 
-test('a folder that is not owner-only is refused before any Doc is created',async()=>{
+test('active tutors assigned to the student can have grants on the folder and the Doc',async()=>{
+ const s=student();
+ tutor('Tutor-Math@example.test',s.id);
+ tutor('Tutor-English@example.test',s.id);
+ const api=fakeGoogle();
+ for(const file of [api.state.folder,api.state.file]){
+  file.permissions.push(userGrant('tutor-math@example.test','p-math'),userGrant('TUTOR-ENGLISH@example.test','p-english'));
+ }
+ const out=await G.syncStudentMemoryDoc(api,{student:s,folderId:FOLDER_ID,forbiddenEmails:[]});
+ assert.equal(out.written,true);
+});
+
+test('removing an assigned tutor before the body write blocks the now-unapproved grant',async()=>{
+ const s=student();tutor('Tutor-Reassigned@example.test',s.id);
+ const api=fakeGoogle();
+ api.state.file.permissions.push(userGrant('tutor-reassigned@example.test'));
+ api.state.onDocRead=()=>handle().prepare('UPDATE enrollments SET teacher_id=NULL WHERE student_id=?').run(s.id);
+ await assert.rejects(G.syncStudentMemoryDoc(api,{student:s,folderId:FOLDER_ID,forbiddenEmails:[]}),/privacy/);
+ assert.equal(api.state.writes.length,0);
+});
+
+test('a folder with an unapproved grant is refused before any Doc is created',async()=>{
  const s=student();seed({studentId:s.id,text:'פרטי',sourceRef:'p'});
  const owner={id:'p-owner',type:'user',role:'owner',emailAddress:OWNER};
+ tutor('tutor2@example.test',student().id);
+ tutor('inactive@example.test',s.id,{active:false});
+ tutor('kid@example.test',s.id);
  for(const extra of [
   {id:'p-any',type:'anyone',role:'reader'},
   {id:'p-dom',type:'domain',role:'reader',domain:'example.test'},
@@ -137,9 +213,11 @@ test('a folder that is not owner-only is refused before any Doc is created',asyn
   {id:'p-noemail',type:'user',role:'reader'},
   {id:'p-tutor',type:'user',role:'writer',emailAddress:'tutor2@example.test'},
   {id:'p-parent',type:'user',role:'reader',emailAddress:'Parent@example.test'},
+  userGrant('inactive@example.test'),
+  userGrant('Kid@example.test','p-child'),
  ]){
   const api=fakeGoogle();api.state.folder.permissions=[owner,extra];
-  await assert.rejects(G.syncStudentMemoryDoc(api,{student:s,folderId:FOLDER_ID,forbiddenEmails:['parent@example.test']}),/privacy/,extra.id);
+  await assert.rejects(G.syncStudentMemoryDoc(api,{student:s,folderId:FOLDER_ID,forbiddenEmails:['parent@example.test','kid@example.test']}),/privacy/,extra.id);
   assert.equal(api.state.nativeCalls,0,extra.id);assert.equal(api.state.writes.length,0);assert.equal(api.state.created,0);
  }
  const missing=fakeGoogle();delete missing.state.folder.permissions;
@@ -147,11 +225,12 @@ test('a folder that is not owner-only is refused before any Doc is created',asyn
  assert.equal(missing.state.nativeCalls,0);
 });
 
-test('a Doc shared beyond its owner, or outside the folder, is never written',async()=>{
+test('a Doc with an unapproved grant or outside the folder is never written',async()=>{
  const s=student();seed({studentId:s.id,text:'פרטי',sourceRef:'p'});
  for(const change of [
   {file:{permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER},{id:'p-any',type:'anyone',role:'reader'}]}},
-  {file:{permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER},{id:'p-kid',type:'user',role:'reader',emailAddress:'kid@example.test'}]}},
+  {file:{permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER},{id:'p-kid',type:'user',role:'reader',emailAddress:'kid@example.test',permissionDetails:[{inherited:true}]}]}},
+  {file:{permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER},{id:'p-published',type:'anyone',role:'reader',view:'published'}]}},
   {file:{permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER},{id:'p-group',type:'group',role:'reader',emailAddress:'g@example.test'}]}},
   {file:{permissions:[{id:'p-owner',type:'user',role:'owner'}]}},
   {file:{parents:['elsewhere-folder']}},
@@ -176,7 +255,10 @@ test('privacy is re-checked before every write and every comment',async()=>{
  assert.equal(api2.state.created,1,'no proposal text is posted after the Doc was shared');
  const u=student();const h=M.proposeStudentMemory({studentId:u.id,sourceKind:'chat',sourceRef:'x',text:'השערה לאישור'});
  const api3=fakeGoogle(),ctx={student:u,folderId:FOLDER_ID,forbiddenEmails:[]};
- await G.syncStudentMemoryDoc(api3,ctx);reply(api3,`item:${h.id}`,'נכון','r-h');share(api3.state);
+ await G.syncStudentMemoryDoc(api3,ctx);reply(api3,`item:${h.id}`,'נכון','r-h');
+ api3.state.onReadReplies=(st,_c,url)=>{
+  if(url.searchParams.get('fields').includes('author(me)'))share(st);
+ };
  await assert.rejects(G.syncStudentMemoryDoc(api3,ctx),/privacy/);
  assert.equal(api3.state.acks??0,0,'no acknowledgement is posted to a shared Doc');
 });

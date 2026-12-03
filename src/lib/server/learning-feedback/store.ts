@@ -194,7 +194,7 @@ export function feedbackFailureCategory(code:string|null){
  return 'operational-failure';
 }
 /** Read bounded fields for all attempts without loading native snapshots, text or reviewer findings. */
-function feedbackReviewEvidence(id?:number){
+export function feedbackReviewEvidence(id?:number){
  const validation=(path:string)=>`json_object('status',json_extract(${path},'$.status'),
   'checks',json_extract(${path},'$.checks'),'imageCount',json_array_length(${path},'$.reviewedImages'))`;
  const rows=handle().prepare(`SELECT id,attempts,state,fingerprint,error_code,

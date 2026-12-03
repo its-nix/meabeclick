@@ -20,6 +20,8 @@ import * as S from './store.ts';
 import {markLearningFeedbackWorkerCycle} from '../runtime-health.ts';
 import * as G from './google.ts';
 import {proposeFeedbackFix,checkedFeedbackProposal} from './proposal.ts';
+import * as F from './findings.ts';
+import * as FG from './findings-google.ts';
 
 export interface FeedbackSource {fileId:string;title:string;mimeType:string;kind:S.FeedbackArtifact['kind'];parentId:string;bookingId:number|null;version:string;model:string;bundle:VisualLesson}
 interface Services {
@@ -32,6 +34,9 @@ interface Services {
  assertEditable?:(source:FeedbackSource)=>Promise<void>;
  apply:(snapshot:G.FeedbackSnapshot,patches:G.FeedbackPatch[])=>Promise<G.FeedbackSnapshot>;
  reply:(source:FeedbackSource,comment:S.FeedbackComment,run:S.FeedbackRun,text:string,resolve:boolean,phase:string)=>Promise<unknown>;
+ /** Reviewer findings as comments on the tutor-private deck. Absent: findings stay in the Sheet only. */
+ findingComments?:{list:(deck:FeedbackSource)=>Promise<FG.AgentFindingComment[]>;create:(deck:FeedbackSource,content:string,anchor:F.FindingAnchor)=>Promise<string>};
+ findingReply?:(deck:FeedbackSource,commentId:string,key:string,text:string,resolve:boolean)=>Promise<unknown>;
 }
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const safeCode=(e:unknown)=>{const c=(e as {kind?:unknown;code?:unknown;message?:unknown})?.kind??(e as {code?:unknown})?.code??(e as Error)?.message;return typeof c==='string'&&/^(?:engine-[a-z-]+|native_review_[a-z_]+|feedback_[a-z_]+|paused|conflict|privacy|ownership|permissions|authorization|quota|api_setup|source_limit|google_response|disabled|disconnected)$/.test(c)?c:'feedback_failed';};
@@ -67,21 +72,33 @@ export function feedbackWorkflow(services:Services){
   enabled();const current=S.getFeedbackReview(run.id),artifact=S.getFeedbackArtifact(run.fileId);
   if(!current||current.state!==state||current.attempts!==run.attempts||!current.leaseUntil||Date.parse(current.leaseUntil)<=Date.now()||artifact?.feedbackHash!==run.feedbackHash||artifact.sourceVersion!==run.sourceVersion||artifact.state==='cancelled')throw Error('paused');
  }
- async function refresh(source:FeedbackSource){enabled();S.ingestFeedbackComments(source.fileId,await services.comments(source));enabled();}
+ /** Finding threads are filtered out of tutor feedback; with `dispositions`, the tutor's latest reply is recorded first. */
+ async function refresh(source:FeedbackSource,dispositions=false){
+  enabled();const raw=await services.comments(source);
+  if(dispositions&&services.findingReply)for(const {comment,row} of F.feedbackView(source.fileId,raw).threads){
+   const reply=comment.deleted?null:F.latestTutorReply(comment);if(reply)F.recordFindingDisposition({findingId:row.findingId,replyId:reply.id,reply:reply.content});
+  }
+  const view=F.feedbackView(source.fileId,raw);S.ingestFeedbackComments(source.fileId,view.feedback);enabled();
+  if(dispositions&&services.findingReply)for(const {comment,row} of view.threads){
+   if(comment.deleted||!row.tutorReplyId||row.acknowledgedReplyId===row.tutorReplyId||row.disposition==='pending')continue;
+   await services.findingReply(source,comment.id,F.findingReplyKey(row),F.dispositionReplyText(row),false);enabled();
+   F.acknowledgeFindingReply(row.findingId,row.tutorReplyId);
+  }
+ }
  async function notify(source:FeedbackSource,run:S.FeedbackRun,text:string,resolve=false,customPhase?:string){
   const phase=customPhase??(resolve?'accepted-':'proposal-')+run.attempts,delivery=S.claimFeedbackNotification(run.id,phase);if(!delivery)return;
-  const live=new Map((await services.comments(source)).map(c=>[c.id,c]));
+  const live=new Map(F.feedbackView(source.fileId,await services.comments(source)).feedback.map(c=>[c.id,c]));
   let currentVersion=true;const accepted=run.result as {revision?:string;contentHash?:string}|null;if(resolve&&accepted?.revision){const now=await services.read(source);currentVersion=now.revision===accepted.revision&&now.contentHash===accepted.contentHash;}
   const currentRun=latest(source.fileId)?.id===run.id;
   text=text.slice(0,5400);
   for(const original of run.comments.filter(c=>!c.deleted&&!c.resolved)){const comment=live.get(original.id);if(!comment||comment.deleted)continue;enabled();const unchanged=commentSignature(comment)===commentSignature(original)&&currentVersion&&currentRun;await services.reply(source,comment,run,unchanged?text:text+' נוספו הערות מאז הבדיקה; השרשור נשאר פתוח לבדיקה נוספת.',resolve&&!comment.resolved&&unchanged,phase);}
   S.finishFeedbackNotification(run.id,phase,delivery.attempt);
  }
- async function validate(source:FeedbackSource,snapshot:G.FeedbackSnapshot,proposal:S.FeedbackProposal,comments:S.FeedbackComment[],stage:string,unverifiedHomework:ReturnType<typeof S.pendingHomeworkReviews>=[]){
+ async function validate(source:FeedbackSource,snapshot:G.FeedbackSnapshot,proposal:S.FeedbackProposal,comments:S.FeedbackComment[],stage:string,unverifiedHomework:ReturnType<typeof S.pendingHomeworkReviews>=[],extra:Record<string,unknown>={}){
   const dir=await mkdtemp(join(tmpdir(),'mea-feedback-review-'));
   try{
    const images=await services.evidence(source,snapshot,dir,proposal.patches.map(p=>p.targetId));enabled();
-   return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,...(unverifiedHomework.length?{unverifiedHomework,instruction:'Verify the entire resulting homework document, including the previous unresolved edits and current human feedback. Require revision if any earlier concern remains unaddressed.'}:{}),nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,scope:source.kind==='sheet'?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
+   return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,...extra,...(unverifiedHomework.length?{unverifiedHomework,instruction:'Verify the entire resulting homework document, including the previous unresolved edits and current human feedback. Require revision if any earlier concern remains unaddressed.'}:{}),nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,scope:source.kind==='sheet'?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
   }finally{await rm(dir,{recursive:true,force:true});}
  }
  async function apply(source:FeedbackSource,run:S.FeedbackRun,recordError:(code:string)=>void,command?:G.FeedbackSheetCommand){
@@ -113,6 +130,64 @@ export function feedbackWorkflow(services:Services){
    }
    recordError(safeCode(e));if(current){if(proof)S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result:{...proof,finalOutcome:'blocked',errorCode:safeCode(e)}});S.failFeedbackReview({id:current.id,attempt:current.attempts,code:safeCode(e)});}}
  }
+ /** One review-only recheck per request after the tutor disputed every serious finding: the stored proposal
+  * and snapshot are re-reviewed with the disputes as context. No creator call; the grant is spent first. */
+ async function disputedRechecks(sources:FeedbackSource[],recordError:(code:string)=>void){
+  for(const grant of F.listFindingRechecks('granted')){
+   const prior=S.getFeedbackReview(grant.runId),source=prior&&sources.find(s=>s.fileId===prior.fileId);if(!source)continue;
+   let run:S.FeedbackRun|null=null;
+   try{
+    enabled();run=F.claimFindingRecheck(grant.runId,30*60_000);if(!run)continue;
+    const proposal=run.proposal!,snapshot=await services.read(source);fence(run,'working');
+    const sealed=proposal.sourceSnapshot as G.FeedbackSnapshot|undefined;
+    if(snapshot.revision!==run.sourceRevision||snapshot.contentHash!==run.contentHash||sealed?.revision!==run.sourceRevision||sealed.contentHash!==run.contentHash)throw Error('feedback_conflict');
+    const reviewerDisputes=F.listFindingCounterexamples({scope:grant.scope}).map(c=>({finding:c.finding,tutorReply:c.tutorReply}));
+    const validation=await validate(source,snapshot,proposal,run.comments,'disputed-review-recheck',[],{reviewerDisputes,instruction:'The tutor disputed the listed findings of the previous independent review of this same proposal. Re-examine each disputed finding against the evidence and keep it only if the evidence supports it. Apply every other review criterion unchanged.'});
+    await refresh(source);const verified=await services.read(source);if(verified.revision!==snapshot.revision||verified.contentHash!==snapshot.contentHash)throw Error('feedback_conflict');fence(run,'working');
+    const done=S.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal,validation:validation as unknown as Record<string,unknown>});
+    if(!done)throw Error('paused');
+    F.finishFindingRecheck(run.id,validation.status==='pass'?'pass':validation.status);
+    await notify(source,done,validation.status==='pass'?`בדיקה חוזרת אחרי סימון "שגוי": ההצעה עברה וממתינה לאישור בגיליון. ${proposal.summary}`:`בדיקה חוזרת אחרי סימון "שגוי": הבודק עדיין מבקש תיקון; הקובץ לא שונה. ${proposal.summary}`);
+   }catch(e){const code=safeCode(e);recordError(code);if(run){S.failFeedbackReview({id:run.id,attempt:run.attempts,code});F.finishFindingRecheck(run.id,'failed');}}
+  }
+  // Thread outcomes follow the recorded result; a passing recheck may then resolve the disputed threads.
+  if(!services.findingReply)return;
+  for(const grant of F.listFindingRechecks('completed').filter(g=>!g.notifiedAt)){
+   try{
+    const outcome=grant.outcome??'failed',run=S.getFeedbackReview(grant.runId),resolve=outcome==='pass'&&run?.state==='awaiting-review';
+    for(const row of F.listFindingComments({scope:grant.scope}).filter(r=>r.disposition==='disputed'&&r.commentId)){
+     const deck=sources.find(s=>s.fileId===row.fileId);if(!deck)throw Error('feedback_source_unavailable');
+     enabled();await services.findingReply(deck,row.commentId!,`recheck.${grant.runId}`,F.recheckReplyText(resolve?'pass':outcome==='pass'?'superseded':outcome),resolve);
+    }
+    F.markFindingRecheckNotified(grant.runId);
+   }catch(e){recordError(safeCode(e));}
+  }
+ }
+ /** Post each stored finding once on the lesson's private deck, anchored to its slide when it resolves. */
+ async function postFindings(sources:FeedbackSource[],recordError:(code:string)=>void){
+  const comments=services.findingComments;if(!comments)return;
+  const byDeck=new Map<string,F.FindingScope[]>();
+  for(const scope of F.findingScopes(sources))byDeck.set(scope.deck.fileId,[...(byDeck.get(scope.deck.fileId)??[]),scope]);
+  let budget=20;
+  for(const scopes of byDeck.values()){
+   if(budget<=0)break;
+   const deck=sources.find(s=>s.fileId===scopes[0].deck.fileId)!;
+   const pending=scopes.flatMap(scope=>scope.findings.map((finding,i)=>({scope,finding,id:F.findingId(scope.scope,i,finding)}))).filter(x=>F.getFindingComment(x.id)?.state!=='posted');
+   if(!pending.length)continue;
+   try{
+    enabled();F.assertPrivateDeck(deck);
+    const snapshot=await services.read(deck);enabled();
+    const existing=new Map((await comments.list(deck)).filter(c=>c.me&&!c.deleted).flatMap(c=>{const id=F.findingIdFromContent(c.content);return id?[[id,c.id] as const]:[];}));
+    for(const x of pending){
+     if(budget<=0)break;enabled();
+     const row=F.reserveFindingComment({findingId:x.id,scope:x.scope,finding:x.finding,anchor:F.resolveFindingAnchor(deck.bundle,snapshot,x.finding.target)});
+     const known=existing.get(x.id);if(known){F.markFindingPosted(x.id,known);continue;}
+     budget--;const commentId=await comments.create(deck,F.findingCommentBody(x.finding,row.anchor,x.id),row.anchor);
+     F.markFindingPosted(x.id,commentId);
+    }
+   }catch(e){recordError(safeCode(e));}
+  }
+ }
  async function cycle(){
   if(!services.enabled())return;enabled();const sources=await services.sources();
   if(sources.length>10000)throw Error('source_limit');const errors=new Map<string,string>();
@@ -123,7 +198,7 @@ export function feedbackWorkflow(services:Services){
    categories[category]=(categories[category]??0)+1;
   };
   const window=sources.length?Array.from({length:Math.min(50,sources.length)},(_,i)=>sources[(cursor+i)%sources.length]):[];cursor=sources.length?(cursor+window.length)%sources.length:0;
-  for(const source of window)try{await refresh(source);}catch(e){errors.set(source.fileId,safeCode(e));}
+  for(const source of window)try{await refresh(source,source.kind==='slides');}catch(e){errors.set(source.fileId,safeCode(e));}
   const view=rows(sources,errors),control=await services.sheet(view.artifacts,view.items);enabled();
   for(const command of control.commands){
    const policy=/^policy:([1-9]\d*)$/.exec(command.fileId);
@@ -164,6 +239,8 @@ export function feedbackWorkflow(services:Services){
     if(done)await notify(source,done,validation.status==='pass'?`הצעה נבדקה בידי סוכן חדש וממתינה לאישור בגיליון. ${proposal.summary}`:`הבודק ביקש תיקון נוסף; הקובץ לא שונה. ${proposal.summary}`);
    }catch(e){const code=safeCode(e);recordError(code);S.failFeedbackReview({id:run.id,attempt:run.attempts,code});if(['engine-auth','engine-quota','engine-missing'].includes(code))break;}
   }
+  await disputedRechecks(sources,recordError);
+  await postFindings(sources,recordError);
   // Delivery retries use their original phase and historical proposal, never another model call.
   for(const delivery of S.listPendingFeedbackNotifications(50)){
    const run=S.getFeedbackReview(delivery.runId),source=run&&sources.find(s=>s.fileId===run.fileId);if(!run)continue;if(!source){const artifact=S.getFeedbackArtifact(run.fileId);if(artifact?.bookingId!=null&&getNativeLessonJob(artifact.bookingId)?.state==='cancelled'){const obsolete=S.claimFeedbackNotification(run.id,delivery.phase);if(obsolete)S.finishFeedbackNotification(run.id,delivery.phase,obsolete.attempt);}continue;}
@@ -258,6 +335,11 @@ export function learningFeedbackWorker(){
    if(homeworkDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
   });},
   async reply(source,comment,run,text,resolve,phase){await verify(source);return G.appendReplyOnce(api,source.fileId,comment.id,String(run.id)+'.'+phase,text,{resolve});},
+  findingComments:{
+   async list(deck){await verify(deck);return FG.listAgentFindingComments(api,deck.fileId);},
+   async create(deck,content,anchor){F.assertPrivateDeck(deck);await verify(deck);return FG.createFindingComment(api,deck.fileId,content,anchor);},
+  },
+  async findingReply(deck,commentId,key,text,resolve){F.assertPrivateDeck(deck);await verify(deck);return G.appendReplyOnce(api,deck.fileId,commentId,key,text,{resolve});},
  });return singleton;
 }
 let timer:ReturnType<typeof setInterval>|undefined;

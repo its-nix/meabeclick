@@ -99,3 +99,31 @@ test('automatic SQLite rollback and a broken rollback logger preserve the primar
   assert.deepEqual(labels(), before);
   assert.equal(inTransaction(() => 17), 17);
 });
+
+test('a failing explicit rollback while the transaction is active cannot mask the primary error', () => {
+  const db = handle(), originalExec = db.exec, originalLogger = console.error;
+  const primary = Error('primary-body'), rollback = Error('rollback-failed');
+  let failure, rollbackAttempts = 0, rollbackLogs = 0, activeAtRollback = false;
+  db.exec = function (sql) {
+    if (sql === 'ROLLBACK') {
+      rollbackAttempts++;
+      activeAtRollback = this.isTransaction;
+      throw rollback;
+    }
+    return originalExec.call(this, sql);
+  };
+  console.error = () => { rollbackLogs++; throw Error('logger-error'); };
+  try {
+    try { inTransaction(() => { throw primary; }); } catch (error) { failure = error; }
+  } finally {
+    db.exec = originalExec;
+    console.error = originalLogger;
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+  assert.equal(activeAtRollback, true);
+  assert.equal(rollbackAttempts, 1);
+  assert.equal(rollbackLogs, 1);
+  assert.equal(failure, primary);
+  assert.equal(db.isTransaction, false);
+  assert.equal(inTransaction(() => 19), 19);
+});

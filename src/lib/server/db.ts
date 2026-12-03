@@ -173,6 +173,7 @@ export function inTransaction<T>(fn: () => T, mode: 'deferred' | 'immediate' = '
     return result;
   } catch (err) {
     if (isOutermost) {
+      // The outer scope attempts rollback even if SQLite already rolled back.
       try {
         db.exec('ROLLBACK');
       } catch (rollbackErr) {

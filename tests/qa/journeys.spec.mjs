@@ -18,7 +18,7 @@ async function homework(qa, task = 'פתרו שלושה תרגילים') {
   expect(response.status).toBe(200);
 }
 
-test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }) => {
+test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }, info) => {
   const anonymous = await qa.page('anonymous');
   await anonymous.goto('/app/dashboard');
   await expect(anonymous).toHaveURL(/\/login/);
@@ -39,7 +39,24 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
       expect(box.x).toBe(0);
       expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
       await expect(brand).toHaveText('');
-      await expect(header.getByText(/^היי .+!$/)).toBeVisible();
+      const greeting = header.getByText(/^היי .+!$/);
+      await expect(greeting).toBeVisible();
+
+      if (info.project.name === 'chromium-phone') {
+        const topInset = 44;
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: topInset } });
+          for (const control of [brand, greeting, header.getByRole('button', { name: 'יציאה', exact: true })]) {
+            await expect.poll(async () => (await control.boundingBox()).y).toBeGreaterThanOrEqual(topInset);
+          }
+          expect((await header.boundingBox()).y).toBe(0);
+          await qa.evidence(page, 'student-top-safe-area');
+        } finally {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+          await cdp.detach();
+        }
+      }
     }
     await qa.evidence(page, role);
     await page.getByRole('button', { name: role === 'tutor' ? 'יציאה מהחשבון' : 'יציאה', exact: true }).click();

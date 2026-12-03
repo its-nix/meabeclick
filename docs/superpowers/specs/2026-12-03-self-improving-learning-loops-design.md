@@ -79,7 +79,11 @@ prompt (as accepted guidance is today); nothing else changes.
   folder, beside structured evidence in SQLite (plans, reports, results, homework,
   intake). The run builder compiles both into the student skill.
 - **Sections:** a student-visible section (goals, recent topics, what helps) and a
-  tutor-private section (assessments, observations, notes).
+  tutor-private section (assessments, observations, notes). Until the tutor has an
+  explicit publish action, the student-visible section holds only validated
+  structured facts (booking grade, Bagrut units); free text — plan goals included —
+  stays tutor-private, and the student compile enforces this by source and value,
+  not by the stored label.
 - **Trust tiers:** every item carries source and date —
   tutor-confirmed (fact), measured (evidence), family-reported (context),
   model-inferred (hypothesis, visually separated until confirmed).

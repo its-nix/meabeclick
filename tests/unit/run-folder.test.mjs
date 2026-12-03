@@ -12,53 +12,27 @@ async function scratch(t) {
   return dir;
 }
 
-test('compiles preselected hierarchy with a canonical hash of relative paths and file bytes', async t => {
-  const rules = ['Use a concrete bridge', { level: 2, scope: 'math-3u', text: 'Topic guidance' },
-    { level: 3, scope: 'math-3u', text: 'Track guidance' }, 'Hide answers from givens'];
-  const student = 'Learner prefers large numbers in diagrams';
-  const firstDir = await scratch(t);
-  const first = await compileRunFolder(firstDir, { rules, student });
-  const second = await compileRunFolder(await scratch(t), { rules: [...rules].reverse(), student });
+
+test('compiles only AGENTS.md, with a canonical hash of its relative path and bytes', async t => {
+  const rules = ['Use a concrete bridge', 'Hide answers from givens'];
+  const dir = await scratch(t);
+  const first = await compileRunFolder(dir, { rules });
+  const second = await compileRunFolder(await scratch(t), { rules: [...rules].reverse() });
   assert.deepEqual(first, second);
-  assert.deepEqual(first.files, ['.agents/skills/math-3u/SKILL.md', '.agents/skills/student/SKILL.md', 'AGENTS.md']);
-  const entries = await Promise.all(first.files.map(async path => [path, await readFile(join(firstDir, path), 'utf8')]));
-  assert.equal(first.hash, createHash('sha256').update(JSON.stringify(entries)).digest('hex'));
-  const files = Object.fromEntries(entries);
-  assert.match(files['AGENTS.md'], /Level 5[\s\S]*Level 4[\s\S]*Use a concrete bridge/);
-  assert.doesNotMatch(files['AGENTS.md'], /Topic guidance|Track guidance|Learner prefers/);
-  assert.match(files[first.files[0]], /^---\nname: math-3u\ndescription: .+\n---[\s\S]*Track guidance[\s\S]*Topic guidance/);
-  assert.match(files[first.files[1]], /^---\nname: student\ndescription: .+\n---[\s\S]*Learner prefers/);
-  for (const changed of [
-    { rules: [...rules, 'A new approved rule'], student },
-    { rules, student: 'Changed student guidance' },
-    { rules: rules.map(rule => typeof rule === 'string' ? rule : { ...rule, scope: 'math-4u' }), student },
-  ]) {
-    assert.notEqual((await compileRunFolder(await scratch(t), changed)).hash, first.hash);
-  }
+  assert.deepEqual(first.files, ['AGENTS.md']);
+  assert.deepEqual(await readdir(dir), ['AGENTS.md']);
+  const guidance = await readFile(join(dir, 'AGENTS.md'), 'utf8');
+  assert.equal(first.hash, createHash('sha256').update(JSON.stringify([['AGENTS.md', guidance]])).digest('hex'));
+  assert.match(guidance, /Level 5[\s\S]*Level 4[\s\S]*Use a concrete bridge/);
+  assert.notEqual((await compileRunFolder(await scratch(t), { rules: [...rules, 'A new approved rule'] })).hash, first.hash);
 });
 
-test('enforces the 100-rule and 32,000 UTF-8 byte limits per file before writing', async t => {
+test('enforces the 100-rule and 32,000 UTF-8 byte limits before writing', async t => {
   const rules = Array.from({ length: 100 }, (_, i) => 'Rule ' + i);
-  const scoped = rules.map(text => ({ level: 2, scope: 'math-3u', text }));
-  const atLimit = await compileRunFolder(await scratch(t), { rules: [...rules, ...scoped] });
-  assert.equal(atLimit.files.length, 2);
+  await compileRunFolder(await scratch(t), { rules });
   const dir = await scratch(t);
-  for (const input of [
-    { rules: [...rules, 'One extra rule'] },
-    { rules: [...scoped, { level: 3, scope: 'math-3u', text: 'One extra track rule' }] },
-    { rules: ['א'.repeat(16001)] },
-    { rules: [{ level: 2, scope: 'math-3u', text: 'א'.repeat(16001) }] },
-    { student: 'x'.repeat(32000) },
-  ]) {
-    await assert.rejects(compileRunFolder(dir, input), /native_feedback_policy_limit/);
+  for (const overflow of [[...rules, 'One extra rule'], ['א'.repeat(16001)]]) {
+    await assert.rejects(compileRunFolder(dir, { rules: overflow }), /native_feedback_policy_limit/);
     assert.deepEqual(await readdir(dir), []);
   }
-});
-
-test('rejects unsafe and reserved skill names', async t => {
-  const dir = await scratch(t);
-  for (const scope of ['../escape', 'student']) {
-    await assert.rejects(compileRunFolder(dir, { rules: [{ level: 3, scope, text: 'Rule' }] }), /native_run_folder_scope/);
-  }
-  assert.deepEqual(await readdir(dir), []);
 });

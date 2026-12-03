@@ -3,7 +3,7 @@ import{mkdtemp,rm}from'node:fs/promises';
 import{tmpdir}from'node:os';
 import{join}from'node:path';
 import{handle}from'../db.ts';
-import{acceptedFeedbackRules}from'../learning-feedback/store.ts';
+import{teachingGuidanceHash}from'./run-folder.ts';
 import{VISUAL_LESSON_SCHEMA}from'../../learning/deck/schema.ts';
 import type{OutputSchema}from'../lesson/structured-output.ts';
 import { tutorAlignment, sealedAlignmentV1, hasAlignmentEvidence } from './review-alignment.ts';
@@ -11,7 +11,7 @@ import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
-import{authorNativeLesson,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
+import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback,type PinnedAuthoringPolicy}from'./authoring.ts';
 import type{NativeLessonJob}from'./jobs.ts';
 import{reviewNativeCandidate,type NativeValidation,type ReviewImage}from'./validation.ts';
 export interface PreparationReviewDependencies{
@@ -97,7 +97,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  if(!digest(rendererHash)||!digest(reviewRulesHash))throw Error('native_review_invalid');
  const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback));
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
- if(!candidate)candidate=await generate(current);
+ if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
  for(let round=0;round<2;round++){
   current=currentAuthoringJob(job);
   if((current.snapshot as any).authored?.version!==candidate.version||candidate.version!==hash(JSON.stringify(candidate.bundle))||!candidate.model)throw Error('native_review_invalid');
@@ -122,7 +122,10 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    }
    throw Error('native_review_blocked');
   }
-  if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash)report=undefined;
+  const {authoringPolicy}=current.snapshot as typeof current.snapshot&{authoringPolicy?:PinnedAuthoringPolicy};
+  const rules=authoringPolicy?.guidance??[];
+  if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash||
+   binding.runFolderHash!==undefined&&binding.runFolderHash!==teachingGuidanceHash(rules))report=undefined;
   if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
   if(submitted.context.alignment.goal.status!=='verified'||submitted.context.alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
   if(!report){
@@ -132,7 +135,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
     const images=await render(candidate.bundle,directory);
     current=currentAuthoringJob(job);
     if(submission(current,candidate).contextHash!==submitted.contextHash)throw Error('paused');
-    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback,rules:acceptedFeedbackRules().guidance});
+    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback,rules});
     validReport(report,candidate,images);
     if(report.status==='pass'&&!hasAlignmentEvidence(submitted.context.alignment,candidate.bundle))throw Error('native_review_blocked');
     if(report.rulesHash!==reviewRulesHash)throw Error('native_review_invalid');

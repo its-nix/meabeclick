@@ -3,14 +3,15 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import{mk
 import{createHash}from'node:crypto';
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 const context={purpose:'review',subject:'מתמטיקה',level:'כיתה יא · 3 יחידות',request:'התפלגות נורמלית: היכרות חזותית לפני בחינה',durationMin:90,history:[]};
-async function inert(responses,action){const dir=await mkdtemp(join(tmpdir(),'visual-gen-test-'));const old={};for(const k of ['CODEX_BIN','VISUAL_STUB_DIR'])old[k]=process.env[k];try{
+async function inert(responses,action){const dir=await mkdtemp(join(tmpdir(),'visual-gen-test-'));const old={};for(const k of ['CODEX_BIN','VISUAL_STUB_DIR','CODEX_HOME'])old[k]=process.env[k];try{
  await writeFile(join(dir,'responses.json'),JSON.stringify(responses));
  const bin=join(dir,'stub.mjs');await writeFile(bin,`#!/usr/bin/env node
 import{readFileSync,writeFileSync}from'node:fs';import{join}from'node:path';
 const d=process.env.VISUAL_STUB_DIR,a=process.argv.slice(2);if(a.includes('--version')){process.stdout.write('codex-cli test');process.exit(0)}let p='';for await(const c of process.stdin)p+=c;
 let n=0;try{n=Number(readFileSync(join(d,'count'),'utf8'))}catch{}writeFileSync(join(d,'count'),String(n+1));writeFileSync(join(d,'prompt-'+n),p);writeFileSync(join(d,'args.json'),JSON.stringify(a));writeFileSync(join(d,'schema.json'),readFileSync(a[a.indexOf('--output-schema')+1]));try{writeFileSync(join(d,'guidance-'+n),readFileSync('AGENTS.md'));}catch{}const r=JSON.parse(readFileSync(join(d,'responses.json'),'utf8'))[n];
+if(r?.changeGuidance){writeFileSync('AGENTS.md','modified');writeFileSync('AGENTS.override.md','override');}
 if(r?.pause)await new Promise(resolve=>setTimeout(resolve,2000));if(r?.failure){process.stderr.write(r.failure);process.exit(1)}writeFileSync(a[a.indexOf('-o')+1],(r?.rawOutput??JSON.stringify(r)));
-`,{mode:0o755});process.env.CODEX_BIN=bin;process.env.VISUAL_STUB_DIR=dir;return await action(dir);
+`,{mode:0o755});process.env.CODEX_BIN=bin;process.env.VISUAL_STUB_DIR=dir;process.env.CODEX_HOME=join(dir,'codex-home');await mkdir(process.env.CODEX_HOME);return await action(dir);
  }finally{for(const[k,v]of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}await rm(dir,{recursive:true,force:true});}}
 test('the real visual generation boundary uses compositional authoring rules and strict output',async()=>{
  const m=await import('../../src/lib/server/lesson/visual-generation.ts').catch(()=>null);assert.ok(m,'reusable visual authoring path exists');
@@ -134,5 +135,36 @@ test('booking generation and its retry use the same compiled guidance and hash',
   assert.equal(await readFile(join(dir,'guidance-1'),'utf8'),guidance);
   assert.equal(runFolderHash,createHash('sha256').update(JSON.stringify([['AGENTS.md',guidance]])).digest('hex'));
   for(const attempt of [0,1])assert.doesNotMatch(await readFile(join(dir,'prompt-'+attempt),'utf8'),new RegExp(rule));
+ });
+});
+
+test('each visual attempt restores the compiled guidance before starting Codex', async () => {
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ await inert([{rawOutput:'{}',changeGuidance:true},visualDeckFixture()],async dir=>{
+  await generateVisualLesson({context,sourceIds:[],rules:['Use a worked example'],timeoutMs:3000});
+  const first=await readFile(join(dir,'guidance-0'),'utf8');
+  assert.match(first,/Use a worked example/);
+  assert.equal(await readFile(join(dir,'guidance-1'),'utf8'),first);
+ });
+});
+
+test('both Codex home instruction files block generation before spawn', async () => {
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ for(const name of ['AGENTS.md','AGENTS.override.md']){
+  await inert([visualDeckFixture()],async dir=>{
+   await writeFile(join(process.env.CODEX_HOME,name),'Synthetic user guidance');
+   await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs:3000}),{kind:'engine-home-guidance'});
+   await assert.rejects(readFile(join(dir,'count')),{code:'ENOENT'});
+  });
+ }
+});
+
+test('Codex home instruction files are checked again before a retry', async () => {
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ await inert([{},visualDeckFixture()],async dir=>{
+  await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs:3000,onRejected:async()=>{
+   await writeFile(join(process.env.CODEX_HOME,'AGENTS.override.md'),'Synthetic user guidance');
+  }}),{kind:'engine-home-guidance'});
+  assert.equal(await readFile(join(dir,'count'),'utf8'),'1');
  });
 });

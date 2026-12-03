@@ -156,7 +156,7 @@ writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
   const { files, guidance, prompt } = JSON.parse(await readFile(capture, 'utf8'));
   assert.deepEqual(files, ['AGENTS.md']);
   assert.match(guidance, /Level 5/);
-  assert.match(guidance, /בעברית פשוטה/);
+  assert.match(guidance, /תמיד בעברית פשוטה, בגובה העיניים/);
   assert.doesNotMatch(guidance, /Level [1-4]|יובל|מאיה|שברים/);
   assert.doesNotMatch(prompt, /בעברית פשוטה/);
   assert.ok(!(guidance + prompt).includes(rule));

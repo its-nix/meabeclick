@@ -147,6 +147,7 @@ export function deleteHomework(id: number): void {
       AND NOT EXISTS (SELECT 1 FROM native_homework_delivery WHERE homework_id = homework.id)`).run(id);
     db.prepare('DELETE FROM homework WHERE id = ?').run(id);
   });
+  rememberHomework(id);
 }
 
 export function usesLegacyHomeworkFile(studentId: number): boolean {

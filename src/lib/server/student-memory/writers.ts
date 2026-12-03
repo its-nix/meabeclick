@@ -101,7 +101,12 @@ export function rememberHomework(homeworkId:number){
  safeMemoryWrite('homework grade',()=>{
   const h=handle().prepare(`SELECT h.id,h.student_id,h.task,h.grade,h.graded_at,h.graded_by,n.title FROM homework h LEFT JOIN plan_nodes n ON n.id=h.node_id WHERE h.id=?`).get(homeworkId) as
    {id:number;student_id:number;task:string;grade:string|null;graded_at:string|null;graded_by:string|null;title:string|null}|undefined;
-  if(!h)return;
+  if(!h){
+   // Deleted task: its grade no longer stands, whoever it belonged to.
+   const owner=handle().prepare(`SELECT DISTINCT student_id FROM student_memory_items WHERE source_kind='homework' AND source_ref=?`).all(`homework:${homeworkId}`) as {student_id:number}[];
+   for(const o of owner)withdrawSourceItem(o.student_id,'homework',`homework:${homeworkId}`);
+   return;
+  }
   const grade=h.grade?GRADE_TEXT[h.grade]:undefined;
   const text=grade?`${day(h.graded_at)} · שיעורי בית «${boundMemoryText(h.task,120)}»${h.title?` (${h.title})`:''}: ${grade}${h.graded_by==='auto'?' (בדיקה אוטומטית)':''}`:null;
   put(h.student_id,'homework',`homework:${h.id}`,'measured','tutor-private',text);

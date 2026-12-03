@@ -99,6 +99,9 @@ test('graded homework is measured, tutor-private, never carries the answer key, 
  L.gradeHomework(id,'partial');assert.equal(items(s.studentId).filter(i=>i.sourceKind==='homework').length,1);
  L.gradeHomework(id,'ok');item=M.getMemoryItem(item.id);assert.match(item.text,/יפה מאוד/);
  L.gradeHomework(id,null);assert.equal(M.getMemoryItem(item.id).state,'retired');
+ const gone=L.addHomework({studentId:s.studentId,task:'משימה שתימחק',nodeId:null});L.gradeHomework(gone,'ok');
+ const goneItem=active(s.studentId).find(i=>i.sourceRef===`homework:${gone}`);assert.ok(goneItem);
+ L.deleteHomework(gone);assert.equal(M.getMemoryItem(goneItem.id).state,'retired','a deleted task withdraws its grade');
  assert.doesNotMatch(M.compileStudentMemory(s.studentId,'student').text,/חזקות/);
 });
 

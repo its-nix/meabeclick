@@ -33,7 +33,8 @@ function fakeGoogle(over={}){
   folder:{id:FOLDER_ID,mimeType:'application/vnd.google-apps.folder',permissions:[{id:'p-owner',type:'user',role:'owner',emailAddress:OWNER}],trashed:false},...over};
  const api={scope:'scope-1',ownerEmail:OWNER,state,
   async native(key,name,type,parent){state.nativeCalls++;state.nativeName=name;assert.equal(parent,FOLDER_ID);return{file:{id:DOC_ID,name,mimeType:type,parents:[parent]},reused:state.nativeCalls>1};},
-  async json(url,init){
+  async json(url,init,beforeSend){
+   await beforeSend?.();
    const u=new URL(url);
    if(u.host==='docs.googleapis.com'){
     if(!init&&state.onDocRead)state.onDocRead(state);

@@ -42,7 +42,7 @@ const DOC_CHANGE_LIMIT=100;
 
 export interface MemoryDocApi {
  scope:string;ownerEmail:string;
- json:(url:string,init?:RequestInit)=>Promise<any>;
+ json:FeedbackGoogleApi['json'];
  native:(key:string,name:string,type:string,parent:string)=>Promise<{file:{id:string};reused:boolean}>;
 }
 export interface MemoryDocContext {student:{id:number;name:string};folderId:string;forbiddenEmails:(string|null|undefined)[]}
@@ -239,7 +239,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
  const fileId=file.id;if(!idOk(fileId))fail('google_response');
  const checkDoc=()=>assertDocPrivate(api,fileId,ctx);
  const grants=await checkDoc();
- const beforeWrite=async()=>{await checkDoc();};
+ const beforeSend=async()=>{await checkDoc();};
 
  // 1. Dispositions from existing threads (the learning-feedback collector, reused read-only).
  const threads:FeedbackGoogleApi={scope:api.scope,json:api.json,privateFolder:async()=>fail('conflict')};
@@ -255,7 +255,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
    const current=targetState();
    if(current?.studentId===ctx.student.id&&current.state==='proposed'){
     await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}.pending`,
-     'לא ניתן לאמת את זהות הכותב/ת או את השיוך לתלמיד/ה. ההחלטה נשארה ממתינה.',{beforeWrite});
+     'לא ניתן לאמת את זהות הכותב/ת או את השיוך לתלמיד/ה. ההחלטה נשארה ממתינה.',{beforeSend});
    }
    continue;
   }
@@ -265,7 +265,7 @@ export async function syncStudentMemoryDoc(api:MemoryDocApi,ctx:MemoryDocContext
   if(!current||current.studentId!==ctx.student.id)continue;
   const ack=ackFor(kind,current.state);
   if(!ack||(comment.resolved&&!applied))continue;
-  await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}`,ack,{resolve:true,beforeWrite});
+  await appendReplyOnce(threads,fileId,comment.id,`memory.${kind}.${id}`,ack,{resolve:true,beforeSend});
  }
 
  // 2. Upkeep proposals, then render from the decided state.

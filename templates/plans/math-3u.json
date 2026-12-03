@@ -1,6 +1,6 @@
 {
   "id": "math-3u",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "3 יח\"ל",
   "questionnaires": [
@@ -9,7 +9,7 @@
     "35371",
     "35372"
   ],
-  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; verified 2026-11-29 against Ministry of Education pop.education.gov.il/tchumey_daat/matmatika/chativa-elyona/teaching-mathematics/new-curriculum/ and meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf (questionnaires 35173 internal / 35172 external g10 25%, 35371 g11 35%, 35372 g12 40%; no calculus); https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/geometry-merhav-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+  "source": "docs/superpowers/research/2026-09-12-israeli-math-curriculum.md; verified 2026-11-29 against Ministry of Education pop.education.gov.il/tchumey_daat/matmatika/chativa-elyona/teaching-mathematics/new-curriculum/ and meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf (grade 10 sequence names 35173; annual exclusion list names 35172/35173 (assessment-mode distinction unverified); g10 25%, 35371 g11 35%, 35372 g12 40%; no calculus); https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/geometry-merhav-12.pdf; https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
   "reviewed": null,
   "grades": [
     "כיתה י",
@@ -29,7 +29,10 @@
               "key": "models.data.percent",
               "title": "אחוזים, שינוי באחוזים ושאלות כלכליות (קנייה, מכירה, רווח, הפסד ושכר)",
               "gloss": "percentages, percent change, and financial word problems (buying, selling, profit, loss, wages)",
-              "requires": []
+              "requires": [],
+              "foundationRequires": [
+                "math-8:num.ratio.percent"
+              ]
             },
             {
               "key": "models.data.ratio",
@@ -173,6 +176,10 @@
               "gloss": "normal distribution curve: symmetry, mean, SD, percentages and frequencies",
               "requires": [
                 "stats.descriptive.sd"
+              ],
+              "foundationRequires": [
+                "math-8:data.stats.center",
+                "math-5-6:frac.percent.calc"
               ]
             },
             {
@@ -209,6 +216,9 @@
               "gloss": "probability as relative frequency; sample space; event; complement",
               "requires": [
                 "stats.descriptive.tables"
+              ],
+              "foundationRequires": [
+                "math-9:data.prob.basic"
               ]
             },
             {
@@ -381,6 +391,9 @@
               "gloss": "trig ratios in a right triangle (sin, cos, tan)",
               "requires": [
                 "geo.sim.aa"
+              ],
+              "foundationRequires": [
+                "math-8:geo.tri.pyth"
               ]
             },
             {
@@ -442,5 +455,120 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S7",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/3-points-tashpaz.pdf",
+        "documentSha256": "a63e89329d0ef57c38f0cbd96d15c7317c0e46b394739dc6c702a0315e46fe31",
+        "pageCount": 5
+      },
+      {
+        "id": "S6",
+        "url": "https://meyda.education.gov.il/files/Pop/0files/matmatika/Chativa-Elyona/mafmar/Topics-not-be-taught-in-Tashpaz.pdf",
+        "documentSha256": "d680d4ea37741a5a19314d57757ecdc880161f793d601ada2cb2303ab12d3503",
+        "pageCount": 3
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה י",
+        "skillKeys": [
+          "models.data.percent",
+          "models.linear.func",
+          "models.linear.compare",
+          "stats.descriptive.tables",
+          "stats.descriptive.graphs",
+          "stats.descriptive.center",
+          "prob.basics.space",
+          "prob.basics.disjoint",
+          "prob.basics.twostage",
+          "geo.plane.perimeter",
+          "geo.plane.routes",
+          "geo.plane.area",
+          "geo.plane.tiling"
+        ],
+        "sourceId": "S7",
+        "pages": [
+          1,
+          2,
+          4
+        ],
+        "evidence": "Grade 10, questionnaire 35173 in the annual sequence: science/society, plane orientation and financial linear models. 35172 remains a compatible external questionnaire ID. Page 4 explicitly states that 35371 includes all grade-10 and grade-11 topics; questionnaire-specific annual exclusions still apply.",
+        "questionnaires": [
+          "35172",
+          "35173",
+          "35371"
+        ]
+      },
+      {
+        "grade": "כיתה יא",
+        "skillKeys": [
+          "models.data.ratio",
+          "models.growth.exp",
+          "models.growth.halflife",
+          "stats.descriptive.sd",
+          "prob.compound.intersection",
+          "prob.compound.union",
+          "geo.plane.quads",
+          "geo.sim.aa",
+          "geo.sim.ratios",
+          "trig.right.ratios",
+          "trig.right.shapes",
+          "trig.right.elevation"
+        ],
+        "sourceId": "S7",
+        "pages": [
+          3,
+          4
+        ],
+        "evidence": "Grade 11, 35371: growth/decay, dispersion, compound probability, ratio, similarity and right-triangle trigonometry; exam also revisits grade 10.",
+        "questionnaires": [
+          "35371"
+        ]
+      },
+      {
+        "grade": "כיתה יב",
+        "skillKeys": [
+          "models.linear.programming",
+          "models.quad.equation",
+          "models.quad.parabola",
+          "models.quad.word",
+          "stats.normal.curve",
+          "stats.normal.zscore",
+          "stats.normal.compare",
+          "geo.solid3d.prisms",
+          "geo.solid3d.curved",
+          "geo.solid3d.sphere",
+          "geo.solid3d.spatial",
+          "analytic.line.points",
+          "analytic.line.equation",
+          "analytic.line.shapes"
+        ],
+        "sourceId": "S7",
+        "pages": [
+          5
+        ],
+        "evidence": "Grade 12, 35372: normal distribution/z-score, quadratic model, linear programming, spatial geometry and analytic straight lines; no calculus.",
+        "questionnaires": [
+          "35372"
+        ]
+      }
+    ],
+    "examRestrictions": [
+      {
+        "questionnaire": "35371",
+        "skillKey": "geo.plane.tiling",
+        "scope": "excluded",
+        "note": "Tiling is outside 35371 in תשפ״ז; retain it in grade-10 curriculum.",
+        "sourceId": "S6",
+        "pages": [
+          1
+        ]
+      }
+    ]
+  }
 }

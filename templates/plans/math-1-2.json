@@ -1,6 +1,6 @@
 {
   "id": "math-1-2",
-  "version": 1,
+  "version": 2,
   "subject": "מתמטיקה",
   "track": "יסודי — כיתות א–ב",
   "source": "Verified 2026-11-29 against Ministry of Education new elementary math curriculum (תשפ\"ה–תשפ\"ז), grades 1–2: pop.education.gov.il/tchumey_daat/matmatika/yesodi/oraat-math/new-curriculum/ (Newprogramgrade1.pdf, Newprogramgrade2.pdf)",
@@ -191,5 +191,99 @@
         }
       ]
     }
-  ]
+  ],
+  "curriculum": {
+    "schoolYear": "תשפ״ז",
+    "checkedAt": "2026-11-30",
+    "sources": [
+      {
+        "id": "S30",
+        "url": "https://meyda.education.gov.il/files/Mazkirut_Pedagogit/math/primary-school/math2023/Newprogramgrade1.pdf",
+        "documentSha256": "2e2293ed3abaa9522a3b17006ecb39172e94e50b6faa08e67b0a727cc88bf2fd",
+        "pageCount": 13
+      },
+      {
+        "id": "S31",
+        "url": "https://meyda.education.gov.il/files/Mazkirut_Pedagogit/math/primary-school/math2023/Newprogramgrade2.pdf",
+        "documentSha256": "e4946340201c3f3c44ba7d34cdf819e65cbb1c20fb3d0ccbedc1e6c5b4655a1a",
+        "pageCount": 18
+      },
+      {
+        "id": "S26",
+        "url": "https://meyda.education.gov.il/files/Mazkirut_Pedagogit/math/primary-school/math2025/teaching_organization_tashpaz.pdf",
+        "documentSha256": "b8cc996ea709c8b06447377c62c8445b3f0d38b9fce4cde83d623da946c040cb",
+        "pageCount": 23
+      }
+    ],
+    "placements": [
+      {
+        "grade": "כיתה א–ב",
+        "skillKeys": [
+          "num.sense12.to100",
+          "num.sense12.patterns",
+          "num.addsub12.to20",
+          "num.addsub12.word",
+          "geo.shapes12.polygons",
+          "geo.measure12.length",
+          "geo.measure12.time"
+        ],
+        "sourceId": "S30",
+        "pages": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        "evidence": "Grade 1 number sense to 100, addition/subtraction to 20, polygons, length and whole-hour time; paired template spans grades 1 and 2.",
+        "questionnaires": []
+      },
+      {
+        "grade": "כיתה א–ב",
+        "skillKeys": [
+          "num.sense12.placevalue",
+          "num.addsub12.to100",
+          "num.muldiv12.facts",
+          "num.muldiv12.halves",
+          "geo.shapes12.solids",
+          "geo.measure12.perimeter",
+          "geo.measure12.volume",
+          "data.basic12.tables",
+          "data.basic12.read"
+        ],
+        "sourceId": "S31",
+        "pages": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        "evidence": "Grade 2 place value to 1000, operations to 100, multiplication/division, halves/quarters, solids, perimeter, volume comparison and data.",
+        "questionnaires": []
+      }
+    ],
+    "examRestrictions": []
+  }
 }

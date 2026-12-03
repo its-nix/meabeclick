@@ -1,3 +1,4 @@
+import{compileTeachingGuidance}from'../native-learning/run-folder.ts';
 import {createHash} from 'node:crypto';
 import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {handle,inTransaction} from '../db.ts';
@@ -144,13 +145,23 @@ export function rejectFeedbackReview(id:number):FeedbackRun|null {
 /** Separate human action; accepting a deck does not silently change future lessons. */
 export function approveFeedbackPolicy(id:number):{guidance:string[];hash:string} {
  return inTransaction(()=>{const r=getFeedbackReview(id);if(!r||r.state!=='accepted'||!r.acceptedAt||r.validation?.status!=='pass'||!r.proposal?.policySuggestion)throw Error('feedback_policy_state');requireArtifact(r.fileId);limited(r.proposal.policySuggestion,1000);
-  handle().prepare('INSERT INTO learning_feedback_policies(run_id,guidance,created_at) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING').run(id,r.proposal.policySuggestion,stamp());return acceptedFeedbackRules();
+  const inserted=handle().prepare('INSERT INTO learning_feedback_policies(run_id,guidance,created_at) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING').run(id,r.proposal.policySuggestion,stamp());
+  const policy=acceptedFeedbackRules();
+  if(inserted.changes)compileTeachingGuidance(policy.guidance);
+  return policy;
  });
 }
 export function revokeFeedbackPolicy(id:number):{guidance:string[];hash:string} {
  handle().prepare('UPDATE learning_feedback_policies SET revoked_at=COALESCE(revoked_at,?) WHERE run_id=?').run(stamp(),id);return acceptedFeedbackRules();
 }
 export function acceptedFeedbackRules():{guidance:string[];hash:string} {const rows=handle().prepare('SELECT id,run_id,guidance FROM learning_feedback_policies WHERE revoked_at IS NULL ORDER BY id').all();return{guidance:[...new Set(rows.map(r=>String(r.guidance)))],hash:hash(json(rows))};}
+
+export function hasRevokedFeedbackGuidance(guidance: readonly string[]): boolean {
+ return Boolean(handle().prepare(`SELECT 1 FROM learning_feedback_policies p
+  WHERE p.revoked_at IS NOT NULL AND p.guidance IN (SELECT value FROM json_each(?))
+  AND NOT EXISTS (SELECT 1 FROM learning_feedback_policies active WHERE active.guidance=p.guidance AND active.revoked_at IS NULL)
+  LIMIT 1`).get(json(guidance)));
+}
 
 /** Only delivery metadata is retried here; a notification retry never spends another model call. */
 export function claimFeedbackNotification(runId:number,phase:string,leaseMs=10*60_000):{attempt:number}|null {
@@ -187,7 +198,7 @@ const reviewChecks=['mathCorrect','studentAnswersHidden','teachingClear','brandC
 export function feedbackFailureCategory(code:string|null){
  if(!code)return null;
  if(['conflict','feedback_changed','feedback_conflict','feedback_stale_approval'].includes(code))return 'source-changed';
- if(['engine-auth','engine-quota','engine-timeout','engine-missing','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
+ if(['engine-auth','engine-quota','engine-timeout','engine-missing','engine-home-guidance','quota','authorization','permissions','disconnected','api_setup'].includes(code))return code;
  if(['feedback_validation','native_review_invalid','native_review_evidence'].includes(code))return 'verification';
  if(code==='feedback_assigned_material')return 'released-material';
  if(code==='feedback_proposal_invalid')return 'invalid-proposal';

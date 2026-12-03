@@ -40,6 +40,7 @@ import { join } from 'node:path';
 export type LessonFailureKind =
   /** The CLI is not installed or not spawnable at all. */
   | 'engine-missing'
+  | 'engine-home-guidance'
   /** It ran, and said it has no usable credentials. */
   | 'engine-auth'
   /**

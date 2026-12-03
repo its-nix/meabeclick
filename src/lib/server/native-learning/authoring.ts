@@ -6,10 +6,12 @@ import{handle}from'../db.ts';
 import{generateVisualLesson,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
 import{visualAuthoringRules}from'../../learning/deck/rules.ts';
 import{visualLessonProblems,type VisualLesson}from'../../learning/deck/model.ts';
-import{acceptedFeedbackRules}from'../learning-feedback/store.ts';
+import{acceptedFeedbackRules,hasRevokedFeedbackGuidance}from'../learning-feedback/store.ts';
 import{getNativeLessonJob,type NativeLessonJob}from'./jobs.ts';
+import{compileTeachingGuidance}from'./run-folder.ts';
 import type{NativeValidation}from'./validation.ts';
-export interface AuthoredLesson{bundle:VisualLesson;version:string;kind?:string;model?:string;rulesHash?:string;contextHash?:string;cliVersion?:string;authoringFingerprint?:string;sources?:Array<{id:string;sha256:string}>;feedbackPolicyHash?:string;validation?:NativeValidation}
+export interface AuthoredLesson{bundle:VisualLesson;version:string;kind?:string;model?:string;rulesHash?:string;contextHash?:string;cliVersion?:string;authoringFingerprint?:string;sources?:Array<{id:string;sha256:string}>;feedbackPolicyHash?:string;runFolderHash?:string;validation?:NativeValidation}
+export interface PinnedAuthoringPolicy{guidance:string[];hash:string}
 export interface NativeRepairFeedback{parentVersion:string;findings:NativeValidation['findings']}
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
@@ -43,17 +45,23 @@ function nativeEngineInfo(){
  let cliVersion:string;try{cliVersion=execFileSync(engineBin(),['--version'],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']}).trim().slice(0,120);}catch{throw Error('engine-missing');}
  return{model:process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra',cliVersion};
 }
+export function authoringPolicyNeedsRefresh(job:NativeLessonJob):boolean {
+ const {authoringPolicy}=job.snapshot as typeof job.snapshot&{authoringPolicy?:PinnedAuthoringPolicy};
+ return !job.bundle&&Boolean(authoringPolicy?.guidance.length&&hasRevokedFeedbackGuidance(authoringPolicy.guidance));
+}
+
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{
- const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&{authored?:AuthoredLesson;authoringPolicy?:{guidance:string[];hash:string};reviewRepair?:{count:number};validation?:NativeValidation};
+ const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&{authored?:AuthoredLesson;authoringPolicy?:PinnedAuthoringPolicy;reviewRepair?:{count:number};validation?:NativeValidation};
  const brief=snapshot.brief;
  if(brief?.readiness!=='tutor-reported'||!brief.request?.trim()||!brief.priorKnowledge?.trim()||brief.missing.length)throw Error('native_brief_required');
  const cached=snapshot.authored;
- if(cached&&!reviewFeedback)return cached;
+ const refresh=Boolean(cached&&!reviewFeedback&&authoringPolicyNeedsRefresh(current));
+ if(cached&&!reviewFeedback&&!refresh)return cached;
  if(current.bundle)throw Error('native_authoring_locked');
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
  if(reviewFeedback&&(snapshot.reviewRepair?.count??0)>=1)throw Error('native_review_repair_limit');
  const policy=reviewFeedback?(snapshot.authoringPolicy??{guidance:[],hash:cached?.feedbackPolicyHash??hash('[]')}):acceptedFeedbackRules();
- if(policy.guidance.length>100||JSON.stringify(policy.guidance).length>32000)throw Error('native_feedback_policy_limit');
+ compileTeachingGuidance(policy.guidance);
  const info=engineInfo(),model=reviewFeedback?cached!.model:info.model,cliVersion=info.cliVersion;
  if(!model)throw Error('native_review_invalid');
  if(reviewFeedback){
@@ -73,7 +81,6 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
    ...(brief.observations??[]),
    ...(brief.practice??[]).map(p=>({kind:'practice',...p,mastery:'not-inferred'})),
    ...(brief.previousAssignedSourceIds??[]).map(sourceId=>({kind:'previous-assignment-source',sourceId,use:'not-confirmed'})),
-   ...(policy.guidance.length?[{kind:'human-approved-generation-guidance',hash:policy.hash,guidance:policy.guidance}]:[]),
    ...(reviewFeedback?[{kind:'independent-review-required-corrections',parentVersion:cached!.version,
     parent:cached!.bundle,findings:reviewFeedback.findings,
     ...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})}]:[])
@@ -81,7 +88,8 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   readiness:brief.priorKnowledge
  };
  const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
- const proposal=await generate({context,sourceIds:[],model,onRejected:({attempt,diagnostic})=>{
+ let runFolderHash:string|undefined;
+ const proposal=await generate({context,sourceIds:[],model,rules:policy.guidance,onRunFolder:hash=>{runFolderHash=hash;},onRejected:({attempt,diagnostic})=>{
   rejections.push({attempt,diagnostic});
   const now=new Date().toISOString();
   const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
@@ -95,11 +103,12 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  // Keep the full response schema, but only take replacements at trusted parent slide IDs.
  const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;
  if(visualLessonProblems(bundle,{durationMin:context.durationMin}).length)throw Error('native_authoring_invalid');
- const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,authoringFingerprint:manifest.fingerprint,sources:[],rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:policy})),contextHash:hash(JSON.stringify(context)),feedbackPolicyHash:policy.hash};
+ const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,authoringFingerprint:manifest.fingerprint,sources:[],rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:policy})),contextHash:hash(JSON.stringify(context)),feedbackPolicyHash:policy.hash,...(runFolderHash?{runFolderHash}:{})};
  if(reviewFeedback&&authored.version===cached!.version)throw Error('native_review_revise');
  const now=new Date().toISOString();
- const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:`AND json_extract(snapshot,'$.authored') IS NULL`;
- const result=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?),'$.authoringPolicy',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL ${sql} AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(authored),JSON.stringify(policy),now,job.id,job.attempts,now,...(reviewFeedback?[cached!.version,cached!.version]:[]));
+ const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:refresh?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.authoringPolicy.hash')=?`:`AND json_extract(snapshot,'$.authored') IS NULL`;
+ const snapshotBase=refresh?`json_remove(snapshot,'$.validation','$.validationBinding','$.validationDiagnostics')`:'snapshot';
+ const result=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(${snapshotBase},'$.authored',json(?),'$.authoringPolicy',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL ${sql} AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(authored),JSON.stringify(policy),now,job.id,job.attempts,now,...(reviewFeedback?[cached!.version,cached!.version]:refresh?[cached!.version,snapshot.authoringPolicy!.hash]:[]));
  if(!result.changes)throw Error('paused');
  return authored;
 }

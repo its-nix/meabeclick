@@ -39,8 +39,9 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
       expect(box.x).toBe(0);
       expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
       await expect(brand).toHaveText('');
-      const greeting = header.getByText(/^היי .+!$/);
+      const greeting = header.getByText('היי תלמיד!', { exact: true });
       await expect(greeting).toBeVisible();
+      await expect(greeting.locator('bdi')).toHaveText('תלמיד');
 
       if (info.project.name === 'chromium-phone') {
         const topInset = 44;

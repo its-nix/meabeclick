@@ -39,3 +39,7 @@ Payment-provider and commercial-policy decisions remain unresolved and independe
 Artifact, reusable-rule and publication approvals remain separate genuine human decisions. Concrete version-bound artifacts must exist before requesting them. No customer messages, charges, student delivery or approval was performed by these lesson runs.
 
 See the [platform closure history](2026-11-30-acceptance-closure-history.md) and track handoffs for historical checkpoints. GitHub’s independent-review check excluded the draft under its eligibility policy at this checkpoint.
+
+## December 3 follow-through
+
+Read-only inspection confirmed production and staging on `eb250b0`, not this candidate. Main `eb250b0` is now reconciled; only the generated renderer manifest conflicted and was regenerated. Local build/check:ci and both manifests pass. Sixty focused merge checks pass. The failed native-lessons CI journey now checks session expiry on a separate eligible booking, retaining failed-job retry/backoff fences; Chromium desktop/phone and WebKit phone pass. Full macOS Node22:2,203 passed,12 known host/script failures,17 Linux-gated skips. Fresh Linux CI and independent reconciliation review remain pending. The GitHub reviewer excludes drafts and documents an approximately100KB patch limit; this platform PR is approximately1.1MB, requiring a safe review decomposition or an owner-controlled policy decision. No policy was changed. B2 remains without a recoverable new verdict; no further invocation is authorized.

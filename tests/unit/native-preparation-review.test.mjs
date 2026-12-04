@@ -759,6 +759,12 @@ test('creator, reviewer and repair share the pinned tutor memory after a live up
  const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
  const propose=(studentId,text)=>proposeStudentMemory({studentId,text,sourceKind:'generation',sourceRef:'fixture'});
  propose(job.studentId,'Synthetic fraction strategy');
+ const {seedMemory}=await import('./student-memory-seed.mjs');
+ const store=await import('../../src/lib/server/student-memory/store.ts');
+ seedMemory(handle,store,{studentId:job.studentId,tier:'confirmed',section:'tutor-private',
+  sourceKind:'plan',sourceRef:'plan-event:21',text:'Synthetic plan evidence with a tutor note'});
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.observations',json(?)) WHERE id=?")
+  .run(JSON.stringify([{eventId:21,kind:'status',topic:'Fractions',status:'with_help',at:new Date().toISOString()}]),job.id);
  propose(booking().studentId,'Other learner strategy');
  let pinned,round=0;
  d.deps.generate=(current,feedback)=>authorNativeLesson(current,async({context})=>{
@@ -777,6 +783,7 @@ test('creator, reviewer and repair share the pinned tutor memory after a live up
  },()=>({model:'same-model',cliVersion:'fixture'}),feedback);
  d.deps.review=async input=>{
   assert.equal(input.context.studentMemory,pinned.text);
+  assert.match(input.context.studentMemory,/Synthetic plan evidence with a tutor note/);
   return report(input,round++===0?'revise':'pass');
  };
  const result=await prepareReviewedNativeLesson(job,d.deps);

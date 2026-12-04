@@ -107,8 +107,8 @@ export function bookingGenerationContext(brief:NativeLessonJob['snapshot']['brie
 }
 
 export function memoryForPreparation(job:NativeLessonJob):CompiledMemory{
- const observations=job.snapshot.brief?.observations??[];
- return compileStudentMemory(job.studentId,'tutor',observations.flatMap(o=>o.eventId===undefined?[]:[o.eventId]));
+ // The reviewer sees the pinned memory, but does not receive the generator's observation list.
+ return compileStudentMemory(job.studentId,'tutor');
 }
 
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{

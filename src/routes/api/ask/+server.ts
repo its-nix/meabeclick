@@ -96,6 +96,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ error: 'unknown student' }, { status: 404 });
   }
 
+  const lessons = Array.isArray(student.lessons) ? (student.lessons as Record<string, unknown>[]) : [];
+  const recentLessons = lessons
+    .slice(0, 3)
+    .map(l => `- ${l.date} · ${l.topic}: ${l.summary || ''}`)
+    .join('\n');
+
   const turns: HistoryTurn[] = (Array.isArray(history) ? history : [])
     .slice(-MAX_HISTORY_TURNS)
     .filter(
@@ -113,7 +119,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         /* The first name only: the privacy page promises AI tools never get
            the family name, and a helper needs no more to address a child. */
         name: firstName(String(student.name ?? '')), level: student.level,
-        subject: student.subject, tutor: student.tutor, studentMemory: memory.text,
+        subject: student.subject, tutor: student.tutor, recentLessons, studentMemory: memory.text,
       },
       question,
       turns,

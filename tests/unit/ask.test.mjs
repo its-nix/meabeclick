@@ -182,6 +182,7 @@ test('approved memory reaches Ask inside the fenced data and respects the memory
  const prompt=buildAskPrompt({...CTX,studentMemory},'איך מתרגלים?',[]);
  const data=dataBlock(prompt);
  assert.match(data,/כיתה: כיתה יא/);
+ assert.match(prompt,/2026-09-01 · שברים/);
  assert.doesNotMatch(prompt,/OUTSIDE_BOUND/);
  assert.doesNotMatch(prompt.slice(0,prompt.indexOf(data)),/כיתה: כיתה יא/);
 });

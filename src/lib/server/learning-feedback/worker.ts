@@ -44,7 +44,8 @@ const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('h
 const safeCode=(e:unknown)=>{const c=(e as {kind?:unknown;code?:unknown;message?:unknown})?.kind??(e as {code?:unknown})?.code??(e as Error)?.message;return typeof c==='string'&&/^(?:engine-[a-z-]+|native_review_[a-z_]+|native_feedback_policy_limit|feedback_[a-z_]+|paused|conflict|privacy|ownership|permissions|authorization|quota|api_setup|source_limit|google_response|disabled|disconnected)$/.test(c)?c:'feedback_failed';};
 const modelName=()=>process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra';
 const baseApprovalToken=(run:S.FeedbackRun)=>run.id+'.'+run.attempts;
-const approvalToken=(run:S.FeedbackRun)=>baseApprovalToken(run)+(run.proposal?.policySuggestion?replayApprovalToken(replayState(run)):'');
+const hasReplayablePolicy=(proposal:S.FeedbackProposal|undefined|null)=>Boolean(proposal?.policySuggestion&&checkedPolicyScope(proposal));
+const approvalToken=(run:S.FeedbackRun)=>baseApprovalToken(run)+(hasReplayablePolicy(run.proposal)?replayApprovalToken(replayState(run)):'');
 function latest(fileId:string){return S.listFeedbackReviews(fileId)[0]??null;}
 const humanError=(code:string)=>code==='feedback_policy_owner'?'רק בעל הגיליון יכול לאשר כללים. יש להסיר הרשאות עריכה מחשבונות אחרים.':code==='feedback_policy_replay_required'?'כדי לאשר את הכלל נדרשת בדיקה חוזרת עדכנית.':code==='native_feedback_policy_limit'?'הכלל לא אושר כי ההנחיות המצטברות חורגות ממגבלת 32,000 בתים או 100 כללים. בטלו כלל קיים ונסו שוב.':code==='feedback_assigned_material'?'החומר אושר או הוקצה לתלמיד. לתיקון חומר שנמסר יש להשתמש בגרסה חדשה. אם השיתוף עדיין ממתין לבדיקה, החזירו את החומר וההקצאה לטיוטה ובקשו בדיקה מחדש.':code==='api_setup'?'יש להפעיל את ממשקי Google הנדרשים.':code==='feedback_stale_approval'?'האישור התייחס לבדיקה קודמת. יש לעיין בהצעה המעודכנת ולבחור אישור מחדש.':code==='feedback_conflict'?'הקובץ השתנה במהלך הבדיקה. יש להגיש את הגרסה המעודכנת לבדיקה.':code==='engine-quota'?'מכסת המנוע נוצלה. הבקשה נשמרה לניסיון נוסף.':code==='feedback_validation'?'הבודק ביקש תיקונים נוספים; השינוי טרם אושר.':'הטיפול לא הושלם. הבקשה נשמרה לבדיקה נוספת.';
 function verificationText(run:S.FeedbackRun|null){if(!run)return '';const final=run.result as any,validation=final?.validation??run.validation,outcome=final?.finalOutcome??validation?.status;return[(outcome==='pass'?'עבר בדיקה עצמאית':outcome==='blocked'||outcome==='revise'?'נדרשים תיקונים':'טרם אומת'),...(run.errorCode?[humanError(run.errorCode)]:[]),...(validation?.findings??[]).map((f:any)=>[f.issue,f.requestedChange].filter(Boolean).join(' — '))].join('\n');}
@@ -60,7 +61,7 @@ function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
  const policies=S.listFeedbackPolicies(),adopted=new Set(policies.map(policy=>policy.runId));
  const artifacts:G.FeedbackArtifactRow[]=sources.map(source=>{
   const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId);
-  const replay=run?.proposal?.policySuggestion?replayState(run):undefined;
+  const replay=run&&hasReplayablePolicy(run.proposal)?replayState(run):undefined;
   const suffix=replay?replayApprovalToken(replay):'';
   const token=run?baseApprovalToken(run)+suffix:'';
   const unadopted=run&&!adopted.has(run.id);
@@ -339,7 +340,7 @@ export function feedbackWorkflow(services:Services){
      if(!run)continue;await apply(source,run,sources,recordError,command);
     }else if(command.command==='retry-replay'){
      if(replayUsed)continue;
-     if(!run||!['awaiting-review','accepted'].includes(run.state)||!replayState(run).retryable||S.listFeedbackPolicies().some(policy=>policy.runId===run.id))throw Error('feedback_stale_approval');
+     if(!run||!['awaiting-review','accepted'].includes(run.state)||!hasReplayablePolicy(run.proposal)||!replayState(run).retryable||S.listFeedbackPolicies().some(policy=>policy.runId===run.id))throw Error('feedback_stale_approval');
      replayUsed=true;
      await (services.replay??replayProposal)(run,undefined,{retry:true});
      await services.ack(command);
@@ -402,7 +403,7 @@ export function feedbackWorkflow(services:Services){
   if(replayEnabled()&&!replayUsed){
    const adopted=new Set(S.listFeedbackPolicies().map(policy=>policy.runId));
    const pending=sources.map(source=>latest(source.fileId))
-    .filter(run=>run&&['awaiting-review','accepted'].includes(run.state)&&run.proposal?.policySuggestion&&!adopted.has(run.id))
+    .filter(run=>run&&['awaiting-review','accepted'].includes(run.state)&&hasReplayablePolicy(run.proposal)&&!adopted.has(run.id))
     .sort((a,b)=>a!.id-b!.id)
     .find(run=>run&&!hasReplayReceipt(run.id));
    if(pending){enabled();await (services.replay??replayProposal)(pending);}

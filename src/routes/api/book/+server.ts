@@ -24,6 +24,7 @@ import { bookingEvent } from '$server/booking-event.ts';
 import { serviceAccount, createLessonEvent } from '$server/lesson-calendar.ts';
 import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
 import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
+import { rememberIntake } from '$server/student-memory/writers.ts';
 import { seriesWindowFits, weeklyOccurrences, seriesCalendar, assignSeries } from '$server/booking-schedule.ts';
 import { sendBookingMessages, seriesBookedEmail } from '$server/booking-messages.ts';
 import { familyAcquisitionSource, recordFamilyAcquisitionSource } from '$server/acquisition-source.ts';
@@ -607,6 +608,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     }
     return json(outcome.body, { status: outcome.status });
   }
+
+  // Family-reported context for the learning memory, after the reservation committed.
+  if (reservation.enrolled) rememberIntake(reservation.enrolled.student.id);
 
   for (const write of portalWrites) {
     try {

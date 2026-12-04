@@ -8,6 +8,7 @@
 import { handle } from '../db.ts';
 import { BOOKING_TEACHER_SCOPE } from '../tutor-scope.ts';
 import { nativeResultsForStudent, recordTutorReviewOutcome, type NativeOutcome, type NativeResult } from './results.ts';
+import { rememberNativeGame } from '../student-memory/writers.ts';
 
 export interface TutorRoundResult {
   id: number; roundId: string; prompt: string; outcome: NativeOutcome; attempts: number; seconds: number | null;
@@ -52,9 +53,12 @@ export function decideTutorReview(studentId: number, resultId: unknown, outcome:
     LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id
     WHERE r.id=? AND r.student_id=? AND (r.booking_id IS NULL OR b.id IS NOT NULL) AND ${BOOKING_TEACHER_SCOPE}`).get(resultId as number, studentId, teacherId, teacherId);
   if (!row) throw new TutorResultError('התוצאה לא נמצאה', 404);
-  try { return recordTutorReviewOutcome({ resultId: resultId as number, outcome }); }
+  let decided: NativeResult;
+  try { decided = recordTutorReviewOutcome({ resultId: resultId as number, outcome }); }
   catch (e) {
     const m = e instanceof Error ? e.message : '';
     throw new TutorResultError(/awaiting/.test(m) ? 'התוצאה כבר נבדקה' : 'בקשה לא תקינה', /awaiting/.test(m) ? 409 : 400);
   }
+  rememberNativeGame(decided.studentId, decided.bookingId, decided.gameId);
+  return decided;
 }

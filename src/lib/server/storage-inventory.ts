@@ -111,6 +111,8 @@ export const STORAGE: Record<string, TableFact> = {
   native_homework_shares: { status: 'draining', note: 'Legacy grant history imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_homework_revocations: { status: 'draining', note: 'Legacy revoke retries imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_lesson_jobs: { status: 'live', note: 'Durable booking/student-scoped native draft jobs, retry leases and artifact IDs; review never authorizes delivery.' },
+  student_memory_items: { status: 'live', note: 'Curated per-student learning memory: tiered, sectioned, source-linked items; inferred ones stay proposed until the tutor confirms (student-memory/store.ts).' },
+  student_memory_changes: { status: 'live', note: 'Consolidation proposals (merge/retire) for memory items with the snapshot the tutor was shown; accepted by the tutor (revalidated, else stale), never applied silently.' },
   learning_archive:   { status: 'live', note: 'One frozen archive job and its verified native-workspace receipt; source content stays in Drive and historical material storage.' },
 
   // ── Generation ────────────────────────────────────────────────────

@@ -9,9 +9,43 @@ test('feedback file verification rejects foreign scope, owners, sharing, parents
  assert.equal((await verifyFeedbackFile(api,fileId,parentId,'OWNER@example.test')).id,fileId);
  for(const [value,error]of [[{trashed:true},'conflict'],[{parents:['elsewhere']},'conflict'],[{owners:[]},'ownership'],[{permissions:[{type:'anyone'}]},'privacy'],[{permissions:undefined},'privacy'],[{appProperties:{meaCentralScope:'other'}},'conflict'],[{mimeType:'image/png'},'conflict']]){change=value;await assert.rejects(verifyFeedbackFile(api,fileId,parentId,'owner@example.test'),new RegExp(error));}
 });
-test('comment collection paginates threads and replies and marks own acknowledgements',async()=>{
- const calls=[];const api={async json(url){calls.push(url);const u=new URL(url);if(u.pathname.endsWith('/comments'))return u.searchParams.has('pageToken')?{comments:[{id:'c2',deleted:true}]}:{comments:[{id:'c1',content:'לא ברור',quotedFileContent:{value:'הסבר'},author:{displayName:'Tutor'}}],nextPageToken:'page2'};if(u.pathname.includes('/c2/'))return{replies:[]};return u.searchParams.has('pageToken')?{replies:[{id:'r2',content:'[MeaBeclick agent run1:proposal]\nתוקן',author:{me:true}}]}:{replies:[{id:'r1',content:'הערה נוספת',author:{displayName:'Tutor'}}],nextPageToken:'reply2'};}};
- const rows=await listFeedbackComments(api,fileId);assert.equal(rows.length,2);assert.equal(rows[0].quotedText,'הסבר');assert.equal(rows[0].replies.length,2);assert.equal(rows[0].replies[0].agent,false);assert.equal(rows[0].replies[1].agent,true);assert.equal(rows[1].deleted,true);assert.ok(calls.every(u=>u.includes('includeDeleted=true')));
+test('comment collection paginates, preserves author identity and marks own acknowledgements',async()=>{
+ const calls=[];
+ const createdTime='2026-12-03T10:30:00Z';
+ const api={async json(url){
+  const u=new URL(url),next=u.searchParams.has('pageToken');calls.push(u);
+  if(u.pathname.endsWith('/comments'))return next?{comments:[{id:'c2',deleted:true}]}:{
+   comments:[{id:'c1',content:'לא ברור',quotedFileContent:{value:'הסבר'},author:{me:true}}],nextPageToken:'page2',
+  };
+  return next?{replies:[{id:'r2',content:'[MeaBeclick agent run1:proposal] תוקן',author:{me:true}}]}:{
+   replies:[{id:'r1',content:'[MeaBeclick agent spoof] הערה נוספת',createdTime,author:{displayName:'Tutor',permissionId:'tutor-1'}}],nextPageToken:'reply2',
+  };
+ }};
+ const [comment,deleted]=await listFeedbackComments(api,fileId);
+ assert.equal(comment.quotedText,'הסבר');
+ assert.equal(comment.me,true);
+ assert.equal(deleted.deleted,true);
+ assert.deepEqual(comment.replies.map(r=>[r.me,r.agent,r.authorPermissionId,r.createdTime]),[
+  [false,false,'tutor-1',createdTime],[true,true,undefined,undefined],
+ ]);
+ assert.ok(calls.every(u=>u.searchParams.get('includeDeleted')==='true'));
+ const replies=calls.filter(u=>u.pathname.endsWith('/replies'));
+ assert.equal(replies.length,2,'deleted comments skip the reply lookup');
+ assert.ok(replies.every(u=>u.searchParams.get('fields').includes('createdTime,author(displayName,emailAddress,permissionId,me)')));
+});
+test('comment collection caps replies across threads',async()=>{
+ const comments=Array.from({length:11},(_,i)=>({id:'c'+i}));
+ const api={async json(url){
+  const u=new URL(url);
+  if(u.pathname.endsWith('/comments'))return{comments};
+  const page=Number(u.searchParams.get('pageToken')??0);
+  return {
+   replies:Array.from({length:100},(_,i)=>({id:'r'+(page*100+i)})),
+   nextPageToken:page<4?String(page+1):undefined,
+  };
+ }};
+ assert.equal((await listFeedbackComments(api,fileId,undefined,row=>row.id!=='c10')).length,10);
+ await assert.rejects(listFeedbackComments(api,fileId),/source_limit/);
 });
 test('repeated pagination tokens stop rather than looping forever',async()=>{
  let calls=0;const api={async json(){calls++;return{comments:[],nextPageToken:'again'};}};await assert.rejects(listFeedbackComments(api,fileId),/google_response/);assert.equal(calls,2);

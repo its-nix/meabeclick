@@ -7,8 +7,8 @@ import {promisify} from 'node:util';
 import sharp from 'sharp';
 
 export interface FeedbackGoogleApi {scope:string;json:(url:string,init?:RequestInit,beforeSend?:()=>void|Promise<void>)=>Promise<any>;privateFolder:(id:string,parent:string)=>Promise<unknown>;request?:(url:string,init?:RequestInit,allowed?:number[],beforeSend?:()=>void|Promise<void>)=>Promise<Response>}
-export interface FeedbackReply {id:string;content:string;author?:string;authorEmail?:string;createdTime?:string;me:boolean;deleted:boolean;agent:boolean}
-export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
+export interface FeedbackReply {id:string;content:string;author?:string;authorEmail?:string;authorPermissionId?:string;createdTime?:string;me:boolean;deleted:boolean;agent:boolean}
+export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;me?:boolean;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
 export interface FeedbackTarget {id:string;text:string;kind:'slide'|'notes'|'doc'|'cell';slideNumber?:number;pageId?:string;objectId?:string;startIndex?:number;endIndex?:number;tabId?:string;editable:boolean}
 export interface FeedbackSnapshot {fileId:string;mimeType:string;revision:string;contentHash:string;targets:FeedbackTarget[];pageCount?:number}
 export interface FeedbackPatch {targetId:string;oldText:string;newText:string}
@@ -65,8 +65,22 @@ export function listPolicyApprovalComments(api:FeedbackGoogleApi,indexId:string,
 const commentFields='id,content,quotedFileContent,anchor,author(displayName,emailAddress,me),resolved,deleted';
 async function readComment(api:FeedbackGoogleApi,fileId:string,c:any,knownAgentReplyIds:ReadonlySet<string>):Promise<FeedbackGoogleComment>{
  threadId(c.id);
- const replies=c.deleted?[]:await paged(api,`${DRIVE}/${fileId}/comments/${c.id}/replies?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,createdTime,author(displayName,emailAddress,me),deleted,action)`, 'replies',500);
- return{id:c.id,content:bounded(c.content),...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),...(c.anchor?{location:bounded(c.anchor,4000)}:{}),author:bounded(c.author?.emailAddress??c.author?.displayName,300),resolved:c.resolved===true,deleted:c.deleted===true,replies:replies.map(r=>({id:threadId(r.id),content:bounded(r.content),author:bounded(r.author?.emailAddress??r.author?.displayName,300),authorEmail:bounded(r.author?.emailAddress,300)||undefined,createdTime:bounded(r.createdTime,100)||undefined,me:r.author?.me===true,deleted:r.deleted===true,agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??'')}))};
+ const replies=c.deleted?[]:await paged(api,`${DRIVE}/${fileId}/comments/${c.id}/replies?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,createdTime,author(displayName,emailAddress,permissionId,me),deleted,action)`, 'replies',500);
+ return {
+  id:c.id,content:bounded(c.content),
+  ...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),
+  ...(c.anchor?{location:bounded(c.anchor,4000)}:{}),
+  author:bounded(c.author?.emailAddress??c.author?.displayName,300),
+  me:c.author?.me===true,resolved:c.resolved===true,deleted:c.deleted===true,
+  replies:replies.map(r=>({
+   id:threadId(r.id),content:bounded(r.content),
+   author:bounded(r.author?.emailAddress??r.author?.displayName,300),
+   authorEmail:bounded(r.author?.emailAddress,300)||undefined,
+   authorPermissionId:bounded(r.author?.permissionId,300)||undefined,
+   createdTime:bounded(r.createdTime,100)||undefined,me:r.author?.me===true,deleted:r.deleted===true,
+   agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??''),
+  })),
+ };
 }
 export async function listFeedbackComments(api:FeedbackGoogleApi,fileId:string,knownAgentReplyIds:ReadonlySet<string>=new Set(),include?:(row:{id:string;content?:string})=>boolean):Promise<FeedbackGoogleComment[]>{
  id(fileId);const rows=await paged(api,`${DRIVE}/${fileId}/comments?includeDeleted=true&pageSize=100&fields=nextPageToken,comments(${commentFields})`, 'comments',500,include);

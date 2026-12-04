@@ -1,0 +1,94 @@
+import { frontendPage } from '$server/frontend-page.ts';
+import { loadTutorWorkspace } from '$server/tutor-workspace.ts';
+import { requireAuth } from '$server/auth.ts';
+import { teacherFilter } from '$server/tutor-scope.ts';
+import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
+import { homeworkForStudent } from '$server/lessons.ts';
+import { balanceAllAccounts, chargesForStudent, todayInIsrael } from '$server/payments.ts';
+import { dueAgorot } from '$lib/payments-selection.ts';
+import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
+import type { RequestHandler } from './$types';
+
+const dateFormatter = new Intl.DateTimeFormat('he-IL', {
+  timeZone: 'Asia/Jerusalem',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
+export const GET: RequestHandler = event => frontendPage(async (setHeaders): Promise<TutorDashboard> => {
+  const selected = event.url.searchParams.get('student');
+  const path = selected ? `/app/students/${encodeURIComponent(selected)}` : '/app/dashboard';
+  const url = new URL(path, event.url);
+  const tab = event.url.searchParams.get('tab');
+  if (selected && tab) url.searchParams.set('tab', tab);
+  const pageEvent = { ...event, url, setHeaders };
+  const tutor = requireAuth(pageEvent);
+  const teacherId = teacherFilter(tutor);
+  const view = await loadTutorWorkspace(pageEvent, selected);
+  const now = new Date();
+  const today = todayInIsrael();
+
+  const names = new Map(view.tutors.map(t => [t.id, t.name]));
+  const students = view.roster.map(student => {
+    const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId);
+    const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
+    return {
+      id: student.id,
+      code: student.code,
+      name: student.name,
+      subjects: student.subjects,
+      tutorNames: [...new Set(student.enrollments.flatMap(enrollment => {
+        const name = enrollment.teacherId == null ? undefined : names.get(enrollment.teacherId);
+        return name ? [name] : [];
+      }))],
+      nextLesson: booking ? { start: booking.start, tutor: nextTutor } : null,
+      pendingHomework: homeworkForStudent(student.id, teacherId).filter(task => task.submitted && !task.graded).length,
+      dueAgorot: view.role === 'owner' ? dueAgorot(chargesForStudent(student.id), today) : null,
+    };
+  });
+
+  const student = selected ? view.roster[0] : null;
+  return {
+    role: view.role,
+    dateLabel: dateFormatter.format(now),
+    students,
+    detail: student && {
+      name: student.name,
+      code: student.code,
+      accountName: student.account_name,
+      accountEmail: student.email,
+      accountPhone: student.account_phone,
+      style: student.style,
+      goals: student.goals,
+      notes: student.notes,
+      progress: student.progress,
+      progressNote: student.progress_note,
+      enrollments: student.enrollments,
+      plan: view.learningPlans[student.code] ?? null,
+      games: view.nativeResults ?? [],
+    },
+    pendingReports: view.pendingReports,
+    pendingDeliveries: view.pendingDeliveries,
+    nativePreparations: view.nativePreparations.map(preparation => {
+      const { brief } = preparation;
+      return {
+        ...preparation,
+        brief: brief && {
+          subject: brief.subject, level: brief.level, durationMin: brief.durationMin,
+          request: brief.request, priorKnowledge: brief.priorKnowledge,
+        },
+      };
+    }),
+    nativeAuthoringEnabled: view.nativeAuthoringEnabled,
+    tutors: view.tutors,
+    googleReady: view.googleReady,
+    centralDrive: view.centralDrive,
+    nativeWorkspace: view.nativeWorkspace && {
+      reviewId: view.nativeWorkspace.reviewId,
+      feedbackIndexId: view.learningFeedbackEnabled ? view.nativeWorkspace.indexId : null,
+    },
+    engineAlert: view.nativeWorkspace ? null : view.engineAlert,
+    balanceDueAgorot: !selected && view.role === 'owner' ? balanceAllAccounts(today).dueAgorot : null,
+  };
+});

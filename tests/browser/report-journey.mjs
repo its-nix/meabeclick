@@ -20,13 +20,13 @@ async function noOverflow(page, label) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${label} overflows`);
 }
 
-const materialBoxes = page => page.locator('fieldset.delivery input[type="checkbox"]');
+const materialBoxes = page => page.locator('fieldset.delivery .material-option input[type="checkbox"]');
 
 /** The tutor's one pass through the form: assess the planned skill, mark the off-plan objective
  *  not taught, select both student materials, confirm the verified deck. Nothing else is touched. */
-async function fillReport(page, lesson) {
+async function fillReport(page, lesson, partial=true) {
   await page.getByRole('group', { name: `הבנה בשיעור: ${lesson.skill.title}` }).getByRole('button', { name: 'הבין/ה' }).click();
-  await page.locator('.coverage-topic').nth(1).locator('select').selectOption('false');
+  if(partial)await page.locator('.coverage-topic').nth(1).locator('select').selectOption('false');
   for (const box of await materialBoxes(page).all()) await box.check();
   await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
 }
@@ -44,6 +44,13 @@ async function ownerGateClosed(viewportName, viewport) {
       'the planned objective’s skill is prepopulated');
     assert.equal(await submitButton(page).isDisabled(), true, 'nothing saves before the confirmation');
     assert.match(await page.locator('fieldset.delivery').innerText(), /ממתינה להפעלה על ידי הבעלים/, 'the owner gate is said on the page');
+    const reviewHomework = page.getByRole('link', { name: 'בדיקת דף העבודה הנוכחי' });
+    assert.match(await reviewHomework.getAttribute('href'), /^https:\/\/docs\.google\.com\/document\/d\/[^/]+\/edit$/);
+    const taughtTopics = await page.locator('.coverage-topic select').all();
+    for (const topic of taughtTopics) await topic.selectOption('false');
+    for (const box of await materialBoxes(page).all()) assert.ok(await box.isDisabled(), 'no practice can be selected without taught objectives');
+    assert.equal(await reviewHomework.count(), 0);
+    for (const topic of taughtTopics) await topic.selectOption('true');
     const tap = await submitButton(page).boundingBox();
     assert.ok(tap.height >= 44, `submit is a ${tap.height}px tap target`);
 
@@ -86,8 +93,8 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
   const deliveryRow = () => db.prepare('SELECT status, attempts, last_error FROM lesson_deliveries WHERE booking_id=?').get(bookingId);
   try {
     await openReport(page, lesson);
-    assert.match(await page.locator('.delivery').innerText(), /שליחת הדיווח מאשרת את החומרים המסומנים/, 'the open gate says what a confirmation releases');
-    await fillReport(page, lesson);
+    assert.match(await page.locator('.delivery').innerText(), /שליחת הדיווח מאשרת את התרגול הקיים/, 'the open gate says what a confirmation releases');
+    await fillReport(page, lesson, false);
     await materialBoxes(page).last().uncheck();
     const filings = countFilings(page);
     await submitButton(page).click();
@@ -117,7 +124,9 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await note.fill('טיוטה שטרם נשמרה');
     const coverage = page.locator('.coverage-topic').first().locator('select');
     await coverage.selectOption('false');
-    assert.ok(await retry.isEnabled(), 'restoring the saved selection permits retry');
+    assert.ok(await retry.isDisabled(), 'unsaved coverage changes require filing before retry');
+    await coverage.selectOption('true');
+    assert.ok(await retry.isEnabled(), 'restoring the saved coverage permits retry');
     await Promise.all([
       page.waitForResponse(r => isFiling(r.request()) && r.ok()),
       retry.click(),
@@ -125,7 +134,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await page.getByText('המסירה לתלמיד/ה נכשלה').waitFor();
     await retry.waitFor({ state: 'visible' });
     assert.equal(await note.inputValue(), 'טיוטה שטרם נשמרה');
-    assert.equal(await coverage.inputValue(), 'false');
+    assert.equal(await coverage.inputValue(), 'true');
     assert.equal(deliveryRow().attempts, 2, 'the retry runs the delivery again');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_reports').get().n, 1, 'a retry never re-files');
     assert.equal(db.prepare('SELECT count(*) AS n FROM lesson_report_notes').get().n, 1);

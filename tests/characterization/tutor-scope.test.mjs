@@ -50,3 +50,43 @@ test('tutor balances and links do not grant access to unassigned siblings', asyn
   assert.equal((await f.request(f.owner, 'POST', '/api/students/scope-a/link', { scope: 'account' })).status, 200);
 });
 
+
+test('Next dashboard data keeps tutor scope, owner-only fields and private caching', async t => {
+  const f = await fixture(t);
+  const dashboard = '/api/frontend/dashboard';
+
+  const anonymous = await f.request('', 'GET', dashboard);
+  assert.equal(anonymous.status, 302);
+  assert.equal(anonymous.headers.get('location'), '/login?next=%2Fapp%2Fdashboard');
+  assert.equal(anonymous.headers.get('cache-control'), 'private, no-store');
+
+  const scoped = await f.request(f.tutor, 'GET', dashboard);
+  assert.equal(scoped.status, 200);
+  assert.equal(scoped.headers.get('cache-control'), 'private, no-store');
+  const data = await scoped.json();
+  assert.equal(data.role, 'tutor');
+  assert.deepEqual(data.students.map(student => student.code), ['scope-a']);
+  assert.deepEqual(data.tutors.map(tutor => tutor.id), [2]);
+  assert.ok(data.nativePreparations.every(preparation => preparation.studentId === f.students['scope-a'].id));
+  assert.equal(data.students[0].dueAgorot, null);
+  assert.equal(data.balanceDueAgorot, null);
+  assert.equal(data.centralDrive, null);
+  assert.equal(data.nativeWorkspace, null);
+
+  const own = await f.request(f.tutor, 'GET', `${dashboard}?student=scope-a`);
+  assert.equal(own.status, 200);
+  assert.equal((await own.json()).detail.code, 'scope-a');
+
+  const unrelated = await f.request(f.tutor, 'GET', `${dashboard}?student=scope-b`);
+  const missing = await f.request(f.tutor, 'GET', `${dashboard}?student=missing`);
+  assert.equal(unrelated.status, 404);
+  assert.equal(missing.status, 404);
+  assert.equal(unrelated.headers.get('cache-control'), 'private, no-store');
+  assert.equal(await unrelated.text(), await missing.text());
+
+  const owner = await f.request(f.owner, 'GET', dashboard);
+  assert.equal(owner.status, 200);
+  const ownerData = await owner.json();
+  assert.ok(ownerData.students.some(student => student.code === 'scope-b'));
+  assert.equal(typeof ownerData.balanceDueAgorot, 'number');
+});

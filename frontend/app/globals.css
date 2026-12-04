@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Heebo Variable", Arial, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--primary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--primary);
+  --color-destructive: var(--destructive);
+  --color-danger-fill: var(--danger-fill);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  color-scheme: light;
+  --background: #f8fafc;
+  --foreground: #182a3a;
+  --card: #ffffff;
+  --primary: #15577f;
+  --primary-foreground: #ffffff;
+  --secondary: #e5f1f8;
+  --muted: #edf2f5;
+  --muted-foreground: #4c6171;
+  --destructive: #b12436;
+  --danger-fill: #b12436;
+  --chart-secondary: #a95620;
+  --chart-positive: #287563;
+  --border: #dce5eb;
+  --input: #aebfcb;
+  --ring: #1a6d9e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #141b24;
+    --foreground: #f3f7fb;
+    --card: #1b2530;
+    --primary: #a0d6fa;
+    --primary-foreground: #14283b;
+    --secondary: #263b4e;
+    --muted: #24313d;
+    --muted-foreground: #b9c9d5;
+    --destructive: #ffaaa4;
+    --border: #394959;
+    --input: #697f92;
+    --ring: #a0d6fa;
+    --chart-secondary: #ffb37a;
+    --chart-positive: #65d6a8;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    line-height: 1.8;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+}

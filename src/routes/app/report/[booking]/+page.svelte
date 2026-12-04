@@ -70,6 +70,8 @@
   let topics = $state<Topic[]>(untrack(() => topicsFor(startMode(), priorCoverage, nativeSource?.objectives)));
   const startSelection = () => data.reportable ? [...(data.delivery?.intent?.materialIds ?? [])] : [];
   let deliverySelection = $state<string[]>(untrack(startSelection));
+  const nativeCoverage = $derived(mode === 'current' || mode === 'saved');
+  const coveredObjectives = $derived(topics.flatMap(topic => topic.objectiveId && topic.covered === true ? [topic.objectiveId] : []));
   let retrying = $state(false);
   let submitting = $state(false);
   let initialized = $state(false);
@@ -176,7 +178,11 @@
           } : undefined,
           note: note.trim() ? note.trim() : null,
           coveredSkillIds: data.planId === null ? undefined : coveredSkillIds.filter(id => skillTitle.has(id)),
-          delivery: data.delivery ? { materialIds: deliverySelection, binding: data.delivery.binding } : undefined,
+          delivery: data.delivery ? {
+            materialIds: nativeCoverage && coveredObjectives.length ? deliverySelection : [],
+            binding: data.delivery.binding,
+            homeworkToken: data.delivery.homeworkApproval?.token,
+          } : undefined,
           entries: Object.entries(statusChoice).filter(([, status]) => status)
             .map(([id, status]) => ({ nodeId: Number(id), status })),
         }),
@@ -457,6 +463,7 @@
 
   {#if data.reportable && data.delivery}
     <ReportDelivery offer={data.delivery} bookingId={data.booking.id} saving={controlsDisabled}
+      {nativeCoverage} {coveredObjectives}
       bind:deliverySelection bind:retrying bind:formError />
   {/if}
 

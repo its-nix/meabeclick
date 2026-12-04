@@ -102,7 +102,10 @@ export function homeworkDeliveryPermissions(api:ShareApi){
    if(email===api.ownerEmail.toLowerCase())fail('homework_role_conflict');
    const body=email===null?{type:'anyone',role,allowFileDiscovery:false}:{type:'user',role,emailAddress:email};
    const query=email===null?'':'&sendNotificationEmail=false';
-   const result=await api.json(`${API}/${docId}/permissions?supportsAllDrives=false&fields=id${query}`,jsonRequest('POST',body),beforeWrite);
+   const result=await api.json(`${API}/${docId}/permissions?supportsAllDrives=false&fields=id${query}`,jsonRequest('POST',body),async()=>{
+    await checkCurrent();
+    await beforeWrite();
+   });
    if(typeof result.id!=='string')fail('google_response');
    permissionUrl(docId,result.id);
    return {created:true,permissionId:result.id as string};

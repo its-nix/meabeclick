@@ -7,6 +7,7 @@
  * missing id, an unpaid charge and a void one all get the same 404, so the
  * page never confirms that a charge exists for anyone else.
  */
+import type { ReceiptPageData } from '$lib/frontend-tutor-contract.ts';
 import { error } from '@sveltejs/kit';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { paymentById } from '$server/payments.ts';
@@ -16,7 +17,7 @@ import type { PageServerLoad } from './$types';
 
 const NOT_FOUND = 'לא נמצא';
 
-export const load: PageServerLoad = ({ locals, params, setHeaders }) => {
+export const load = ({ locals, params, setHeaders }: Pick<Parameters<PageServerLoad>[0], 'locals' | 'params' | 'setHeaders'>): ReceiptPageData => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
   if (!access || !(access.canSeeParentView || access.isSelf)) error(404, NOT_FOUND);
 

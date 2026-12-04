@@ -140,7 +140,7 @@ services:
     # Compose does not reload a changed bind-mounted Caddyfile by itself.
     # Bump this revision when a release must apply a new proxy configuration.
     labels:
-      com.meabeclick.config-revision: "2026-11-06-canonical-login-origin"
+      com.meabeclick.config-revision: "2026-12-04-product-analytics-collector"
     restart: unless-stopped
     depends_on:
       - app

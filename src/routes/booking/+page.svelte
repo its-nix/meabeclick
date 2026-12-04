@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { permitsCollection, trackProduct } from '$lib/product-analytics';
+  import { page } from '$app/state';
+  let bookingFeedbackSent = $state(false);
   import { onMount, tick } from 'svelte';
   import BookingIntake from '$lib/components/BookingIntake.svelte';
   import type { AssignmentPreview } from '$server/booking-contracts.ts';
@@ -71,6 +74,7 @@
     if (!selectedPlan) return;
     step = 'slots';
     track('booking_started');
+    trackProduct('booking_started');
     track('plan_selected', { detail: selectedPlan.kind });
     loadSlots();
   }
@@ -167,6 +171,7 @@
   function openSheet(slot: Slot, event: MouseEvent) {
     selectedSlot = slot;
     track('time_selected');
+    trackProduct('booking_slot_selected');
     openerEl = event.currentTarget as HTMLElement;
     pane = 1;
     errors = {};
@@ -563,6 +568,7 @@
     intakeErrors = {};
     submitFailed = false;
     track('booking_submitted');
+    trackProduct('booking_submitted');
     const includeSource = askSource;
 
     try {
@@ -592,6 +598,7 @@
       questionnaireBookingId = Number.isSafeInteger(data.questionnaireBookingId) ? data.questionnaireBookingId : null;
 
       if (res.status === 400 && data.error) {
+        trackProduct('booking_failed');
         submitError = data.error;
         intakeErrors = data.intakeErrors ?? {};
         submitting = false;
@@ -600,6 +607,7 @@
       }
       /* TUTOR_BUSY: everything they typed stays, only the hour changes —
          back to the hours, which reload as their tutor's alone. */
+      if (res.status === 409) trackProduct('booking_time_unavailable');
       if (res.status === 409 && data.code === 'TUTOR_BUSY' && Number.isInteger(data.tutorId)) {
         tutorFilter = data.tutorId;
         closeSheet();
@@ -621,11 +629,15 @@
          automatically, which is her problem to resolve, not something to
          show the parent. */
       if (data.awaitingConfirmation) {
+        trackProduct('booking_awaiting_confirmation');
         awaiting = true;
         showSuccess(null, false, false);
         return;
       }
       if (data.ok || data.fallback) {
+        trackProduct('booking_completed');
+        if (data.repeatBooking === true) trackProduct('repeat_booking_completed');
+        if (data.accountCreated === true) trackProduct('registration_completed');
         bookedUnconfirmed = slotState === 'unconfirmed' || !!data.fallback;
         bookedPlace = data.pending ? null : data.place ?? null;
         showSuccess(data.portal ?? null, !!data.familyEmailed, !!data.pending, !!data.linkEmailed);
@@ -633,6 +645,7 @@
         throw new Error(data.error || 'שגיאה לא ידועה');
       }
     } catch {
+      trackProduct('booking_failed');
       /* Never the raw exception. A parent used to be shown
          `alert('שגיאה בשמירת ההזמנה: Unexpected token < in JSON at position 0')`. */
       submitError = 'לא הצלחנו לשמור את ההזמנה. נסו שוב, או שלחו לנו הודעה בוואטסאפ.';
@@ -891,6 +904,17 @@
         </div>
       {/if}
 
+      {#if page.data.analyticsWebsiteId && !awaiting && permitsCollection()}
+        <div>
+          {#if bookingFeedbackSent}
+            <p role="status">תודה על המשוב</p>
+          {:else}
+            <p>האם היה קל להזמין שיעור?</p>
+            <button type="button" onclick={() => { trackProduct('feedback_booking_easy'); bookingFeedbackSent = true; }}>כן</button>
+            <button type="button" onclick={() => { trackProduct('feedback_booking_difficult'); bookingFeedbackSent = true; }}>לא</button>
+          {/if}
+        </div>
+      {/if}
       <p class="success-help">שאלות? <a href="tel:+{TUTOR_PHONE}">שיחה עם {contactTutor().name}</a></p>
 
       <a class="home-btn" href="/">חזרה לאתר</a>
@@ -1162,9 +1186,9 @@
            submit. -->
       <div class="sheet-foot">
         {#if pane === 2}
-          <button class="btn-back" onclick={() => { pane = 1; submitError = ''; if (sheetBodyEl) sheetBodyEl.scrollTop = 0; }} disabled={submitting}>→ חזרה</button>
+          <button class="btn-back" onclick={() => { trackProduct('booking_form_back'); pane = 1; submitError = ''; if (sheetBodyEl) sheetBodyEl.scrollTop = 0; }} disabled={submitting}>→ חזרה</button>
         {/if}
-        <button class="btn-primary" onclick={onPrimary} disabled={submitting}>{primaryLabel}</button>
+        <button class="btn-primary" data-ux-rage onclick={onPrimary} disabled={submitting}>{primaryLabel}</button>
       </div>
       <p class="sheet-note">אחרי השליחה יוצג מצב ההזמנה והשלב הבא. אם יידרש אישור בדוא״ל, יש להשלים אותו לפני שהמועד מאושר.</p>
       <!-- Notice at the moment of contracting, which is the one place it

@@ -131,7 +131,7 @@
     </div>
 
     <div class="hero-primary-actions">
-      <a class="hero-book" href="/booking" onclick={() => track('cta_click', { target: 'booking' })}>בדקו מועד לשיעור <span aria-hidden="true">←</span></a>
+      <a class="hero-book" data-ux-rage href="/booking" onclick={() => track('cta_click', { target: 'booking' })}>בדקו מועד לשיעור <span aria-hidden="true">←</span></a>
       <a class="hero-account" href="/portal">כבר לומדים איתנו? לדף האישי</a>
     </div>
 

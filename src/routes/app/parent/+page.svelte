@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trackProduct } from '$lib/product-analytics';
   import { onMount } from 'svelte';
   import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
   import LessonLocation from '$lib/components/family/LessonLocation.svelte';
@@ -65,6 +66,7 @@
     return parentItems.some(item => item.id === value) ? value! : 'home';
   }
   function selectParentView(value: string) {
+    if (value === 'payments' && parentView !== 'payments') trackProduct('payment_viewed');
     if (!parentItems.some(item => item.id === value)) return;
     parentView = value;
     const url = new URL(location.href);
@@ -74,7 +76,9 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function restoreParentHistory() {
+    const previousView = parentView;
     parentView = readParentView();
+    if (parentView === 'payments' && previousView !== 'payments') trackProduct('payment_viewed');
     const code = new URL(location.href).searchParams.get('s');
     if (code && code !== currentId && data.students.some(student => student.code === code)) {
       openStudent(code);

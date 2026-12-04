@@ -3,9 +3,9 @@
  */
 import { requireAuth } from '$server/auth.ts';
 import {nativeWorkspace} from '$server/learning-archive.ts';
-import type { PageServerLoad } from './$types';
+import type { RequestEvent } from '@sveltejs/kit';
 
-export const load: PageServerLoad = (event) => {
+export const load = (event: RequestEvent) => {
   const { role } = requireAuth(event);
   event.setHeaders({ 'Cache-Control': 'private, no-store' });
   return { isOwner: role === 'owner', nativeWorkspace:nativeWorkspace() };

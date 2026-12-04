@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'native-hw-share-')),'db.sqlite');
 
 process.env.PORTAL_DIR=mkdtempSync(join(tmpdir(),'native-hw-portal-'));
@@ -41,7 +43,7 @@ function fixture(docId='homeworkDocAAAA'){
  let failCreate=false,failDelete=false,afterCreate=()=>{},keepPermissionOnDelete=false,inherited=false,value='original worksheet',differentFolders=false;
  const api={scope:'fixture',ownerEmail:owner,
   async json(raw,init,beforeSend){
-   beforeSend?.();
+   await beforeSend?.();
    const url=new URL(raw),fileId=url.pathname.split('/')[4];
    if([review,target].includes(fileId)){
     assert.equal(init?.method,undefined);
@@ -394,6 +396,37 @@ test('the existing submit endpoint works for the native row and is scoped to tha
 
 /* ---- review fixes: atomic readiness, enrollment-scoped skill, deliverable-only counts ---- */
 const {countableHomework}=await import('../../src/lib/learning/native-homework.ts');
+
+test('homework publication waits for a short cross-process reader after granting access',async t=>{
+ const f=fixture();f.linkAccount();f.approve();
+ const db=handle(),acl=homeworkDeliveryPermissions(f.api);
+ db.exec('PRAGMA busy_timeout=17');
+ t.after(()=>db.exec('PRAGMA busy_timeout=0'));
+ const result=await H.syncHomeworkShares({sheet:f.sheet,api:{...acl,
+  async place(){await placeHomeworkDoc(f.api,docId,review,target);return target;},
+  async verifyDelivery(...args){
+   const key=await acl.verifyDelivery(...args);
+   const reader=spawn(process.execPath,['--input-type=module','-e',`
+    import {DatabaseSync} from 'node:sqlite';
+    const db=new DatabaseSync(process.env.DB_PATH,{readOnly:true});
+    db.exec('BEGIN');db.prepare('SELECT * FROM native_homework_delivery').all();
+    process.stdout.write('locked\\n');
+    setTimeout(()=>{db.exec('ROLLBACK');db.close();},150);
+   `],{env:process.env,stdio:['ignore','pipe','pipe']});
+   t.after(async()=>{
+    if(reader.exitCode===null&&reader.signalCode===null){const exited=once(reader,'exit');reader.kill();await exited;}
+   });
+   const [locked]=await once(reader.stdout,'data');assert.match(String(locked),/locked/);
+   return key;
+  },
+ }});
+ assert.equal(result.failed,0,JSON.stringify(result));
+ assert.equal(db.isTransaction,false);
+ assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,17);
+ const row=db.prepare('SELECT ready,homework_id FROM native_homework_delivery WHERE student_id=?').get(f.student.id);
+ assert.equal(row.ready,1);assert.equal(row.homework_id,hwRows(f.student.id)[0].id);
+ assert.equal(H.studentHomeworkLinks(studentAccess(f),f.student.id).length,1);
+});
 
 test('a Doc is never ready without its homework row, even if the process dies after the failure',async()=>{
  const f=fixture();f.approve();

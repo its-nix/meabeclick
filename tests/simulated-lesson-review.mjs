@@ -59,6 +59,7 @@ export async function simulatedGoogle(t) {
   const tab = title => tabs().find(s => s.properties.title === title);
   const errors = [];
   async function respond(url, method, headers, body) {
+    if(url.hostname==='docs.googleapis.com'){const id=url.pathname.split('/').at(-1);return Response.json({documentId:id,revisionId:'1',body:{content:[]}});}
     const [, , , , fileId, resource, permissionId] = url.pathname.split('/');
     const file = google.files.get(fileId);
     if (file && resource === 'permissions') {
@@ -104,6 +105,8 @@ export async function simulatedGoogle(t) {
     for (const f of google.files.values()) {
       if (f.permissions?.length === 1 && f.permissions[0].type === 'user' && Object.keys(f.permissions[0]).length === 1) f.permissions = [owner];
       f.version ??= '1';
+      f.modifiedTime ??= '2026-01-01T00:00:00.000Z';
+      f.trashed ??= false;
     }
     return response;
   }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune expired MeABeClick Umami data
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/meabeclick-analytics
+ExecStart=/usr/bin/docker compose exec -T db psql -v ON_ERROR_STOP=1 -U umami -d umami
+StandardInput=file:/srv/meabeclick-analytics/retention.sql

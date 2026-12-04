@@ -40,7 +40,7 @@
   import { homeworkState, HOMEWORK_STATE_LABEL, type FamilyHomework } from '$lib/family-homework.ts';
   import { GRADE_LABEL } from '$lib/homework-grade.ts';
   import type { FamilyLesson } from '$lib/family-lesson.ts';
-  import { invalidateAll } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import { TUTOR_PHONE } from '$lib/contact.ts';
@@ -317,8 +317,13 @@
           <span class="sr-only">בחירת תלמיד/ה</span>
           <select
             value={currentId}
-            onchange={(e) => openStudent((e.currentTarget as HTMLSelectElement).value)}
+            onchange={(event) => {
+              const code = event.currentTarget.value;
+              if (code) void openStudent(code);
+              else void goto('/app/parent');
+            }}
           >
+            <option value="">כל התלמידים שלי</option>
             {#each data.students as s (s.code)}
               <option value={s.code}>{s.emoji} {s.name}</option>
             {/each}

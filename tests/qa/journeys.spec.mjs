@@ -202,6 +202,10 @@ test('parent-history: siblings, tab, reload and browser back preserve identity',
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'אחות בדיקה', exact: true })).toBeVisible();
   await qa.evidence(page, 'sibling-forward');
+  await page.getByRole('combobox', { name: 'בחירת תלמיד/ה', exact: true }).selectOption({ label: 'כל התלמידים שלי' });
+  await expect(page).toHaveURL(qa.browserUrl + '/app/parent');
+  await expect(page.locator('.kid-card')).toHaveCount(2);
+  await expect(page.getByText('תשלומי המשפחה', { exact: true })).toBeVisible();
 });
 
 test('permissions: student cannot read sibling, parent money or tutor data', async ({ qa }) => {

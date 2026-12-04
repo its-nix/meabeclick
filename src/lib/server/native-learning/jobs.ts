@@ -1,7 +1,7 @@
 import { BOOKING_ASSIGNED_TEACHER, BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import {commitNativePreparation} from './persistence.ts';
-import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
+import {nativeAuthoringContext,preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
 
 export type NativeLessonState = 'queued' | 'preparing' | 'needs-preparation' | 'review' | 'failed' | 'cancelled';
 export interface NativeLessonSnapshot {
@@ -163,7 +163,7 @@ export function enqueueNativeLessonForBooking(input: {bookingId:number;studentId
  * the activation boundary atomically; booking `at` is its server-written creation
  * time. Include every upcoming confirmed lesson regardless of booking age, plus
  * post-activation bookings whose start passed before recovery. Exclude only
- * pre-activation past history. All recovered jobs still need explicit tutor context.
+ * pre-activation past history. Recovered jobs use available booking evidence or optional tutor context.
  * Recovered jobs keep their identity (one per booking) and, like every job, are only
  * claimable inside the preparation horizon, where their evidence is re-read. */
 export function reconcileNativeLessonJobs(): number {
@@ -175,6 +175,30 @@ export function reconcileNativeLessonJobs(): number {
  let recovered=0;
  for (const row of rows) {
   if (enqueueNativeLessonForBooking({bookingId:Number(row.id),studentId:Number(row.student_id)})) recovered++;
+ }
+ // Late family evidence may arrive after the first worker drain. Only untouched
+ // missing-brief pauses may wake; normal claim-time refresh remains authoritative.
+ const waiting=handle().prepare(`SELECT j.* FROM native_lesson_jobs j JOIN bookings_v2 b
+ ON b.id=j.booking_id AND b.student_id=j.student_id WHERE j.state='needs-preparation'
+ AND j.reason='missing_brief' AND j.bundle IS NULL AND j.attempts<3 AND b.status='confirmed'
+ AND julianday(b.start)>julianday(?) AND julianday(b.start)<=julianday(?)+? ORDER BY j.id`)
+ .all(new Date().toISOString(),new Date().toISOString(),nativePreparationHorizonHours()/24);
+ for(const row of waiting){
+  try{
+   const job=decode(row)!;
+   if(Object.keys(job.snapshot).some(key=>!ENQUEUED_SNAPSHOT_KEYS.has(key))||job.snapshot.brief?.readiness==='tutor-reported')continue;
+   recovered+=commitNativePreparation(()=>{
+    if(!nativeLessonBookingCurrent(job)||!nativePreparationUnreleased(job))return 0;
+    const teacher=nativeLessonEffectiveTeacher(job);
+    const fresh=snapshotForBooking(job).snapshot;
+    if(!nativeAuthoringContext(fresh.brief)||!nativeLessonBookingCurrent(job)
+     ||nativeLessonEffectiveTeacher(job)!==teacher||!nativePreparationUnreleased(job))return 0;
+    return Number(handle().prepare(`UPDATE native_lesson_jobs SET snapshot=?,state='queued',reason=NULL,updated_at=?
+     WHERE id=? AND state='needs-preparation' AND reason='missing_brief' AND bundle IS NULL AND snapshot=?
+     AND attempts=? AND attempts<3 AND lease_until IS NULL AND retry_at IS NULL`)
+     .run(JSON.stringify(fresh),new Date().toISOString(),job.id,String(row.snapshot),job.attempts).changes);
+   });
+  }catch{/* Leave unreadable or contended evidence paused for the next reconciliation. */}
  }
  return recovered;
 }

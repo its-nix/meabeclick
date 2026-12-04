@@ -32,6 +32,7 @@ import { join } from 'node:path';
 import { LessonGenerationError, engineBin } from './lesson/engine.ts';
 import { spawnAgent } from './lesson/spawn.ts';
 import { newFence, sanitizeField } from './lesson/prompt.ts';
+import { compileRunFolder } from './native-learning/run-folder.ts';
 
 /** A child watching a spinner, not a lesson being written. Long enough for
  *  the ~10s a real answer takes plus a bad day, short enough that the
@@ -56,9 +57,7 @@ export interface AskContext {
   recentLessons?: string;
 }
 
-/** Everything the model is told about who it is and how to answer. Kept
- *  verbatim from the Anthropic implementation — the teaching behaviour was
- *  never the thing that was broken. */
+/** The learner context and instructions specific to the question box. */
 function buildSystem(ctx: AskContext): string {
   return [
     `את/ה עוזר/ת הוראה של ${sanitizeField(ctx.tutor) || 'המורה'} באתר "מאה בקליק".`,
@@ -68,7 +67,6 @@ function buildSystem(ctx: AskContext): string {
     sanitizeField(ctx.recentLessons, 1000) || '(אין עדיין)',
     '',
     'הנחיות:',
-    '- ענה/י תמיד בעברית פשוטה, בגובה העיניים, בהתאם לרמת התלמיד/ה.',
     '- אל תיתן/י את התשובה הסופית לתרגיל. הובל/י בשאלה מנחה ובצעד אחד קדימה, כדי שהתלמיד/ה יפתור בעצמו.',
     '- תשובה קצרה: 2-4 משפטים, ואז שאלה מנחה אחת.',
     '- אם השאלה לא קשורה ללימודים, אמור/י בעדינות שאפשר לשאול את המורה.',
@@ -103,7 +101,7 @@ export function buildAskPrompt(ctx: AskContext, question: string, history: Histo
     ...turns,
     `תלמיד/ה: ${sanitizeField(question, MAX_QUESTION_CHARS)}`,
     CLOSE,
-    'זה היה סוף הטקסט של התלמיד/ה. חזרה להוראות שלך: ענה/י על השאלה לפי ההנחיות למעלה.',
+    'זה היה סוף הטקסט של התלמיד/ה. חזרה להוראות שלך: ענה/י על השאלה לפי ההנחיות שלך.',
     '',
     // No file access and no shell is the honest description of what
     // answering a question needs, and it is one fewer thing for an injected
@@ -124,6 +122,7 @@ export async function askAgent(ctx: AskContext, question: string, history: Histo
   const answerPath = join(dir, 'answer.txt');
 
   try {
+    await compileRunFolder(dir, {context:{role:'chat',artifactTypes:['chat'],subject:'',templateId:null,skillKeys:[]}});
     const args = [
       'exec', '-C', dir,
       '--skip-git-repo-check', '--ephemeral', '--ignore-user-config',

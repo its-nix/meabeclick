@@ -1,8 +1,9 @@
-// Synthetic weekly booking journey through the real /booking UI, desktop and
-// phone: duration, weeks, slot, tutor preview, intake, submit. Then a
+// Synthetic single-lesson booking journey through the real /booking UI, desktop and
+// phone: duration, slot, tutor preview, intake, submit. Then a
 // returning family (retained and cleared intake) and a known email that is
 // not signed in (held, not booked). Only the availability feed is stubbed;
-// preview, booking and the database are the real server. Build first.
+// preview, booking and the database are the real server. Questionnaire checks
+// use the harness’s unavailable engine and its deterministic fallback. Build first.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,13 +14,13 @@ import { startServer, familySession } from '../characterization/harness.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright-core');
-const evidenceDir = process.env.EVIDENCE_DIR ?? join(tmpdir(), 'meabeclick-booking-weekly-journey');
+const evidenceDir = process.env.EVIDENCE_DIR ?? join(tmpdir(), 'meabeclick-booking-journey');
 await mkdir(evidenceDir, { recursive: true });
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
-const DESKTOP_FAMILY = 'weekly.desktop@example.com';
-const PHONE_FAMILY = 'weekly.phone@example.com';
+const DESKTOP_FAMILY = 'booking.desktop@example.com';
+const PHONE_FAMILY = 'booking.phone@example.com';
 const LEARNER = 'נועה בדיקה';
 
 const slot = iso => {
@@ -45,25 +46,10 @@ async function newPage(context) {
   return page;
 }
 
-async function assertFrequencyReachable(page, viewport) {
-  await page.setViewportSize(viewport);
-  await page.goto(`${server.baseUrl}/booking`);
-  const frequency = page.getByLabel('תדירות השיעורים');
-  const reachable = await frequency.evaluate(async select => {
-    await document.fonts.ready;
-    const bounds = select.getBoundingClientRect();
-    window.scrollBy(0, Math.max(0, bounds.bottom - innerHeight + 8));
-    const { left, top, width, height } = select.getBoundingClientRect();
-    return document.elementFromPoint(left + width / 2, top + height / 2) === select;
-  });
-  assert.ok(reachable, `frequency selector accepts taps at ${viewport.width}×${viewport.height}`);
-}
-
-async function chooseSeries(page, weeks, when) {
+async function chooseLesson(page, when) {
   offered = [slot(when)];
   await page.goto(`${server.baseUrl}/booking`);
   await page.locator('.dur-card', { hasText: '90 דקות' }).click();
-  await page.selectOption('#booking-weeks', String(weeks));
   await page.getByRole('button', { name: /^המשך עם/ }).click();
   await page.locator('.slot', { hasText: '10:00' }).first().click();
   await page.getByRole('dialog').waitFor();
@@ -75,9 +61,26 @@ async function guestDetails(page, { name, email }) {
   await dialog.locator('#inp-name').fill(name);
   await dialog.locator('#inp-level').selectOption('כיתה י');
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  // Replay the reviewed slow-frame regression from the original closure stack.
+  await dialog.locator('.sheet-foot .btn-primary').evaluate(button => {
+    button.addEventListener('click', () => {
+      const original = window.requestAnimationFrame, pending = [];
+      window.requestAnimationFrame = callback => { pending.push(callback); return 0; };
+      window.releaseContactFocus = () => {
+        window.requestAnimationFrame = original;
+        for (const callback of pending) callback(performance.now());
+      };
+    }, { once: true, capture: true });
+  });
   await dialog.locator('.sheet-foot .btn-primary').click();
   await dialog.locator('#inp-email').fill(email);
-  await dialog.locator('#inp-phone').fill('0501234567');
+  await dialog.locator('#inp-phone').focus();
+  await page.evaluate(() => window.releaseContactFocus());
+  assert.equal(await dialog.locator('#inp-phone').evaluate(input => document.activeElement === input), true,
+    'deferred pane focus must not steal the phone field');
+  await page.keyboard.type('0501234567');
+  assert.equal(await dialog.locator('#inp-phone').inputValue(), '0501234567');
+  assert.equal(await dialog.locator('#inp-email').inputValue(), email);
   await dialog.locator('#intake-school-topics').fill('משוואות ריבועיות');
   await dialog.locator('#intake-goals').fill('הכנה למבחן');
   return dialog;
@@ -89,7 +92,10 @@ async function assignmentText(dialog) {
 }
 
 async function submit(page, dialog) {
+  const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/book');
   await dialog.locator('.sheet-foot .btn-primary').click();
+  const result = await response;
+  assert.equal(result.status(), 200, `booking failed: ${await result.text()}`);
   await page.locator('#confirmation-title').waitFor();
 }
 
@@ -98,28 +104,38 @@ function assertDocumentFits(page, width) {
     .then(fits => assert.ok(fits, `booking overflow at ${width}`));
 }
 
-async function guestWeekly(browserContext, { viewport, label, email, weeks, when }) {
+async function guestLesson(browserContext, { viewport, label, email, when }) {
   const page = await newPage(browserContext);
   await page.setViewportSize(viewport);
-  await chooseSeries(page, weeks, when);
+  await chooseLesson(page, when);
   const dialog = await guestDetails(page, { name: LEARNER, email });
   await dialog.locator('.sheet-foot .btn-primary').waitFor();
   await assertDocumentFits(page, viewport.width);
   const tutor = await assignmentText(dialog);
   assert.ok(tutor.length > 0, 'a tutor is previewed before submit');
   await page.screenshot({ path: join(evidenceDir, `${label}-review.png`) });
-  assert.match(await dialog.locator('.sheet-foot .btn-primary').textContent(), /אישור הזמנה · ₪645/);
+  assert.match(await dialog.locator('.sheet-foot .btn-primary').textContent(), /אישור הזמנה · ₪215/);
   await submit(page, dialog);
-  assert.equal(await page.locator('#confirmation-title').textContent(), 'השיעורים נקבעו!');
+  assert.equal(await page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
+  await page.getByRole('heading', { name: 'דקה להכנת השיעור שלכם' }).waitFor();
+  await page.getByRole('button', { name: 'המשך לשאלות קצרות', exact: true }).click();
+  const questions = page.locator('textarea[id^="diagnostic-"]');
+  await questions.nth(1).waitFor();
+  assert.equal(await questions.count(), 2);
+  await questions.nth(0).fill('לא בטוח/ה לגבי הצעד הבא');
+  await questions.nth(1).fill('להבין את דרך הפתרון');
+  await page.getByRole('button', { name: 'שמירת התשובות', exact: true }).click();
+  await page.getByText('התשובות נשמרו לשיעור הזה. תודה!', { exact: true }).waitFor();
+  await assertDocumentFits(page, viewport.width);
   const summary = await page.locator('.bk-summary').textContent();
-  assert.match(summary, /₪215 לשיעור · ₪645 ל-3 שיעורים/);
+  assert.match(summary, /₪215/);
   await page.screenshot({ path: join(evidenceDir, `${label}-success.png`) });
   return { page, tutor };
 }
 
-async function returningWeekly(browserContext, { weeks, when, edit }) {
+async function returningLesson(browserContext, { when, edit }) {
   const page = await newPage(browserContext);
-  await chooseSeries(page, weeks, when);
+  await chooseLesson(page, when);
   const dialog = page.getByRole('dialog');
   await dialog.locator('.pick-card', { hasText: LEARNER }).click();
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
@@ -142,53 +158,53 @@ try {
   const desktop = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   const phone = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce', isMobile: true, hasTouch: true });
 
-  const frequencyPage = await newPage(phone);
-  await assertFrequencyReachable(frequencyPage, PHONE);
-  await assertFrequencyReachable(frequencyPage, { width: 320, height: 568 });
-  const frequency = frequencyPage.getByLabel('תדירות השיעורים');
-  assert.deepEqual(await frequency.locator('option').evaluateAll(options => options.map(option => option.value)), ['1', '2', '3']);
-  await frequencyPage.evaluate(() => document.fonts.ready);
-  await frequency.selectOption('3');
+  const planPage = await newPage(phone);
+  await planPage.setViewportSize({ width: 320, height: 568 });
+  await planPage.goto(`${server.baseUrl}/booking`);
+  assert.equal(await planPage.getByLabel('תדירות השיעורים').count(), 0);
+  await planPage.evaluate(() => document.fonts.ready);
   for (const minutes of [45, 90, 135]) {
-    await frequencyPage.getByRole('radio', { name: new RegExp(`\\b${minutes} דקות`) }).click();
-    const { viewportHeight, pageHeight } = await frequencyPage.evaluate(() => ({
-      viewportHeight: innerHeight, pageHeight: document.scrollingElement.scrollHeight,
-    }));
-    assert.equal(pageHeight, viewportHeight, `the ${minutes}-minute series fits at 320×568 without scrolling`);
+    await planPage.getByRole('radio', { name: new RegExp(`\\b${minutes} דקות`) }).click();
+    const fits = await planPage.evaluate(() => document.scrollingElement.scrollHeight === innerHeight);
+    assert.ok(fits, `the ${minutes}-minute lesson fits at 320×568 without scrolling`);
   }
-  await frequencyPage.evaluate(() => {
-    sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({ at: Date.now(), plan: 90, weeks: 12 }));
+  await planPage.evaluate(() => {
+    sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({ at: Date.now(), plan: 90, weeks: 3 }));
   });
-  await frequencyPage.goto(`${server.baseUrl}/booking?resume=1`);
-  await frequencyPage.waitForURL(`${server.baseUrl}/booking`);
-  assert.equal(await frequency.inputValue(), '1', 'an older draft above the cap returns to frequency selection');
-  await frequencyPage.close();
+  await planPage.goto(`${server.baseUrl}/booking?resume=1`);
+  await planPage.waitForURL(`${server.baseUrl}/booking`);
+  assert.equal(await planPage.getByRole('radio').count(), 3, 'old series drafts return to lesson selection');
+  await planPage.close();
 
-  const desktopRun = await guestWeekly(desktop, {
-    viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, weeks: 3, when: '2099-03-22T10:00:00+02:00',
+  const desktopRun = await guestLesson(desktop, {
+    viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, when: '2099-03-22T10:00:00+02:00',
   });
-  const phoneRun = await guestWeekly(phone, {
-    viewport: PHONE, label: 'phone-guest', email: PHONE_FAMILY, weeks: 3, when: '2099-04-19T10:00:00+03:00',
+  const phoneRun = await guestLesson(phone, {
+    viewport: PHONE, label: 'phone-guest', email: PHONE_FAMILY, when: '2099-04-19T10:00:00+03:00',
   });
 
   let db = dbRead();
   const desktopBookings = familyRows(db, `SELECT b.id, b.start, b.series_id, b.teacher_id FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id WHERE a.email = ? ORDER BY b.start`, DESKTOP_FAMILY);
   assert.deepEqual(desktopBookings.map(r => r.start), [
-    '2099-03-22T08:00:00.000Z', '2099-03-29T07:00:00.000Z', '2099-04-05T07:00:00.000Z',
+    '2099-03-22T08:00:00.000Z',
   ]);
-  assert.equal(new Set(desktopBookings.map(r => r.series_id)).size, 1, 'one series');
+  assert.equal(desktopBookings[0].series_id, null);
   const phoneBookings = familyRows(db, `SELECT b.id, b.start, b.series_id FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id WHERE a.email = ? ORDER BY b.start`, PHONE_FAMILY);
-  assert.equal(phoneBookings.length, 3);
+  assert.equal(phoneBookings.length, 1);
+  for (const booking of [desktopBookings[0], phoneBookings[0]]) {
+    const saved = db.prepare('SELECT answers_json FROM booking_questionnaires WHERE booking_id=?').get(booking.id);
+    assert.deepEqual(JSON.parse(saved.answers_json), { q1: 'לא בטוח/ה לגבי הצעד הבא', q2: 'להבין את דרך הפתרון' });
+  }
   const payments = familyRows(db, `SELECT p.booking_id, p.amount_agorot, p.status FROM payments p
     JOIN bookings_v2 b ON b.id = p.booking_id JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id
     WHERE a.email = ? ORDER BY p.booking_id`, DESKTOP_FAMILY);
-  assert.deepEqual(payments.map(p => [p.amount_agorot, p.status]), Array(3).fill([21500, 'owed']));
+  assert.deepEqual(payments.map(p => [p.amount_agorot, p.status]), [[21500, 'owed']]);
   const snapshots = familyRows(db, `SELECT s.intake_json FROM booking_intake_snapshots s
     JOIN bookings_v2 b ON b.id = s.booking_id JOIN students_v2 st ON st.id = b.student_id JOIN accounts a ON a.id = st.account_id
     WHERE a.email = ? ORDER BY s.booking_id`, DESKTOP_FAMILY).map(r => JSON.parse(r.intake_json));
-  assert.deepEqual(snapshots.map(s => [s.schoolTopics, s.goals]), Array(3).fill(['משוואות ריבועיות', 'הכנה למבחן']));
+  assert.deepEqual(snapshots.map(s => [s.schoolTopics, s.goals]), [['משוואות ריבועיות', 'הכנה למבחן']]);
   db.close();
 
   const link = await desktopRun.page.locator('.handoff-primary').getAttribute('href');
@@ -198,26 +214,26 @@ try {
   const family = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   await family.addCookies([{ name: cookieName, value: cookieValue, url: server.baseUrl, httpOnly: true, sameSite: 'Lax' }]);
 
-  const retained = await returningWeekly(family, { weeks: 2, when: '2099-05-17T10:00:00+03:00', edit: false });
+  const retained = await returningLesson(family, { when: '2099-05-17T10:00:00+03:00', edit: false });
   assert.equal(retained.tutor, desktopRun.tutor, 'a returning family keeps its tutor');
-  assert.equal(await retained.page.locator('#confirmation-title').textContent(), 'השיעורים נקבעו!');
+  assert.equal(await retained.page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
   db = dbRead();
   const kept = familyRows(db, `SELECT s.intake_json FROM booking_intake_snapshots s
     JOIN bookings_v2 b ON b.id = s.booking_id JOIN students_v2 st ON st.id = b.student_id JOIN accounts a ON a.id = st.account_id
     WHERE a.email = ? ORDER BY s.booking_id`, DESKTOP_FAMILY).map(r => JSON.parse(r.intake_json));
-  assert.deepEqual(kept.slice(3).map(s => [s.schoolTopics, s.goals]), Array(2).fill(['משוואות ריבועיות', 'הכנה למבחן']));
+  assert.deepEqual(kept.slice(1).map(s => [s.schoolTopics, s.goals]), [['משוואות ריבועיות', 'הכנה למבחן']]);
   db.close();
 
-  const cleared = await returningWeekly(family, { weeks: 2, when: '2099-06-07T10:00:00+03:00', edit: true });
-  assert.equal(await cleared.page.locator('#confirmation-title').textContent(), 'השיעורים נקבעו!');
+  const cleared = await returningLesson(family, { when: '2099-06-07T10:00:00+03:00', edit: true });
+  assert.equal(await cleared.page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
   db = dbRead();
   const changed = familyRows(db, `SELECT s.intake_json FROM booking_intake_snapshots s
     JOIN bookings_v2 b ON b.id = s.booking_id JOIN students_v2 st ON st.id = b.student_id JOIN accounts a ON a.id = st.account_id
     WHERE a.email = ? ORDER BY s.booking_id`, DESKTOP_FAMILY).map(r => JSON.parse(r.intake_json));
-  assert.deepEqual(changed.slice(0, 5).map(s => [s.schoolTopics, s.goals]), [
-    ...Array(3).fill(['משוואות ריבועיות', 'הכנה למבחן']), ...Array(2).fill(['משוואות ריבועיות', 'הכנה למבחן']),
+  assert.deepEqual(changed.slice(0, 2).map(s => [s.schoolTopics, s.goals]), [
+    ...[['משוואות ריבועיות', 'הכנה למבחן']], ...[['משוואות ריבועיות', 'הכנה למבחן']],
   ], 'earlier lessons keep the intake they were booked with');
-  assert.deepEqual(changed.slice(5).map(s => [s.schoolTopics, s.goals]), Array(2).fill([null, 'שיפור הציון']));
+  assert.deepEqual(changed.slice(2).map(s => [s.schoolTopics, s.goals]), [[null, 'שיפור הציון']]);
   db.close();
 
   const signedOut = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
@@ -225,7 +241,7 @@ try {
   const before = dbRead();
   const bookingsBefore = before.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n;
   before.close();
-  await chooseSeries(held, 2, '2099-06-28T10:00:00+03:00');
+  await chooseLesson(held, '2099-06-28T10:00:00+03:00');
   // Keep the advisory preview pending through checkout. The real booking API
   // must still check availability and create the confirmation hold.
   await held.route('**/api/booking-preview', () => {});
@@ -239,11 +255,11 @@ try {
   db = dbRead();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, bookingsBefore, 'nothing is booked until confirmed');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pending_bookings WHERE status = 'pending'").get().n, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM booking_hold_slots').get().n, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM booking_hold_slots').get().n, 1);
   db.close();
 
   const calendarWrites = server.googleRequests().filter(r => r.method === 'POST' && /\/calendar\/v3\/calendars\/[^/]+\/events$/.test(new URL(r.url).pathname));
-  assert.equal(calendarWrites.length, 3 + 3 + 2 + 2, 'every confirmed occurrence reaches the tutor calendar');
+  assert.equal(calendarWrites.length, 4, 'every confirmed lesson reaches the tutor calendar');
 
   assert.deepEqual(errors, [], 'no uncaught page errors');
   console.log(JSON.stringify({ desktop: 'PASS', phone: 'PASS', returning: 'PASS', heldKnownEmail: 'PASS',

@@ -8,6 +8,7 @@ import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
  * produced two sources of truth (the lessons table and portal/<code>.json).
  */
 import { handle, inTransaction } from './db.ts';
+import { rememberHomework } from './student-memory/writers.ts';
 
 export type LessonRow = {
   id: number; student_id: number; enrollment_id: number | null;
@@ -124,6 +125,7 @@ export function gradeHomework(
   const at = new Date().toISOString();
   if (grade === null) {
     db.prepare(`UPDATE homework SET graded_at = NULL, grade = NULL, graded_by = NULL WHERE id = ?`).run(id);
+    rememberHomework(id);
     return;
   }
   db.prepare(`
@@ -133,6 +135,7 @@ export function gradeHomework(
            submitted_by = COALESCE(submitted_by, ?)
      WHERE id = ?
   `).run(at, grade, by, at, by === 'auto' ? 'student' : 'teacher', id);
+  rememberHomework(id);
 }
 
 export function deleteHomework(id: number): void {
@@ -144,6 +147,7 @@ export function deleteHomework(id: number): void {
       AND NOT EXISTS (SELECT 1 FROM native_homework_delivery WHERE homework_id = homework.id)`).run(id);
     db.prepare('DELETE FROM homework WHERE id = ?').run(id);
   });
+  rememberHomework(id);
 }
 
 export function usesLegacyHomeworkFile(studentId: number): boolean {

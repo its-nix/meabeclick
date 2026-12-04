@@ -14,6 +14,7 @@ import type { Evidence, SkillStatus, Visibility } from '../../plan-status.ts';
 import type { EventRow, NodeRow, PrereqRow } from './view.ts';
 import { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY, isFoundationContainerKey, isEarlierFoundation, loadTemplates, parseFoundationRef, type PlanTemplate } from './templates.ts';
 import type { FoundationContext } from './view.ts';
+import { rememberPlanEvent } from '../student-memory/writers.ts';
 
 export type PlanRow = {
   id: number;
@@ -167,7 +168,7 @@ export function addStatusEvent(
   if (!node || node.kind !== 'skill') {
     throw new Error(`node ${nodeId} is not a skill in plan ${planId}`);
   }
-  logEvent(planId, { nodeId, type: 'status', status, note: opts.note, evidence: opts.evidence });
+  rememberPlanEvent(logEvent(planId, { nodeId, type: 'status', status, note: opts.note, evidence: opts.evidence }));
 }
 
 /**
@@ -221,10 +222,12 @@ export function correctStatusEvent(
   ).get(eventId) as { id: number } | undefined;
   if (already) throw new Error(`event ${eventId} was already corrected by ${already.id}`);
 
-  return logEvent(planId, {
+  const id = logEvent(planId, {
     nodeId: target.node_id, type: 'status', status,
     note: opts.note, evidence: opts.evidence, corrects: eventId,
   });
+  rememberPlanEvent(id);
+  return id;
 }
 
 export function setVisibility(planId: number, nodeId: number, visibility: Visibility): void {
@@ -277,11 +280,12 @@ export function updateGoal(planId: number, goal: string, examDate: string | null
     // used to drop empty fields silently, so clearing an exam date (or
     // never having set one) logged the identical note either way and the
     // log couldn't explain what changed.
-    logEvent(planId, {
+    const goalEvent = logEvent(planId, {
       type: 'goal',
       note: `מטרה: ${goal} · מבחן: ${examDate ?? '—'} · מיקוד: ${focus ?? '—'}`,
     });
     db.exec('COMMIT');
+    rememberPlanEvent(goalEvent);
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;

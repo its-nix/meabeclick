@@ -11,7 +11,7 @@ let serial=0;
 function file(bookingId=null){const fileId=`feedback-file-${++serial}`;S.registerFeedbackArtifact({fileId,title:'Synthetic lesson',kind:'slides',mimeType:'application/vnd.google-apps.presentation',bookingId,sourceVersion:'source-v1'});S.ingestFeedbackComments(fileId,[{id:'comment1',content:'Explain the bridge more clearly',quotedText:'100%',replies:[]}]);return fileId;}
 const proposal={summary:'Clarified the worked bridge',patches:[{targetId:'slide1:text1',oldText:'Old sentence',newText:'Clear sentence'}],policySuggestion:'Show a worked example before asking the learner to work independently.'};
 function ready(id){return S.queueFeedbackReview(id,'revision1','content-hash1');}
-function reviewed(id){const q=ready(id),c=S.claimFeedbackReview({id:q.id});assert.ok(c);return S.completeFeedbackReview({id:c.id,attempt:c.attempts,proposal,validation:{status:'pass',model:'synthetic-reviewer'}});}
+function reviewed(id, candidate=proposal){const q=ready(id),c=S.claimFeedbackReview({id:q.id});assert.ok(c);return S.completeFeedbackReview({id:c.id,attempt:c.attempts,proposal:candidate,validation:{status:'pass',model:'synthetic-reviewer'}});}
 function accept(r){const a=S.beginFeedbackApply({id:r.id,sourceRevision:r.sourceRevision,contentHash:r.contentHash});assert.ok(a);return S.finishFeedbackApply({id:a.id,attempt:a.attempts,result:{revision:'revision2',verified:true}});}
 test('registration and Ready are replay safe, and ordinary acceptance never activates policy',()=>{
  const id=file();const a=S.getFeedbackArtifact(id);S.registerFeedbackArtifact({...a});assert.equal(S.listFeedbackArtifacts().filter(a=>a.fileId===id).length,1);
@@ -214,4 +214,56 @@ test('requesting changes on a blocked review preserves its failure category', ()
  const review=S.learningFeedbackEvidence().reviews.find(r=>r.review===q.id);
  assert.equal(review.state,'rejected');
  assert.equal(review.failure,'engine-quota');
+});
+
+test('approval rejects Hebrew guidance that would overflow the compiled run folder',()=>{
+ const approved=[];
+ try{
+  for(let i=0;i<17;i++){
+   const item=accept(reviewed(file(),{...proposal,policySuggestion:'א'.repeat(897)+i}));
+   S.approveFeedbackPolicy(item.id);
+   approved.push(item.id);
+  }
+  const extra=accept(reviewed(file(),{...proposal,policySuggestion:'ב'.repeat(900)}));
+  const before=S.acceptedFeedbackRules();
+  assert.throws(()=>S.approveFeedbackPolicy(extra.id),/native_feedback_policy_limit/);
+  assert.deepEqual(S.acceptedFeedbackRules(),before);
+ }finally{for(const id of approved)S.revokeFeedbackPolicy(id);}
+});
+
+test('evidence evaluates each shared selection context once per call',t=>{
+ const context={subject:'math',templateId:'math-3u',role:'generator',artifactTypes:['slides'],skillKeys:['stats.normal.curve']};
+ const serialized=JSON.stringify(context);
+ const snapshot=JSON.stringify({authoringPolicy:{context},authored:{feedbackPolicyHash:S.acceptedFeedbackRules().hash}});
+ const db=handle();
+ db.exec('CREATE TEMP TABLE native_lesson_jobs(snapshot TEXT)');
+ t.after(()=>db.exec('DROP TABLE temp.native_lesson_jobs'));
+ const insert=db.prepare('INSERT INTO temp.native_lesson_jobs VALUES (?)');
+ insert.run(snapshot);insert.run(snapshot);
+ const parse=JSON.parse;
+ let parsed=0;
+ t.mock.method(JSON,'parse',function(value,...args){
+  if(value===serialized)parsed++;
+  return parse(value,...args);
+ });
+ S.learningFeedbackEvidence();
+ assert.equal(parsed,1);
+ S.learningFeedbackEvidence();
+ assert.equal(parsed,2);
+});
+
+test('review-only approval cannot keep revoked legacy generator guidance active',()=>{
+ const guidance='Same text approved separately for each role';
+ const generator=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'generator'}));
+ const reviewer=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'reviewer'}));
+ S.approveFeedbackPolicy(generator.id);
+ S.approveFeedbackPolicy(reviewer.id);
+ try{
+  assert.equal(S.hasRevokedFeedbackGuidance([guidance]),false);
+  S.revokeFeedbackPolicy(generator.id);
+  assert.equal(S.hasRevokedFeedbackGuidance([guidance]),true);
+ }finally{
+  S.revokeFeedbackPolicy(generator.id);
+  S.revokeFeedbackPolicy(reviewer.id);
+ }
 });

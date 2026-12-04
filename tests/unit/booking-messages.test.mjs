@@ -1,6 +1,6 @@
 /**
  * The messages that go out when a booking is cancelled, moved, or booked as a
- * weekly series. Builders are pure; the send helper is exercised against a
+ * Builders are pure; the send helper is exercised against a
  * stubbed nodemailer (same hook as lesson-mode-emails.test.mjs).
  */
 import { test, beforeEach } from 'node:test';
@@ -38,7 +38,7 @@ process.env.GMAIL_USER = 'tutor@example.com';
 process.env.GMAIL_APP_PASSWORD = 'test-password';
 process.env.BOOKING_EMAIL_TO = 'office@example.com';
 
-const { bookingCancelledEmails, bookingMovedEmails, seriesBookedEmail, sendBookingMessages } =
+const { bookingCancelledEmails, bookingMovedEmails, sendBookingMessages } =
   await import('../../src/lib/server/booking-messages.ts');
 const { lessonPlace } = await import('../../src/lib/lesson-mode.ts');
 const { OFFICE_ADDRESS } = await import('../../src/lib/contact.ts');
@@ -136,47 +136,6 @@ test('moved between two tutors who share a name and mailbox: the change is still
   });
   assert.deepEqual(msgs.map(m => [m.audience, m.to]), [['family', 'parent@example.com'], ['tutor', 'office@example.com']]);
   assert.ok(msgs[1].subject.includes('הועבר אליך'), 'the incoming tutor is told the lesson is now theirs');
-});
-
-test('series: one family message lists every weekly occurrence, with the room', () => {
-  const m = seriesBookedEmail({
-    student, family, tutor: nicole, subject: 'מתמטיקה', durationMin: 60, place: online,
-    occurrences: [{ start: SUMMER }, { start: '2026-10-08T10:00:00.000Z' }, { start: '2026-10-15T10:00:00.000Z' }],
-  });
-  assert.equal(m.to, 'parent@example.com');
-  assert.equal(m.audience, 'family');
-  assert.ok(m.subject.includes('3'));
-  const lines = m.text.split('\n').filter(l => /^\d+\. /.test(l));
-  assert.equal(lines.length, 3);
-  assert.ok(lines.every(l => l.includes('13:00')));
-  assert.ok(lines[0].includes('1 באוקטובר') && lines[1].includes('8 באוקטובר') && lines[2].includes('15 באוקטובר'));
-  assert.ok(m.text.includes(ROOM));
-  assert.ok(m.html.includes(`href="${ROOM}"`));
-});
-
-test('series crossing the clock change keeps each lesson at the same Jerusalem wall time', () => {
-  // The family wanted Sundays 16:00. Summer time ends 2026-10-25.
-  const m = seriesBookedEmail({
-    student, family, tutor: nicole, subject: 'מתמטיקה', durationMin: 60,
-    occurrences: [{ start: '2026-10-18T13:00:00.000Z' }, { start: '2026-10-25T14:00:00.000Z' }],
-  });
-  const lines = m.text.split('\n').filter(l => /^\d+\. /.test(l));
-  assert.ok(lines.every(l => l.includes('16:00')), lines.join('\n'));
-});
-
-test('series in person: the office address, no room', () => {
-  const m = seriesBookedEmail({
-    student, family, tutor: nicole, subject: 'מתמטיקה', durationMin: 60,
-    place: lessonPlace('in_person', ROOM), occurrences: [{ start: SUMMER }],
-  });
-  assert.ok(m.text.includes(OFFICE_ADDRESS));
-  assert.ok(!m.text.includes(ROOM));
-});
-
-test('series with no family address builds nothing', () => {
-  assert.equal(seriesBookedEmail({
-    student, family: { email: null }, tutor: nicole, subject: 'מתמטיקה', durationMin: 60, occurrences: [{ start: SUMMER }],
-  }), null);
 });
 
 test('names with markup are escaped in the html', () => {

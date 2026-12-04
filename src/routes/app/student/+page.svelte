@@ -11,7 +11,7 @@
   import { TUTOR_PHONE, PAYBOX_LINK } from '$lib/contact.ts';
   import { formatAgorot } from '$lib/plans.ts';
   import Icon from '$lib/icons/Icon.svelte';
-  import BottomNav, { type NavItem } from '$lib/components/BottomNav.svelte';
+  import BottomNav from '$lib/components/BottomNav.svelte';
   import ProgressSection from '$lib/components/family/ProgressSection.svelte';
   import LessonLog from '$lib/components/family/LessonLog.svelte';
   import PaymentsSection from '$lib/components/family/PaymentsSection.svelte';
@@ -28,11 +28,10 @@
    */
   import { onMount, tick } from 'svelte';
   import type { ProgressFacts } from '$lib/progress-facts.ts';
-  import { appendMessage, removeMessage } from '$lib/chat-log.js';
-  import type { ChatMessage } from '$lib/components/student/AssistantChat.tsx';
   import FormulaText from '$lib/components/FormulaText.svelte';
   import { israelToday } from '$lib/dates.ts';
   import { STUDENT_GAMES_PATH } from '$lib/native-links.ts';
+  import { studentNavItems } from '$lib/student-navigation.ts';
   import { firstName } from '$lib/names.ts';
   import type { PageData } from './$types';
 
@@ -70,6 +69,9 @@
 
   let DATA = $state<StudentData | null>(null);
   let loadError = $state('');
+  const NAV_ITEMS = $derived(studentNavItems(data.isSelf));
+  const VIEW_IDS = $derived(NAV_ITEMS.map(i => i.id));
+
   /**
    * Which destination is showing. Mirrored into `?v=` so the phone's back
    * button moves between sections instead of leaving the board entirely —
@@ -78,27 +80,7 @@
    * no server round-trip, and re-running the load function to change a tab
    * would throw away the portal data already fetched on mount.
    */
-  const CHILD_NAV: NavItem[] = [
-    { id: 'home',  label: 'בית',        icon: 'portal' },
-    { id: 'hw',    label: 'שיעורי בית',  icon: 'homework' },
-    { id: 'games', label: 'משחקים',      icon: 'games', href: STUDENT_GAMES_PATH },
-  ];
-  /* An adult learning for themselves is student AND payer: their one home
-     also carries what the parent view gives a parent. */
-  const SELF_NAV: NavItem[] = [
-    ...CHILD_NAV,
-    { id: 'progress', label: 'התקדמות',    icon: 'progress' },
-    { id: 'payments', label: 'תשלומים',    icon: 'payments' },
-  ];
-  const NAV_ITEMS = $derived(data.isSelf ? SELF_NAV : CHILD_NAV);
-  const VIEW_IDS = $derived(['ask', ...NAV_ITEMS.map(i => i.id)]);
-
   let activeView = $state('home');
-  let chatOpened = $state(false);
-  /** Hides the nav while the question composer has focus, so the keyboard
-   *  and the bar do not stack on a phone. */
-  let composing = $state(false);
-
   function readViewFromUrl(): string {
     if (typeof location === 'undefined') return 'home';
     const v = new URLSearchParams(location.search).get('v');
@@ -107,8 +89,6 @@
 
   function selectView(id: string, push = true): void {
     activeView = id;
-    if (id === 'ask') chatOpened = true;
-    else composing = false;
     if (!push || typeof window === 'undefined') return;
     // `?s=` must survive: the server load redirects to the canonical URL
     // when the student code is missing, which would bounce every switch.
@@ -120,10 +100,6 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
-
-  let chat = $state<ChatMessage[]>([]);
-  let messageId = 0;
-  let sending = $state(false);
 
   function fmtDate(s?: string | null): string {
     if (!s) return '';
@@ -246,26 +222,6 @@
     }
   }
 
-  /** Named chatHistory, not history: a local `history` shadows
-   *  window.history, which silently broke the back-button wiring below —
-   *  `typeof history === 'undefined'` was testing an array that always
-   *  exists, so the guard never guarded anything. */
-  const chatHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-
-  /** What /api/ask reads of the conversation — MAX_HISTORY_TURNS there, and
-   *  a test holds the two equal. Beyond it the assistant has forgotten the
-   *  start of the chat, and the child is told so once (forgetNoted), rather
-   *  than finding out when a follow-up makes no sense. */
-  const REMEMBERED_TURNS = 6;
-  let forgetNoted = false;
-
-  function bubble(cls: ChatMessage['cls'], text: string, wa?: string, retry?: string) {
-    // appendMessage returns the LIST'S element, not the literal — `chat` is
-    // $state, so mutating the literal would change the value without
-    // re-rendering. See src/lib/chat-log.js.
-    return appendMessage(chat, { id: String(++messageId), cls, text, wa, retry });
-  }
-
   /**
    * Leaves the portal and clears the family session.
    *
@@ -294,73 +250,6 @@
     }
   }
 
-  /**
-   * What to tell a child when the answer does not come.
-   *
-   * Every failure used to collapse into one sentence and a WhatsApp link.
-   * They are not the same event and they do not have the same remedy: too
-   * many questions in a row is a wait, an unconfigured engine is the
-   * tutor's problem and not theirs, and a dropped connection is worth
-   * simply trying again. A child told "I could not answer" for all three
-   * learns that the box is unreliable, which is the one reading we can
-   * definitely avoid.
-   *
-   * `retry` decides whether trying the same question again could plausibly
-   * work. Offering retry on a 429 would invite them to make it worse.
-   */
-  function failureFor(status: number | null): { text: string; retry: boolean } {
-    if (status === 429) {
-      return { text: 'שאלתם הרבה שאלות ברצף. אפשר להמשיך בעוד כמה דקות.', retry: false };
-    }
-    if (status === 401 || status === 404) {
-      return { text: 'החיבור לדף פג. רעננו את העמוד ונסו שוב.', retry: false };
-    }
-    if (status === 503 || status === 502) {
-      return { text: 'העוזר לא זמין כרגע.', retry: true };
-    }
-    if (status === null) {
-      // fetch itself rejected: no network, or the request was cut off.
-      return { text: 'אין חיבור לרשת כרגע. בדקו את החיבור ונסו שוב.', retry: true };
-    }
-    return { text: 'לא התקבלה תשובה מהעוזר.', retry: true };
-  }
-
-  async function ask(text: string) {
-    if (sending) return;
-
-    const q = text.trim();
-    if (!q || !DATA || !code) return;
-
-    bubble('me', q);
-    sending = true;
-    const thinking = bubble('bot', '');
-
-    let status: number | null = null;
-    try {
-      const r = await fetch('/api/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // No pin: /api/ask authorizes from the family session now.
-        body: JSON.stringify({ slug: code, question: q, history: chatHistory.slice(-REMEMBERED_TURNS) }),
-      });
-      status = r.status;
-      const j = await r.json();
-      if (!r.ok || !j.answer) throw new Error(j.error || 'no answer');
-      thinking.text = j.answer;
-      chatHistory.push({ role: 'user', content: q }, { role: 'assistant', content: j.answer });
-      if (chatHistory.length > REMEMBERED_TURNS && !forgetNoted) {
-        forgetNoted = true;
-        bubble('sys', 'התחלנו שיחה חדשה — אני זוכר רק את השאלות האחרונות');
-      }
-    } catch {
-      removeMessage(chat, thinking);
-      const f = failureFor(status);
-      bubble('sys', f.text, waLink(`היי! יש לי שאלה על ${DATA.subject || 'החומר'}: ${q}`), f.retry ? q : undefined);
-    } finally {
-      sending = false;
-    }
-  }
-
   /** A first-day board has no lessons and no homework. Saying so
    *  beats three separate "empty" messages, one of which used to be a
    *  celebration emoji aimed at a child who had just enrolled. */
@@ -373,27 +262,22 @@
   <title>הדף שלי — מאה בקליק</title>
 </svelte:head>
 
-<main class="wrap" class:home-view={activeView === 'home'} class:chat-view={activeView === 'ask' && view === 'app'}
-  class:payments-view={activeView === 'payments'} class:composing id="student-content" tabindex="-1">
-  <!-- Outside the {#if} so the loading and error views are branded too, and
-       above .hero rather than inside it: the hero fills with --accent, which
-       is the mark's own ink colour. -->
-  <!-- The sign-out is page chrome, not part of the board, so it is NOT
-       behind `view === 'app'`. Two reasons: `view` only becomes 'app' after
-       onMount, so a guarded button would be missing from the server-rendered
-       page entirely; and if the board fails to load, being able to leave the
-       session matters more, not less. -->
+<div class="student-shell" class:home-view={activeView === 'home'}
+  class:payments-view={activeView === 'payments'}>
+  <!-- Keep the logo and sign-out available during loading and errors. -->
   <header class="app-bar dashboard-header">
-    <DashboardBrand href={`/app/student?s=${encodeURIComponent(code)}`} />
-    <span class="who">
-      <span class="who-avatar">{DATA?.emoji || '🎓'}</span>
-      <span class="who-name">{DATA ? `היי ${firstName(DATA.name)}!` : 'הדף שלי'}</span>
-    </span>
-    <button class="sign-out" onclick={signOut} disabled={signingOut}>{signingOut ? 'יוצאים…' : 'יציאה'}</button>
+    <div class="app-bar-content">
+      <DashboardBrand href={`/app/student?s=${encodeURIComponent(code)}`} iconOnly />
+      <span class="who-name">{#if DATA}היי <bdi>{firstName(DATA.name)}</bdi>!{:else}הדף שלי{/if}</span>
+      <button class="sign-out" onclick={signOut} disabled={signingOut}>{signingOut ? 'יוצאים…' : 'יציאה'}</button>
       {#if logoutError}<p class="logout-error" role="alert">{logoutError}</p>{/if}
+    </div>
   </header>
 
-  <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
+<main class="wrap" id="student-content" tabindex="-1">
+  {#if activeView === 'home'}
+    <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
+  {/if}
 
   {#if view === 'app' && DATA}
     <div id="app">
@@ -602,25 +486,6 @@
         </article>
       {/if}
 
-      {#if chatOpened}
-        <section class="ask-panel" aria-labelledby="ask-title" hidden={activeView !== 'ask'}>
-          <div class="ask-heading">
-            <h1 id="ask-title">עזרה בלמידה</h1>
-            <a class="chat-contact" target="_blank" rel="noopener" href={waLink('היי! יש לי שאלה על החומר:')}>
-              <Icon name="whatsapp" size={16} /> למורה בוואטסאפ
-            </a>
-          </div>
-          {#await import('$lib/components/student/AssistantChat.svelte')}
-            <p class="chat-loading" role="status">טוענים את השיחה…</p>
-          {:then { default: AssistantChat }}
-            <AssistantChat messages={$state.snapshot(chat)} {sending} onSend={ask} onFocusChange={focused => (composing = focused)} />
-          {:catch}
-            <p class="chat-loading" role="alert">לא הצלחנו לטעון את השיחה. רעננו את הדף ונסו שוב.</p>
-          {/await}
-          <p class="chat-disclosure" id="chat-disclosure">התשובות ניתנות על ידי עוזר אוטומטי מבוסס בינה מלאכותית ועלולות לכלול טעויות.</p>
-        </section>
-      {/if}
-
       <!-- Only for a parent viewing their child's board. A child's own
            session has no parent view to return to. -->
       {#if data.canSeeParentView && !data.isSelf}
@@ -629,14 +494,6 @@
           {#if activeView !== 'home'}
             <a class="backlink" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
           {/if}
-        </div>
-      {/if}
-
-      {#if activeView === 'home'}
-        <div class="student-chat-entry">
-          <button type="button" aria-label="פתיחת העוזר ללמידה" onclick={() => selectView('ask')}>
-            <Icon name="message" size={24} />
-          </button>
         </div>
       {/if}
 
@@ -658,12 +515,13 @@
     {/if}
   {/if}
 </main>
+</div>
 
 <!-- Outside <main>, and outside the `view === 'app'` guard: the bar is the
      app's chrome, so it is there while the board is loading and while it is
      failing. A nav that appears only on success is one a child cannot use to
      leave a broken screen. -->
-<BottomNav items={NAV_ITEMS} active={NAV_ITEMS.some(i => i.id === activeView) ? activeView : 'home'} onselect={selectView} hidden={composing} />
+<BottomNav items={NAV_ITEMS} active={NAV_ITEMS.some(i => i.id === activeView) ? activeView : 'home'} onselect={selectView} />
 
 <style>
   .logout-error{font-size:.8125rem;color:var(--danger-text);max-width:24ch;line-height:1.5}
@@ -690,22 +548,12 @@
   .self-pay-text strong{font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}
   .student-progress.as-link{width:100%;background:none;border:0;min-height:44px;font:inherit;text-align:start;cursor:pointer;padding-bottom:16px}
   .student-progress p{flex:1;margin:0}
-  .home-view, .home-view #app { display:flex;flex-direction:column; }
-  .home-view { min-block-size:100dvh; }
-  .home-view #app { flex:1; }
-  .student-chat-entry { display:flex;justify-content:flex-end;margin-block-start:auto;padding-block-start:8px; }
-  .student-chat-entry button {
-    display:grid;place-items:center;inline-size:48px;block-size:48px;border:0;border-radius:50%;
-    background:var(--action-fill);color:var(--action-text);box-shadow:0 4px 12px var(--shadow-md);cursor:pointer;
-  }
-  .student-chat-entry button:hover { background:var(--action-hover); }
-  .student-chat-entry button:focus-visible { outline:3px solid var(--accent);outline-offset:3px; }
   .recent-lessons{margin-bottom:20px;border-top:1px solid var(--border)}
   .recent-lessons summary{display:flex;align-items:center;justify-content:space-between;min-height:56px;font-size:1rem;font-weight:600;list-style:revert;cursor:pointer}
   .recent-lessons summary span{color:var(--text-muted);font-size:.875rem}
   .lesson-row{padding:16px 0;border-top:1px solid var(--border)}
   .lesson-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:.875rem}
-  @media(max-width:600px){.wrap{padding:20px 20px calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px)}.continue-card{padding:20px}.continue-action{width:100%}}
+  @media(max-width:600px){.continue-card{padding:20px}.continue-action{width:100%}}
 
   /* The child's own submission control. Deliberately quieter than the game
      button: pressing it is a claim, not an activity. */
@@ -728,26 +576,25 @@
   /* Bottom padding clears the fixed nav (56px bar + whatever the device
      reserves for its home indicator) so the last card is never trapped
      underneath it. */
-  .wrap { max-width:var(--content-width);margin:0 auto;padding:24px;padding-bottom:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
-  .wrap:is(.home-view,.payments-view) { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
-  .payments-view :global(.family-payments) { margin-block-end: 0; }
-  @media(max-width:600px){
-    .wrap:is(.home-view,.chat-view,.payments-view) { padding-block-start:16px;padding-inline:20px; }
-    .payments-view .app-bar, .payments-view .view-title { margin-block-end:12px; }
+  .student-shell { --student-gutter:24px; }
+  .wrap, .app-bar-content {
+    inline-size:100%;max-inline-size:var(--content-width);margin-inline:auto;padding-inline:var(--student-gutter);
   }
-  .app-bar { display:flex;align-items:center;gap:12px;min-block-size:56px;margin-block-end:24px; }
-  .who { display:flex;align-items:center;gap:.55rem;flex:1;min-inline-size:0; }
+  .wrap { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px + var(--student-chat-clearance)); }
+  :is(.home-view,.payments-view) .wrap { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px + var(--student-chat-clearance)); }
+  .payments-view :global(.family-payments) { margin-block-end: 0; }
+  .app-bar { margin-block-end:24px;flex:none; }
+  .app-bar-content {
+    display:flex;align-items:center;gap:12px;min-block-size:calc(56px + env(safe-area-inset-top,0px));
+    padding-block-start:env(safe-area-inset-top,0px);
+  }
+  .who-name { flex:1;min-inline-size:0;font-weight:600;font-size:.9375rem;color:var(--text-primary);overflow-wrap:anywhere; }
   @media(max-width:600px) {
-    .app-bar { gap:8px;flex-wrap:wrap; }
+    .student-shell { --student-gutter:20px; }
+    .payments-view .app-bar, .payments-view .view-title { margin-block-end:12px; }
+    .app-bar-content { gap:8px;flex-wrap:wrap; }
     .who-name { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
   }
-  .who-avatar {
-    inline-size: 34px; block-size: 34px; border-radius: 50%;
-    background: var(--accent-dim); display: flex; align-items: center;
-    justify-content: center; font-size: 1.05rem; flex: none;
-  }
-  @media(max-width:600px) { .who-avatar { display:none; } }
-  .who-name { font-weight:600;font-size:.9375rem;color:var(--text-primary);overflow-wrap:anywhere; }
 
   .sign-out {
     flex: none; margin-inline-start: auto;
@@ -806,37 +653,7 @@
   .progress-outer { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; margin: .6rem 0 .3rem; }
   .progress-inner { height:100%;border-radius:5px;background:var(--action-fill);transition:width var(--motion-normal); }
 
-  .wrap.chat-view {
-    display: flex;
-    flex-direction: column;
-    block-size: 100dvh;
-    padding-block-end: calc(var(--bottom-nav-height, 80px) + max(12px, env(safe-area-inset-bottom)) + 8px);
-  }
-  .wrap.chat-view.composing { padding-block-end: max(8px, env(safe-area-inset-bottom)); }
-  .chat-view #app { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
-  .chat-view .app-bar { margin-block-end: 8px; }
-  .ask-panel {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-block-size: 13rem;
-    inline-size: min(100%, 720px);
-    margin-inline: auto;
-  }
-  .ask-panel[hidden] { display: none; }
-  .ask-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    column-gap: var(--space-3);
-    margin-block-end: var(--space-2);
-  }
-  .ask-heading h1 {
-    font-size: clamp(1.375rem, 4vw, 1.75rem);
-    line-height: 1.35;
-  }
-  .chat-contact, .home-contact {
+  .home-contact {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -846,14 +663,8 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .chat-contact:hover, .home-contact:hover { color: var(--whatsapp-strong); }
+  .home-contact:hover { color: var(--whatsapp-strong); }
 
-  .chat-disclosure {
-    margin-block-start: var(--space-2);
-    color: var(--text-muted);
-    font-size: .8125rem;
-    line-height: 1.65;
-  }
   .msg-empty { text-align: center; color: var(--text-muted); padding: 2rem 1rem; font-size: .92rem; }
   .games-skeleton { display: grid; gap: 12px; padding: 16px; }
   .skeleton { background: var(--border); border-radius: 12px; opacity: .7; }

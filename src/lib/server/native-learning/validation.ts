@@ -1,3 +1,4 @@
+import {traceNative,type NativeTracePhase} from './diagnostics.ts';
 import {createHash} from 'node:crypto';
 import {mkdtemp,writeFile,readFile,rm,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -8,17 +9,19 @@ import {engineBin} from '../lesson/engine.ts';
 import {spawnAgent} from '../lesson/spawn.ts';
 import {newFence} from '../lesson/prompt.ts';
 import {officialQuestion} from '../lesson/official-questions.ts';
+import type {FeedbackRule,RunRuleContext} from '../learning-feedback/rules.ts';
+import {compileRunFolder} from './run-folder.ts';
 
 export interface ReviewImage {name:string;path:string;sha256:string}
 export interface NativeValidation {
- version:1;status:'pass'|'revise'|'blocked';model:string;provider:'openai';session:'fresh';contentHash:string;rulesHash:string;evidenceHash:string;
+ version:1;status:'pass'|'revise'|'blocked';model:string;provider:'openai';session:'fresh';contentHash:string;rulesHash:string;evidenceHash:string;runFolderHash?:string;feedbackPolicyIds?:number[];
  findings:Array<{severity:'blocker'|'major'|'minor';target:string;issue:string;requestedChange:string}>;
  checks:{mathCorrect:boolean;studentAnswersHidden:boolean;teachingClear:boolean;brandConsistent:boolean;visualEvidenceReviewed:boolean;feedbackAddressed:boolean};reviewedImages:string[];
 }
 const CHECKS=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'] as const;
 type Payload=Pick<NativeValidation,'status'|'findings'|'checks'|'reviewedImages'>;
-export interface NativeReviewRequest {prompt:string;model:string;images:ReviewImage[];schema:object;timeoutMs:number}
-export interface NativeReviewDependencies {run?:(request:NativeReviewRequest)=>Promise<unknown>;timeoutMs?:number}
+export interface NativeReviewRequest {directory:string;prompt:string;model:string;images:ReviewImage[];schema:object;timeoutMs:number;signal?:AbortSignal}
+export interface NativeReviewDependencies {run?:(request:NativeReviewRequest)=>Promise<unknown>;timeoutMs?:number;signal?:AbortSignal;expectedEvidenceHash?:string}
 const hash=(text:string|Buffer)=>createHash('sha256').update(text).digest('hex');
 function fail(kind:string):never{throw Object.assign(Error(kind),{kind});}
 const schema={type:'object',additionalProperties:false,required:['status','findings','checks','reviewedImages'],properties:{status:{type:'string',enum:['pass','revise','blocked']},findings:{type:'array',maxItems:80,items:{type:'object',additionalProperties:false,required:['severity','target','issue','requestedChange'],properties:{severity:{type:'string',enum:['blocker','major','minor']},target:{type:'string'},issue:{type:'string'},requestedChange:{type:'string'}}}},checks:{type:'object',additionalProperties:false,required:CHECKS,properties:Object.fromEntries(CHECKS.map(k=>[k,{type:'boolean'}]))},reviewedImages:{type:'array',items:{type:'string'}}}};
@@ -36,8 +39,8 @@ function checkedPayload(value:unknown,names:string[]):Payload{
 }
 function imageExtension(bytes:Buffer){if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return'png';if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return'jpg';if(bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP')return'webp';return fail('native_review_evidence');}
 async function runReview(request:NativeReviewRequest):Promise<unknown>{
- // Every invocation has a new private working directory and no prior conversation.
- const dir=await mkdtemp(join(tmpdir(),'mea-native-review-'));
+ let phase:NativeTracePhase='context';
+ const dir=request.directory;
  try{
   const schemaPath=join(dir,'schema.json'),outputPath=join(dir,'review.json'),images:ReviewImage[]=[];
   for(const [i,image] of request.images.entries()){
@@ -46,13 +49,19 @@ async function runReview(request:NativeReviewRequest):Promise<unknown>{
   }
   await writeFile(schemaPath,JSON.stringify(request.schema),{mode:0o600});
   const args=['exec','-C',dir,'--skip-git-repo-check','--ephemeral','--ignore-user-config','--sandbox','read-only','--disable','shell_tool','--disable','unified_exec','-c','web_search="disabled"','-c','model_reasoning_effort="high"','--model',request.model,'--output-schema',schemaPath,'-o',outputPath,...images.flatMap(image=>['--image',image.path]),'--','-'];
-  await spawnAgent(engineBin(),args,request.prompt,dir,{label:'codex',timeoutMs:request.timeoutMs});
-  const info=await lstat(outputPath).catch(()=>null);if(!info?.isFile()||info.isSymbolicLink()||info.size>256*1024)fail('native_review_invalid');
-  try{return JSON.parse(await readFile(outputPath,'utf8'));}catch{return fail('native_review_invalid');}
- }finally{await rm(dir,{recursive:true,force:true});}
+  phase='review';traceNative(phase,'start');
+  await spawnAgent(engineBin(),args,request.prompt,dir,{label:'codex',timeoutMs:request.timeoutMs,signal:request.signal,onLifecycle:event=>console.warn('[native-review-cli]',JSON.stringify(event))});
+  phase='output-read';traceNative(phase,'start');
+  const info=await lstat(outputPath).catch(error=>{traceNative(phase,'failed',{error});return null;});if(!info?.isFile()||info.isSymbolicLink()||info.size>256*1024)fail('native_review_invalid');
+  try{
+   const output=await readFile(outputPath,'utf8');
+   phase='validate';traceNative(phase,'start');
+   const value=JSON.parse(output);traceNative(phase,'completed');return value;
+  }catch(error){traceNative(phase,'failed',{error});return fail('native_review_invalid');}
+ }catch(error){traceNative(phase,'failed',{error});throw error;}
 }
 /** The caller owns creation/repair; this boundary makes exactly one fresh independent review. */
-export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:string;images:ReviewImage[];feedback?:unknown[];context?:unknown},deps:NativeReviewDependencies={}):Promise<NativeValidation>{
+export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:string;images:ReviewImage[];feedback?:unknown[];context?:unknown;rules?:readonly FeedbackRule[];ruleContext?:RunRuleContext},deps:NativeReviewDependencies={}):Promise<NativeValidation>{
  if(!input||typeof input.model!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(input.model)||!Array.isArray(input.images)||input.images.length>128||input.feedback!==undefined&&!Array.isArray(input.feedback))return fail('native_review_input');
  const timeoutMs=deps.timeoutMs??300000;if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>900000)fail('native_review_input');
  let content:string,context:string;try{content=JSON.stringify(input.bundle);context=JSON.stringify({feedback:input.feedback??[],context:input.context??null});}catch{return fail('native_review_input');}
@@ -65,6 +74,7 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
   const bytes=await readFile(image.path).catch(()=>null);if(!bytes||bytes.length!==info.size||hash(bytes)!==image.sha256)fail('native_review_evidence');imageExtension(bytes);seen.add(image.name);images.push({...image});
  }
  const trusted={version:1 as const,model,provider:'openai' as const,session:'fresh' as const,contentHash:hash(content),rulesHash:hash(rules),evidenceHash:hash(JSON.stringify({images:images.map(({name,sha256})=>({name,sha256})),context:JSON.parse(context)}))};
+ if(deps.expectedEvidenceHash!==undefined&&trusted.evidenceHash!==deps.expectedEvidenceHash)fail('native_review_evidence');
  const ids=new Set<string>();
  for(const row of Array.isArray(bundle?.sourceSolutions)?bundle.sourceSolutions:[])if(typeof row?.questionId==='string')ids.add(row.questionId);
  for(const slide of Array.isArray(bundle?.slides)?bundle.slides:[])for(const block of Array.isArray(slide?.blocks)?slide.blocks:[])if(typeof block?.sourceId==='string')ids.add(block.sourceId);
@@ -79,6 +89,16 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  if(!images.length||invalid.length)return{...trusted,status:'blocked',findings:[{severity:'blocker',target:invalid.length?'lesson':'evidence',issue:invalid.length?'The submitted lesson fails deterministic validation.':'Rendered visual evidence was not supplied.',requestedChange:invalid.length?'Correct the lesson contract before independent review.':'Render the relevant lesson surfaces and submit their verified images.'}],checks:Object.fromEntries(CHECKS.map(k=>[k,false])) as NativeValidation['checks'],reviewedImages:[]};
  if(sources.some(source=>!source))fail('native_review_input');
  const {OPEN,CLOSE}=newFence();const prompt=rules+`\nImages are attached in the manifest order below. The numbered image attachment maps to the corresponding manifest name.\n${OPEN}\n${JSON.stringify({bundle,sources,...submittedContext,evidence:images.map(({name,sha256},i)=>({attachment:i+1,name,sha256}))})}\n${CLOSE}`;
- let raw:unknown;try{raw=await(deps.run??runReview)({prompt,model,images,schema,timeoutMs});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
- return {...trusted,...checkedPayload(raw,images.map(i=>i.name))};
+ const directory=await mkdtemp(join(tmpdir(),'mea-native-review-'));
+ try{
+  const context=input.ruleContext&&{...input.ruleContext,role:'reviewer'} as const;
+  const {hash:runFolderHash,policyIds:feedbackPolicyIds}=await compileRunFolder(directory,{rules:input.rules??[],context});
+  let raw:unknown;try{deps.signal?.throwIfAborted();raw=await(deps.run??runReview)({directory,prompt,model,images,schema,timeoutMs,signal:deps.signal});}catch(e){const kind=(e as {kind?:unknown})?.kind;return fail(typeof kind==='string'&&['engine-missing','engine-home-guidance','engine-auth','engine-quota','engine-timeout','engine-failed','native_review_evidence','native_review_invalid'].includes(kind)?kind:'native_review_failed');}
+  try{const report={...trusted,runFolderHash,feedbackPolicyIds,...checkedPayload(raw,images.map(i=>i.name))};traceNative('validate','completed');return report;}
+  catch(error){traceNative('validate','failed',{error});throw error;}
+ }finally{
+  // Pure local reviewer scratch: removal is best effort, never a review/safety verdict.
+  traceNative('cleanup','start');
+  try{await rm(directory,{recursive:true,force:true});traceNative('cleanup','completed');}catch(error){traceNative('cleanup','failed',{error});}
+ }
 }

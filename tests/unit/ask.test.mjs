@@ -8,13 +8,16 @@
 // runs: a child's free text reaching a prompt, and the answer coming back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdtempSync as __mkdtempSync } from 'node:fs';
+// Isolate from the developer's ~/.codex: the engine refuses to run when a global AGENTS.md exists there.
+process.env.CODEX_HOME = __mkdtempSync(join(tmpdir(), 'codex-home-'));
 
 process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'ask-unit-'));
 
-const { buildAskPrompt, stripFence } = await import('../../src/lib/server/ask.ts');
+const { askAgent, buildAskPrompt, stripFence } = await import('../../src/lib/server/ask.ts');
 
 const CTX = { name: 'יובל', level: 'כיתה ו', subject: 'מתמטיקה', tutor: 'מאיה', recentLessons: '- 2026-09-01 · שברים' };
 
@@ -42,7 +45,6 @@ test('the teaching instructions survived the engine change', () => {
   const p = buildAskPrompt(CTX, 'איך מחברים שברים?', []);
   assert.match(p, /אל תיתן\/י את התשובה הסופית/);
   assert.match(p, /שאלה מנחה/);
-  assert.match(p, /בעברית פשוטה/);
   assert.match(p, /עדיף לומר "לא בטוח" מאשר לנחש/);
   assert.match(p, /יובל/);
   assert.match(p, /שברים/);
@@ -108,4 +110,69 @@ test('a fenced answer is unwrapped before a child ever sees it', () => {
   // A fence in the MIDDLE is left alone: it is part of the answer, and
   // cutting on it would truncate what the child is reading.
   assert.match(stripFence('לפני\n```\nקוד\n```\nאחרי'), /לפני[\s\S]*אחרי/);
+});
+
+test('a student question run receives only level-5 governed guidance', async t => {
+  const feedback = await import('../../src/lib/server/learning-feedback/store.ts');
+  const rule = 'APPROVED_TUTOR_ONLY_RULE';
+  const { fileId } = feedback.registerFeedbackArtifact({
+    fileId: 'ask-policy-fixture', title: 'Synthetic', kind: 'slides',
+    mimeType: 'application/vnd.google-apps.presentation', sourceVersion: 'fixture',
+  });
+  feedback.ingestFeedbackComments(fileId, [{ id: 'fixture-comment', content: 'Teach with examples.' }]);
+  const contentHash = 'a'.repeat(64);
+  const queued = feedback.queueFeedbackReview(fileId, 'fixture-revision', contentHash);
+  const claimed = feedback.claimFeedbackReview({ id: queued.id });
+  feedback.completeFeedbackReview({
+    id: claimed.id, attempt: claimed.attempts,
+    proposal: { patches: [{ targetId: 'slide-1', oldText: 'old', newText: 'new' }], summary: 'Example', policySuggestion: rule },
+    validation: { status: 'pass' },
+  });
+  const applying = feedback.beginFeedbackApply({ id: claimed.id, sourceRevision: 'fixture-revision', contentHash });
+  feedback.finishFeedbackApply({ id: applying.id, attempt: applying.attempts, result: { verified: true } });
+  feedback.approveFeedbackPolicy(applying.id);
+  assert.deepEqual(feedback.acceptedFeedbackRules().guidance, [rule]);
+  const { handle } = await import('../../src/lib/server/db.ts');
+  const chatGuidance = 'APPROVED_GENERAL_CHAT_RULE';
+  const { fileId: chatFile } = feedback.registerFeedbackArtifact({
+    fileId: 'ask-policy-chat-fixture', title: 'Synthetic', kind: 'slides',
+    mimeType: 'application/vnd.google-apps.presentation', sourceVersion: 'fixture',
+  });
+  feedback.ingestFeedbackComments(chatFile, [{ id: 'chat-fixture-comment', content: 'Use age-appropriate language.' }]);
+  const chatRun = feedback.queueFeedbackReview(chatFile, 'fixture-revision', contentHash);
+  handle().prepare(`INSERT INTO learning_feedback_policies
+    (run_id,guidance,created_at,level,scope_key,artifact_type) VALUES (?,?,'now',5,NULL,'chat')`).run(chatRun.id, chatGuidance);
+
+  const dir = await mkdtemp(join(tmpdir(), 'ask-agent-stub-'));
+  const previousBin = process.env.CODEX_BIN;
+  t.after(async () => {
+    if (previousBin === undefined) delete process.env.CODEX_BIN;
+    else process.env.CODEX_BIN = previousBin;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const bin = join(dir, 'codex');
+  const capture = join(dir, 'capture.json');
+  await writeFile(bin, `#!${process.execPath}
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+let prompt = '';
+for await (const chunk of process.stdin) prompt += chunk;
+writeFileSync(${JSON.stringify(capture)}, JSON.stringify({
+  files: readdirSync('.'),
+  guidance: readFileSync('AGENTS.md', 'utf8'),
+  prompt
+}));
+writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
+`, { mode: 0o755 });
+  process.env.CODEX_BIN = bin;
+  assert.equal(await askAgent(CTX, 'שאלה', []), 'תשובה');
+  const { files, guidance, prompt } = JSON.parse(await readFile(capture, 'utf8'));
+  assert.deepEqual(files, ['AGENTS.md']);
+  assert.match(guidance, /Level 5/);
+  assert.match(guidance, /תמיד בעברית פשוטה, בגובה העיניים/);
+  assert.doesNotMatch(guidance, /Level [1-4]|יובל|מאיה|שברים/);
+  assert.doesNotMatch(prompt, /בעברית פשוטה/);
+  assert.ok(!(guidance + prompt).includes(rule));
+  assert.match(guidance, new RegExp(chatGuidance));
+  assert.match(prompt, /אל תיתן\/י את התשובה הסופית/);
 });

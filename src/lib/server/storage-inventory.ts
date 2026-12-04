@@ -59,6 +59,7 @@ export const STORAGE: Record<string, TableFact> = {
   family_acquisition_sources: { status: 'live', note: 'Self-reported family source reused for future bookings; past booking snapshots remain unchanged.' },
   students_v2:   { status: 'live', note: 'The student. Keyed by id; `code` is the URL slug.' },
   learner_intake: { status: 'live', note: 'Per-student family-reported learning context reused across bookings (migration 055).' },
+  booking_questionnaires: { status: 'live', note: 'Exact booking-owned generated questions, context and immutable answers served by the authorized family API.' },
   booking_intake_snapshots: { status: 'live', note: 'Frozen point-in-time intake snapshot recorded for each booking (migration 055).' },
   teachers:      { status: 'live', note: 'Who teaches. One row in practice.' },
   enrollments:   { status: 'live', note: 'A student in a subject. UNIQUE per (student, subject).' },
@@ -103,12 +104,15 @@ export const STORAGE: Record<string, TableFact> = {
   homework_portal_authority: { status: 'live', note: 'Learners whose written homework table already superseded the portal file at upgrade.' },
   deleted_written_homework: { status: 'live', note: 'Deleted written tasks whose legacy portal copies must stay hidden.' },
   native_homework_delivery: { status: 'live', note: 'Approved homework Docs, the access mode confirmed by the Drive reconciliation worker, and the homework row made for each delivered Doc (homework_id).' },
+  native_practice_candidates: { status: 'unadopted', note: 'Coverage-bound practice preparation schema; production readers and writers arrive with the separate delivery integration.' },
   report_material_authorizations: { status: 'live', note: 'Report-confirmed material and assignment identities, bound to a workspace, receipt and the tutor decision at confirmation.' },
   lesson_deliveries: { status: 'live', note: 'One delivery intent per reported lesson: which student materials the report confirmation releases, and whether that applied (native-learning/delivery.ts).' },
   native_homework_grants: { status: 'live', note: 'Homework grants managed by the site, including writes whose Google response may have been lost.' },
   native_homework_shares: { status: 'draining', note: 'Legacy grant history imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_homework_revocations: { status: 'draining', note: 'Legacy revoke retries imported by migration 053. Remove only after the migration and rollback window are complete.' },
   native_lesson_jobs: { status: 'live', note: 'Durable booking/student-scoped native draft jobs, retry leases and artifact IDs; review never authorizes delivery.' },
+  student_memory_items: { status: 'live', note: 'Curated per-student learning memory: tiered, sectioned, source-linked items; inferred ones stay proposed until the tutor confirms (student-memory/store.ts).' },
+  student_memory_changes: { status: 'live', note: 'Consolidation proposals (merge/retire) for memory items with the snapshot the tutor was shown; accepted by the tutor (revalidated, else stale), never applied silently.' },
   learning_archive:   { status: 'live', note: 'One frozen archive job and its verified native-workspace receipt; source content stays in Drive and historical material storage.' },
 
   // ── Generation ────────────────────────────────────────────────────
@@ -161,9 +165,11 @@ export const STORAGE: Record<string, TableFact> = {
 
   learning_feedback_artifacts: {status: 'live', note: 'Registered private native review files and their collection state; never student release.'},
   learning_feedback_comments: {status: 'live', note: 'Durable comment fingerprints and human reply snapshots used to fence stale reviews.'},
-  learning_feedback_runs: {status: 'live', note: 'Leased feedback proposals, exact-version human acceptance and independent verification audit.'},
-  learning_feedback_policies: {status: 'live', note: 'Separately accepted future generation guidance with an immutable revocation audit.'},
+  learning_feedback_runs: {status: 'live', note: 'Leased feedback proposals, exact-version human acceptance, verification audit and one recheck per lesson candidate.'},
+  learning_feedback_policies: {status: 'live', note: 'Separately accepted teaching guidance scoped by level, role and artifact, with an immutable revocation audit.'},
   learning_feedback_notifications: {status: 'live', note: 'Idempotent Google thread reply outbox; notification retries never rerun generation.'},
+  review_finding_comments: {status: 'live', note: 'Independent-reviewer findings posted as comments on the tutor-private deck, keyed by finding id, with the tutor reply disposition.'},
+  review_finding_counterexamples: {status: 'live', note: 'Append-only reviewer counterexamples from disputed findings (finding, artifact evidence, tutor reply); input for future reviewer rules.'},
 
   // ── Bookkeeping ───────────────────────────────────────────────────
   schema_version: { status: 'live', note: 'Which migrations have run.' },

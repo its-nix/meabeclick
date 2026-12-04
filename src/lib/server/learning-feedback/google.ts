@@ -6,15 +6,15 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import sharp from 'sharp';
 
-export interface FeedbackGoogleApi {scope:string;json:(url:string,init?:RequestInit)=>Promise<any>;privateFolder:(id:string,parent:string)=>Promise<unknown>;request?:(url:string,init?:RequestInit,allowed?:number[])=>Promise<Response>}
-export interface FeedbackReply {id:string;content:string;author?:string;deleted:boolean;agent:boolean}
-export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
+export interface FeedbackGoogleApi {scope:string;json:(url:string,init?:RequestInit,beforeSend?:()=>void|Promise<void>)=>Promise<any>;privateFolder:(id:string,parent:string)=>Promise<unknown>;request?:(url:string,init?:RequestInit,allowed?:number[],beforeSend?:()=>void|Promise<void>)=>Promise<Response>}
+export interface FeedbackReply {id:string;content:string;author?:string;authorEmail?:string;authorPermissionId?:string;createdTime?:string;me:boolean;deleted:boolean;agent:boolean}
+export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;me?:boolean;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
 export interface FeedbackTarget {id:string;text:string;kind:'slide'|'notes'|'doc'|'cell';slideNumber?:number;pageId?:string;objectId?:string;startIndex?:number;endIndex?:number;tabId?:string;editable:boolean}
 export interface FeedbackSnapshot {fileId:string;mimeType:string;revision:string;contentHash:string;targets:FeedbackTarget[];pageCount?:number}
 export interface FeedbackPatch {targetId:string;oldText:string;newText:string}
-export interface FeedbackArtifactRow {fileId:string;title:string;url?:string;kind:string;sourceVersion:string;state:string;summary?:string;runId?:string|number|null;updatedAt?:string}
+export interface FeedbackArtifactRow {fileId:string;title:string;url?:string;kind:string;sourceVersion:string;state:string;summary?:string;runId?:string|number|null;updatedAt?:string;retryReplay?:boolean}
 export interface FeedbackItemRow {id:string|number;fileId:string;location?:string;content:string;state:string;proposal?:string;verification?:string}
-export type FeedbackCommand='ready'|'accept'|'changes'|'accept-policy'|'revoke-policy';
+export type FeedbackCommand='ready'|'accept'|'changes'|'accept-policy'|'retry-replay'|'revoke-policy';
 export interface FeedbackSheetCommand {fileId:string;command:FeedbackCommand;value:string;reviewToken:string;row:number;sheetId:number}
 const DRIVE='https://www.googleapis.com/drive/v3/files';
 export const FEEDBACK_SLIDES='application/vnd.google-apps.presentation',FEEDBACK_DOC='application/vnd.google-apps.document',FEEDBACK_SHEET='application/vnd.google-apps.spreadsheet';
@@ -27,28 +27,80 @@ function privateFile(file:any,ownerEmail:string){
  if(!file.owners?.some((o:any)=>typeof o.emailAddress==='string'&&o.emailAddress.toLowerCase()===ownerEmail.toLowerCase()))throw Error('ownership');
  if(!Array.isArray(file.permissions)||file.permissions.some((p:any)=>!['user','group'].includes(p.type)))throw Error('privacy');
 }
-export async function verifyFeedbackFile(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string){
- const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,name,mimeType,parents,owners(emailAddress),permissions(type),trashed,appProperties`);
+export async function verifyFeedbackFile(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string,options:{ownerOnlyWrites?:boolean;staff?:ReadonlySet<string>}={}){
+ const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,name,mimeType,parents,owners(emailAddress,me),permissions(type,role),trashed,appProperties`);
  privateFile(file,ownerEmail);
+ if(options.ownerOnlyWrites&&(file.owners.length!==1||file.owners[0].me!==true||
+  !file.permissions.some((p:{type:string;role:string})=>p.type==='user'&&p.role==='owner')||
+  file.permissions.some((p:{type:string;role:string})=>
+   p.role==='owner'?p.type!=='user':!['reader','commenter'].includes(p.role))))throw Error('feedback_policy_owner');
  if(file.id!==fileId||!file.parents?.includes(id(parentId))||![FEEDBACK_SLIDES,FEEDBACK_DOC,FEEDBACK_SHEET].includes(file.mimeType)||file.appProperties?.meaCentralScope&&file.appProperties.meaCentralScope!==api.scope)throw Error('conflict');
+ const {staff}=options;
+ if(staff){
+  const owner=ownerEmail.toLowerCase();
+  if(file.mimeType!==FEEDBACK_SLIDES||file.parents.length!==1||file.owners.length!==1||file.owners[0].me!==true)throw Error('privacy');
+  // The permissions collection includes effective inherited grants. Include the published view too.
+  const permissions=await paged(api,`${DRIVE}/${fileId}/permissions?pageSize=100&includePermissionsForView=published&fields=nextPageToken,permissions(type,emailAddress,role,view,permissionDetails(inherited))`,'permissions',1000);
+  if(!permissions.some(p=>p?.type==='user'&&p.role==='owner'&&p.emailAddress?.toLowerCase()===owner)||
+     permissions.some(p=>p?.type!=='user'||p.view||typeof p.emailAddress!=='string'||!p.emailAddress.trim()||
+      p.emailAddress.toLowerCase()!==owner&&!staff.has(p.emailAddress.toLowerCase())))throw Error('privacy');
+ }
  return {id:file.id as string,name:bounded(file.name,300),mimeType:file.mimeType as string};
 }
-async function paged(api:FeedbackGoogleApi,base:string,key:string,max:number){
+export function verifyStaffDeck(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string,tutors:ReadonlySet<string>){
+ return verifyFeedbackFile(api,fileId,parentId,ownerEmail,{staff:tutors});
+}
+async function paged(api:FeedbackGoogleApi,base:string,key:string,max:number,include:(row:any)=>boolean=()=>true){
  let token='';const seen=new Set<string>(),rows:any[]=[];
- do{const url=new URL(base);if(token)url.searchParams.set('pageToken',token);const result=await api.json(String(url));if(!Array.isArray(result[key]))throw Error('google_response');rows.push(...result[key]);if(rows.length>max)throw Error('source_limit');const next=result.nextPageToken??'';if(typeof next!=='string'||next.length>4096||next&&seen.has(next))throw Error('google_response');if(next)seen.add(next);token=next;}while(token);
+ do{const url=new URL(base);if(token)url.searchParams.set('pageToken',token);const result=await api.json(String(url));if(!Array.isArray(result?.[key]))throw Error('google_response');rows.push(...result[key].filter(include));if(rows.length>max||seen.size>=100)throw Error('source_limit');const next=result.nextPageToken??'';if(typeof next!=='string'||next.length>4096||next&&seen.has(next))throw Error('google_response');if(next)seen.add(next);token=next;}while(token);
  return rows;
 }
-export async function listFeedbackComments(api:FeedbackGoogleApi,fileId:string,knownAgentReplyIds:Set<string>=new Set()):Promise<FeedbackGoogleComment[]>{
- id(fileId);const rows=await paged(api,`${DRIVE}/${fileId}/comments?includeDeleted=true&pageSize=100&fields=nextPageToken,comments(id,content,quotedFileContent,anchor,author(displayName,emailAddress,me),resolved,deleted)`, 'comments',500);
+export const isPolicyApprovalComment=(content:unknown)=>typeof content==='string'&&content.trim().startsWith('accept-policy ');
+export function listPolicyApprovalComments(api:FeedbackGoogleApi,indexId:string,expected:string):Promise<Array<{
+ content:string;author?:{me?:boolean};deleted?:boolean;resolved?:boolean;
+}>>{
+ return paged(api,`${DRIVE}/${id(indexId)}/comments?includeDeleted=false&pageSize=100&fields=nextPageToken,comments(content,author(me),deleted,resolved)`,
+  'comments',500,c=>typeof c?.content==='string'&&c.content.trim()===expected);
+}
+const commentFields='id,content,quotedFileContent,anchor,author(displayName,emailAddress,me),resolved,deleted';
+async function readComment(api:FeedbackGoogleApi,fileId:string,c:any,knownAgentReplyIds:ReadonlySet<string>):Promise<FeedbackGoogleComment>{
+ threadId(c.id);
+ const replies=c.deleted?[]:await paged(api,`${DRIVE}/${fileId}/comments/${c.id}/replies?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,createdTime,author(displayName,emailAddress,permissionId,me),deleted,action)`, 'replies',500);
+ return {
+  id:c.id,content:bounded(c.content),
+  ...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),
+  ...(c.anchor?{location:bounded(c.anchor,4000)}:{}),
+  author:bounded(c.author?.emailAddress??c.author?.displayName,300),
+  me:c.author?.me===true,resolved:c.resolved===true,deleted:c.deleted===true,
+  replies:replies.map(r=>({
+   id:threadId(r.id),content:bounded(r.content),
+   author:bounded(r.author?.emailAddress??r.author?.displayName,300),
+   authorEmail:bounded(r.author?.emailAddress,300)||undefined,
+   authorPermissionId:bounded(r.author?.permissionId,300)||undefined,
+   createdTime:bounded(r.createdTime,100)||undefined,me:r.author?.me===true,deleted:r.deleted===true,
+   agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??''),
+  })),
+ };
+}
+export async function listFeedbackComments(api:FeedbackGoogleApi,fileId:string,knownAgentReplyIds:ReadonlySet<string>=new Set(),include?:(row:{id:string;content?:string})=>boolean):Promise<FeedbackGoogleComment[]>{
+ id(fileId);const rows=await paged(api,`${DRIVE}/${fileId}/comments?includeDeleted=true&pageSize=100&fields=nextPageToken,comments(${commentFields})`, 'comments',500,include);
  let replyCount=0;
  const result:FeedbackGoogleComment[]=[];
- const read=async(c:any):Promise<FeedbackGoogleComment>=>{
-  threadId(c.id);const replies=await paged(api,`${DRIVE}/${fileId}/comments/${c.id}/replies?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,author(displayName,emailAddress,me),deleted,action)`, 'replies',500);
-  replyCount+=replies.length;if(replyCount>5000)throw Error('source_limit');
-  return{id:c.id,content:bounded(c.content),...(c.quotedFileContent?.value?{quotedText:bounded(c.quotedFileContent.value,4000)}:{}),...(c.anchor?{location:bounded(c.anchor,4000)}:{}),author:bounded(c.author?.emailAddress??c.author?.displayName,300),resolved:c.resolved===true,deleted:c.deleted===true,replies:replies.map(r=>({id:threadId(r.id),content:bounded(r.content),author:bounded(r.author?.emailAddress??r.author?.displayName,300),deleted:r.deleted===true,agent:knownAgentReplyIds.has(r.id)||r.author?.me===true&&/^\[MeaBeclick agent [\w:.-]+\]/.test(r.content??'')}))};
- };
- for(let start=0;start<rows.length;start+=4)result.push(...await Promise.all(rows.slice(start,start+4).map(read)));
+ for(let start=0;start<rows.length;start+=4){
+  const batch=await Promise.all(rows.slice(start,start+4).map(c=>readComment(api,fileId,c,knownAgentReplyIds)));
+  replyCount+=batch.reduce((total,c)=>total+c.replies.length,0);if(replyCount>5000)throw Error('source_limit');
+  result.push(...batch);
+ }
  return result;
+}
+export async function readFindingThread(api:FeedbackGoogleApi,fileId:string,commentId:string):Promise<FeedbackGoogleComment|null>{
+ const url=`${DRIVE}/${id(fileId)}/comments/${threadId(commentId)}?includeDeleted=true&fields=${commentFields}`;
+ if(!api.request)throw Error('api_setup');
+ const response=await api.request(url,{},[404,410]);
+ if(response.status===404||response.status===410)return null;
+ const comment=await response.json();
+ if(comment?.id!==commentId)throw Error('google_response');
+ return readComment(api,fileId,comment,new Set());
 }
 function ensureSnapshot(fileId:string,mimeType:string,revision:unknown,targets:FeedbackTarget[]):FeedbackSnapshot{
  if(typeof revision!=='string'||!revision||revision.length>1000||targets.length>10000||JSON.stringify(targets).length>1500000)throw Error('source_limit');
@@ -139,13 +191,23 @@ export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:Feedba
 const reviewTitle='Learning Reviews',feedbackTitle='Learning Feedback';
 const reviewHeaders=['file_id','קובץ','סוג','גרסה','מצב','סיכום','בדיקה','עודכן','פעולה'];
 const feedbackHeaders=['feedback_id','קובץ','מיקום','משוב','מצב','הצעת תיקון','אימות'];
-const commands:Record<string,FeedbackCommand>={ready:'ready',accept:'accept',changes:'changes','accept-policy':'accept-policy','מוכן לסוכן':'ready','אישור':'accept','לתקן שוב':'changes','אישור כלל להמשך':'accept-policy','revoke-policy':'revoke-policy','ביטול כלל להמשך':'revoke-policy'};
+const commands:Record<string,FeedbackCommand>={ready:'ready',accept:'accept',changes:'changes','accept-policy':'accept-policy','retry-replay':'retry-replay','בדיקה חוזרת':'retry-replay','מוכן לסוכן':'ready','אישור':'accept','לתקן שוב':'changes','אישור כלל להמשך':'accept-policy','revoke-policy':'revoke-policy','ביטול כלל להמשך':'revoke-policy'};
+const reviewTokenPattern='[1-9]\\d*\\.[1-9]\\d*(?:\\.(?:r[a-f0-9]{16}|pending|p[1-9]\\d*))?';
+const reviewTokenFormat=new RegExp(`^${reviewTokenPattern}$`);
+const reviewCommandFormat=new RegExp(`^(.*?) · בדיקה (${reviewTokenPattern})$`);
 function commandFor(raw:string):{command:FeedbackCommand;reviewToken:string}|undefined{
  const value=raw.trim();if(value==='ready'||value==='מוכן לסוכן')return{command:'ready',reviewToken:''};
- const match=value.match(/^(.*?) · בדיקה ([1-9]\d*\.[1-9]\d*)$/);if(!match||!Object.hasOwn(commands,match[1]))return;
+ const match=value.match(reviewCommandFormat);if(!match||!Object.hasOwn(commands,match[1]))return;
  const command=commands[match[1]];if(command==='ready')return;return{command,reviewToken:match[2]};
 }
-function commandChoices(token:unknown,kind?:string){const value=String(token??''),valid=/^[1-9]\d*\.[1-9]\d*$/.test(value);if(kind==='policy'){if(!valid)throw Error('conflict');return[`ביטול כלל להמשך · בדיקה ${value}`];}return['מוכן לסוכן',...(valid?['אישור','לתקן שוב','אישור כלל להמשך','ביטול כלל להמשך'].map(command=>`${command} · בדיקה ${value}`):[])];}
+function commandChoices(token:unknown,kind?:string,retryReplay=false){
+ const value=String(token??''),valid=reviewTokenFormat.test(value);
+ if(kind==='policy'){if(!valid)throw Error('conflict');return[`ביטול כלל להמשך · בדיקה ${value}`];}
+ if(!valid)return ['מוכן לסוכן'];
+ const pending=/\.(?:pending|p[1-9]\d*)$/.test(value);
+ const actions=['אישור','לתקן שוב',...(!pending?['אישור כלל להמשך']:[]),...(retryReplay?['בדיקה חוזרת']:[]),'ביטול כלל להמשך'];
+ return ['מוכן לסוכן',...actions.map(command=>`${command} · בדיקה ${value}`)];
+}
 function validationRequest(sheetId:number,startRowIndex:number,endRowIndex:number,choices:string[]){return{setDataValidation:{range:{sheetId,startRowIndex,endRowIndex,startColumnIndex:8,endColumnIndex:9},rule:{condition:{type:'ONE_OF_LIST',values:choices.map(userEnteredValue=>({userEnteredValue}))},strict:true,showCustomUi:true}}};}
 
 function stringCell(value:unknown){const text=String(value??'');if(text.length>49000)throw Error('source_limit');return{userEnteredValue:{stringValue:text}};}
@@ -171,7 +233,7 @@ export async function syncFeedbackSheet(api:FeedbackGoogleApi,indexId:string,art
   const sheet=selected[n],title=n===0?reviewTitle:feedbackTitle;const value=await api.json(`${base}/values/${encodeURIComponent(`'${title}'!A:O`)}?valueRenderOption=UNFORMATTED_VALUE`);const existing:any[][]=value.values??[];if(!Array.isArray(existing)||existing.length>40000)throw Error('source_limit');
   const byId=new Map<string,number>();existing.slice(1).forEach((r,i)=>{if(r[0]!=null&&r[0]!==''){const key=String(r[0]);if(byId.has(key))throw Error('conflict');byId.set(key,i+1);}});
   const updates:object[]=[];let appendAt=Math.max(1,existing.length);
-  for(const row of rows){const key=String(row[0]);const at=byId.get(key)??appendAt++;byId.set(key,at);if(n===0&&commandFor(String(existing[at]?.[8]??''))&&commandFor(String(existing[at]?.[8]??''))?.command!=='ready')continue;if(row.every((v,i)=>String(existing[at]?.[i]??'')===String(v??'')))continue;if(n===0)updates.push(validationRequest(sheet.properties.sheetId,at,at+1,commandChoices(row[6],byArtifact.get(key)?.kind)));const cells:any[]=row.map(stringCell);const linked=n===0?byArtifact.get(key):byArtifact.get(byFeedback.get(key)!.fileId);if(linked){const link=linked.url??`https://drive.google.com/file/d/${id(linked.fileId)}/view`;const parsed=new URL(link);if(parsed.protocol!=='https:'||!['docs.google.com','drive.google.com'].includes(parsed.hostname)||parsed.username||parsed.password)throw Error('conflict');cells[1].userEnteredFormat={textFormat:{link:{uri:link}}};}updates.push({updateCells:{start:{sheetId:sheet.properties.sheetId,rowIndex:at,columnIndex:0},rows:[{values:cells}],fields:'userEnteredValue,userEnteredFormat.textFormat.link'}});}
+  for(const row of rows){const key=String(row[0]);const at=byId.get(key)??appendAt++;byId.set(key,at);if(n===0&&commandFor(String(existing[at]?.[8]??''))&&commandFor(String(existing[at]?.[8]??''))?.command!=='ready')continue;if(row.every((v,i)=>String(existing[at]?.[i]??'')===String(v??'')))continue;if(n===0)updates.push(validationRequest(sheet.properties.sheetId,at,at+1,commandChoices(row[6],byArtifact.get(key)?.kind,byArtifact.get(key)?.retryReplay)));const cells:any[]=row.map(stringCell);const linked=n===0?byArtifact.get(key):byArtifact.get(byFeedback.get(key)!.fileId);if(linked){const link=linked.url??`https://drive.google.com/file/d/${id(linked.fileId)}/view`;const parsed=new URL(link);if(parsed.protocol!=='https:'||!['docs.google.com','drive.google.com'].includes(parsed.hostname)||parsed.username||parsed.password)throw Error('conflict');cells[1].userEnteredFormat={textFormat:{link:{uri:link}}};}updates.push({updateCells:{start:{sheetId:sheet.properties.sheetId,rowIndex:at,columnIndex:0},rows:[{values:cells}],fields:'userEnteredValue,userEnteredFormat.textFormat.link'}});}
   const needed=Math.max(sheet.properties.gridProperties?.rowCount??1000,appendAt+1);if(needed>(sheet.properties.gridProperties?.rowCount??1000))updates.unshift({updateSheetProperties:{properties:{sheetId:sheet.properties.sheetId,gridProperties:{rowCount:needed}},fields:'gridProperties.rowCount'}});
   // A pending action freezes its displayed proposal token; never retarget an old approval.
   // Other updates stop before the human command column and never clear omitted rows.
@@ -186,13 +248,13 @@ export async function ackFeedbackCommand(api:FeedbackGoogleApi,indexId:string,ob
  if(!Number.isSafeInteger(observed.sheetId)||observed.sheetId<0||!Number.isSafeInteger(observed.row)||observed.row<1||!commandFor(observed.value))throw Error('conflict');
  await api.json(`${indexUrl(indexId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:[{findReplace:{range:{sheetId:observed.sheetId,startRowIndex:observed.row,endRowIndex:observed.row+1,startColumnIndex:8,endColumnIndex:9},find:observed.value,replacement:'',matchEntireCell:true,matchCase:true,searchByRegex:false,includeFormulas:false}}]})});
 }
-export async function appendReplyOnce(api:FeedbackGoogleApi,fileId:string,commentId:string,runId:string,content:string,options:{resolve?:boolean}={}):Promise<string>{
+export async function appendReplyOnce(api:FeedbackGoogleApi,fileId:string,commentId:string,runId:string,content:string,options:{resolve?:boolean;beforeSend?:()=>Promise<void>}={}):Promise<string>{
  id(fileId);threadId(commentId);if(!/^[\w.-]{1,120}$/.test(runId)||!content||content.length>6000)throw Error('feedback_reply');
  const marker=`[MeaBeclick agent ${runId}]`;
  const base=`${DRIVE}/${fileId}/comments/${commentId}/replies`;
  const existing=await paged(api,`${base}?includeDeleted=true&pageSize=100&fields=nextPageToken,replies(id,content,author(me),deleted,action)`,'replies',500);
  const same=existing.find(r=>!r.deleted&&r.author?.me===true&&r.content?.startsWith(marker));if(same)return threadId(same.id);
- const result=await api.json(`${base}?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:marker+'\n'+content,...(options.resolve?{action:'resolve'}:{})})});
+ const result=await api.json(`${base}?fields=id`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:marker+'\n'+content,...(options.resolve?{action:'resolve'}:{})})},options.beforeSend);
  return threadId(result.id);
 }
 

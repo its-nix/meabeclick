@@ -170,7 +170,9 @@ Todoist: label `@Infra`
 
 ## Non-goals (this horizon)
 
-- Automatic payment collection.
+- Automatic payment collection. A processor waits until Lior registers an
+  עוסק פטור (later roadmap, 2026-12-03); until then payment stays the
+  hand-confirmed ledger below, and the processor seam stays inert.
 - A marketplace, or tutor choice at booking.
 - Subjects other than math.
 - A native app or PWA.
@@ -198,6 +200,18 @@ Todoist: label `@Infra`
   `confirmPayment` (`payments/confirmation.ts`), the seam a processor will
   later call. Automatic collection (Bit/PayBox) was rejected on 2026-08-23;
   Lior reversed that direction for a processor on the site (2026-11-19).
+- **Teaching quality improves through two governed learning loops (Lior,
+  2026-12-03).** Tutor feedback is distilled into general teaching rules at
+  levels from one topic up to all teaching, and each student has a curated,
+  evidence-tagged learning memory that every Codex run reads — generation,
+  independent review, corrections and the student question box (which sees only
+  the student-visible part). The tutor reviews entirely in Google Slides, Docs
+  and Sheets through comments and replies. No rule activates without Lior's
+  approval, every rule change is replay-checked first, every run records the
+  hashes of what it read, and model inferences about a student stay hypotheses
+  until the tutor confirms them. Codex's built-in automatic memories are not
+  used. See
+  `docs/superpowers/specs/2026-12-03-self-improving-learning-loops-design.md`.
 - **Two named tutors, shown by face.** The landing page sells Nikol and
   Lior by name, with testimonials that name them individually. This is
   the positioning, not decoration.
@@ -328,12 +342,10 @@ One noun each, everywhere — these replace the older, drifting mix of
 - **Booking** — a 3-step wizard: plan (duration/name/price from
   `src/lib/plans.ts`), a real slot read from the calendar, and contact
   details including an email (used to find or create the family's account).
-  A family can book once or weekly for up to 12 lessons. The preview and confirmation
-  check the tutor’s availability across the series. Returning families keep their
-  assigned tutors. If none can teach every week, the family chooses another time.
-  For new families, another eligible tutor can take the whole series. Each occurrence receives its own
-  reservation, intake snapshot and charge. A parent or self-paying learner can move
-  or cancel an individual occurrence from their portal.
+  Families book one lesson at a time. The preview and confirmation check the
+  tutor’s availability. Returning families keep their assigned tutors. Each
+  booking has its own intake snapshot and charge. A parent or self-paying
+  learner can move or cancel a lesson from their portal.
 - **Dashboard** — the tutor's view: upcoming lessons, balance owed, student
   cards, lessons awaiting a report, and unresolved calendar-write failures.
 - **Family portal** — passwordless entry (`/enter`) via a signed link;

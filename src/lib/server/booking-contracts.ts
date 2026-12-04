@@ -34,20 +34,8 @@ export interface LearnerIntake {
   updatedAt: string | null; // ISO
 }
 
-/**
- * Weekly series contract: every occurrence is its own bookings_v2 row (own
- * charge, own preparation job, own report), linked by bookings_v2.series_id.
- * Each occurrence becomes eligible for preparation within the configured window
- * (72 hours by default). The worker refreshes its evidence when claiming the job.
- */
-export interface SeriesRequest {
-  /** Number of weekly occurrences including the first, 1..12. */
-  weeks: number;
-}
-
 export interface UpcomingBooking {
   bookingId: number;
-  seriesId: number | null;
   studentId: number;
   studentName: string;
   teacherId: number | null;

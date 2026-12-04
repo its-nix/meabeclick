@@ -81,6 +81,21 @@ function normalizeGradeForCheck(grade: string): string {
   return grade.trim().replace(/['׳"״]/g, '').replace(/\s+/g, ' ');
 }
 
+/**
+ * The booking form's grade options (src/routes/booking/+page.svelte), minus the
+ * free-form "אחר". The only grade values that count as a structured fact.
+ */
+export const BOOKING_GRADE_LEVELS: readonly string[] = Object.freeze([
+  'כיתה א–ב', 'כיתה ג–ד', 'כיתה ה–ו', 'כיתה ז', 'כיתה ח', 'כיתה ט', 'כיתה י', 'כיתה יא', 'כיתה יב',
+]);
+
+/** The canonical booking grade a free-typed value names, or null when it is not one of them. */
+export function bookingGradeLevel(grade: unknown): string | null {
+  if (typeof grade !== 'string') return null;
+  const value = normalizeGradeForCheck(grade).replace(/[-‐-―]/g, '–');
+  return BOOKING_GRADE_LEVELS.find(level => level === value) ?? null;
+}
+
 /** True only for grades 10–12 (כיתה י / יא / יב), where Bagrut units apply. */
 export function isBagrutGrade(grade: string | null | undefined): boolean {
   if (typeof grade !== 'string') return false;

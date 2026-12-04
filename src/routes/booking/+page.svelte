@@ -5,6 +5,7 @@
   import GoogleSignIn from '$lib/components/GoogleSignIn.svelte';
   import Icon from '$lib/icons/Icon.svelte';
   import BrandMark from '$lib/components/BrandMark.svelte';
+  import BookingQuestions from '$lib/components/BookingQuestions.svelte';
   import { PLANS, formatPrice, RECOMMENDED_BADGE, type Plan } from '$lib/plans.ts';
   import { planRadioMove } from '$lib/plan-radios.ts';
   import { bookingDayLabel } from '$lib/dates.ts';
@@ -38,14 +39,12 @@
 
   type Handoff = { link: string; code: string; studentName: string; isNewFamily: boolean };
 
-  const MAX_SELECTABLE_WEEKS = 3;
   let step = $state<'duration' | 'slots' | 'success'>('duration');
   /* כפול starts selected. A card used to leave this step on click, so
      assigning the recommended plan at the start would have skipped the
      choice. A card now only changes the selection; continueWithPlan is
      what moves on. */
   let selectedPlan = $state<Plan | null>(PLANS.find((p) => p.recommended) ?? null);
-  let weeks = $state(1);
   let selectedSlot = $state<Slot | null>(null);
 
   /* 'unconfirmed' is a degraded read, not an error: the times shown came
@@ -252,7 +251,7 @@
   function saveGoogleDraft() {
     try {
       sessionStorage.setItem('maab-booking-google-draft', JSON.stringify({
-        at: Date.now(), plan: selectedPlan?.minutes, weeks, slot: selectedSlot, step, pane,
+        at: Date.now(), plan: selectedPlan?.minutes, slot: selectedSlot, step, pane,
         isSelf, name, level, phone, email, request, mode, heardFrom, heardDetail,
       }));
     } catch { /* A blocked storage API must not block sign-in. */ }
@@ -268,8 +267,6 @@
       const draft = JSON.parse(saved);
       if (typeof draft.at !== 'number' || Date.now() - draft.at > 30 * 60 * 1000) return;
       selectedPlan = PLANS.find(p => p.minutes === draft.plan) ?? selectedPlan;
-      const hasSavedWeeks = Number.isInteger(draft.weeks) && draft.weeks >= 1;
-      if (hasSavedWeeks && draft.weeks <= MAX_SELECTABLE_WEEKS) weeks = draft.weeks;
       isSelf = data.known ? data.isSelf : typeof draft.isSelf === 'boolean' ? draft.isSelf : null;
       name = String(draft.name ?? '').slice(0,100); level = String(draft.level ?? '').slice(0,60);
       phone = String(draft.phone ?? '').slice(0,30); email = data.email ?? String(draft.email ?? '').slice(0,254);
@@ -277,8 +274,8 @@
       mode = draft.mode === 'online' || draft.mode === 'in_person' ? draft.mode : null;
       const match = data.students.find(s => s.name === name);
       chosen = match?.code ?? (data.known ? 'other' : null); editingDetails = !match;
-      // Let the family choose again before resuming a draft above the current limit.
-      if (hasSavedWeeks && draft.weeks > MAX_SELECTABLE_WEEKS) return;
+      // An older series draft needs a fresh, explicit single-lesson choice.
+      if (typeof draft.weeks === 'number' && draft.weeks > 1) return;
       step = 'slots'; loadSlots();
       if (draft.slot && typeof draft.slot.start === 'string' && typeof draft.slot.end === 'string' && Date.parse(draft.slot.start) > Date.now()) {
         selectedSlot = draft.slot; pane = draft.pane === 2 ? 2 : 1; sheetOpen = true;
@@ -374,7 +371,7 @@
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        start: selectedSlot.start, durationMin: selectedPlan.minutes, mode, weeks,
+        start: selectedSlot.start, durationMin: selectedPlan.minutes, mode,
         studentCode: selectedStudent?.code, publicOnly: !sameAccount,
       }),
     }).then(async response => {
@@ -479,6 +476,9 @@
       if (!validatePane1()) { focusFirstError(); return; }
       pane = 2;
       requestAnimationFrame(() => {
+        // A slow frame must not undo the user's move to another contact field.
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && sheetEl?.contains(active) && active.matches('input, select, textarea')) return;
         if (sheetBodyEl) sheetBodyEl.scrollTop = 0;
         sheetEl?.querySelector<HTMLElement>('#inp-email')?.focus({ preventScroll: true });
       });
@@ -501,6 +501,7 @@
   // nothing was actually recorded for them, so the screen below must say
   // "received", never "booked", and there is no portal to hand over.
   let pending = $state(false);
+  let questionnaireBookingId = $state<number | null>(null);
   /* The email belongs to a family we know, and this device is not signed in
      as them: nothing is booked until the address on file confirms it
      (/api/book's holdForConfirmation). */
@@ -524,11 +525,9 @@
     linkEmailed = !isPending && !portal && emailedLink;
 
     successRows = [
-      ['📅', weeks > 1 ? 'מועד ראשון' : 'מועד', `${dateLabel} · ${timeLabel}`],
+      ['📅', 'מועד', `${dateLabel} · ${timeLabel}`],
       ['⏱️', 'שיעור', `${plan.name} · ${plan.minutes} דקות`],
-      ['💳', 'מחיר', weeks > 1
-        ? `${formatPrice(plan.shekels)} לשיעור · ${formatPrice(plan.shekels * weeks)} ל-${weeks} שיעורים`
-        : formatPrice(plan.shekels)],
+      ['💳', 'מחיר', formatPrice(plan.shekels)],
       ['📍', 'איפה', mode === 'in_person'
         ? `${MODE_LABEL.in_person} · ${OFFICE_ADDRESS}`
         : `${MODE_LABEL.online} · Google Meet`],
@@ -582,7 +581,7 @@
           start: selectedSlot!.start,
           end: selectedSlot!.end,
           durationMin: selectedPlan!.minutes,
-          mode, weeks, intake,
+          mode, intake,
           ...(attrib ? { attribution: attrib } : {}),
           ...(includeSource ? { heardFrom: heardFrom || 'unknown' } : {}),
           ...(includeSource && heardFrom === 'other' && heardDetail.trim() ? { heardDetail: heardDetail.trim() } : {}),
@@ -590,6 +589,7 @@
       });
 
       const data = await res.json().catch(() => ({}));
+      questionnaireBookingId = Number.isSafeInteger(data.questionnaireBookingId) ? data.questionnaireBookingId : null;
 
       if (res.status === 400 && data.error) {
         submitError = data.error;
@@ -644,7 +644,7 @@
   const primaryLabel = $derived(
     pane === 1 ? 'המשך'
     : submitting ? '...מזמין'
-    : `אישור הזמנה · ${formatPrice((selectedPlan?.shekels ?? 0) * weeks)}`
+    : `אישור הזמנה · ${formatPrice(selectedPlan?.shekels ?? 0)}`
   );
 </script>
 
@@ -710,18 +710,6 @@
             <div class="dur-time">{plan.minutes} דקות</div>
           </button>
         {/each}
-      </div>
-      <div class="frequency">
-        <label for="booking-weeks">תדירות השיעורים</label>
-        <select id="booking-weeks" bind:value={weeks}>
-          <option value={1}>שיעור אחד</option>
-          {#each Array.from({ length: MAX_SELECTABLE_WEEKS - 1 }, (_, i) => i + 2) as count (count)}
-            <option value={count}>{count} שיעורים שבועיים</option>
-          {/each}
-        </select>
-        {#if weeks > 1 && selectedPlan}
-          <p>סה״כ {formatPrice(selectedPlan.shekels * weeks)} · {formatPrice(selectedPlan.shekels)} לכל שיעור, בחיוב נפרד</p>
-        {/if}
       </div>
       {#if selectedPlan}
         <button type="button" class="btn-primary plan-continue" onclick={continueWithPlan}>
@@ -822,8 +810,7 @@
         <h1 id="confirmation-title" tabindex="-1">כמעט סיימנו: אשרו במייל</h1>
         <p class="success-pending-note">
           הכתובת <span dir="ltr">{email.trim()}</span> כבר מוכרת לנו, אז שלחנו אליה מייל עם כפתור אישור.
-          {weeks > 1 ? 'הסדרה תירשם אחרי האישור (תוך יממה). עד אז המועד הראשון שמור לכם.'
-            : 'השיעור יירשם אחרי האישור (תוך יממה), ועד אז השעה שמורה לכם.'}
+          השיעור יירשם אחרי האישור, ועד אז השעה שמורה לכם.
         </p>
       {:else if pending}
         <h1 id="confirmation-title" tabindex="-1">הבקשה נקלטה</h1>
@@ -831,12 +818,15 @@
           לא הצלחנו להשלים את הרישום אוטומטית — נאשר את המועד ונשלח את הדף האישי.
         </p>
       {:else}
-        <h1 id="confirmation-title" tabindex="-1">{weeks > 1 && !bookedUnconfirmed ? 'השיעורים נקבעו!' : bookedUnconfirmed ? 'הבקשה התקבלה!' : 'השיעור נקבע!'}</h1>
+        <h1 id="confirmation-title" tabindex="-1">{bookedUnconfirmed ? 'הבקשה התקבלה!' : 'השיעור נקבע!'}</h1>
         {#if bookedUnconfirmed}
           <p class="success-pending-note">לא הצלחנו לבדוק את היומן ברגע ההזמנה, אז נאשר את המועד ונעדכן אתכם.</p>
         {/if}
       {/if}
 
+      {#if questionnaireBookingId && !awaiting && !pending}
+        {#key questionnaireBookingId}<BookingQuestions bookingId={questionnaireBookingId} />{/key}
+      {/if}
       <div class="success-detail">
         <div class="bk-summary">
           {#each successRows as row (row.label)}
@@ -1154,10 +1144,7 @@
 
           <div class="recap">
             <div class="recap-row"><span>{selectedPlan?.name} · {selectedPlan?.minutes} דקות</span><b>{formatPrice(selectedPlan?.shekels ?? 0)}</b></div>
-            <div class="recap-row"><span>{weeks > 1 ? 'מועד ראשון · ' : ''}{selectedSlot?.dateLabel}</span><b>{selectedSlot?.timeLabel}</b></div>
-            {#if weeks > 1 && selectedPlan}
-              <div class="recap-row"><span>{weeks} שיעורים שבועיים בחיוב נפרד</span><b>{formatPrice(selectedPlan.shekels * weeks)}</b></div>
-            {/if}
+            <div class="recap-row"><span>{selectedSlot?.dateLabel}</span><b>{selectedSlot?.timeLabel}</b></div>
           </div>
         </div>
 
@@ -1198,21 +1185,6 @@
 <style>
   .booking-google { margin-bottom:20px; }
   .booking-google p { color:var(--text-muted);font-size:.85rem;line-height:1.6;margin-top:8px; }
-  .frequency {
-    display: grid;
-    gap: 0.4rem;
-    margin-block: 1rem;
-  }
-  .frequency select {
-    min-height: 48px;
-    padding-inline: 0.8rem;
-    border: 1.5px solid var(--border-strong);
-    border-radius: var(--r-sm);
-    background: var(--bg-card);
-    color: var(--text-primary);
-    font: inherit;
-  }
-  .frequency p { margin: 0; font-size: 0.9rem; }
   .slot-notice { border: 1.5px solid var(--border-strong); border-radius: 12px; padding: 10px 14px; margin: 10px 0; font-size: .9rem; line-height: 1.5; }
   /* ── header ─────────────────────────────────── */
   header {
@@ -1827,7 +1799,6 @@
     }
     .dur-icon { font-size: 1.3rem; }
     .dur-badge { top: -10px; padding-block: 0; }
-    .frequency { margin-block: 0.75rem; }
     .plan-continue { margin-block-start: 0.75rem; }
     .back-btn, .selected-plan-badge, .day-tabs { margin-block-end: 0.7rem; }
 

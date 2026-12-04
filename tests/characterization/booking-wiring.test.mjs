@@ -58,54 +58,19 @@ test('signed-in intake prefill and partial updates preserve earlier snapshots', 
   assert.equal(snapshots(db)[2].schoolTopics, 'משוואות ריבועיות');
 });
 
-test('invalid intake and week counts are rejected before booking', async t => {
+test('invalid intake and recurring requests are rejected before booking', async t => {
   const { db, book } = await fixture(t);
   assert.equal((await book({ intake: { materialLinks: 'https://example.test/document' } })).status, 400);
-  assert.equal((await book({ weeks: 13 })).status, 400);
+  for (const weeks of [2, 3, 12]) assert.equal((await book({ weeks })).status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pending_bookings').get().n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
 });
 
-test('three weekly lessons get their own charges, calendars and intake, with only the first queued', async t => {
-  const { db, book, calendar, mail } = await fixture(t, true);
-  const response = await book({ weeks: 3, intake: { goals: 'תרגול' } });
-  assert.equal(response.status, 200);
-  const rows = db.prepare('SELECT id, start, series_id, calendar_event_id FROM bookings_v2 ORDER BY id').all();
-  assert.equal(rows.length, 3);
-  assert.deepEqual(rows.map(row => row.series_id), Array(3).fill(rows[0].id));
-  assert.deepEqual(rows.map(row => row.start), [
-    '2099-03-22T08:00:00.000Z', '2099-03-29T07:00:00.000Z', '2099-04-05T07:00:00.000Z',
-  ]);
-  assert.deepEqual(rows.map(row => row.calendar_event_id), ['fake-event-1', 'fake-event-2', 'fake-event-3']);
-  assert.equal(calendar().length, 3);
-  const familyMail = mail().filter(m => m.to === 'learner@example.test');
-  assert.equal(familyMail.length, 1);
-  assert.match(familyMail[0].subject, /3 שיעורים שבועיים/);
-  const tutorMail = mail().filter(m => m.to === 'owner@example.test');
-  assert.equal(tutorMail.length, 1);
-  assert.match(tutorMail[0].subject, /3 שיעורים חדשים/);
-  assert.match(tutorMail[0].text, /3 שיעורים שבועיים/);
-  assert.deepEqual(db.prepare('SELECT booking_id, amount_agorot FROM payments ORDER BY id').all()
-    .map(row => [row.booking_id, row.amount_agorot]), rows.map(row => [row.id, 21500]));
-  assert.deepEqual(snapshots(db).map(row => row.goals), ['תרגול', 'תרגול', 'תרגול']);
-  assert.deepEqual(db.prepare('SELECT booking_id FROM native_lesson_jobs').all().map(row => row.booking_id), [rows[0].id]);
-});
-
-test('a conflict in the second week reports the date and leaves no series rows', async t => {
-  const { db, book } = await fixture(t);
-  assert.equal((await book(second)).status, 200);
-  const response = await book({ weeks: 3, email: 'another@example.test', name: 'אחר' });
-  assert.equal(response.status, 409);
-  assert.match((await response.json()).error, /29[./]03[./]2099/);
-  for (const table of ['accounts', 'students_v2', 'bookings_v2', 'payments', 'native_lesson_jobs']) {
-    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 1, table);
-  }
-});
-
-test('a charge failure after enrollment rolls back the series without publishing a portal file', async t => {
+test('a charge failure after enrollment rolls back the booking without publishing a portal file', async t => {
   const { db, book, dataDir, mail, calendar } = await fixture(t, true);
-  db.exec(`CREATE TRIGGER fail_second_charge BEFORE INSERT ON payments
-    WHEN (SELECT COUNT(*) FROM payments) = 1 BEGIN SELECT RAISE(ABORT, 'test charge failure'); END`);
-  const response = await book({ weeks: 3 });
+  db.exec(`CREATE TRIGGER fail_charge BEFORE INSERT ON payments
+    BEGIN SELECT RAISE(ABORT, 'test charge failure'); END`);
+  const response = await book();
   assert.equal(response.status, 500);
   for (const table of ['accounts', 'students_v2', 'bookings_v2', 'payments', 'booking_intake_snapshots']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
@@ -266,10 +231,10 @@ for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
   });
 }
 
-test('a weekly hold discloses its scope after inbox proof and concurrent confirmations book it once', async t => {
+test('a single lesson hold shows its price and concurrent confirmations book it once', async t => {
   const { db, book, post, mail, calendar } = await fixture(t, true);
   assert.equal((await book()).status, 200);
-  const held = await book({ ...second, weeks: 3, intake: { goals: 'להתכונן לבגרות' } });
+  const held = await book({ ...second, end: '2099-03-29T10:45:00+03:00', durationMin: 45, intake: { goals: 'להתכונן לבגרות' } });
   assert.deepEqual(await held.json(), { ok: true, awaitingConfirmation: true, emailed: true });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
   assert.equal(snapshots(db).length, 1);
@@ -277,7 +242,9 @@ test('a weekly hold discloses its scope after inbox proof and concurrent confirm
   const confirmation = mail().find(m => m.to === 'learner@example.test' && m.text.includes('/confirm-booking?t='));
   const link = new URL(confirmation.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]);
   const page = await fetch(link);
-  assert.match(await page.text(), /3 שיעורים שבועיים/);
+  const html = await page.text();
+  assert.match(html, /לאשר את השיעור/);
+  assert.match(html, /<dt\b[^>]*>מחיר<\/dt>\s*<dd\b[^>]*>₪120<\/dd>/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 1);
   const confirm = () => post('book', { confirm: link.searchParams.get('t') });
   const [a, b] = await Promise.all([confirm(), confirm()]);
@@ -285,14 +252,44 @@ test('a weekly hold discloses its scope after inbox proof and concurrent confirm
   assert.equal(b.status, 200);
   const receipt = await a.json();
   assert.deepEqual(receipt, await b.json());
-  assert.equal(receipt.occurrences.length, 3);
+  assert.equal(receipt.occurrences, undefined);
   assert.deepEqual(await (await confirm()).json(), receipt);
   assert.doesNotMatch(db.prepare('SELECT body FROM pending_bookings').get().body, /\/enter#/);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 4);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM native_lesson_jobs').get().n, 2);
-  assert.equal(snapshots(db).filter(row => row.goals === 'להתכונן לבגרות').length, 3);
-  assert.equal(calendar().length, 4);
-  assert.equal(mail().filter(m => m.to === 'learner@example.test' && /3 שיעורים שבועיים/.test(m.subject)).length, 1);
+  assert.equal(snapshots(db).filter(row => row.goals === 'להתכונן לבגרות').length, 1);
+  assert.equal(calendar().length, 2);
+  assert.equal(mail().filter(m => m.to === 'learner@example.test' && /שיעור/.test(m.subject)).length, 3);
+});
+
+
+test('retiring recurring booking releases legacy holds and preserves confirmed lessons', async t => {
+  const { db, book, post, mail } = await fixture(t, true);
+  const { sql } = await import('../../src/lib/server/migrations/075_expire_recurring_booking_holds.ts');
+  assert.equal((await book()).status, 200);
+  const first = db.prepare('SELECT id, calendar_event_id FROM bookings_v2').get();
+  db.prepare('UPDATE bookings_v2 SET series_id = id WHERE id = ?').run(first.id);
+
+  assert.equal((await (await book(second)).json()).awaitingConfirmation, true);
+  const message = mail().find(m => m.text.includes('/confirm-booking?t='));
+  const token = new URL(message.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]).searchParams.get('t');
+  const pending = db.prepare('SELECT id FROM pending_bookings').get();
+  db.prepare("UPDATE pending_bookings SET body = json_set(body, '$.weeks', 3) WHERE id = ?").run(pending.id);
+  const later = { start: '2099-04-05T10:00:00+03:00', end: '2099-04-05T11:30:00+03:00' };
+  db.prepare('INSERT INTO booking_hold_slots (hold_id, start, "end") VALUES (?, ?, ?)').run(pending.id, later.start, later.end);
+
+  await book({ ...later, start: '2099-04-12T10:00:00+03:00', end: '2099-04-12T11:30:00+03:00' });
+  const activeHolds = () => db.prepare("SELECT id FROM pending_bookings WHERE expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ORDER BY id").all().map(row => row.id);
+  assert.deepEqual(activeHolds(), [pending.id, pending.id + 1]);
+  assert.equal((await post('book', { confirm: token })).status, 410, 'a legacy token cannot book even before expiry');
+  assert.equal((await book({ ...later, name: 'אחר', email: 'different@example.test' })).status, 409);
+  db.exec(sql);
+  assert.deepEqual(activeHolds(), [pending.id + 1]);
+  assert.equal((await post('book', { confirm: token })).status, 410);
+  assert.equal((await book({ ...later, name: 'אחר', email: 'different@example.test' })).status, 200);
+  assert.deepEqual({ ...db.prepare('SELECT status, series_id, calendar_event_id FROM bookings_v2 WHERE id = ?').get(first.id) },
+    { status: 'confirmed', series_id: first.id, calendar_event_id: first.calendar_event_id });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments WHERE booking_id = ?').get(first.id).n, 1);
 });
 
 

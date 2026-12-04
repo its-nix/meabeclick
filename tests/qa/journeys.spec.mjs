@@ -18,7 +18,7 @@ async function homework(qa, task = 'פתרו שלושה תרגילים') {
   expect(response.status).toBe(200);
 }
 
-test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }) => {
+test('roles-smoke: anonymous guards and three authenticated dashboards', async ({ qa }, info) => {
   const anonymous = await qa.page('anonymous');
   await anonymous.goto('/app/dashboard');
   await expect(anonymous).toHaveURL(/\/login/);
@@ -32,6 +32,33 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
     await expect(brand).toBeInViewport({ ratio: 1 });
     await expect(brand.locator('img')).toHaveAttribute('src', BRAND_LOGO_SRC);
+    if (role === 'student') {
+      const header = page.locator('header.dashboard-header');
+      const box = await header.boundingBox();
+      expect(box.y).toBe(0);
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+      await expect(brand).toHaveText('');
+      const greeting = header.getByText('היי תלמיד!', { exact: true });
+      await expect(greeting).toBeVisible();
+      await expect(greeting.locator('bdi')).toHaveText('תלמיד');
+
+      if (info.project.name === 'chromium-phone') {
+        const topInset = 44;
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: topInset } });
+          for (const control of [brand, greeting, header.getByRole('button', { name: 'יציאה', exact: true })]) {
+            await expect.poll(async () => (await control.boundingBox()).y).toBeGreaterThanOrEqual(topInset);
+          }
+          expect((await header.boundingBox()).y).toBe(0);
+          await qa.evidence(page, 'student-top-safe-area');
+        } finally {
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+          await cdp.detach();
+        }
+      }
+    }
     await qa.evidence(page, role);
     await page.getByRole('button', { name: role === 'tutor' ? 'יציאה מהחשבון' : 'יציאה', exact: true }).click();
     await expect(page).toHaveURL(qa.browserUrl + '/');
@@ -45,6 +72,7 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');
+  await expect(page.getByLabel('תדירות השיעורים')).toHaveCount(0);
   const options = page.getByRole('radio');
   await options.first().click();
   await page.keyboard.press('ArrowLeft');
@@ -60,7 +88,9 @@ test('public-booking: plan keyboard navigation and availability failure recovery
   await expect(page.locator('.slot').first()).toBeVisible();
   await page.locator('.slot').first().click();
   await expect(page.locator('#inp-name')).toBeVisible();
-  const preview = await qa.request('/api/booking-preview', { method: 'POST', cookie: '', json: { weeks: 13 } });
+  const preview = await qa.request('/api/booking-preview', {
+    method: 'POST', cookie: '', json: { weeks: 3, start: '2099-03-22T08:00:00Z', durationMin: 45 },
+  });
   expect(preview.status).toBe(400);
   await qa.evidence(page, 'booking-details');
   for (const path of ['/privacy', '/terms']) {
@@ -178,6 +208,7 @@ test('permissions: student cannot read sibling, parent money or tutor data', asy
   for (const path of [
     `/api/portal/${qa.sibling}`, `/api/portal/${qa.outsider}`, `/api/portal/${qa.learner.code}?kind=parent`,
     '/api/students', `/api/payments?student=${qa.learner.code}`,
+    `/api/booking-questionnaire/${qa.row('SELECT id FROM bookings_v2 WHERE student_id=?',qa.learner.studentId).id}`,
   ]) {
     const r = await qa.request(path, { cookie: qa.cookies.student });
     expect([401, 403], path).toContain(r.status);
@@ -200,6 +231,8 @@ test('permissions: student cannot read sibling, parent money or tutor data', asy
 test('permissions: migrated API boundaries refuse unsigned or unauthorized writes',async({qa})=>{
  const cases=[
   ['/api/ask','POST',{slug:qa.learner.code,question:'Synthetic question'},401],
+  ['/api/booking-questionnaire/999999','GET',undefined,401],
+  ['/api/booking-questionnaire/999999','POST',{action:'generate'},401],
   ['/api/calendar-failures/999999/resolve','POST',{},401],
   ['/api/enrollments/999999','PATCH',{teacherId:1},401],
   ['/api/remind-family','GET',undefined,401],['/api/remind','GET',undefined,401],
@@ -318,12 +351,14 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
   const home = `/app/student?s=${booked.portal.code}`;
   const page = await qa.page('self');
+  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
   const phone = page.viewportSize().width <= 600;
   if (phone) await page.setViewportSize({ width: 390, height: 700 });
   // No parent dashboard: the old address lands here, keeping the section asked for.
   await page.goto(`/app/parent?s=${booked.portal.code}&v=payments`);
   await expect(page).toHaveURL(new RegExp(`${home.replace('?', '\\?')}&v=payments$`));
   await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
+  await expect(launcher).toBeInViewport({ ratio: 1 });
   const charge = page.locator('.mobile-charges li, .charges-table tbody tr').filter({ hasText: '2027' }).filter({ visible: true }).first();
   await expect(charge).toContainText('₪215');
   await page.getByRole('button', { name: 'שילמתי' }).filter({ visible: true }).first().click();
@@ -350,12 +385,13 @@ test('payments: a self-learner has one home with progress, lessons, payments and
     await expect.poll(overflow).toBeGreaterThan(0);
     await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
     const lastRow = await rows.last().boundingBox();
-    const bottomNav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
-    expect(lastRow.y + lastRow.height).toBeLessThan(bottomNav.y);
+    const chatButton = await launcher.boundingBox();
+    expect(lastRow.y + lastRow.height).toBeLessThan(chatButton.y);
   }
 
   await page.getByRole('button', { name: 'התקדמות', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ההתקדמות שלי', exact: true })).toBeVisible();
+  await expect(launcher).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('heading', { name: 'השיעורים שלי', exact: true })).toBeVisible();
   await expect(page.getByText('עדיין לא נרשמו שיעורים')).toBeVisible();
   await qa.evidence(page, 'self-progress');
@@ -367,11 +403,23 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await expect(page.getByRole('button', { name: /התשלומים שלי/ })).toBeVisible();
   await expect(page.locator('main')).not.toContainText(/ילד|הורה/);
   await qa.evidence(page, 'self-home');
-  await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'עזרה בלמידה', exact: true })).toBeVisible();
-  await page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true }).click();
-  await expect(page).toHaveURL(qa.browserUrl + home);
+  const homeLocation = page.url();
+  await launcher.click();
+  const chat = page.getByRole('dialog', { name: 'עזרה בלמידה' });
+  await expect(chat).toBeVisible();
+  await chat.getByRole('button', { name: 'סגירת העוזר ללמידה' }).click();
+  await expect(chat).toBeHidden();
+  await expect(page).toHaveURL(homeLocation);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
+
+  const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים'];
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
 });
 
 test('workspace: before the cutover the teaching page explains setup and tutor sections remain reachable', async ({ qa }) => {
@@ -498,9 +546,19 @@ test('learning: student plays an approved game while parent and anonymous visito
     expect((await qa.request(`/api/student-games/${booking.id}`, { cookie: qa.cookies[role], method: 'POST', json: {} })).status, role).toBe(401);
   }
   const page = await qa.page('student');
-  await page.goto('/app/student/games');
-  await expect(page.getByText('המשחקים שלי').first()).toBeVisible();
+  await page.goto(studentPath(qa));
+  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+  const games = nav.getByRole('link', { name: 'משחקים', exact: true });
+  const destinations = ['בית', 'שיעורי בית', 'משחקים'];
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await games.click();
+  await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(games).toHaveAttribute('aria-current', 'page');
   await qa.evidence(page, 'student-games-list');
+  await nav.getByRole('link', { name: 'שיעורי בית', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-label')).toHaveText(destinations);
   await page.setViewportSize({ width: 360, height: 640 });
   const response = await page.goto(`/app/student/games/${booking.id}/${game.id}`);
   expect(response.status()).toBe(200);

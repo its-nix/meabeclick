@@ -1,3 +1,7 @@
+import {goalSelectsSkill,goalTargetMappings,parseGoal} from './review-alignment.ts';
+import {getBookingDiagnosticEvidence} from '../booking-questionnaire.ts';
+import {curriculumForLevel,selectPrerequisiteDiagnostics,templateById,parseFoundationRef,isEarlierFoundation,type PrerequisiteDiagnostic} from '../plans/templates.ts';
+import {selectOfficialQuestionIds,officialQuestion} from '../lesson/official-questions.ts';
 import{handle}from'../db.ts';
 import type{LearnerIntake}from'../booking-contracts.ts';
 import {SATISFIED,type SkillStatus} from '../../plan-status.ts';
@@ -5,7 +9,7 @@ import {effectiveStatusEvents,type EventRow} from '../plans/view.ts';
 import {getBookingIntakeSnapshot,getLearnerIntake} from '../booking-intake.ts';
 import {decodeCoverage} from '../reports/coverage.ts';
 /** Who stands behind a piece of evidence. Different sources are never merged into one signal. */
-export type BriefProvenance='family-request'|'family-intake'|'plan'|'report'|'homework'|'game'|'tutor';
+export type BriefProvenance='family-request'|'family-intake'|'family-diagnostic'|'plan'|'report'|'homework'|'game'|'tutor';
 export interface BriefBookingRequest{text:string;from:'parent'|'student'|'teacher';at:string;scope:'booking'|'latest';source:'family-request'|'tutor'}
 export interface BriefPlanGoal{goal:string|null;examDate:string|null;focus:string|null;source:'plan'}
 export interface BriefRecommendation{skillId:number;skill:string;status:SkillStatus;source:'plan'}
@@ -13,6 +17,7 @@ export interface BriefRecommendation{skillId:number;skill:string;status:SkillSta
 export interface BriefPrerequisiteBlocker{skillId:number;skill:string;skillStatus:SkillStatus;requiresId:number;requires:string;requiresStatus:SkillStatus;kind:'confirmed-gap'|'unassessed'|'in-progress';source:'plan'}
 export interface BriefReport{bookingId:number;lessonAt:string;coverage:Array<{title:string;covered:boolean}>|null;skills:Array<{skill:string;status:SkillStatus;needsPractice:boolean|null}>;source:'report'}
 export interface BriefHomework{skillId:number|null;skill:string|null;task:string;grade:'ok'|'partial'|'redo'|null;submitted:boolean;at:string;source:'homework'}
+export type BriefQuestionnaire=Omit<NonNullable<ReturnType<typeof getBookingDiagnosticEvidence>>,'context'>&{context:Pick<LearnerIntake,'grade'|'bagrutUnits'|'schoolTopics'|'difficulties'|'goals'|'upcomingExamDate'|'upcomingExamNote'>&{selectedTargets?:Array<{ref:string}>;curriculumDiagnostics?:PrerequisiteDiagnostic[]}};
 export interface PreparationBrief {
  version:1;subject:string|null;level:string|null;durationMin:number|null;
  topic:string|null;request?:string;priorKnowledge?:string;readiness:'unknown'|'tutor-reported';missing:string[];
@@ -24,12 +29,19 @@ export interface PreparationBrief {
  /** What the family (or tutor) wrote when booking. Never fills the tutor-input `request` field. */
  bookingRequest?:BriefBookingRequest|null;
  planGoal?:BriefPlanGoal|null;
+ planTemplateId?:string;
+ targetSkillKeys?:string[];
  profileGoals?:{text:string;source:'tutor'}|null;
  recommendations?:BriefRecommendation[];
  prerequisiteBlockers?:BriefPrerequisiteBlocker[];
  reports?:BriefReport[];
  homework?:BriefHomework[];
  familyReported?:(LearnerIntake&{source:'family-intake'})|null;
+ questionnaire?:BriefQuestionnaire|null;
+ curriculum?:ReturnType<typeof curriculumForLevel>;
+ prerequisiteDiagnostics?:PrerequisiteDiagnostic[];
+ officialSourceIds?:string[];
+ excludedCurriculumRefs?:string[];
 }
 export interface PreparationBriefReaders{
  /** Optional alternative to the persisted questionnaire. */
@@ -49,14 +61,14 @@ function bookingRequestFor(studentId:number,bookingId:number,enrollmentId:number
  return{text:clip(String(row.text).trim(),1500),from,at:String(row.at),scope:own?'booking':'latest',source:from==='teacher'?'tutor':'family-request'};
 }
 
-type Node={id:number;parent_id:number|null;kind:string;title:string;visibility:string};
+type Node={id:number;key:string;parent_id:number|null;kind:string;title:string;visibility:string};
 type ReportSkills=Map<number,Map<number,BriefReport['skills'][number]>>;
 function planEvidence(studentId:number,enrollmentId:number){
  const db=handle();
- const plan=db.prepare(`SELECT id,goal,exam_date,focus FROM plans WHERE enrollment_id=? AND student_id=?`).get(enrollmentId,studentId);
+ const plan=db.prepare(`SELECT id,template_id,goal,exam_date,focus FROM plans WHERE enrollment_id=? AND student_id=?`).get(enrollmentId,studentId);
  const reportSkills:ReportSkills=new Map();
- if(!plan)return{plan:null,reportSkills,visibleSkills:new Map<number,string>(),recommendations:[],prerequisiteBlockers:[]};
- const nodes=new Map((db.prepare(`SELECT id,parent_id,kind,title,visibility FROM plan_nodes WHERE plan_id=?`).all(plan.id) as unknown as Node[]).map(n=>[Number(n.id),n]));
+ if(!plan)return{plan:null,reportSkills,visibleSkills:new Map<number,string>(),visibleNodes:[] as Node[],hiddenRefs:new Set<string>(),statuses:new Map<number,SkillStatus>(),recommendations:[],prerequisiteBlockers:[],targetSkillKeys:[]};
+ const nodes=new Map((db.prepare(`SELECT id,key,parent_id,kind,title,visibility FROM plan_nodes WHERE plan_id=?`).all(plan.id) as unknown as Node[]).map(n=>[Number(n.id),n]));
  // A skill under a hidden branch or topic is out of this student's plan too.
  const visible=(id:number):boolean=>{let n=nodes.get(id);while(n){if(n.visibility==='hidden')return false;n=n.parent_id===null?undefined:nodes.get(Number(n.parent_id));}return true;};
  const visibleSkills=new Map<number,string>();
@@ -97,7 +109,11 @@ function planEvidence(studentId:number,enrollmentId:number){
  recommendations.sort((a,b)=>rank(a.status)-rank(b.status)||a.skillId-b.skillId);
  const kindRank={'confirmed-gap':0,'unassessed':1,'in-progress':2};
  blockers.sort((a,b)=>kindRank[a.kind]-kindRank[b.kind]||a.skillId-b.skillId||a.requiresId-b.requiresId);
- return{plan,visibleSkills,reportSkills,recommendations:recommendations.slice(0,8),prerequisiteBlockers:blockers.slice(0,12)};
+ const hiddenRefs=new Set([...nodes.values()].filter(n=>n.kind==='skill'&&!visible(Number(n.id))).map(n=>parseFoundationRef(n.key)?n.key:`${plan.template_id}:${n.key}`));
+ const recommended=recommendations.slice(0,8),prerequisiteBlockers=blockers.slice(0,12);
+ const targetIds=[...recommended.map(item=>item.skillId),...prerequisiteBlockers.flatMap(item=>[item.skillId,item.requiresId])];
+ const targetSkillKeys=[...new Set(targetIds.map(id=>nodes.get(id)!.key))];
+ return{plan,hiddenRefs,visibleSkills,visibleNodes:[...nodes.values()].filter(n=>visibleSkills.has(Number(n.id))),statuses,reportSkills,recommendations:recommended,prerequisiteBlockers,targetSkillKeys};
 }
 
 function reportEvidence(studentId:number,enrollmentId:number,start:string,reportSkills:ReportSkills):BriefReport[]{
@@ -137,6 +153,70 @@ function familyReported(studentId:number,bookingId:number,readers:PreparationBri
  catch{return null;/* Missing family context must never block preparation. */}
 }
 
+/** Keep the exact Q1 receipt/answers, without its broader evidence-context dump. */
+function questionnaireForBooking(studentId:number,bookingId:number):BriefQuestionnaire|null{
+ const evidence=getBookingDiagnosticEvidence(bookingId,studentId);
+ if(!evidence)return null;
+ const {context,...record}=evidence;
+ const text=(key:string)=>typeof context[key]==='string'?clip(context[key],1500):null;
+ return{...record,context:{grade:text('grade'),bagrutUnits:[3,4,5].includes(Number(context.bagrutUnits))?Number(context.bagrutUnits) as 3|4|5:null,
+  selectedTargets:Array.isArray(context.selectedTargets)?context.selectedTargets.filter(t=>t&&typeof t.ref==='string').map(t=>({ref:t.ref})):[],curriculumDiagnostics:Array.isArray(context.curriculumDiagnostics)?context.curriculumDiagnostics:[],
+  schoolTopics:text('schoolTopics'),difficulties:text('difficulties'),goals:text('goals'),upcomingExamDate:text('upcomingExamDate'),upcomingExamNote:text('upcomingExamNote')}};
+}
+
+/** Select only current visible targets; qualified refs retain earlier-grade identity. */
+function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEvidence>|null){
+ if(brief.subject!=='מתמטיקה')return{curriculum:[],prerequisiteDiagnostics:[],officialSourceIds:[]};
+ const level=brief.level?.split(' · ')[0].trim();
+ const grade=level?.startsWith('כיתה ')?level:brief.questionnaire?.context.grade??brief.familyReported?.grade??null;
+ const units=brief.level?.match(/([345]) יחידות/u)?.[1]??brief.questionnaire?.context.bagrutUnits?.toString()??brief.familyReported?.bagrutUnits?.toString();
+ const requestedExam=(brief.questionnaire?.context.upcomingExamNote??brief.familyReported?.upcomingExamNote)?.match(/\b35\d{3}\b/u)?.[0];
+ const mappings=curriculumForLevel({level:grade??null,units,questionnaire:requestedExam});
+ const nodes=plan?.visibleNodes??[],hiddenRefs=plan?.hiddenRefs??new Set<string>();
+ const recommended=brief.recommendations?.map(r=>r.skillId)??[];
+ const targetIds=new Set((recommended.length?recommended:brief.prerequisiteBlockers?.filter(r=>r.skillStatus!=='not_checked').map(r=>r.skillId)??[]).slice(0,3));
+ const nodeRef=(n:Node)=>n.key.includes(':')?n.key:`${plan!.plan!.template_id}:${n.key}`;
+ // Q1 v2 separates lesson targets from questions about their prerequisites.
+ const qTargets=brief.questionnaire?.context.selectedTargets??[];
+ const refs=new Set(qTargets.length?qTargets.filter(t=>nodes.some(n=>nodeRef(n)===t.ref)).map(t=>t.ref):nodes.filter(n=>targetIds.has(Number(n.id))).map(nodeRef));
+ const statements=[brief.bookingRequest?.text,brief.questionnaire?.context.schoolTopics,brief.questionnaire?.context.goals,brief.familyReported?.schoolTopics,brief.familyReported?.goals,diagnosticAnswerGoal(brief)];
+ if(!refs.size&&mappings.length===1){
+  for(const mapping of goalTargetMappings(mappings))for(const skill of mapping.skills.filter(s=>!hiddenRefs.has(s.ref))){
+   if(statements.some(raw=>goalSelectsSkill(raw,skill)))refs.add(skill.ref);
+  }
+ }
+ // Explicit requests can select eligible catalog foundations even without attached plan nodes.
+ for(const mapping of goalTargetMappings(mappings)){
+  if(!mappings.some(m=>m.templateId===mapping.templateId)&&mapping.skills.some(s=>refs.has(s.ref)))mappings.push(mapping);
+ }
+ // Recovery is for revision in this track or explicitly qualified earlier foundations.
+ for(const ref of refs){
+  if(hiddenRefs.has(ref)){refs.delete(ref);continue;}
+  if(mappings.some(m=>m.skills.some(s=>s.ref===ref)))continue;
+  const parsed=parseFoundationRef(ref),template=parsed?templateById(parsed.templateId):null;
+  const sameTrack=template&&(mappings.some(m=>m.templateId===template.id)||units&&template.id===`math-${units}u`);
+  const qualified=nodes.some(n=>n.key===ref);
+  const foundation=qualified&&template&&mappings.some(m=>{const target=templateById(m.templateId);return target&&isEarlierFoundation(template,target);});
+  if(!sameTrack&&!foundation)continue;
+  for(const earlier of template?.grades??[]){
+   const found=curriculumForLevel({level:earlier}).find(m=>m.templateId===template!.id&&m.skills.some(s=>s.ref===ref));
+   if(found){mappings.push(found);break;}
+  }
+ }
+ const selected=mappings.map(mapping=>({...mapping,skills:mapping.skills.filter(skill=>refs.has(skill.ref)&&!hiddenRefs.has(skill.ref)).slice(0,3)})).filter(m=>m.skills.length);
+ const statuses:Partial<Record<string,SkillStatus>>={};
+ for(const n of nodes){const ref=n.key.includes(':')?n.key:`${plan!.plan!.template_id}:${n.key}`;statuses[ref]=plan!.statuses.get(Number(n.id))??'not_checked';}
+ const prerequisiteDiagnostics=selected.flatMap(m=>selectPrerequisiteDiagnostics({templateId:m.templateId,skillKeys:m.skills.map(s=>s.key),statuses})).filter(d=>!hiddenRefs.has(d.ref)).slice(0,8);
+ const officialSourceIds=[...new Set(selected.flatMap(m=>selectOfficialQuestionIds({programme:m.templateId,level:grade??null,skillKeys:m.skills.filter(s=>s.examScope!=='excluded').map(s=>s.key),format:'visual',previousSourceIds:brief.previousAssignedSourceIds})))];
+ // An actual exam question carries its questionnaire's restrictions, never a grade-wide exam claim.
+ const curriculum=selected.map(m=>{
+  const exam=requestedExam??officialSourceIds.map(id=>officialQuestion(id)).find(q=>q?.programme===m.templateId)?.questionnaire??(m.questionnaires.length===1?m.questionnaires[0]:undefined);
+  const scoped=exam?curriculumForLevel({level:grade??null,units,questionnaire:exam}).find(c=>c.templateId===m.templateId):null;
+  return scoped?.skills.some(s=>m.skills.some(chosen=>chosen.ref===s.ref))?{...scoped,skills:scoped.skills.filter(s=>m.skills.some(chosen=>chosen.ref===s.ref))}:{...m,restrictions:m.questionnaires.flatMap(questionnaire=>curriculumForLevel({level:grade??null,units,questionnaire}).find(c=>c.templateId===m.templateId)?.restrictions??[])};
+ });
+ return{curriculum,prerequisiteDiagnostics,officialSourceIds,excludedCurriculumRefs:[...hiddenRefs]};
+}
+
 /** A preparation snapshot is evidence, not a claim that a planned skill was taught. */
 export function preparationBriefForBooking(input:{bookingId:number;studentId:number},readers:PreparationBriefReaders={}):PreparationBrief {
  const db=handle();
@@ -149,7 +229,7 @@ export function preparationBriefForBooking(input:{bookingId:number;studentId:num
  if(!booking.enrollment_id)missing.push('enrollment');
  if(!booking.subject)missing.push('subject');if(!booking.level)missing.push('level');
  if(![45,90,135].includes(Number(booking.duration)))missing.push('duration');
- // Bookings currently carry no lesson-topic or diagnostic-answer fields.
+ // These mark missing tutor assertions; booking evidence may support diagnostic authoring.
  missing.push('topic','readiness');
  const observations=booking.enrollment_id?db.prepare(`SELECT pn.title topic,pe.type,pe.status,pe.at
  FROM plan_events pe JOIN plans p ON p.id=pe.plan_id JOIN plan_nodes pn ON pn.id=pe.node_id AND pn.plan_id=p.id
@@ -172,24 +252,57 @@ export function preparationBriefForBooking(input:{bookingId:number;studentId:num
  }
  const plan=enrollmentId===null?null:planEvidence(input.studentId,enrollmentId);
  const goals=db.prepare(`SELECT goals FROM students_v2 WHERE id=?`).get(input.studentId)?.goals;
- return{practice,previousAssignedSourceIds:[...previousAssignedSourceIds].slice(0,20),version:1,subject:booking.subject as string|null,level:booking.level as string|null,durationMin:booking.duration as number|null,topic:null,readiness:'unknown',missing,observations,
+ const brief:PreparationBrief={practice,previousAssignedSourceIds:[...previousAssignedSourceIds].slice(0,20),version:1,subject:booking.subject as string|null,level:booking.level as string|null,durationMin:booking.duration as number|null,topic:null,readiness:'unknown',missing,observations,
   assembledAt:new Date().toISOString(),
   bookingRequest:bookingRequestFor(input.studentId,input.bookingId,enrollmentId,String(booking.start)),
+  ...(plan?.plan?{planTemplateId:String(plan.plan.template_id),targetSkillKeys:plan.targetSkillKeys}:{}),
   planGoal:plan?.plan?{goal:plan.plan.goal==null?null:clip(plan.plan.goal,500),examDate:plan.plan.exam_date==null?null:String(plan.plan.exam_date),focus:plan.plan.focus==null?null:clip(plan.plan.focus,500),source:'plan'}:null,
   profileGoals:typeof goals==='string'&&goals.trim()?{text:clip(goals.trim(),500),source:'tutor'}:null,
   recommendations:plan?.recommendations??[],
   prerequisiteBlockers:plan?.prerequisiteBlockers??[],
   reports:enrollmentId===null?[]:reportEvidence(input.studentId,enrollmentId,String(booking.start),plan!.reportSkills),
   homework:enrollmentId===null?[]:homeworkEvidence(input.studentId,enrollmentId,plan?.plan?Number(plan.plan.id):null,plan!.visibleSkills),
-  familyReported:familyReported(input.studentId,input.bookingId,readers)};
+  familyReported:familyReported(input.studentId,input.bookingId,readers),
+  questionnaire:questionnaireForBooking(input.studentId,input.bookingId)};
+ return{...brief,...selectedCurriculum(brief,plan)};
 }
 
-/** The most actionable stated goal, for pre-filling tutor input. Never inferred from unassessed skills. */
+/** Only the known fallback topic question has a free-text target contract. */
+function diagnosticAnswerGoal(brief:PreparationBrief):string|null{
+ const q=brief.questionnaire;
+ if(q?.questionnaire.source!=='fallback'||q.questionnaire.version!==2)return null;
+ const question=q.questionnaire.questions.find(q=>q.id==='q1');
+ if(!question||question.skillId!==null||question.skillRef!=null||!/^איזה (?:נושא|חלק בנושא )/u.test(question.text))return null;
+ const answer=q.answers.q1?.trim();
+ return parseGoal(answer).status==='verified'?answer:null;
+}
+
+/** The most actionable stated goal, retaining its source. Unassessed skills are not goals. */
 export function actionableGoal(brief:PreparationBrief):{text:string;source:BriefProvenance}|null{
  if(brief.readiness==='tutor-reported'&&brief.request?.trim())return{text:brief.request.trim(),source:'tutor'};
  if(brief.bookingRequest?.text.trim())return{text:brief.bookingRequest.text.trim(),source:brief.bookingRequest.source};
+ const diagnosticGoal=brief.questionnaire?.context?.goals?.trim()||brief.questionnaire?.context?.schoolTopics?.trim()||diagnosticAnswerGoal(brief);
+ if(diagnosticGoal)return{text:diagnosticGoal,source:'family-diagnostic'};
+ const familyGoal=brief.familyReported?.goals?.trim()||brief.familyReported?.schoolTopics?.trim();
+ if(familyGoal)return{text:familyGoal,source:'family-intake'};
  const goal=[brief.planGoal?.goal,brief.planGoal?.focus].map(v=>v?.trim()).filter(Boolean).join(' · ');
  if(goal)return{text:goal,source:'plan'};
+ if(brief.profileGoals?.text.trim())return{text:brief.profileGoals.text.trim(),source:'tutor'};
  const top=brief.recommendations?.[0];
  return top?{text:top.skill,source:'plan'}:null;
+}
+
+/** Unknown readiness calls for diagnosis and scaffolding, never invented tutor evidence. */
+export function nativeAuthoringContext(brief:PreparationBrief|undefined){
+ if(!brief||!brief.subject?.trim()||!brief.level?.trim()||![45,90,135].includes(brief.durationMin??0)
+  ||brief.missing.some(key=>!['topic','readiness'].includes(key)))return null;
+ const excludedGoal=(text:string)=>brief.excludedCurriculumRefs?.some(ref=>{
+  const parsed=parseFoundationRef(ref),template=parsed&&templateById(parsed.templateId);
+  const skill=template?.topics.flatMap(t=>t.branches.flatMap(b=>b.skills)).find(s=>s.key===parsed!.skillKey);
+  return skill&&goalSelectsSkill(text,{...skill,ref});
+ });
+ if(brief.readiness==='tutor-reported')return brief.request?.trim()&&brief.priorKnowledge?.trim()&&!excludedGoal(brief.request)
+  ?{request:brief.request,readiness:brief.priorKnowledge,mode:'tutor-confirmed' as const,requestSource:'tutor' as const}:null;
+ const goal=actionableGoal(brief);
+ return goal&&!excludedGoal(goal.text)?{request:goal.text,readiness:'unknown',mode:'diagnostic-scaffolded' as const,requestSource:goal.source}:null;
 }

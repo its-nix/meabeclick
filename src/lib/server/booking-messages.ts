@@ -1,11 +1,6 @@
 /**
- * The messages a booking change sends: a cancellation, a move, and the one
- * list a family gets when it books a weekly series. Built apart from the
- * routes so they can be tested, and so whichever route wires them in only
- * has to hand over the facts and call sendBookingMessages.
- *
- * Dates are always Jerusalem time (whenLabel in email.ts), so a series that
- * crosses the clock change still reads the same hour each week.
+ * Messages for booking cancellations and moves.
+ * Dates are always Jerusalem time (whenLabel in email.ts).
  *
  * The tutor's address: teachers have none on file yet, so unless the caller
  * has one the tutor's copy goes to BOOKING_EMAIL_TO, exactly where the
@@ -137,51 +132,6 @@ export function bookingMovedEmails(a: {
       lessonRows(student.name, after), after.place, [was]));
   }
   return out;
-}
-
-/** One message to the family listing every weekly lesson, or null when the
- *  family left no address. */
-export function seriesBookedEmail(a: {
-  student: { name: string };
-  family: FamilyRef;
-  tutor: TutorRef;
-  subject: string;
-  durationMin: number;
-  place?: LessonPlace | null;
-  occurrences: { start: string }[];
-}): BookingMessage | null {
-  const { student, family, tutor, subject, durationMin, place, occurrences } = a;
-  if (!family.email) return null;
-  const rows: [string, string][] = [
-    ['👤 תלמיד/ה', student.name],
-    ['📖 מקצוע', subject],
-    ['💳 שיעור', planLabel(durationMin)],
-    ['🧑‍🏫 מורה', tutor.name],
-  ];
-  const n = occurrences.length;
-  const list = occurrences.map((o, i) => `${i + 1}. ${whenLabel(o.start)}`);
-  const text = [
-    `✅ נקבעו ${n} שיעורים שבועיים`,
-    `השיעורים של ${student.name} נקבעו, אחד בכל שבוע באותה שעה.`,
-    '',
-    ...rows.map(([k, v]) => `${k}: ${v}`),
-    ...placeText(place),
-    '',
-    'המועדים:',
-    ...list,
-  ].join('\n');
-  const html = shell(`
-    <h2 style="color:#2563EB;margin:0 0 4px">✅ נקבעו ${n} שיעורים שבועיים</h2>
-    <p style="color:#64748B;margin:0 0 16px">${esc(FOOTER)}</p>
-    <p style="margin:0 0 14px;line-height:1.7">השיעורים של ${esc(student.name)} נקבעו, אחד בכל שבוע באותה שעה.</p>
-    ${rowsTable(rows)}
-    ${placeBlock(place)}
-    <p style="margin:16px 0 6px;font-weight:800">המועדים:</p>
-    <ol style="margin:0;padding-inline-start:22px;line-height:1.9">${occurrences.map(o => `<li>${esc(whenLabel(o.start))}</li>`).join('')}</ol>`);
-  return {
-    audience: 'family', to: family.email, text, html,
-    subject: `✅ ${n} שיעורים שבועיים נקבעו ל${student.name} — מאה בקליק`,
-  };
 }
 
 /** Sends each message on its own: one failure is logged and counted, never

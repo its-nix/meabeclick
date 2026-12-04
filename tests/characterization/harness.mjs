@@ -97,7 +97,9 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     await mkdir(join(dataDir, 'portal'), { recursive: true });
 
     const childEnv = { ...process.env };
-    for (const key of BLOCKED) delete childEnv[key];
+    for (const key of Object.keys(childEnv)) {
+      if (BLOCKED.includes(key) || key.startsWith('OTEL_')) delete childEnv[key];
+    }
 
     // Deleting env vars is no longer enough to keep generation switched off.
     // Codex credentials are a FILE ($CODEX_HOME/auth.json), so on any machine

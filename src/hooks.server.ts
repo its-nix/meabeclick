@@ -1,5 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
+import { observeRequest, startTelemetry } from '$server/telemetry.ts';
 import { checkEnv, checkDataDir, checkPortalDir, checkGoogleLogin, checkLessonEngine, checkPlanTemplates } from '$server/boot-checks.ts';
 
 // Boot checks apply in production only. `npm run dev` must stay usable for
@@ -23,6 +24,7 @@ import { checkEnv, checkDataDir, checkPortalDir, checkGoogleLogin, checkLessonEn
 // STATEMENTS fixes this — only deferring the import itself does. Hence the
 // dynamic `await import(...)` below.
 if (!dev) checkEnv();
+startTelemetry();
 
 const { validToken, COOKIE_NAME } = await import('$server/auth.ts');
 
@@ -61,7 +63,7 @@ if (!dev) {
 
 const { PERMISSIONS_POLICY } = await import('$server/document-policy.ts');
 
-export const handle: Handle = async ({ event, resolve }) => {
+export const handle: Handle = ({ event, resolve }) => observeRequest(event.route.id, event.request, async () => {
   event.locals.tutor = validToken(event.cookies.get(COOKIE_NAME) ?? null);
   event.locals.authenticated = event.locals.tutor !== null;
   event.locals.family = readFamilySession(event.cookies);
@@ -71,4 +73,4 @@ export const handle: Handle = async ({ event, resolve }) => {
   // nonce (vite.config.ts), and the two document endpoints set their own.
   response.headers.set('Permissions-Policy', PERMISSIONS_POLICY);
   return response;
-};
+});

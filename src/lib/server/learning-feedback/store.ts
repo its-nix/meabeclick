@@ -1,3 +1,4 @@
+import {replayEnabled,replayState} from './replay.ts';
 import{compileTeachingGuidance}from'../native-learning/run-folder.ts';
 import {createHash} from 'node:crypto';
 import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
@@ -71,7 +72,7 @@ export function queueFeedbackReview(id:string,sourceRevision:string,contentHash:
   const old=run(handle().prepare('SELECT * FROM learning_feedback_runs WHERE file_id=? AND fingerprint=?').get(id,fingerprint));
   if(old){if(options.retry&&['blocked','rejected'].includes(old.state)){if(old.acceptedAt)throw Error('feedback_apply_pending');handle().prepare(`UPDATE learning_feedback_runs
    SET prior_reviews=json_insert(prior_reviews,'$[#]',json(?)),state='queued',
-       error_code=NULL,proposal=NULL,validation=NULL,result=NULL,accepted_at=NULL,
+       rule_replay=NULL,error_code=NULL,proposal=NULL,validation=NULL,result=NULL,accepted_at=NULL,
        recheck_outcome=CASE WHEN recheck_outcome='pass' THEN 'superseded' ELSE recheck_outcome END,updated_at=? WHERE id=?`)
    .run(JSON.stringify(feedbackReviewEvidence(old.id)[0]),now,old.id);handle().prepare("UPDATE learning_feedback_artifacts SET state='queued',updated_at=? WHERE file_id=?").run(now,id);}return getFeedbackReview(old.id)!;}
   invalidate(id,now);
@@ -148,6 +149,10 @@ export function rejectFeedbackReview(id:number):FeedbackRun|null {
 export function approveFeedbackPolicy(id:number):{guidance:string[];hash:string} {
  return inTransaction(()=>{const r=getFeedbackReview(id);if(!r||r.state!=='accepted'||!r.acceptedAt||r.validation?.status!=='pass'||!r.proposal?.policySuggestion)throw Error('feedback_policy_state');requireArtifact(r.fileId);limited(r.proposal.policySuggestion,1000);
   if(handle().prepare('SELECT 1 FROM learning_feedback_policies WHERE run_id=?').get(id))return acceptedFeedbackRules();
+  if(replayEnabled()){
+   const replay=replayState(r);
+   if(replay.status!=='complete'||!replay.result.candidates.some(candidate=>candidate.after!=='unavailable'))throw Error('feedback_policy_replay_required');
+  }
   const scope=checkedPolicyScope(r.proposal);
   if(!scope)throw Error('feedback_proposal_invalid');
   handle().prepare(`INSERT INTO learning_feedback_policies(run_id,guidance,created_at,level,scope_key,target,artifact_type)

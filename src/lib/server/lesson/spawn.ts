@@ -53,6 +53,7 @@ export interface SpawnOptions {
   /** Names the program in error messages. */
   label: string;
   timeoutMs: number;
+  signal?: AbortSignal;
   /** Resolve with the whole of stdout, for an agent whose answer IS its
    *  stdout (Claude Code, opencode) rather than a file it writes (Codex). */
   collectStdout?: boolean;
@@ -66,9 +67,13 @@ export function spawnAgent(
   args: string[],
   prompt: string,
   cwd: string,
-  { label, timeoutMs, collectStdout = false, onLifecycle }: SpawnOptions,
+  { label, timeoutMs, collectStdout = false, onLifecycle, signal: abortSignal }: SpawnOptions,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (abortSignal?.aborted) {
+      reject(new LessonGenerationError('engine-timeout', `${label} cancelled before launch`));
+      return;
+    }
     if (label === 'codex') {
       const home = resolvePath(cwd, codexHome());
       for (const file of ['AGENTS.md', 'AGENTS.override.md']) {
@@ -107,7 +112,17 @@ export function spawnAgent(
       killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
     }, timeoutMs);
 
-    const clearTimers = () => { clearTimeout(timer); clearTimeout(killTimer); };
+    const abort = () => {
+      timedOut = true;
+      lifecycle('timeout');
+      child.kill('SIGKILL');
+    };
+    abortSignal?.addEventListener('abort', abort, { once: true });
+    const clearTimers = () => {
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      abortSignal?.removeEventListener('abort', abort);
+    };
 
     child.on('error', spawnErr => {
       clearTimers();

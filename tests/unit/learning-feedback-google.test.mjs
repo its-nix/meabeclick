@@ -156,3 +156,28 @@ test('native Google dotted comment and reply identifiers work without accepting 
  const listed=await listFeedbackComments({async json(url){return url.includes('/replies')?{replies:[{id:'qa.reply-456',content:'תשובה'}]}:{comments:[{id:'qa.comment-123',content:'משוב'}]};}},fileId);
  assert.equal(listed[0].replies[0].id,'qa.reply-456');
 });
+
+test('policy approval requires a Sheet with owner-only write access', async () => {
+ const owners = [{ emailAddress: 'owner@example.test', me: true }];
+ let permissions = [{ type: 'user', role: 'owner' }, { type: 'group', role: 'reader' }];
+ const api = { scope: 'scope', json: async () => ({ id: indexId, name: 'Tutor review', mimeType: FEEDBACK_SHEET,
+  parents: [parentId], owners, permissions }) };
+ await verifyFeedbackFile(api, indexId, parentId, 'owner@example.test', { ownerOnlyWrites: true });
+ permissions = [...permissions, { type: 'user', role: 'writer' }];
+ await assert.rejects(verifyFeedbackFile(api, indexId, parentId, 'owner@example.test', { ownerOnlyWrites: true }), /feedback_policy_owner/);
+});
+
+test('an unusable receipt exposes a token-bound replay retry in the Sheet', async () => {
+ const api = sheetApi();
+ const row = { ...artifact, runId: '12.2.p2', retryReplay: true };
+ await syncFeedbackSheet(api, indexId, [row], []);
+ const review = api.sheets.find(s => s.properties.title === 'Learning Reviews');
+ const choices = api.requests.filter(r => r.setDataValidation).at(-1).setDataValidation.rule.condition.values.map(v => v.userEnteredValue);
+ assert.ok(choices.includes('בדיקה חוזרת · בדיקה 12.2.p2'));
+ assert.ok(!choices.some(choice => choice.startsWith('אישור כלל להמשך')));
+ review.rows[1][8] = 'בדיקה חוזרת · בדיקה 12.2.p2';
+ const observed = await syncFeedbackSheet(api, indexId, [row], []);
+ assert.deepEqual(observed.commands.map(c => [c.command, c.reviewToken]), [['retry-replay', '12.2.p2']]);
+ await ackFeedbackCommand(api, indexId, observed.commands[0]);
+ assert.equal(review.rows[1][8], '');
+});

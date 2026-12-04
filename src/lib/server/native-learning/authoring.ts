@@ -4,7 +4,7 @@ import{engineBin}from'../lesson/engine.ts';
 import{engineDown}from'../lesson/engine-health.ts';
 import manifest from './authoring-manifest.json' with{type:'json'};
 import{handle}from'../db.ts';
-import{generateVisualLesson,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
+import{generateVisualLesson,type VisualContext,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
 import{visualAuthoringRules}from'../../learning/deck/rules.ts';
 import{visualLessonProblems,type VisualLesson}from'../../learning/deck/model.ts';
 import{feedbackPolicyHash,feedbackRules,selectRunRules,type FeedbackRule,type RunRuleContext}from'../learning-feedback/rules.ts';
@@ -90,10 +90,23 @@ function pinBookingPolicy(context:RunRuleContext,active:FeedbackRule[]):PinnedSc
  return {context,rules,hash:feedbackPolicyHash(rules)};
 }
 
+export function bookingGenerationContext(brief:NativeLessonJob['snapshot']['brief']):VisualContext{
+ if(brief?.readiness!=='tutor-reported'||!brief.request?.trim()||!brief.priorKnowledge?.trim()||brief.missing.length)throw Error('native_brief_required');
+ return {
+  purpose:'booking',subject:brief.subject??'',level:brief.level??'',durationMin:brief.durationMin!,
+  request:brief.request,
+  history:[
+   ...(brief.observations??[]),
+   ...(brief.practice??[]).map(p=>({kind:'practice',...p,mastery:'not-inferred'})),
+   ...(brief.previousAssignedSourceIds??[]).map(sourceId=>({kind:'previous-assignment-source',sourceId,use:'not-confirmed'})),
+  ],
+  readiness:brief.priorKnowledge
+ };
+}
+
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{
  const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation};
- const brief=snapshot.brief;
- if(brief?.readiness!=='tutor-reported'||!brief.request?.trim()||!brief.priorKnowledge?.trim()||brief.missing.length)throw Error('native_brief_required');
+ const brief=snapshot.brief,context=bookingGenerationContext(brief);
  const cached=snapshot.authored;
  const refresh=Boolean(cached&&!reviewFeedback&&authoringPolicyNeedsRefresh(current));
  if(cached&&!reviewFeedback&&!refresh)return cached;
@@ -122,22 +135,12 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   const r=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authoredParent',json(?),'$.reviewRepair',json(?),'$.reviewParentValidation',json(?),'$.reviewParentValidationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL AND json_extract(snapshot,'$.authored.version')=? AND COALESCE(json_extract(snapshot,'$.reviewRepair.count'),0)=0 AND json_extract(snapshot,'$.validation.status')='revise' AND json_extract(snapshot,'$.validation.contentHash')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(cached),JSON.stringify(lineage),JSON.stringify(snapshot.validation),JSON.stringify((snapshot as any).validationBinding??null),now,job.id,job.attempts,now,cached!.version,cached!.version);
   if(!r.changes)throw Error('paused');
  }
- let request=brief.request;
- if(reviewFeedback)request+='\nתקנו את ממצאי הבדיקה העצמאית שבהיסטוריה. שמרו על מטרת השיעור והרמה. הפיקו חבילה מלאה ומתוקנת.';
- if(repairSlides.length)request+=' שנו רק את השקפים המסומנים לתיקון בהיסטוריה. שמרו על מזהי השקפים, סדרם וכל תוכן אחר בחבילה.';
- const context={
-  purpose:'booking' as const,subject:brief.subject??'',level:brief.level??'',durationMin:brief.durationMin!,
-  request,
-  history:[
-   ...(brief.observations??[]),
-   ...(brief.practice??[]).map(p=>({kind:'practice',...p,mastery:'not-inferred'})),
-   ...(brief.previousAssignedSourceIds??[]).map(sourceId=>({kind:'previous-assignment-source',sourceId,use:'not-confirmed'})),
-   ...(reviewFeedback?[{kind:'independent-review-required-corrections',parentVersion:cached!.version,
-    parent:cached!.bundle,findings:reviewFeedback.findings,
-    ...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})}]:[])
-  ],
-  readiness:brief.priorKnowledge
- };
+ if(reviewFeedback){
+  context.request+='\nתקנו את ממצאי הבדיקה העצמאית שבהיסטוריה. שמרו על מטרת השיעור והרמה. הפיקו חבילה מלאה ומתוקנת.';
+  if(repairSlides.length)context.request+=' שנו רק את השקפים המסומנים לתיקון בהיסטוריה. שמרו על מזהי השקפים, סדרם וכל תוכן אחר בחבילה.';
+  context.history.push({kind:'independent-review-required-corrections',parentVersion:cached!.version,
+   parent:cached!.bundle,findings:reviewFeedback.findings,...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})});
+ }
  const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
  let runFolder:CompiledRunFolder|undefined;
  const proposal=await generate({context,sourceIds:[],model,rules,ruleContext,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{

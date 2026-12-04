@@ -8,6 +8,9 @@ const central=provider();
 let disabledDrive=false;
 
 export async function fakeLearningGoogle(url,init){
+ if(url.hostname==='docs.googleapis.com'&&url.pathname==='/v1/documents/report-synthetic-homework'){
+  return {documentId:'report-synthetic-homework',revisionId:'1',body:{content:[]}};
+ }
  if(process.env.LEARNING_GOOGLE_CLIENT_ID!=='synthetic-learning-client')return null;
  const workspace=JSON.parse(readFileSync(process.env.LEARNING_GOOGLE_WORKSPACE_FILE,'utf8'));
  if(url.hostname==='oauth2.googleapis.com'&&url.pathname==='/token'){

@@ -15,7 +15,7 @@ const loginKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const loginJwk = { ...await exportJWK(loginKey.publicKey), kid: 'login-test', alg: 'RS256', use: 'sig' };
 
 const realFetch = globalThis.fetch;
-const GOOGLE = new Set(['oauth2.googleapis.com', 'www.googleapis.com','sheets.googleapis.com']);
+const GOOGLE = new Set(['oauth2.googleapis.com', 'www.googleapis.com','sheets.googleapis.com','docs.googleapis.com']);
 let events = 0;
 const calendarEvents = new Set();
 let patchFailures = Number(process.env.FAKE_BOOKING_PATCH_FAILURES ?? 0);

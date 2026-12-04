@@ -3,16 +3,21 @@
   import { fmtDate, fmtTime } from './report-time.ts';
 
   type Delivery = NonNullable<Extract<PageData, { reportable: true }>['delivery']>;
-  let { offer, bookingId, saving, deliverySelection = $bindable(), retrying = $bindable(), formError = $bindable() }: {
+  let { offer, bookingId, saving, nativeCoverage, coveredObjectives, deliverySelection = $bindable(), retrying = $bindable(), formError = $bindable() }: {
     offer: Delivery;
     bookingId: number;
     saving: boolean;
+    nativeCoverage: boolean;
+    coveredObjectives: string[];
     deliverySelection: string[];
     retrying: boolean;
     formError: string | null;
   } = $props();
   let delivery = $derived(offer);
 
+  const coverageAvailable = $derived(nativeCoverage && coveredObjectives.length > 0);
+  const coverageMismatch = $derived(delivery.materials.some(m => deliverySelection.includes(m.materialId) &&
+    (!m.objectiveIds || m.objectiveIds.some(id => !coveredObjectives.includes(id)))));
   function toggleDelivery(id: string) {
     deliverySelection = deliverySelection.includes(id)
       ? deliverySelection.filter(selected => selected !== id)
@@ -22,6 +27,8 @@
     delivery?.intent?.status === 'applied' && delivery.intent.materialIds.includes(id);
 
   const deliverySelectionChanged = $derived(!!delivery?.intent && (
+    !coverageAvailable ||
+    JSON.stringify([...coveredObjectives].sort()) !== JSON.stringify(delivery.coveredObjectiveIds) ||
     deliverySelection.length !== delivery.intent.materialIds.length ||
     deliverySelection.some(id => !delivery?.intent?.materialIds.includes(id))
   ));
@@ -39,7 +46,8 @@
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'הניסיון החוזר נכשל');
-      if (offer === loaded && delivery) delivery = { ...delivery, intent: json.delivery };
+      if (offer !== loaded) return;
+      delivery = { ...delivery, intent: json.delivery };
     } catch (err) {
       if (offer !== loaded) return;
       formError = (err as Error).message;
@@ -47,6 +55,7 @@
       retrying = false;
     }
   }
+
 </script>
 
 <fieldset class="coverage delivery">
@@ -54,12 +63,20 @@
   {#if !delivery.enabled}
     <p class="notice">מסירה אוטומטית לתלמיד/ה ממתינה להפעלה על ידי הבעלים. הדיווח יישמר והבחירה תירשם, אבל שום חומר לא ייחשף לתלמיד/ה.</p>
   {:else}
-    <p class="empty">שליחת הדיווח מאשרת את החומרים המסומנים ומוסרת אותם לתלמיד/ה. הערות המורה, הערות הדוברים ומפתחות הפתרון לא נמסרים.</p>
+    <p class="empty">שליחת הדיווח מאשרת את התרגול הקיים שמתאים לכיסוי שסומן.</p>
+  {/if}
+  {#if !coverageAvailable}
+    <p class="empty">כדי לבחור תרגול, סמנו נושא שנלמד.</p>
+  {:else if coverageMismatch}
+    <p class="empty">תרגול הכולל נושאים שלא נלמדו יישאר פרטי.</p>
+  {/if}
+  {#if delivery.homeworkApproval && coverageAvailable}
+    <p class="empty"><a href={delivery.homeworkApproval.url} target="_blank" rel="noreferrer">בדיקת דף העבודה הנוכחי</a> · השליחה מאשרת את הגרסה הזו ואת התאמתה לנושאים שסומנו.</p>
   {/if}
   {#each delivery.materials as m (m.materialId)}
-    <label class="skill-check">
+    <label class="skill-check material-option">
       <input type="checkbox" checked={deliverySelection.includes(m.materialId)}
-        disabled={saving || retrying || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
+        disabled={saving || retrying || !coverageAvailable || (m.kind === 'homework' && !delivery.homeworkApproval) || alreadyDelivered(m.materialId)} onchange={() => toggleDelivery(m.materialId)} />
       <span class="skill-text">
         <span class="skill-title"><bdi>{m.title}</bdi></span>
         <span class="skill-branch">{m.kind === 'homework' ? 'דף עבודה ב־Google Docs' : 'משחקי תרגול באתר'}</span>

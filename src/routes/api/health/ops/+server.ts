@@ -4,7 +4,8 @@
  *
  *   GET   the report as JSON. Sends nothing. Still runs the live probes
  *         (site, Drive listing, SMTP login, calendar robot sign-in), all
- *         read-only.
+ *         read-only. A separate observer key receives sanitized runtime
+ *         aggregates only, without probes.
  *   POST  the report, plus ONE summary per configured ops channel when any
  *         check failed. Driven by server/meabeclick-ops-health.timer, every
  *         morning Israel time.
@@ -19,6 +20,7 @@
  * (server/health-alert.sh) sends the message from the host instead.
  */
 import { json } from '@sveltejs/kit';
+import { timingSafeEqual } from 'node:crypto';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { opsHealth, runOpsHealthCheck } from '$server/ops-health.ts';
 import { alertChannels, channelLabel, sendAlert } from '$server/ops-alert.ts';
@@ -29,6 +31,14 @@ const denied = (key: string | null) =>
   authorizedCronRequest(key) ? null : json({ error: 'unauthorized' }, { status: 401 });
 
 export const GET: RequestHandler = async ({ request }) => {
+  // A separate capability: no live probes, channel configuration or alerts.
+  const expected = process.env.OPS_OBSERVER_KEY ?? '';
+  const given = request.headers.get('x-ops-observer-key') ?? '';
+  if (expected && expected !== process.env.CRON_KEY && given &&
+      Buffer.byteLength(expected) === Buffer.byteLength(given) &&
+      timingSafeEqual(Buffer.from(expected), Buffer.from(given))) {
+    return json({ runtime: sanitizedRuntimeHealth() }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const no = denied(request.headers.get('x-cron-key'));
   if (no) return no;
   const channels = alertChannels();

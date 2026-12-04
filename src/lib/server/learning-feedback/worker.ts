@@ -361,6 +361,7 @@ export function feedbackWorkflow(services:Services){
       const snapshot=await services.read(source),applied=run.result as {revision?:string;contentHash?:string}|null;
       const current=latest(source.fileId);
       if(current?.id!==run.id||current.state!=='accepted'||current.sourceVersion!==source.version||
+         (source.kind==='guide'&&S.getFeedbackArtifact(source.fileId)?.feedbackHash!==current.feedbackHash)||
          snapshot.revision!==(applied?.revision??run.sourceRevision)||snapshot.contentHash!==(applied?.contentHash??run.contentHash)||
          command.reviewToken!==approvalToken(current))throw Error('feedback_stale_approval');
      }

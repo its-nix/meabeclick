@@ -378,11 +378,15 @@ export async function syncGuideDoc(api:FeedbackGoogleApi,fileId:string,paragraph
  const added=desired.slice(head,desired.length-tail),final=old.at(-1)!.end-1;
  let start:number,end:number,text:string,first:number;
  if(tail){start=old[head]?.start??final;end=old[old.length-tail].start;text=added.map(p=>p.text+'\n').join('');first=start;}
+ else if(head<old.length&&added.length){start=old[head].start;end=final;text=added.map(p=>p.text).join('\n');first=start;}
  else if(head){start=old[head-1].end-1;end=final;text=added.map(p=>'\n'+p.text).join('');first=start+1;}
  else{start=old[0].start;end=final;text=added.map(p=>p.text).join('\n');first=start;}
  const requests:object[]=[];
  if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end}}});
  if(text)requests.push({insertText:{location:{index:start},text}});
+ if(head&&!tail&&!added.length&&end>start){
+  requests.push({updateParagraphStyle:{range:{startIndex:old[head-1].start,endIndex:start+1},paragraphStyle:{namedStyleType:desired[head-1].style,direction:'RIGHT_TO_LEFT'},fields:'namedStyleType,direction'}});
+ }
  for(const p of added){requests.push({updateParagraphStyle:{range:{startIndex:first,endIndex:first+p.text.length+1},paragraphStyle:{namedStyleType:p.style,direction:'RIGHT_TO_LEFT'},fields:'namedStyleType,direction'}});first+=p.text.length+1;}
  await verify();
  await api.json(`https://docs.googleapis.com/v1/documents/${fileId}:batchUpdate`,post({writeControl:{requiredRevisionId:current.revision},requests}));

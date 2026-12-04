@@ -6,8 +6,8 @@ const{assertFeedbackPolicyApproval,feedbackWorkflow}=await import('../../src/lib
 const{checkedFeedbackProposal}=await import('../../src/lib/server/learning-feedback/proposal.ts');
 const{visualDeckFixture}=await import('../visual-deck-fixture.mjs');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');let serial=0;
-function harness(){
- const id='feedback-file-'+(++serial),bundle=visualDeckFixture(),version=digest(bundle),source={fileId:id,title:'Synthetic review',mimeType:'application/vnd.google-apps.presentation',kind:'slides',parentId:'parent12345',bookingId:null,version,model:'fixture',bundle};
+function harness(kind = 'slides'){
+ const id=(kind==='guide'?'guide-rule-':'feedback-file-')+(++serial),bundle=visualDeckFixture(),version=digest(bundle),source={fileId:id,title:'Synthetic review',mimeType:kind==='guide'?'application/vnd.google-apps.document':'application/vnd.google-apps.presentation',kind,parentId:'parent12345',bookingId:null,version,model:'fixture',bundle};
  let snapshot={fileId:id,mimeType:source.mimeType,revision:'revision-1',contentHash:'content-1',targets:[{id:'shape1',text:'השטח מלמד על חלק מהקבוצה',kind:'slide',pageId:'page123',editable:true}]},comments=[{id:'comment1',content:'הניסוח לא ברור',quotedText:'השטח מלמד',resolved:false,deleted:false,replies:[]}],command=null,display=[],calls={proposals:0,reviews:0,applies:0,replies:0,acks:0};
  const proposal={patches:[{targetId:'shape1',oldText:'השטח מלמד',newText:'השטח מסביר'}],summary:'ניסוח ידידותי'};
  const services={enabled:()=>true,assertCurrent(){},sources:async()=>[source],comments:async()=>structuredClone(comments),read:async()=>structuredClone(snapshot),sheet:async rows=>{display=rows;return{commands:command?[command]:[]};},ack:async c=>{calls.acks++;if(c.command==='accept')assert.equal(S.listFeedbackReviews(id)[0].state,'applying','human acceptance is durable before ack');command=null;},propose:async()=>{calls.proposals++;return structuredClone(proposal);},review:async input=>{calls.reviews++;return{version:1,status:'pass',model:'fixture',provider:'openai',session:'fresh',contentHash:version,rulesHash:'a'.repeat(64),evidenceHash:'b'.repeat(64),checks:{mathCorrect:true,studentAnswersHidden:true,teachingClear:true,brandConsistent:true,visualEvidenceReviewed:true,feedbackAddressed:true},reviewedImages:['native.png'],findings:[]};},evidence:async()=>[{name:'native.png',path:'/private/fixture.png',sha256:'c'.repeat(64)}],apply:async(old,patches)=>{calls.applies++;assert.equal(old.revision,'revision-1');snapshot={...snapshot,revision:'revision-2',contentHash:'content-2',targets:[{...snapshot.targets[0],text:'השטח מסביר על חלק מהקבוצה'}]};return structuredClone(snapshot);},reply:async(_s,_c,_r,_t,resolve)=>{calls.replies++;if(resolve)comments[0].resolved=true;}};
@@ -278,4 +278,22 @@ test('an editor-queued policy command is stale after writes narrow to the owner'
  await h.cycle();
  assert.equal(saved(), true);
  S.revokeFeedbackPolicy(run.id);
+});
+
+test('editing a guide comment invalidates its accepted proposal before policy approval', async () => {
+ const h = harness('guide');
+ h.services.propose = async () => ({
+  patches: [], summary: 'Show the opening step', policySuggestion: 'Show a worked example.',
+ });
+ h.command('ready');
+ await h.cycle();
+ h.command('accept');
+ await h.cycle();
+ assert.equal(h.run().state, 'accepted');
+
+ h.setComment('Use a different example');
+ h.command('accept-policy');
+ await h.cycle();
+ assert.match(h.display.find(row => row.fileId === h.id).summary, /האישור התייחס לבדיקה קודמת/);
+ assert.ok(!S.listFeedbackPolicies().some(rule => rule.runId === h.run().id));
 });

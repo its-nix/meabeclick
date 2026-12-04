@@ -1,0 +1,125 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { formatDateTime } from "../../../../src/lib/dates";
+import type { TutorDashboardPreparation } from "../../../../src/lib/tutor-dashboard-frontend";
+import { dashboardRequest } from "./dashboard-api";
+import { textInput } from "./new-student";
+
+const statusLabels: Record<string, string> = {
+  queued: "בתור להכנה",
+  preparing: "בהכנה",
+  review: "טיוטה לבדיקה, טרם אושרה לתלמיד/ה",
+  failed: "ההכנה נכשלה",
+  cancelled: "השיעור בוטל",
+  "needs-preparation": "נדרשת הכנת מורה",
+};
+
+function PreparationForm({ preparation }: { preparation: TutorDashboardPreparation }) {
+  const router = useRouter();
+  const [request, setRequest] = useState(preparation.brief?.request ?? "");
+  const [knowledge, setKnowledge] = useState(preparation.brief?.priorKnowledge ?? "");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await dashboardRequest(`/api/native-lessons/${preparation.bookingId}`, "POST", {
+        studentId: preparation.studentId,
+        preparation: { request, priorKnowledge: knowledge },
+      });
+      setConfirmed(false);
+      setMessage("בקשת ההכנה נשמרה. מצב הטיוטה יתעדכן כאן אוטומטית.");
+      router.refresh();
+    } catch (problem) {
+      setMessage(problem instanceof Error ? problem.message : "לא ניתן לשמור כרגע. אפשר לנסות שוב.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="mt-2 rounded-lg border border-border px-3">
+      <summary className="flex min-h-11 cursor-pointer items-center font-semibold">הכנת שיעור מותאם לבדיקה</summary>
+      <form className="grid gap-3 pb-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          נכין טיוטת מצגת, שיעורי בית ומשחקים לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה. הטיוטה נשארת פרטית עד שתבדקו ותאשרו אותה.
+        </p>
+        <label className="grid gap-1">
+          מה מטרת השיעור?
+          <textarea readOnly={preparation.hasGenerated} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
+        </label>
+        <label className="grid gap-1">
+          מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?
+          <textarea readOnly={preparation.hasGenerated} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
+        </label>
+        <label className="flex min-h-11 items-start gap-2 py-2">
+          <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          <span>בדקתי שהמקצוע, הרמה והמשך מתאימים לשיעור. תיארתי את הידע הקודם לפי מה שידוע לי. אני מבקש/ת טיוטה פרטית לבדיקה.</span>
+        </label>
+        <div><Button type="submit" disabled={!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3}>
+          {busy ? "שומרים…" : preparation.hasGenerated ? "ניסיון נוסף לשמירת הטיוטה" : "הכנת טיוטה לבדיקה"}
+        </Button></div>
+        {message && <p role="status">{message}</p>}
+      </form>
+    </details>
+  );
+}
+
+export function Preparations({ items, authoring, reviewId }: {
+  items: TutorDashboardPreparation[];
+  authoring: boolean;
+  reviewId?: string;
+}) {
+  const router = useRouter();
+  const processing = items.some(item => item.state === "queued" || item.state === "preparing");
+
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [processing, router]);
+
+  if (!items.length) return null;
+
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 sm:p-6" aria-labelledby="native-preparations">
+      <h2 id="native-preparations" className="text-xl font-bold">הכנת שיעורים</h2>
+      <ul className="mt-3 divide-y divide-border">
+        {items.map(preparation => (
+          <li key={preparation.bookingId} className="py-3">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <strong>{preparation.studentName}</strong>
+              <bdi className="text-sm text-muted-foreground">{formatDateTime(preparation.start)}</bdi>
+              <span className="text-sm font-medium text-primary">{statusLabels[preparation.state] ?? preparation.state}</span>
+            </div>
+            {(preparation.error || preparation.reason) && <p className="mt-1 text-sm text-muted-foreground">{preparation.error ?? preparation.reason} {preparation.nextStep}</p>}
+            {preparation.validationFindings.length > 0 && (
+              <details className="mt-2 px-2">
+                <summary className="min-h-11 cursor-pointer py-2 font-semibold">מה צריך לתקן בטיוטה?</summary>
+                <ul className="list-disc space-y-2 ps-5">
+                  {preparation.validationFindings.map((finding, index) => <li key={index}>{finding.issue} {finding.requestedChange}</li>)}
+                </ul>
+              </details>
+            )}
+            {preparation.canBind && authoring && <PreparationForm preparation={preparation} />}
+            <div className="flex flex-wrap gap-3">
+              {preparation.links?.slides && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת והערות למורה</a>}
+              {preparation.links?.homework && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית לבדיקה</a>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {reviewId && <a className="inline-flex min-h-11 items-center text-primary underline" href={`https://drive.google.com/drive/folders/${encodeURIComponent(reviewId)}`} target="_blank" rel="noopener noreferrer">פתיחת טיוטות לבדיקה ב־Drive</a>}
+    </section>
+  );
+}

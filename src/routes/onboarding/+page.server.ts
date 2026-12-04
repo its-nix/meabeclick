@@ -1,3 +1,4 @@
+import type { OnboardingPageData } from '$lib/frontend-auth-contract.ts';
 import { fail, redirect } from '@sveltejs/kit';
 import { pendingGoogleProfile, finishPendingProfile, linkGoogleIdentity, linkedGoogleIdentity,
   familyDestination, GOOGLE_PENDING_COOKIE } from '$server/google-login.ts';
@@ -8,7 +9,7 @@ import { setFamilySession } from '$server/family-auth.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ cookies, setHeaders }) => {
+export const load = ({ cookies, setHeaders }: Pick<Parameters<PageServerLoad>[0], 'cookies' | 'setHeaders'>): OnboardingPageData => {
   setHeaders({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'same-origin' });
   const pending = pendingGoogleProfile(cookies.get(GOOGLE_PENDING_COOKIE));
   if (!pending) redirect(303, '/portal?authError=expired');

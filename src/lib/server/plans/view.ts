@@ -6,8 +6,11 @@
  * is decided here and tested directly, because these are the judgements a tutor
  * acts on and they must not be buried in a Svelte component or an SQL string.
  */
-import { SATISFIED, STATUSES, type Evidence, type SkillStatus, type Visibility } from '../../plan-status.ts';
+import { SATISFIED, STATUSES, type SkillStatus, type Visibility } from '../../plan-status.ts';
 import { isEarlierFoundation, isFoundationContainerKey, type PlanTemplate } from './templates.ts';
+
+import type { BranchView, Counts, EventRow, FoundationSuggestion, ProgressSummary, SkillView, TopicView } from '../../plan-contracts.ts';
+export type { BranchView, Counts, EventRow, FoundationSuggestion, ProgressSummary, SkillView, TopicView } from '../../plan-contracts.ts';
 
 export type NodeRow = {
   id: number;
@@ -19,33 +22,7 @@ export type NodeRow = {
   visibility: Visibility;
 };
 
-export type EventRow = {
-  id: number;
-  node_id: number | null;
-  type: 'created' | 'status' | 'visibility' | 'move' | 'goal' | 'covered';
-  status: SkillStatus | null;
-  visibility: Visibility | null;
-  note: string | null;
-  evidence: Evidence | null;
-  source: string;
-  report_id: number | null;
-  /** The event this one replaces, or null for an original observation.
-   *  See effectiveStatusEvents() for what that does to the timeline. */
-  corrects: number | null;
-  at: string;
-};
-
 export type PrereqRow = { skill_id: number; requires_id: number };
-
-/** An earlier-grade skill the tutor could attach to strengthen a struggling one. */
-export interface FoundationSuggestion {
-  /** "<templateId>:<skillKey>" — also the node key it gets once attached. */
-  ref: string;
-  title: string;
-  templateId: string;
-  /** The grade(s) its template covers, e.g. "כיתה ט"; null when unconstrained. */
-  grade: string | null;
-}
 
 /** What buildTree needs to resolve foundationRequires: the catalog, and
  *  which template this plan's own (un-prefixed) node keys belong to. */
@@ -53,49 +30,6 @@ export interface FoundationContext { planTemplateId: string; templates: PlanTemp
 
 /** Statuses at which an earlier-grade gap is worth suggesting. */
 const STRUGGLING: SkillStatus[] = ['needs_review', 'started', 'guided'];
-
-export interface SkillView {
-  id: number;
-  key: string;
-  title: string;
-  visibility: Visibility;
-  status: SkillStatus;
-  /** Its status moved after the student's last lesson began. */
-  changed: boolean;
-  blocked: boolean;
-  /** Titles of the prerequisites that are not met yet. */
-  blockedBy: string[];
-  recommended: boolean;
-  /** When this skill was last TAUGHT, independent of how it went. Null when
-   *  it has never been covered. A skill with a coveredAt and a status of
-   *  not_checked is the honest state after a first lesson: shown as
-   *  «נלמד, טרם נבדק», not as a bare «לא נבדק». */
-  coveredAt: string | null;
-  /** Earlier-grade skills this one declares as foundations that are not yet in
-   *  the plan. Present only for a skill that is struggling and has some left. */
-  foundationSuggestions?: FoundationSuggestion[];
-}
-
-export type Counts = Record<SkillStatus, number>;
-
-export interface ProgressSummary {
-  total: number;
-  completed: number;
-  mastered: number;
-  percent: number;
-}
-
-export interface BranchView {
-  id: number; key: string; title: string; visibility: Visibility;
-  counts: Counts; skills: SkillView[];
-  progress: ProgressSummary;
-}
-
-export interface TopicView {
-  id: number; key: string; title: string; visibility: Visibility;
-  counts: Counts; branches: BranchView[];
-  progress: ProgressSummary;
-}
 
 const zeroCounts = (): Counts =>
   Object.fromEntries(STATUSES.map(s => [s, 0])) as Counts;

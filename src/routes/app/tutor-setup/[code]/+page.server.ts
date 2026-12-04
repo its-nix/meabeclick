@@ -2,11 +2,12 @@
  * The page a setup link opens. Opening it changes nothing — WhatsApp's link
  * preview fetches it before the tutor does — so only the button acts.
  */
+import type { TutorSetupData } from '$lib/frontend-tutor-contract.ts';
 import { teacherForCode } from '$server/tutor-setup.ts';
 import { webClientFromEnv } from '$server/google-meet-setup.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load = ({ params, url }: Pick<Parameters<PageServerLoad>[0], 'params' | 'url'>): TutorSetupData => {
   const teacher = teacherForCode(params.code);
   if (!teacher) return { state: 'expired' as const };
   if (!webClientFromEnv()) return { state: 'off' as const, name: teacher.name };

@@ -40,15 +40,17 @@
   import { homeworkState, HOMEWORK_STATE_LABEL, type FamilyHomework } from '$lib/family-homework.ts';
   import { GRADE_LABEL } from '$lib/homework-grade.ts';
   import type { FamilyLesson } from '$lib/family-lesson.ts';
-  import { invalidateAll } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
-  import { PAYBOX_LINK, TUTOR_PHONE } from '$lib/contact.ts';
+  import { TUTOR_PHONE } from '$lib/contact.ts';
   import FormulaText from '$lib/components/FormulaText.svelte';
   import { contactTutor } from '$lib/tutors.ts';
 
   const noStudentsWhatsAppHref =
     `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent('היי, הזמנתי שיעור אבל הדף האישי עוד לא נפתח')}`;
+
+  const supportHref = `https://wa.me/${TUTOR_PHONE}`;
 
   let { data }: { data: PageData } = $props();
 
@@ -286,6 +288,22 @@
   <title>פורטל הורים — מאה בקליק</title>
 </svelte:head>
 
+{#snippet overviewActions()}
+  <div class="overview-actions">
+    <a class="fam-book" href="/booking"><Icon name="booking" size={17} /> קביעת שיעור</a>
+    <a href={supportHref} target="_blank" rel="noopener"><Icon name="message" size={17} /> למורה בוואטסאפ</a>
+  </div>
+{/snippet}
+
+{#snippet googleLink()}
+  {#if data.googleEnabled && !data.googleLinked}
+    <details class="account-link">
+      <summary>חיבור חשבון Google</summary>
+      <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
+    </details>
+  {/if}
+{/snippet}
+
 <header class="top-nav dashboard-header">
     <div class="nav-brand">
       <DashboardBrand href="/app/parent" />
@@ -299,8 +317,13 @@
           <span class="sr-only">בחירת תלמיד/ה</span>
           <select
             value={currentId}
-            onchange={(e) => openStudent((e.currentTarget as HTMLSelectElement).value)}
+            onchange={(event) => {
+              const code = event.currentTarget.value;
+              if (code) void openStudent(code);
+              else void goto('/app/parent');
+            }}
           >
+            <option value="">כל התלמידים שלי</option>
             {#each data.students as s (s.code)}
               <option value={s.code}>{s.emoji} {s.name}</option>
             {/each}
@@ -327,10 +350,10 @@
           ? 'התלמידים שלי'
           : overview.accountName}
       </h1>
-      <p class="fam-sub">{overview.children.length} תלמידים בחשבון</p>
     </div>
 
-    <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
+    {@render overviewActions()}
+
     <div class="kid-grid">
       {#each overview.children as kid (kid.code)}
         <!-- One card per child, each carrying enough state that a parent
@@ -343,46 +366,46 @@
                 <div class="kid-name">{kid.name}</div>
                 <div class="kid-meta">{[kid.subject, kid.level].filter(Boolean).join(' · ')}</div>
               </div>
+              <span class="kid-arrow" aria-hidden="true">←</span>
             </div>
 
-            <div class="kid-rows">
-              <div class="kid-row">
-                <span>השיעור הבא</span>
-                <b>{kid.nextLesson ? `${formatDateHe(kid.nextLesson.date)}${kid.nextLesson.time ? ' · ' + kid.nextLesson.time : ''}` : 'טרם נקבע'}</b>
+            {#if kid.nextLesson || kid.openHomework > 0 || kid.dueAgorot > 0 || kid.upcomingAgorot > 0}
+              <div class="kid-rows">
+                {#if kid.nextLesson}
+                  <div class="kid-row">
+                    <span>השיעור הבא</span>
+                    <b>{formatDateHe(kid.nextLesson.date)}{kid.nextLesson.time ? ' · ' + kid.nextLesson.time : ''}</b>
+                  </div>
+                {/if}
+                {#if kid.openHomework > 0}
+                  <div class="kid-row">
+                    <span>שיעורי בית פתוחים</span>
+                    <b class="coral">{kid.openHomework}</b>
+                  </div>
+                {/if}
+                <!-- What this child's money actually needs saying. "לתשלום ₪0"
+                     is true for a lesson that has not happened yet and tells a
+                     parent nothing; the booked commitment does. -->
+                {#if kid.dueAgorot > 0}
+                  <div class="kid-row">
+                    <span>לתשלום</span>
+                    <b class="coral">{formatAgorot(kid.dueAgorot)}</b>
+                  </div>
+                {:else if kid.upcomingAgorot > 0}
+                  <div class="kid-row">
+                    <span>מתוכנן</span>
+                    <b>{formatAgorot(kid.upcomingAgorot)}</b>
+                  </div>
+                {/if}
               </div>
-              <div class="kid-row">
-                <span>שיעורי בית פתוחים</span>
-                <b class:coral={kid.openHomework > 0}>{kid.openHomework}</b>
-              </div>
-              <!-- What this child's money actually needs saying. "לתשלום ₪0"
-                   is true for a lesson that has not happened yet and tells a
-                   parent nothing; the booked commitment does. -->
-              {#if kid.dueAgorot > 0}
-                <div class="kid-row">
-                  <span>לתשלום</span>
-                  <b class="coral">{formatAgorot(kid.dueAgorot)}</b>
-                </div>
-              {:else if kid.upcomingAgorot > 0}
-                <div class="kid-row">
-                  <span>מתוכנן</span>
-                  <b>{formatAgorot(kid.upcomingAgorot)}</b>
-                </div>
-              {:else}
-                <div class="kid-row">
-                  <span>לתשלום</span>
-                  <b>{formatAgorot(0)}</b>
-                </div>
-              {/if}
-            </div>
-
-            <span class="kid-open">פתיחת הלוח ←</span>
+            {/if}
           </a>
           <LessonLocation place={kid.nextLesson?.place} />
         </div>
       {/each}
     </div>
 
-    <UpcomingLessons children={data.students} groupByChild onChanged={invalidateAll} contactHref={`https://wa.me/${TUTOR_PHONE}`} />
+    <UpcomingLessons children={data.students} groupByChild allowBooking={false} onChanged={invalidateAll} />
 
     <details class="family-finances"><summary>תשלומי המשפחה</summary>
     <div class="stats-bar">
@@ -407,9 +430,7 @@
 
     </details>
 
-    <div class="fam-actions">
-      <a class="fam-book" href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור נוסף</a>
-    </div>
+    {@render googleLink()}
   </main>
 
 
@@ -459,91 +480,63 @@
       </div>
     </div>
 
-    <div class="parent-context-actions">
-      {#if data.students.length > 1}<a href="/app/parent">כל התלמידים שלי</a>{/if}
-      <a href="/booking"><Icon name="booking" size={17} /> הזמנת שיעור</a>
-    </div>
+    {#if parentView === 'home'}
+      {@render overviewActions()}
+    {/if}
 
-
-
-    <ConnectGoogle enabled={data.googleEnabled} linked={data.googleLinked} />
     {#if !data.isSelf}
       <!-- The child's own way in. A parent link opens the parent view, so a
            child needs a session scoped to themselves — this is where they
            get one. -->
       <section class="family-administration" hidden={parentView !== 'home'} aria-label="הזמנת הילד או הילדה">
-      <SectionCard icon="student" title="הזמנה ל{CURRENT.name}">
-
-        <!-- The parent's own way to the child's board — the slides, the
-             games — without making a link first. A family session may open
-             it, and it offers the way back. -->
-        <a class="board-link" href="/app/student?s={currentId}">לפתוח עכשיו את הלוח של {CURRENT.name} ←</a>
-
-        {#if !shareOpen}
-          <p class="share-intro">
-            קישור אישי לדף של {CURRENT.name}, בלי להזין כתובת מייל של הילד/ה.
-            {#if data.googleEnabled}אפשר לחבר Google לכניסות הבאות.{/if}
-          </p>
-          <button class="share-open" onclick={loadShare} disabled={shareBusy}>
-            {shareBusy ? 'מכינים הזמנה…' : 'הזמנה בוואטסאפ'}
-          </button>
-          {#if shareErr}<p class="share-err" role="alert">{shareErr}</p>{/if}
-        {:else if share}
-          <p><strong>ההזמנה מוכנה</strong> · הקישור תקף ל־48 שעות ולכניסה אחת.</p>
+        <SectionCard icon="student" title="הזמנה ל{CURRENT.name}">
           <div class="share-actions">
-            <a class="share-primary" href={shareHref} target="_blank" rel="noopener">
-              <Icon name="message" size={17} /> שליחה בוואטסאפ
-            </a>
-            <button class="share-secondary" onclick={copyShare}>
-              {#if copied}<Icon name="check" size={16} /> הועתק{:else}<Icon name="link" size={16} /> העתקת קישור{/if}
-            </button>
+            <a class="board-link" href="/app/student?s={currentId}">לפתיחת הלוח של {CURRENT.name} <span aria-hidden="true">←</span></a>
+            {#if !shareOpen}
+              <button class="share-open" onclick={loadShare} disabled={shareBusy}>
+                {shareBusy ? 'מכינים הזמנה…' : 'הזמנה בוואטסאפ'}
+              </button>
+            {/if}
           </div>
-          {#if showLink}<div class="share-link" dir="ltr">{share.link}</div>{/if}
+          {#if !shareOpen && shareErr}<p class="share-err" role="alert">{shareErr}</p>{/if}
+          {#if shareOpen && share}
+            <p>
+              <strong>ההזמנה מוכנה</strong> · הקישור תקף ל־48 שעות ולכניסה אחת.
+              {#if data.googleEnabled}אפשר לחבר Google לכניסות הבאות.{/if}
+            </p>
+            <div class="share-actions">
+              <a class="share-primary" href={shareHref} target="_blank" rel="noopener">
+                <Icon name="message" size={17} /> שליחה בוואטסאפ
+              </a>
+              <button class="share-secondary" onclick={copyShare}>
+                {#if copied}<Icon name="check" size={16} /> הועתק{:else}<Icon name="link" size={16} /> העתקת קישור{/if}
+              </button>
+            </div>
+            {#if showLink}<div class="share-link" dir="ltr">{share.link}</div>{/if}
 
-          <button class="share-secondary" onclick={loadShare} disabled={shareBusy}>{shareBusy ? 'מכינים…' : 'הכנת הזמנה חדשה'}</button>
-          <p class="share-intro">הזמנה חדשה מחליפה קישורים שטרם שימשו. מכשירים שכבר נכנסו נשארים מחוברים.</p>
-          {#if shareErr}<p class="share-err" role="alert">{shareErr}</p>{/if}
-        {/if}
-      </SectionCard>
+            <button class="share-secondary" onclick={loadShare} disabled={shareBusy}>{shareBusy ? 'מכינים…' : 'הכנת הזמנה חדשה'}</button>
+            <p class="share-intro">הזמנה חדשה מחליפה קישורים שטרם שימשו. מכשירים שכבר נכנסו נשארים מחוברים.</p>
+            {#if shareErr}<p class="share-err" role="alert">{shareErr}</p>{/if}
+          {/if}
+        </SectionCard>
       </section>
     {/if}
 
-    {#if isDayOne && parentView === 'home'}
-      <!-- Day one used to be six zero-states and a 0% bar: the family's
-           first look at the thing they had just paid for. It is a promise
-           now, and it names what is actually happening. -->
-      <div class="dayone">
-        <div class="dayone-icon"><Icon name="celebrate" size={40} /></div>
-        <div>
-          <div class="dayone-title">הכל מוכן, {CURRENT.name} רשום/ה</div>
-          <p class="dayone-sub">
-            אחרי השיעור הראשון יופיעו כאן סיכום השיעור, המצגת ושיעורי הבית —
-            כולל משחקי תרגול שאפשר לשחק מהטלפון.
-          </p>
+    {#if CURRENT.nextLesson?.date}
+      <SectionCard icon="calendar" title="השיעור הבא" hidden={parentView !== 'home'}>
+        <div class="next-lesson-box">
+          <div class="nl-date">{formatDateHe(CURRENT.nextLesson.date)}</div>
+          <div class="nl-meta">{CURRENT.nextLesson.time ? 'שעה ' + CURRENT.nextLesson.time : ''} {CURRENT.nextLesson.type ? '· ' + CURRENT.nextLesson.type : ''}</div>
+          <LessonLocation place={CURRENT.nextLesson.place} />
+          <!-- The one way to reach the tutor about THIS lesson — prefilled,
+               so the message says which child and which date. -->
+          <a class="nl-contact" href={`https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent(`היי, לגבי השיעור של ${CURRENT.name} ב-${formatDateHe(CURRENT.nextLesson.date)}`)}`} target="_blank" rel="noopener">שאלה, שינוי או ביטול <span aria-hidden="true">←</span></a>
         </div>
-      </div>
+      </SectionCard>
     {/if}
 
-    <SectionCard icon="calendar" title="השיעור הבא" hidden={parentView !== 'home'}>
-      {#if CURRENT.nextLesson?.date}
-        <div class="next-lesson-box">
-
-          <div>
-            <div class="nl-date">{formatDateHe(CURRENT.nextLesson.date)}</div>
-            <div class="nl-meta">{CURRENT.nextLesson.time ? 'שעה ' + CURRENT.nextLesson.time : ''} {CURRENT.nextLesson.type ? '· ' + CURRENT.nextLesson.type : ''}</div>
-            <LessonLocation place={CURRENT.nextLesson.place} />
-            <!-- The one way to reach the tutor about THIS lesson — prefilled,
-                 so the message says which child and which date. -->
-            <a class="nl-contact" href={`https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent(`היי, לגבי השיעור של ${CURRENT.name} ב-${formatDateHe(CURRENT.nextLesson.date)}`)}`} target="_blank" rel="noopener">שאלה, שינוי או ביטול <span aria-hidden="true">←</span></a>
-          </div>
-        </div>
-      {:else}
-        <div class="no-upcoming">עדיין לא נקבע שיעור. אפשר לבחור מועד כשמתאים לכם.</div>
-      {/if}
-    </SectionCard>
-
     <UpcomingLessons studentId={data.students.find(s => s.code === currentId)?.id}
-      hidden={parentView !== 'home'} contactHref={`https://wa.me/${TUTOR_PHONE}`}
+      hidden={parentView !== 'home'} allowBooking={false}
       onChanged={async () => {
         const code = currentId;
         if (!code) return;
@@ -551,25 +544,35 @@
         if (updated && currentId === code) CURRENT = toDashboardShape(updated);
       }} />
 
-    <ProgressSection progress={CURRENT.progress} audience="parent" hidden={parentView === 'payments'} />
+    {#if parentView === 'home'}
+      {#if isDayOne}
+        <p class="dayone"><strong>הכל מוכן, {CURRENT.name} רשום/ה</strong><br />סיכומים ושיעורי בית יופיעו אחרי השיעור הראשון.</p>
+      {/if}
+      {#if hwPending > 0 || (CURRENT.balance && CURRENT.balance.dueAgorot > 0)}
+        <div class="parent-brief">
+          {#if hwPending > 0}
+            <button type="button" onclick={() => selectParentView('progress')}><span>שיעורי בית פתוחים</span><strong>{hwPending}</strong></button>
+          {/if}
+          {#if CURRENT.balance && CURRENT.balance.dueAgorot > 0}
+            <button type="button" onclick={() => selectParentView('payments')}><span>לתשלום · כל המשפחה</span><strong>{formatAgorot(CURRENT.balance.dueAgorot)}</strong></button>
+          {/if}
+        </div>
+      {/if}
+    {/if}
 
     {#if parentView === 'home'}
-    <div class="parent-brief">
-      <button type="button" onclick={() => selectParentView('progress')}><span>שיעורי בית פתוחים</span><strong>{hwPending}</strong><span class="brief-action">ללמידה <span aria-hidden="true">←</span></span></button>
-      {#if CURRENT.balance}<button type="button" onclick={() => selectParentView('payments')}><span>לתשלום · כל המשפחה</span><strong>{formatAgorot(CURRENT.balance.dueAgorot)}</strong><span class="brief-action">לפירוט <span aria-hidden="true">←</span></span></button>{/if}
-    </div>
+      {@render googleLink()}
     {/if}
+
+    <ProgressSection progress={CURRENT.progress} audience="parent" hidden={parentView !== 'progress'} />
 
     <LessonLog lessons={CURRENT.lessons ?? []} audience="parent" hidden={parentView !== 'progress'} />
 
     <SectionCard icon="homework" title="שיעורי בית" badge="{hwPending} פתוח{hwPending !== 1 ? 'ים' : ''}" hidden={parentView !== 'progress'}>
       <div class="hw-list">
         {#if !reversedHomework.length}
-          <!-- "🎉" celebrated an empty list at a family whose child had
-               just enrolled and had nothing yet. The emoji belongs to
-               finishing, not to never having started. -->
           <div class="hw-empty">
-            {isDayOne ? 'שיעורי הבית יופיעו כאן אחרי השיעור הראשון.' : 'אין שיעורי בית פתוחים כרגע 🎉'}
+            {isDayOne ? 'שיעורי הבית יופיעו אחרי השיעור הראשון.' : 'אין שיעורי בית להצגה.'}
           </div>
         {:else}
           {#each reversedHomework as h}
@@ -630,15 +633,15 @@
     .nav-actions:has(.switcher) { flex-basis: min(100%, calc(128px + 5.5rem)); }
     .switcher { flex: 1 1 128px; max-width: none; }
   }
-  .parent-context-actions{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:24px}
-  .parent-context-actions a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:.875rem;font-weight:500}
-  .parent-brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:28px}
-  .parent-brief button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;background:var(--bg-card);border:1px solid var(--border);border-radius: var(--r-md);text-align:start;color:var(--text-primary);cursor:pointer}
-  .parent-brief button>span{font-size:.8125rem;color:var(--text-muted)}
-  .parent-brief strong{font-size:1.25rem;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
-  .parent-brief .brief-action{font-size:.8125rem;color:var(--accent-deep)}
+  .overview-actions,.parent-brief{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-block-end:16px}
+  .overview-actions a,.parent-brief button,.board-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:.875rem;font-weight:700}
+  .overview-actions .fam-book{padding-inline:16px;background:var(--action-fill);color:#fff;border-radius:var(--radius-pill);text-decoration:none}
+  .overview-actions .fam-book:hover{background:var(--action-hover)}
+  .parent-brief button{padding-inline:12px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-md);color:var(--text-primary);cursor:pointer}
+  .parent-brief button>span{color:var(--text-muted)}
+  .parent-brief strong{font-variant-numeric:tabular-nums}
   .parent-page:focus{outline:none}
-  @media(max-width:360px){.parent-brief{grid-template-columns:minmax(0,1fr)}.sh-name{font-size:1.625rem}}
+  @media(max-width:360px){.sh-name{font-size:1.625rem}}
 
   :global(body) { background: var(--bg-base); }
 
@@ -660,8 +663,9 @@
   .nav-logout:hover { color: var(--accent); border-color: var(--accent-soft); }
 
   /* ── MAIN ── */
-  .page { max-width:var(--content-width);margin:0 auto;padding:32px 24px 24px; }
-  .parent-board { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 24px); }
+  .page { max-width:var(--content-width);margin:0 auto;padding:24px; }
+  .parent-page :global(.section) { margin-block-end:16px; }
+  .parent-board { padding-block-end:calc(var(--bottom-nav-height,80px) + max(12px,env(safe-area-inset-bottom)) + 12px); }
 
   .student-header { display:flex;align-items:center;gap:14px;margin-bottom:12px; }
   .sh-avatar { width:44px;height:44px;border-radius:14px;background:var(--control-bg);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0; }
@@ -678,13 +682,12 @@
   .stat-card .s-sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; }
 
 
-  .next-lesson-box { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;align-items:center;gap:16px; }
+  .next-lesson-box { background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px; }
 
   /* text-transform: uppercase does nothing to Hebrew but announce an
      LTR template; the tracking only loosens the join between letters. */
   .nl-date { font-size:1.25rem;font-weight:600;color:var(--text-primary); }
   .nl-meta { font-size: 0.85rem; color: var(--text-muted-strong); margin-top: 2px; }
-  .no-upcoming { color: var(--text-muted); font-size: 0.9rem; text-align: center; padding: 20px; background: var(--bg-surface); border: 1px dashed var(--border); border-radius: var(--r-md); }
 
 
   .hw-list { display: flex; flex-direction: column; gap: 10px; }
@@ -707,13 +710,12 @@
     .student-header { align-items:center;gap:12px; }
 
     .stats-bar { grid-template-columns: 1fr 1fr; }
-    .next-lesson-box { align-items:flex-start; }
     .top-nav { padding: 8px 1rem; }
     /* The student's name repeats immediately below in .student-header (and
        in the switcher when there is more than one), so it is the safe thing
        to drop when the nav runs out of room. */
 
-    .page { padding-block-start:24px;padding-inline:20px; }
+    .page { padding-block-start:16px;padding-inline:16px; }
   }
 
   /* ── Boot, day one, sharing ── */
@@ -768,17 +770,15 @@
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
 
-  .dayone { display:flex;gap:12px;align-items:flex-start;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;margin-bottom:24px; }
-  .dayone-icon { font-size: 1.7rem; line-height: 1; }
-  .dayone-title { font-weight: 700; font-size: 1.02rem; color: var(--text-primary); }
-  .dayone-sub { font-size: 0.89rem; color: var(--text-muted-strong); line-height: 1.65; margin-top: 0.25rem; }
+  .dayone { color:var(--text-muted);font-size:.875rem;margin-block:0 16px; }
+  .dayone strong { color:var(--text-primary); }
 
-  .nl-contact { display: inline-block; margin-top: 6px; min-height: 44px; line-height: 44px; font-weight: 700; color: var(--accent-deep); text-decoration: none; }
-  .board-link { display: inline-block; min-height: 44px; line-height: 44px; font-weight: 700; color: var(--accent); text-decoration: none; }
+  .nl-contact { margin-top: 6px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--accent-deep); text-decoration: none; }
+  .board-link { color: var(--accent-deep); }
   .share-intro { font-size: 0.9rem; color: var(--text-muted); line-height: 1.65; margin-bottom: 0.8rem; }
   .share-open {
-    background: var(--action-fill); color: #fff; border: 0; border-radius: var(--radius-pill);
-    padding: 0.75rem 1.4rem; min-height: 48px;
+    background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-pill);
+    padding: 0 12px; min-height: 44px;
     font-family: inherit; font-size: 0.95rem; font-weight: 700; cursor: pointer;
   }
   .share-open:disabled { opacity: 0.6; cursor: default; }
@@ -804,15 +804,14 @@
 
 
   /* ── Family overview ── */
-  .fam-head { margin-bottom: 1.2rem; }
+  .fam-head { margin-block-end: 8px; }
   .fam-title { font-size: 1.6rem; font-weight: 700; margin: 0; }
-  .fam-sub { color: var(--text-muted); font-size: 0.9rem; margin-top: 0.2rem; }
 
   .kid-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-    gap: 1rem;
-    margin-top: 1.4rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    gap: 12px;
+    margin-block-end: 16px;
   }
   .kid-card {
     display: flex;
@@ -820,7 +819,7 @@
     background: var(--bg-card);
     border: 1.5px solid var(--border);
     border-radius: var(--r-lg);
-    padding: 1.1rem 1.2rem;
+    padding: 12px;
     text-decoration: none;
     color: inherit;
     box-shadow: 0 2px 12px var(--shadow);
@@ -835,12 +834,13 @@
     display: flex; align-items: center; justify-content: center;
     background: var(--bg-surface); border-radius: 50%;
   }
-  .kid-name { font-weight: 700; font-size: 1.05rem; }
+  .kid-name { font-weight: 700; font-size: 1.05rem; overflow-wrap:anywhere; }
+  .kid-arrow { margin-inline-start:auto;color:var(--accent-deep); }
   .kid-meta { font-size: 0.83rem; color: var(--text-muted); margin-top: 1px; }
 
   .kid-rows {
-    margin-top: 0.9rem;
-    padding-top: 0.8rem;
+    margin-block-start: 8px;
+    padding-block-start: 8px;
     border-top: 1px solid var(--border);
     display: flex; flex-direction: column; gap: 0.45rem;
   }
@@ -851,20 +851,9 @@
   .kid-row b { color: var(--text-primary); font-weight: 700; }
   .kid-row b.coral { color: var(--accent2-strong); }
 
-  .kid-open {
-    margin-top: 0.9rem; font-size: 0.85rem; font-weight: 700; color: var(--accent);
-  }
-
-  .fam-actions { margin-top: 1.6rem; text-align: center; }
-
-  .fam-book {
-    display: inline-block; background: var(--action-fill); color: #fff;
-    border-radius: var(--radius-pill); padding: 0.8rem 1.8rem; min-height: 48px;
-    font-weight: 700; font-size: 0.98rem; text-decoration: none;
-  }
-  .fam-book:hover { background: var(--action-hover); }
-  .family-administration, .family-finances { margin-block: 24px; }
-  .family-finances > summary { min-height: 44px; cursor: pointer; font-weight: 700; padding-block: 12px; color: var(--text-primary); }
+  .family-administration, .family-finances { margin-block: 16px; }
+  :is(.family-finances,.account-link) > summary { min-height: 44px; cursor: pointer; font-weight: 700; padding-block: 10px; color: var(--text-primary); }
+  .share-actions + p { margin-block-start: 8px; }
 
   :is(summary, button, a):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 </style>

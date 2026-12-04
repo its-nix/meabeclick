@@ -161,6 +161,56 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   await expect(contact).toBeVisible();
 });
 
+test('parent-history: compact RTL overview and reachable payment history', async ({ qa }, info) => {
+  const phone = info.project.name.endsWith('phone');
+  const page = await qa.page('parent', {
+    viewport: phone ? { width: 390, height: 700 } : { width: 1280, height: 800 },
+  });
+  const dashboard = '/app/parent?s=qa-sibling';
+  const overflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+  await page.goto(dashboard);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
+  await expect(brand).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('אין שיעורים קרובים.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'השיעור הבא', exact: true })).toHaveCount(0);
+  const book = page.getByRole('link', { name: 'קביעת שיעור', exact: true });
+  await expect(book).toHaveAttribute('href', '/booking');
+  await expect(book).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('link', { name: 'למורה בוואטסאפ', exact: true })).toHaveAttribute('href', /^https:\/\/wa\.me\//);
+  await expect(page.getByRole('button', { name: 'הזמנה בוואטסאפ', exact: true })).toBeVisible();
+  await expect.poll(overflow).toBe(0);
+  await qa.evidence(page, 'parent-compact-overview');
+
+  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+  await nav.getByRole('button', { name: 'תשלומים', exact: true }).click();
+  await expect(brand).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('link', { name: /PayBox/ })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('אין עדיין חיובים', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect.poll(overflow).toBe(0);
+  await qa.evidence(page, 'parent-compact-payments');
+
+  const db = new DatabaseSync(qa.dbPath);
+  try {
+    const addCharge = db.prepare(`INSERT INTO payments (account_id, student_id, date, kind, amount_agorot, status)
+      SELECT account_id, id, ?, 'single', 12000, 'paid' FROM students_v2 WHERE code = 'qa-sibling'`);
+    for (let day = 1; day <= 12; day++) {
+      addCharge.run(`2026-01-${String(day).padStart(2, '0')}`);
+    }
+  } finally { db.close(); }
+  await page.reload();
+  const rows = page.locator('.mobile-charges li:visible, .charges-table tbody tr:visible');
+  await expect(rows).toHaveCount(12);
+  await expect.poll(overflow).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+  const lastReceipt = rows.last().getByRole('link', { name: 'אישור תשלום', exact: true });
+  await expect(lastReceipt).toBeInViewport({ ratio: 1 });
+  const [receiptBox, navBox] = await Promise.all([lastReceipt.boundingBox(), nav.boundingBox()]);
+  expect(receiptBox.y + receiptBox.height).toBeLessThan(navBox.y);
+  await lastReceipt.click();
+  await expect(page.getByRole('heading', { name: 'אישור תשלום', exact: true })).toBeVisible();
+});
+
 test('parent-history: move picker excludes sibling-only hours and learner conflicts', async ({ qa }, info) => {
   const week = (from, to) => JSON.stringify(Object.fromEntries(
     [0, 1, 2, 3, 4, 5].map(day => [day, [from, to]]),

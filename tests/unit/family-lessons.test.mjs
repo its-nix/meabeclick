@@ -48,5 +48,5 @@ test('empty states point to the existing booking flow', () => {
   assert.match(student, /\{#if canBook\}\s*<div class="home-actions">\s*<a[^>]*href="\/booking"/,
     'only a viewer who may book is offered the Home booking link');
   const parent = parentSource();
-  assert.match(parent, /עדיין לא נרשמו שיעורים[\s\S]{0,300}href="\/booking"/);
+  assert.match(parent, /\{#snippet overviewActions\(\)\}[\s\S]*?href="\/booking"/);
 });

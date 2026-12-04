@@ -1,6 +1,7 @@
 import { BOOKING_ASSIGNED_TEACHER, BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle, inTransaction } from '../db.ts';
 import {commitNativePreparation} from './persistence.ts';
+import type {CompiledMemory} from '../student-memory/index.ts';
 import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
 
 export type NativeLessonState = 'queued' | 'preparing' | 'needs-preparation' | 'review' | 'failed' | 'cancelled';
@@ -8,6 +9,7 @@ export interface NativeLessonSnapshot {
  bookingId: number; studentId: number; enrollmentId: number | null; teacherId: number | null;
  subject: string | null; level: string | null; start: string; durationMin: number | null;
  brief?:PreparationBrief;
+ studentMemory?:CompiledMemory;
 }
 export interface NativeLessonJob {
  id: number; bookingId: number; studentId: number; state: NativeLessonState;

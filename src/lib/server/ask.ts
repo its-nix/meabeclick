@@ -122,7 +122,7 @@ export async function askAgent(ctx: AskContext, question: string, history: Histo
   const answerPath = join(dir, 'answer.txt');
 
   try {
-    await compileRunFolder(dir, {});
+    await compileRunFolder(dir, {context:{role:'chat',artifactTypes:['chat'],subject:'',templateId:null,skillKeys:[]}});
     const args = [
       'exec', '-C', dir,
       '--skip-git-repo-check', '--ephemeral', '--ignore-user-config',

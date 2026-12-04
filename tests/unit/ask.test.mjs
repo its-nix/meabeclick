@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdtempSync as __mkdtempSync } from 'node:fs';
+// Isolate from the developer's ~/.codex: the engine refuses to run when a global AGENTS.md exists there.
+process.env.CODEX_HOME = __mkdtempSync(join(tmpdir(), 'codex-home-'));
 
 process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'ask-unit-'));
 
@@ -129,6 +132,16 @@ test('a student question run receives only level-5 governed guidance', async t =
   feedback.finishFeedbackApply({ id: applying.id, attempt: applying.attempts, result: { verified: true } });
   feedback.approveFeedbackPolicy(applying.id);
   assert.deepEqual(feedback.acceptedFeedbackRules().guidance, [rule]);
+  const { handle } = await import('../../src/lib/server/db.ts');
+  const chatGuidance = 'APPROVED_GENERAL_CHAT_RULE';
+  const { fileId: chatFile } = feedback.registerFeedbackArtifact({
+    fileId: 'ask-policy-chat-fixture', title: 'Synthetic', kind: 'slides',
+    mimeType: 'application/vnd.google-apps.presentation', sourceVersion: 'fixture',
+  });
+  feedback.ingestFeedbackComments(chatFile, [{ id: 'chat-fixture-comment', content: 'Use age-appropriate language.' }]);
+  const chatRun = feedback.queueFeedbackReview(chatFile, 'fixture-revision', contentHash);
+  handle().prepare(`INSERT INTO learning_feedback_policies
+    (run_id,guidance,created_at,level,scope_key,artifact_type) VALUES (?,?,'now',5,NULL,'chat')`).run(chatRun.id, chatGuidance);
 
   const dir = await mkdtemp(join(tmpdir(), 'ask-agent-stub-'));
   const previousBin = process.env.CODEX_BIN;
@@ -160,5 +173,6 @@ writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
   assert.doesNotMatch(guidance, /Level [1-4]|יובל|מאיה|שברים/);
   assert.doesNotMatch(prompt, /בעברית פשוטה/);
   assert.ok(!(guidance + prompt).includes(rule));
+  assert.match(guidance, new RegExp(chatGuidance));
   assert.match(prompt, /אל תיתן\/י את התשובה הסופית/);
 });

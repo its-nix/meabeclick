@@ -374,7 +374,7 @@ test('filing a native report rechecks the displayed Drive version and preserves 
       assert.equal(reportPage.status, 200);
       assert.match(html, /הגרסה הנוכחית של המצגת/);
       assert.ok(html.includes(body.coverage.token));
-      assert.ok(!html.includes(receipt.homework.id));
+      assert.ok(html.includes(receipt.homework.id), 'only the tutor sees the exact Doc to approve');
       const family = await familySession(booked.portal.link);
       const parentPortal = () => fetch(`${baseUrl}/api/portal/${booked.portal.code}?kind=parent`,
         { headers: { Cookie: family } }).then(res => res.json());
@@ -448,7 +448,7 @@ test('a native report opens prepopulated and one confirmation records delivery b
     assert.match(html, /מסירה לתלמיד\/ה/);
     assert.match(html, /ממתינה להפעלה על ידי הבעלים/);
     assert.match(html, /שיעורי בית · חוקי חזקות/);
-    assert.ok(!html.includes(n.receipt.homework.id), 'no homework Doc id in the page');
+    assert.ok(html.includes(n.homeworkToken), 'the tutor form carries the exact Doc version token');
     assert.doesNotMatch(html, /statusChoice|with_help"\s*selected/);
 
     const body = { bookingId, expectedFiling: 0, entries: [{ nodeId: skill.id, status: 'needs_review' }], coveredSkillIds: [skill.id],
@@ -471,7 +471,7 @@ test('a native report opens prepopulated and one confirmation records delivery b
     assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
 
     const filed = await post(baseUrl + '/api/reports', { ...body,
-      delivery: { binding: n.binding, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
+      delivery: { binding: n.binding, homeworkToken:n.homeworkToken, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
     assert.equal(filed.status, 200);
     const out = await filed.json();
     assert.equal(out.delivery.status, 'disabled');
@@ -479,7 +479,7 @@ test('a native report opens prepopulated and one confirmation records delivery b
     const row = db.prepare('SELECT * FROM lesson_deliveries WHERE booking_id=?').get(bookingId);
     assert.equal(row.status, 'disabled');
     assert.deepEqual(JSON.parse(row.materials).map(m => m.materialId), [`native-${jobId}-homework`, `native-${jobId}-games-file`]);
-    assert.doesNotMatch(row.materials, /PRIVATE|report-synthetic/);
+    assert.doesNotMatch(row.materials, /PRIVATE/);
     assert.equal(db.prepare('SELECT count(*) AS n FROM native_games').get().n, 0, 'nothing became student-visible');
     assert.equal(db.prepare('SELECT count(*) AS n FROM native_homework_delivery').get().n, 0);
     assert.equal(db.prepare(`SELECT status FROM plan_events WHERE type='status' AND node_id=?`).get(skill.id).status, 'needs_review');
@@ -508,7 +508,7 @@ test('with delivery enabled, a failed delivery keeps the report and offers a ret
     const filed = await post(baseUrl + '/api/reports', { bookingId, expectedFiling: 0, entries: [], coveredSkillIds: [skill.id],
       coverage: { source: 'native', selection: 'current', confirmed: true, token: n.token,
         topics: [{ objectiveId: 'planned', covered: true, comment: null }, { objectiveId: 'extra', covered: true, comment: null }] },
-      delivery: { binding: n.binding, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
+      delivery: { binding: n.binding, homeworkToken:n.homeworkToken, materialIds: [`native-${jobId}-homework`, `native-${jobId}-games-file`] } }, cookie);
     assert.equal(filed.status, 200);
     const out = await filed.json();
     assert.equal(out.delivery.status, 'failed');

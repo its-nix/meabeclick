@@ -176,3 +176,13 @@ writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
   assert.match(guidance, new RegExp(chatGuidance));
   assert.match(prompt, /אל תיתן\/י את התשובה הסופית/);
 });
+
+test('approved memory reaches Ask inside the fenced data and respects the memory bound',()=>{
+ const studentMemory='כיתה: כיתה יא\n'+'א'.repeat(12000)+'OUTSIDE_BOUND';
+ const prompt=buildAskPrompt({...CTX,studentMemory},'איך מתרגלים?',[]);
+ const data=dataBlock(prompt);
+ assert.match(data,/כיתה: כיתה יא/);
+ assert.match(prompt,/2026-09-01 · שברים/);
+ assert.doesNotMatch(prompt,/OUTSIDE_BOUND/);
+ assert.doesNotMatch(prompt.slice(0,prompt.indexOf(data)),/כיתה: כיתה יא/);
+});

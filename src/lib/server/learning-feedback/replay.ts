@@ -82,7 +82,7 @@ function candidateFrom(row: Record<string, unknown>, parent: boolean, sample: bo
  if (report.runFolderHash && report.runFolderHash !== teachingGuidanceHash(reviewer, reviewerRules)) return null;
  let generationContext: Candidate['generationContext'];
  if (sample) {
-  try { generationContext = bookingGenerationContext(snapshot.brief); } catch { return null; }
+  try { generationContext = bookingGenerationContext(snapshot.brief, authored.memoryHash ? snapshot.studentMemory : undefined); } catch { return null; }
   if (!Number.isFinite(Date.parse(String(row.start))) || Date.parse(String(row.start)) > Date.now() ||
       authored.contextHash !== fingerprint(generationContext) ||
       (authored.sources?.length ?? 0) > 0 ||

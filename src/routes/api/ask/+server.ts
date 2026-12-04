@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { portalDir } from '$server/paths.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
+import { compileStudentMemory } from '$server/student-memory/index.ts';
 import { askAgent, type HistoryTurn } from '$server/ask.ts';
 import { firstName } from '$lib/names.ts';
 import { LessonGenerationError, engineHasCredentials } from '$server/lesson/engine.ts';
@@ -74,7 +75,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
      that already reaches this student — a parent asking about their own
      child, or the child themselves. */
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
-  if (!access || !studentInScope(access, slug)) {
+  const learner = access && studentInScope(access, slug);
+  if (!learner) {
     return json({ error: 'אין גישה' }, { status: 401 });
   }
 
@@ -111,12 +113,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     );
 
   try {
+    const memory = compileStudentMemory(learner.id, 'student');
     const answer = await askAgent(
       {
         /* The first name only: the privacy page promises AI tools never get
            the family name, and a helper needs no more to address a child. */
         name: firstName(String(student.name ?? '')), level: student.level,
-        subject: student.subject, tutor: student.tutor, recentLessons,
+        subject: student.subject, tutor: student.tutor, recentLessons, studentMemory: memory.text,
       },
       question,
       turns,

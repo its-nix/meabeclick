@@ -44,6 +44,13 @@ async function ownerGateClosed(viewportName, viewport) {
       'the planned objective’s skill is prepopulated');
     assert.equal(await submitButton(page).isDisabled(), true, 'nothing saves before the confirmation');
     assert.match(await page.locator('fieldset.delivery').innerText(), /ממתינה להפעלה על ידי הבעלים/, 'the owner gate is said on the page');
+    const reviewHomework = page.getByRole('link', { name: 'בדיקת דף העבודה הנוכחי' });
+    assert.match(await reviewHomework.getAttribute('href'), /^https:\/\/docs\.google\.com\/document\/d\/[^/]+\/edit$/);
+    const taughtTopics = await page.locator('.coverage-topic select').all();
+    for (const topic of taughtTopics) await topic.selectOption('false');
+    for (const box of await materialBoxes(page).all()) assert.ok(await box.isDisabled(), 'no practice can be selected without taught objectives');
+    assert.equal(await reviewHomework.count(), 0);
+    for (const topic of taughtTopics) await topic.selectOption('true');
     const tap = await submitButton(page).boundingBox();
     assert.ok(tap.height >= 44, `submit is a ${tap.height}px tap target`);
 

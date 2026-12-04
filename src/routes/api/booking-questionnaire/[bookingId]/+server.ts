@@ -3,6 +3,7 @@ import {resolveFamilyAccess} from '$server/family.ts';
 import {getLearnerIntake} from '$server/booking-intake.ts';
 import {handle} from '$server/db.ts';
 import {savedQuestionnaire,questionnaireForBooking,answerQuestionnaire} from '$server/booking-questionnaire.ts';
+import type {QuestionnaireResponse} from '$lib/booking-frontend.ts';
 import type {RequestHandler} from './$types';
 
 export const GET:RequestHandler=({locals,params})=>{
@@ -12,7 +13,7 @@ export const GET:RequestHandler=({locals,params})=>{
  try{
   const questionnaire=savedQuestionnaire(id,access.account.id);
   const booking=handle().prepare('SELECT b.student_id,e.level FROM bookings_v2 b LEFT JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id WHERE b.id=?').get(id)!;
-  return json({questionnaire,grade:booking.level??null,intake:getLearnerIntake(Number(booking.student_id))},{headers:{'Cache-Control':'private, no-store'}});
+  return json({questionnaire,grade:typeof booking.level==='string'?booking.level:null,intake:getLearnerIntake(Number(booking.student_id))} satisfies QuestionnaireResponse,{headers:{'Cache-Control':'private, no-store'}});
  }catch{return json({error:'אין גישה'},{status:404});}
 };
 export const POST:RequestHandler=async({locals,params,request})=>{

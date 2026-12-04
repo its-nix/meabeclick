@@ -28,11 +28,10 @@ import { planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepo
 import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
-import type { PageServerLoad } from './$types';
 
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
-export const load: PageServerLoad = async (event) => {
+export async function load(event: Parameters<typeof requireAuth>[0]) {
   const tutor = requireAuth(event);
   const teacherId = teacherFilter(tutor);
 
@@ -191,4 +190,4 @@ export const load: PageServerLoad = async (event) => {
       ? templatesForSubject(enrollment.subject).map(t => ({ id: t.id, track: t.track }))
       : [],
   };
-};
+}

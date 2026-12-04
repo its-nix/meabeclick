@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { nativeLesson } from '../characterization/report-native-fixture.mjs';
-import { isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
+import { fileReport, isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
 
 async function rejectRemappedObjective(viewport) {
   const lesson = await nativeLesson();
@@ -85,19 +85,16 @@ async function correctSavedDeck(viewport, correctionMode, legacy = false) {
       await independentBox.check();
       await page.getByLabel('בדקתי את בחירת היכולות לתיקון').check();
     }
-    const [response] = await Promise.all([
-      page.waitForResponse(r => isFiling(r.request())),
-      page.getByRole('button', { name: 'תיקון הדיווח' }).click(),
-    ]);
-    assert.ok(response.ok(), await response.text());
-    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, [independent.id]);
-    assert.equal(response.request().postDataJSON().coverage.topics[0].covered, false);
-    const filed = await response.json();
+    const response = await fileReport(page, page.getByRole('button', { name: 'תיקון הדיווח' }));
+    assert.ok(response.ok, response.body);
+    assert.deepEqual(response.request.coveredSkillIds, [independent.id]);
+    assert.equal(response.request.coverage.topics[0].covered, false);
+    const filed = JSON.parse(response.body);
     const skills = filed.tree.flatMap(t => t.branches.flatMap(b => b.skills));
     assert.equal(skills.find(s => s.id === skill.id).coveredAt, null);
     assert.equal(skills.find(s => s.id === nextSkill.id).coveredAt, null);
     assert.ok(skills.find(s => s.id === independent.id).coveredAt);
-    assert.equal(response.request().postDataJSON().coverage.selection, correctionMode);
+    assert.equal(response.request.coverage.selection, correctionMode);
   } finally {
     await context.close();
     await lesson.cleanup();
@@ -121,12 +118,9 @@ async function correctDeletedSkill(viewport) {
     await openReport(page, lesson);
     await page.getByText('היכולת כבר אינה ברשימת היכולות').waitFor();
     await page.locator('.coverage-topic').first().locator('select').selectOption('true');
-    const [response] = await Promise.all([
-      page.waitForResponse(r => isFiling(r.request())),
-      page.getByRole('button', {name:'תיקון הדיווח'}).click(),
-    ]);
-    assert.ok(response.ok(), await response.text());
-    const body = response.request().postDataJSON();
+    const response = await fileReport(page, page.getByRole('button', { name: 'תיקון הדיווח' }));
+    assert.ok(response.ok, response.body);
+    const body = response.request;
     assert.equal(body.coverage.topics[0].covered, true);
     assert.deepEqual(body.coveredSkillIds, []);
   } finally {
@@ -153,13 +147,10 @@ async function manualCoverage(viewport, roundTrip = false) {
       assert.equal(await skill.isChecked(), false);
       await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
     }
-    const [response] = await Promise.all([
-      page.waitForResponse(r => isFiling(r.request())),
-      submitButton(page).click(),
-    ]);
-    assert.ok(response.ok(), await response.text());
-    if (roundTrip) assert.equal(response.request().postDataJSON().coverage.topics[0].covered, false);
-    assert.deepEqual(response.request().postDataJSON().coveredSkillIds, []);
+    const response = await fileReport(page, submitButton(page));
+    assert.ok(response.ok, response.body);
+    if (roundTrip) assert.equal(response.request.coverage.topics[0].covered, false);
+    assert.deepEqual(response.request.coveredSkillIds, []);
     assert.equal(lesson.db.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE type='covered'").get().n, 0);
   } finally {
     await context.close();

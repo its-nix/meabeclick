@@ -1,0 +1,58 @@
+name: meabeclick-analytics
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:3481:3000"
+    environment:
+      DATABASE_URL: postgresql://umami:${POSTGRES_PASSWORD:?required}@db:5432/umami
+      APP_SECRET: ${APP_SECRET:?required}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?required}
+      MCP_ENABLED: "1"
+      DISABLE_TELEMETRY: "1"
+      # Trust the collector proxy for the client address, not arbitrary headers.
+      CLIENT_IP_HEADER: x-real-ip
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default:
+      ingress:
+        aliases: [meabeclick-analytics]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 768m
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "2"
+  db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "umami"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 384m
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "2"
+networks:
+  ingress:
+    external: true
+    name: mea-beclick_internal
+volumes:
+  data:

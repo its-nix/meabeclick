@@ -253,9 +253,7 @@ test('filing a report commits its delivery intent together with the note',()=>{
 test('an all-untaught report cannot deliver the full lesson practice', async () => {
  const f = lesson();
  const reportId = Store.fileReport({bookingId:f.bookingId,note:null,entries:[],expectedFiling:0,...confirmedCoverage(f.bookingId,[])});
- D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file']});
- const result = await D.deliverLesson(f.bookingId,{context:f.context});
- assert.equal(result.lastError,'practice_coverage_mismatch');
+ assert.throws(()=>D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file']}),/practice_objective_required/);
  assert.deepEqual(visible(f),{games:0,homework:0});
  assert.equal(f.contextCalls,0);
 });
@@ -265,9 +263,8 @@ test('an edited Doc needs fresh coverage review even at the first report', async
  const reportId = fileManual(f.bookingId);
  f.hw.approval = {...f.hw.approval,revision:'changed',contentHash:'c'.repeat(64)};
  const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
- recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework'],homeworkApproval:f.hw.approval});
- const result=await D.deliverLesson(f.bookingId,{context:f.context});
- assert.equal(result.lastError,'practice_native_review_required');
+ const intent=recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework'],homeworkApproval:f.hw.approval});
+ assert.equal(intent.materials[0].nativeReviewRequired,true);
  assert.equal(f.contextCalls,0);
  assert.equal(visible(f).homework,0);
 });

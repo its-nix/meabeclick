@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { nativeLesson } from '../characterization/report-native-fixture.mjs';
+import { visualDeckFixture } from '../visual-deck-fixture.mjs';
 import { fileReport, isFiling, openReport, openTutor, submitButton } from './report-browser-session.mjs';
 
 async function rejectRemappedObjective(viewport) {
@@ -158,6 +159,53 @@ async function manualCoverage(viewport, roundTrip = false) {
   }
 }
 
+async function verifyPracticeApproval(viewport) {
+  const lesson = await nativeLesson();
+  const { context, page } = await openTutor(lesson, viewport);
+  try {
+    await openReport(page, lesson);
+    for (const topic of await page.locator('.coverage-topic select').all()) await topic.selectOption('false');
+    await page.getByRole('checkbox', { name: 'תרגול אבחוני: נושא מחוץ לתכנית' }).check();
+    const games = page.locator('fieldset.delivery .material-option input').last();
+    await games.check();
+    await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
+    const filed = await fileReport(page, submitButton(page));
+    assert.ok(filed.ok, filed.body);
+    assert.deepEqual(filed.request.delivery.diagnosticObjectiveIds, ['extra']);
+    await page.waitForURL(/\/app\/plan\//);
+
+    const { release_id: releaseId } = lesson.db.prepare('SELECT release_id FROM lesson_deliveries WHERE booking_id=?').get(lesson.bookingId);
+    const bundle = visualDeckFixture();
+    const version = createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
+    const token = 'fixture-private-practice-approval';
+    const homework = { id: lesson.receipt.homework.id, url: `https://docs.google.com/document/d/${lesson.receipt.homework.id}/edit` };
+    // The production backend handles the request. The fixture represents a private candidate from an obsolete policy.
+    lesson.db.prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'review',?)")
+      .run(releaseId, lesson.bookingId, JSON.stringify({
+        token, version, bundle, homeworkApproval: { docId: homework.id, token: lesson.homeworkToken },
+        receipt: { homework, slides: { url: 'https://docs.google.com/presentation/d/fixture-review/edit' } },
+        coverage: { taughtObjectives: [], diagnosticObjectives: [{ id: 'extra' }] },
+      }));
+    await openReport(page, lesson);
+    const approve = page.getByRole('button', { name: 'אישור ומסירת התרגול החלופי' });
+    await approve.waitFor();
+    assert.match(await page.getByRole('link', { name: 'בדיקת המשחקים' }).getAttribute('href'), new RegExp(`~${releaseId}~${version}\\?`));
+    await games.uncheck();
+    assert.ok(await approve.isDisabled(), 'editing the selection disables approval for the previous intent');
+    await games.check();
+    const approved = await fileReport(page, approve);
+    assert.ok(approved.ok, approved.body);
+    assert.deepEqual(approved.request.approvePractice, {
+      releaseId, token, homeworkToken: lesson.homeworkToken, revision: JSON.parse(filed.body).delivery.revision,
+    });
+    assert.equal(JSON.parse(approved.body).reviewRequired, true);
+    assert.equal(lesson.db.prepare('SELECT count(*) AS n FROM native_games').get().n, 0);
+  } finally {
+    await context.close();
+    await lesson.cleanup();
+  }
+}
+
 export async function verifyCoverage(viewport) {
   await rejectRemappedObjective(viewport);
   await correctSavedDeck(viewport, 'saved');
@@ -166,4 +214,5 @@ export async function verifyCoverage(viewport) {
   await correctDeletedSkill(viewport);
   await manualCoverage(viewport);
   await manualCoverage(viewport, true);
+  await verifyPracticeApproval(viewport);
 }

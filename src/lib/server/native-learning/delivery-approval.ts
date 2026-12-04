@@ -1,3 +1,4 @@
+import {coveragePractice,practicePolicyCurrent,publishedPractice} from './coverage-practice.ts';
 import {readHomeworkApproval,sameHomeworkApproval} from './homework-approval.ts';
 import {createHash} from 'node:crypto';
 import {handle,inTransaction} from '../db.ts';
@@ -36,13 +37,28 @@ type Grids=Record<string,WorkspaceCell[][]>;
 
 /** Resolve both identities on THIS snapshot. The signature deliberately excludes row/column positions. */
 function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:DeliverableMaterial,legacy=false) {
+ const candidate=coveragePractice(releaseId);
+ const historical=publishedPractice(booking.id,booking.student_id,releaseId,m.materialId,m.kind);
+ const replacement=historical??candidate?.candidate??null;
+ const replaced=m.kind==='homework'?replacement?.replaceHomework:replacement?.replaceGames;
+ const objectiveIds=replaced
+  ?[...new Set((m.kind==='homework'?replacement!.bundle.homework:replacement!.bundle.games.flatMap(g=>g.rounds)).map(t=>t.objectiveId))]
+  :m.objectiveIds;
  const bundle=nativeReportBundle(booking);
  if(!bundle)throw Error('lesson_unavailable');
  function assertCoverage(){
   if(legacy)throw Error('delivery_changed');
+  if(m.kind==='homework'&&m.nativeReviewRequired&&(!replaced||
+    replacement?.docReviews?.at(-1)?.review?.status!=='pass'||replacement.docReviews.at(-1)?.error))throw Error('practice_native_review_required');
+  if(replaced&&candidate?.state!=='approved')throw Error('practice_review_required');
+  if(replaced&&!practicePolicyCurrent(booking.id,replacement!))throw Error('practice_policy_changed');
   const {covered}=practiceCoverage(booking);
-  if(!m.objectiveIds?.length||m.objectiveIds.some(id=>!covered.has(id)))throw new PracticeCoverageError('practice_coverage_mismatch');
-  if(receiptRelease(booking.id,bundle!.jobId,bundle!.binding)!==releaseId)throw Error('lesson_unavailable');
+  for(const id of m.diagnosticObjectiveIds??[]){
+   if(!replacement||!replaced||!replacement.coverage.diagnosticObjectives.some(o=>o.id===id)||!replacement.docReviews?.length)throw new PracticeCoverageError('practice_diagnostic_review_required');
+   covered.add(id);
+  }
+  if(!objectiveIds?.length||objectiveIds.some(id=>!covered.has(id)))throw new PracticeCoverageError('practice_coverage_mismatch');
+  if(receiptRelease(booking.id,bundle!.jobId,bundle!.binding,m.diagnosticObjectiveIds)!==releaseId)throw Error('lesson_unavailable');
  }
  const M=table(grids,'Materials','material_id'),A=table(grids,'Assignments','assignment_id');
  const student=`student-${booking.student_id}`,lesson=`booking-${booking.id}`,prefix=`native-${bundle.jobId}`;
@@ -80,8 +96,23 @@ function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:Delivera
  }
  const sheetRelease=M.get(r,'release_id');
  const signature=createHash('sha256').update(JSON.stringify([bundle.binding,student,lesson,m.materialId,expected.assignment,
-  m.kind==='homework'?docId:driveFileId(url),fingerprint,...(legacy?[]:[m.homeworkApproval??null]),M.get(r,'review_status'),M.get(r,'publication_status'),sheetRelease,status])).digest('hex');
- return {signature,assertCoverage,expectedRelease:sheetRelease||releaseId,expectedFileId:driveFileId(url),expectedFingerprint:fingerprint,homeworkApproval:m.homeworkApproval,apply(){
+  m.kind==='homework'?docId:driveFileId(url),fingerprint,...(legacy?[]:[m.homeworkApproval??null]),...(replaced?[m.kind==='games'?replacement!.games!.sha256:replacement!.token]:[]),M.get(r,'review_status'),M.get(r,'publication_status'),sheetRelease,status])).digest('hex');
+ const expectedRelease=sheetRelease||releaseId;
+ const expectedFileId=m.kind==='games'?(replaced?replacement!.games!.id:driveFileId(url)):null;
+ const expectedFingerprint=replaced&&m.kind==='games'?replacement!.games!.sha256:fingerprint;
+ const homeworkApproval=replaced&&m.kind==='homework'?replacement!.homeworkApproval:m.homeworkApproval;
+ const released=()=>{
+  if(m.kind==='homework')return !!handle().prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND doc_id=? AND student_id=?')
+   .get(m.materialId,homeworkApproval?.docId??bundle!.homeworkId,booking.student_id);
+  const live=approvedRelease(m.materialId);
+  return live?.releaseId===expectedRelease&&live.contentSha256===expectedFingerprint&&live.fileId===expectedFileId
+   &&live.studentId===booking.student_id&&live.bookingId===booking.id;
+ };
+ return {signature,assertCoverage,released,privateReplacement:replaced&&!historical&&candidate?.state!=='approved',homeworkApproval,apply(){
+  if(replaced){
+   grids.Materials[r][M.col('url')]=m.kind==='homework'?replacement!.receipt.homework.url:replacement!.games!.url;
+   grids.Materials[r][M.col('content_sha256')]=m.kind==='homework'?replacement!.receipt.sourceHash:replacement!.games!.sha256;
+  }
   grids.Materials[r][M.col('review_status')]='approved';
   grids.Materials[r][M.col('publication_status')]='published';
   grids.Materials[r][M.col('release_id')]=sheetRelease||releaseId;
@@ -96,16 +127,14 @@ export function authorizeReport(workspace:string,grids:Grids,booking:BookingRow,
   const insert=handle().prepare(`INSERT INTO report_material_authorizations(workspace,material_id,booking_id,receipt_release,signature,material)
    VALUES(?,?,?,?,?,?) ON CONFLICT(workspace,material_id) DO UPDATE SET
    receipt_release=excluded.receipt_release,signature=excluded.signature,material=excluded.material,revoked=0
-   WHERE booking_id=excluded.booking_id AND receipt_release<>excluded.receipt_release`);
+   WHERE booking_id=excluded.booking_id AND (receipt_release<>excluded.receipt_release OR (?=1 AND revoked=0 AND signature<>excluded.signature))`);
   for(const material of delivery.materials){
    const target=reportTarget(grids,booking,delivery.releaseId,material);
-   target.assertCoverage();
-   const published=material.kind==='games'?approvedRelease(material.materialId):null;
-   if(published?.bookingId===booking.id&&published.studentId===booking.student_id
-    &&published.fileId===target.expectedFileId&&published.contentSha256===target.expectedFingerprint
-    &&handle().prepare('SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=? AND booking_id=? AND revoked=0')
+   if(target.released()&&handle().prepare('SELECT 1 FROM report_material_authorizations WHERE workspace=? AND material_id=? AND booking_id=? AND revoked=0')
      .get(workspace,material.materialId,booking.id))continue;
-   insert.run(workspace,material.materialId,booking.id,delivery.releaseId,target.signature,JSON.stringify(material));
+   target.assertCoverage();
+   insert.run(workspace,material.materialId,booking.id,delivery.releaseId,target.signature,JSON.stringify(material),
+    Number(coveragePractice(delivery.releaseId)?.state==='approved'));
   }
  });
 }
@@ -128,10 +157,9 @@ export function reportApprovalSheet(sheet:ApprovalSheet,workspace:string,readDoc
     const material=legacy?deliverableMaterials(booking).find(m=>m.materialId===id):retained;
     if(!material)continue;
     const target=reportTarget(grids,booking,String(grant.receipt_release),material,legacy);
+    const {released}=target;
+    if(target.privateReplacement&&!released())continue;
     if(target.signature===grant.signature){
-     const released=()=>material.kind==='games'
-      ?(()=>{const live=approvedRelease(id);return live?.releaseId===target.expectedRelease&&live.contentSha256===target.expectedFingerprint&&live.fileId===target.expectedFileId&&live.studentId===booking.student_id&&live.bookingId===booking.id;})()
-      :Boolean(handle().prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND doc_id=? AND student_id=?').get(id,target.homeworkApproval?.docId??nativeReportBundle(booking)?.homeworkId??'',booking.student_id));
      const selected=()=>lessonDelivery(booking.id)?.releaseId===grant.receipt_release&&lessonDelivery(booking.id)?.materials.some(m=>m.materialId===id);
      if(!released()&&(legacy||!selected()||!studentDeliveryEnabled()))continue;
      const assertCurrent=()=>{
@@ -180,15 +208,16 @@ export function undelivered(delivery:LessonDelivery,result:unknown,grids:Record<
  const r=result as {rejections?:{materialId:string;code:string}[];homework?:{problems?:string[];error?:string}|null;error?:string}|null;
  const out:string[]=[];
  for(const m of delivery.materials){
+  const replacement=publishedPractice(booking.id,booking.student_id,delivery.releaseId,m.materialId,m.kind)??coveragePractice(delivery.releaseId)?.candidate;
   if(m.kind==='games'){
    const release=approvedRelease(m.materialId),row=materials.row(m.materialId);
    if(row!==null && release && !r?.error && !r?.rejections?.some(x=>x.materialId===m.materialId) &&
       (!materials.get(row,'release_id') || release.releaseId===materials.get(row,'release_id')) &&
-      release.contentSha256===materials.get(row,'content_sha256') && release.bookingId===booking.id &&
-      release.studentId===booking.student_id && release.fileId===driveFileId(materials.get(row,'url')))continue;
+      release.contentSha256===(replacement?.replaceGames?replacement.games!.sha256:materials.get(row,'content_sha256')) && release.bookingId===booking.id &&
+      release.studentId===booking.student_id && release.fileId===driveFileId(replacement?.replaceGames?replacement.games!.url:materials.get(row,'url')))continue;
    out.push(`${m.materialId}: ${r?.rejections?.find(x=>x.materialId===m.materialId)?.code??r?.error??'games_not_approved'}`);
   }else{
-   const ready=handle().prepare('SELECT ready FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?').get(m.materialId,booking.student_id,nativeReportBundle(booking)?.homeworkId??'');
+   const ready=handle().prepare('SELECT ready FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?').get(m.materialId,booking.student_id,replacement?.replaceHomework?replacement.receipt.homework.id:nativeReportBundle(booking)?.homeworkId??'');
    if(r?.homework && !r.homework.error && Number(ready?.ready)===1 && !r.homework.problems?.some(p=>p.startsWith(`${m.materialId}:`)))continue;
    out.push(r?.homework?.problems?.find(p=>p.startsWith(`${m.materialId}:`))??`${m.materialId}: homework_not_shared`);
   }

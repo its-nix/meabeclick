@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trackProduct } from '$lib/product-analytics';
   /* The confirmation email's landing page: the held booking, and one button.
      See +page.server.ts for why opening this page confirms nothing. */
   import { formatPrice } from '$lib/plans.ts';
@@ -21,6 +22,10 @@
       });
       const body = await r.json().catch(() => ({}));
       if (r.ok) {
+        if (!r.headers.has('X-Booking-Replayed')) {
+          trackProduct('booking_completed');
+          if (body.repeatBooking === true) trackProduct('repeat_booking_completed');
+        }
         // Signed in by the answer: straight to the family's board.
         location.href = Number.isSafeInteger(body.questionnaireBookingId) ? `/booking/questions/${body.questionnaireBookingId}` : '/portal';
         return;

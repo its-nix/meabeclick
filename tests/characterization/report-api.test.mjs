@@ -385,7 +385,6 @@ test('filing a native report rechecks the displayed Drive version and preserves 
       assert.equal((await post(url, { ...body, coverage: { ...body.coverage, token: 'student-game-only' } }, cookie)).status, 409);
       assert.equal(db.prepare('SELECT count(*) AS count FROM lesson_reports').get().count, 0);
 
-      db.prepare('UPDATE native_lesson_jobs SET approved_release_id=NULL WHERE booking_id=?').run(bookingId);
       body.coverage.token = sha([binding, '6']);
       const filed = await post(url, body, cookie);
       assert.equal(filed.status, 200);

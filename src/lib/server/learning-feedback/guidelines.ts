@@ -1,3 +1,4 @@
+import {activeTutorEmails} from './findings.ts';
 import {israelDay} from '../../dates.ts';
 /**
  * The teaching guidelines Doc, generated one way from approved rules. A comment on a rule line
@@ -98,6 +99,4 @@ export function guideSnapshot(fileId:string):FeedbackSnapshot {
  const targets=[{id:`rule:${id}`,text:ruleLine(rule),kind:'doc' as const,editable:false}],version=hash(targets);
  return {fileId,mimeType:FEEDBACK_DOC,revision:version,contentHash:version,targets,rule:{id,guidance,level,scopeKey,target,artifactType}};
 }
-export function guideReaders():string[]{
- return handle().prepare("SELECT email FROM teachers WHERE active=1 AND email IS NOT NULL AND email<>'' ORDER BY email").all().map(row=>String(row.email));
-}
+export const guideReaders=activeTutorEmails;

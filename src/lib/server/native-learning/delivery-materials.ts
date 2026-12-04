@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
 import {BOOKING_TEACHER_SCOPE} from '../booking-scope.ts';
 import {decodeCoverage} from '../reports/coverage.ts';
-import {coveragePractice} from './coverage-practice.ts';
+import {coveragePractice,publishedPractice} from './coverage-practice.ts';
 import type {HomeworkApproval} from './homework-approval.ts';
 import {getNativeLessonJob} from './jobs.ts';
 import {nativeReviewNames} from './names.ts';
@@ -130,7 +130,8 @@ export function reportHomeworkTitle(bookingId:number):{id:number;title:string}|n
  try{if(receiptRelease(bookingId,bundle.jobId,bundle.binding,delivery.materials[0]?.diagnosticObjectiveIds)!==delivery.releaseId)return null;}catch{return null;}
  const material=delivery.materials.find(m=>m.kind==='homework' && m.materialId===`native-${bundle.jobId}-homework`);
  if(!material)return null;
+ const practice=publishedPractice(booking.id,booking.student_id,delivery.releaseId,material.materialId,'homework')??coveragePractice(delivery.releaseId)?.candidate;
  const row=handle().prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
-  .get(material.materialId,booking.student_id,coveragePractice(delivery.releaseId)?.candidate?.replaceHomework?coveragePractice(delivery.releaseId)!.candidate!.receipt.homework.id:bundle.homeworkId);
+  .get(material.materialId,booking.student_id,practice?.replaceHomework?practice.receipt.homework.id:bundle.homeworkId);
  return row?.homework_id ? {id:Number(row.homework_id),title:material.title} : null;
 }

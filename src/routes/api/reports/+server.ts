@@ -73,15 +73,15 @@ export const POST: RequestHandler = async (event) => {
   }
 
   if(body.approvePractice && typeof body.approvePractice==='object'){
-    const approval = body.approvePractice as {releaseId?:unknown;token?:unknown;homeworkToken?:unknown};
-    const {releaseId, token, homeworkToken} = approval;
-    if (typeof releaseId !== 'string' || typeof token !== 'string' || typeof homeworkToken !== 'string') {
+    const approval = body.approvePractice as {releaseId?:unknown;token?:unknown;homeworkToken?:unknown;revision?:unknown};
+    const {releaseId, token, homeworkToken, revision} = approval;
+    if (typeof releaseId !== 'string' || typeof token !== 'string' || typeof homeworkToken !== 'string' || typeof revision !== 'string') {
       return json({error: 'יש לרענן את התרגול לפני האישור.'}, {status: 400});
     }
     try{
       const approved=await approveCoveragePractice(releaseId, token, () => {
         if (!currentTutor(tutor) || !bookingForReport(booking.id, teacherId)) throw new ReportConflict();
-        assertDeliveryCurrent(booking.id, releaseId);
+        assertDeliveryCurrent(booking.id, releaseId, revision);
       }, undefined, homeworkToken);
       return json(approved ? {delivery: await runDelivery(booking.id)} : {reviewRequired: true});
     }catch{return json({error:'התרגול או הכיסוי השתנו. יש לרענן ולבדוק שוב.'},{status:409});}

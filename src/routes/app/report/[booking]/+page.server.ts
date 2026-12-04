@@ -1,5 +1,5 @@
 import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
-import {coveragePractice} from '$server/native-learning/coverage-practice.ts';
+import {coveragePractice,practiceActivityPath} from '$server/native-learning/coverage-practice.ts';
 /**
  * One lesson's report form. Tutor-only.
  *
@@ -178,6 +178,7 @@ export const load: PageServerLoad = async (event) => {
       diagnosticObjectiveIds: intent?.materials[0]?.diagnosticObjectiveIds ?? [],
       homeworkApproval:homeworkApproval?{token:homeworkApproval.token,revision:homeworkApproval.revision,url:`https://docs.google.com/document/d/${bundle.homeworkId}/edit`}:null,
       practiceReview:practice?.state==='review'&&practice.candidate&&practiceDocApproval?{homeworkToken:practiceDocApproval.token,homeworkEditedAfterReview:practiceDocApproval.token!==practice.candidate.homeworkApproval.token,reviewError:practice.candidate.docReviews?.at(-1)?.error??null,reviewFindings:practice.candidate.docReviews?.at(-1)?.review?.findings??[],releaseId:intent!.releaseId,token:practice.candidate.token,homeworkUrl:practice.candidate.receipt.homework.url,slidesUrl:practice.candidate.receipt.slides.url,
+        gameUrl:practice.candidate.bundle.games[0]?practiceActivityPath(booking.id,intent!.releaseId,practice.candidate.version)+'?view=game&game='+encodeURIComponent(practice.candidate.bundle.games[0].id):null,
         objectives:bundle.objectives.filter(o=>practice.candidate!.bundle.homework.some(t=>t.objectiveId===o.id)||practice.candidate!.bundle.games.some(g=>g.rounds.some(t=>t.objectiveId===o.id)))}:null,
       enabled: studentDeliveryEnabled(),
       materials: deliverableMaterials(booking),

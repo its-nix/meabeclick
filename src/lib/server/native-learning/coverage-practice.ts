@@ -67,11 +67,11 @@ const samePolicies=(a:PracticePolicies|undefined,b:PracticePolicies)=>!!a&&
 function folderMatches(policy:PracticePolicy,folderHash:string|undefined,ids:number[]|undefined){
  return folderHash===teachingGuidanceHash(policy.context,policy.rules)&&Array.isArray(ids)&&hash(ids)===hash(policy.rules.map(rule=>rule.id));
 }
-function clearPrivateCandidate(releaseId:string,candidate:CoveragePractice,policies:PracticePolicies){
+function clearPrivateCandidate(releaseId:string,candidate:CoveragePractice,policies:PracticePolicies,state:'review'|'approved'='review'){
  const compatible=samePolicy(candidate.policies?.generator,policies.generator);
  const result=handle().prepare(`UPDATE native_practice_candidates
   SET state='failed',candidate=NULL,preparation=CASE WHEN ?=1 THEN preparation ELSE NULL END,error='practice_policy_changed'
-  WHERE release_id=? AND state='review' AND candidate=?`).run(Number(compatible),releaseId,JSON.stringify(candidate));
+  WHERE release_id=? AND state=? AND candidate=?`).run(Number(compatible),releaseId,state,JSON.stringify(candidate));
  if(!result.changes)throw Error('practice_approval_changed');
 }
 export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:NativeBundleReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
@@ -87,6 +87,40 @@ export interface CoveragePracticeDeps {
 export function coveragePractice(releaseId:string):{state:string;candidate:CoveragePractice|null}|null{
  const row=handle().prepare('SELECT state,candidate FROM native_practice_candidates WHERE release_id=?').get(releaseId);
  return row?{state:String(row.state),candidate:row.candidate?JSON.parse(String(row.candidate)):null}:null;
+}
+const policyObjectives=(candidate:CoveragePractice)=>[...candidate.coverage.taughtObjectives,...candidate.coverage.diagnosticObjectives].map(objective=>objective.id);
+export function practicePolicyCurrent(bookingId:number,candidate:CoveragePractice):boolean{
+ return !!candidate.coverage&&samePolicies(candidate.policies,practicePolicies(bookingId,policyObjectives(candidate)));
+}
+function homeworkWasPublished(candidate:CoveragePractice):boolean{
+ return !!handle().prepare('SELECT 1 FROM native_homework_documents WHERE doc_id=?').get(candidate.homeworkApproval.docId);
+}
+function archivedPractice(bookingId:number,releaseId:string):CoveragePractice[]{
+ // The active coverage epoch stays the same. Suffixed keys retain only the artifacts that were already assigned.
+ return handle().prepare("SELECT candidate FROM native_practice_candidates WHERE booking_id=? AND release_id GLOB ? AND state='approved' ORDER BY rowid DESC")
+  .all(bookingId,`${releaseId}~*`).map(row=>JSON.parse(String(row.candidate)));
+}
+export function publishedPractice(bookingId:number,studentId:number,releaseId:string,materialId:string,kind:'homework'|'games'){
+ return archivedPractice(bookingId,releaseId).find(candidate=>kind==='homework'
+  ?candidate.replaceHomework&&!!handle().prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND student_id=? AND doc_id=?')
+    .get(materialId,studentId,candidate.homeworkApproval.docId)
+  :candidate.replaceGames&&!!candidate.games&&!!handle().prepare('SELECT 1 FROM native_games WHERE material_id=? AND booking_id=? AND student_id=? AND source_file_id=? AND content_sha256=?')
+    .get(materialId,bookingId,studentId,candidate.games.id,candidate.games.sha256));
+}
+export function practiceActivityPath(bookingId:number,releaseId:string,version:string){
+ return `/app/native-review-activities/${bookingId}~${releaseId}~${version}`;
+}
+export function practiceActivityRef(id:string){
+ const match=/^([1-9]\d{0,14})~(report-[a-f0-9]{16})~([a-f0-9]{64})$/.exec(id);
+ return match?{bookingId:Number(match[1]),releaseId:match[2],version:match[3]}:null;
+}
+export function practiceActivitySource(bookingId:number,releaseId:string,version:string){
+ if(!/^report-[a-f0-9]{16}$/.test(releaseId)||!/^[a-f0-9]{64}$/.test(version))return null;
+ const state=coveragePractice(releaseId);
+ const candidate=state?.candidate&&['review','approved'].includes(state.state)&&state.candidate.version===version&&
+  handle().prepare('SELECT 1 FROM native_practice_candidates WHERE release_id=? AND booking_id=?').get(releaseId,bookingId)
+  ?state.candidate:archivedPractice(bookingId,releaseId).find(candidate=>candidate.version===version);
+ return candidate?{bundle:candidate.bundle,version}:null;
 }
 export function practiceHomework(bookingId:number,docId:string):CoveragePractice|null{
  for(const row of handle().prepare("SELECT candidate FROM native_practice_candidates WHERE booking_id=? AND state='approved'").all(bookingId)){
@@ -112,7 +146,7 @@ export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,pr
   const missing=Math.max(0,GAME_MIN_ROUNDS-rounds.length);
   if(missing&&!proposal)throw Error('practice_generation_required');
   const extras=(proposal?.games[i]?.rounds??[]).filter(t=>allowed.has(t.objectiveId)).slice(0,missing)
-   .map((t,n)=>({...t,id:`${g.id}-coverage-${n+1}`}));
+   .map((t,n)=>({...t,id:`practice-${hash([g.id,n,t]).slice(0,24)}`}));
   return {...(missing?proposal!.games[i]:g),id:g.id,rounds:[...rounds,...extras].sort((a,b)=>(a.difficulty??0)-(b.difficulty??0))};
  });
  if([...result.homework,...result.games.flatMap(g=>g.rounds)].some(t=>!allowed.has(t.objectiveId)))throw Error('practice_coverage_mismatch');
@@ -123,7 +157,7 @@ export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,pr
   }
   for(const [i,game] of result.games.entries())if(!game.rounds.some(t=>t.objectiveId===id)){
    const question=proposal?.games[i]?.rounds.find(t=>t.objectiveId===id);if(!question)throw Error('practice_diagnostic_unsuitable');
-   game.rounds.push({...question,id:`${game.id}-diagnostic-${id}`});game.rounds.sort((a,b)=>(a.difficulty??0)-(b.difficulty??0));
+   game.rounds.push({...question,id:`diagnostic-${hash([game.id,id,question]).slice(0,24)}`});game.rounds.sort((a,b)=>(a.difficulty??0)-(b.difficulty??0));
   }
  }
  const tasks=[...result.homework,...result.games.flatMap(g=>g.rounds)];
@@ -189,7 +223,7 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
   try{
    const render=deps.render??(async(bundle,dir)=>{
     const {exportNativeBundle}=await import('./bundle.ts');const {renderStudentEvidence}=await import('./player-evidence.ts');
-    const output=await exportNativeBundle({bundle,activityBaseUrl:new URL(`/app/native-review-activities/${input.bookingId}`,process.env.SITE_URL).href},{evidenceDirectory:join(dir,'native')});
+    const output=await exportNativeBundle({bundle,activityBaseUrl:new URL(practiceActivityPath(input.bookingId,input.releaseId,hash(bundle)),process.env.SITE_URL).href},{evidenceDirectory:join(dir,'native')});
     return [...output.reviewImages,...await renderStudentEvidence(bundle,join(dir,'student'))];
    });
    const images=cachedReview?preparation.images:await render(bundle,directory);assertCurrent();
@@ -202,7 +236,7 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
     const {learningService}=await import('../learning-google.ts');const {centralDriveApi}=await import('../central-drive/api.ts');
     const access=learningService().syncAccess();const {nativeWorkspace}=await import('../learning-archive.ts');const workspace=nativeWorkspace();if(!workspace)throw Error('workspace_unavailable');
     const api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});
-    const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(`/app/native-review-activities/${input.bookingId}`,process.env.SITE_URL).href},{access,workspace});
+    const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(practiceActivityPath(input.bookingId,input.releaseId,hash(bundle)),process.env.SITE_URL).href},{access,workspace});
     assertCurrent();await api.prepare();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
    });
    const replaceHomework=diagnostic.size>0||!suitable(input.parent.homework,covered),replaceGames=diagnostic.size>0||!input.parent.games.every(g=>suitable(g.rounds,covered));
@@ -250,16 +284,40 @@ async function reviewPracticeHomework(c:CoveragePractice,policy:PracticePolicy,a
  return !entry.error;
 }
 /** Reopen an undelivered approval after a tutor edit, retaining every prior review. */
-export async function recheckPracticeHomework(releaseId:string,assertCurrent:()=>void,readDoc=readHomeworkApproval){
+export async function recheckPracticeHomework(releaseId:string,assertCurrent:()=>void,readDoc=readHomeworkApproval,requireHomeworkReview=false){
  const state=coveragePractice(releaseId),c=state?.candidate;
- if(!c||!['approved','review'].includes(state!.state)||(state!.state!=='approved'&&c.coverage)||(!c.replaceHomework&&c.coverage))return;
- if(state!.state==='approved'&&handle().prepare(`SELECT 1 FROM native_homework_documents WHERE doc_id=?
-  UNION ALL SELECT 1 FROM native_games WHERE source_file_id=? AND content_sha256=? LIMIT 1`)
-  .get(c.homeworkApproval.docId,c.games?.id??'',c.games?.sha256??''))return;
+ if(!c||!['approved','review'].includes(state!.state)||(state!.state!=='approved'&&c.coverage))return;
+ if(state!.state==='approved'){
+  const row=handle().prepare('SELECT booking_id FROM native_practice_candidates WHERE release_id=?').get(releaseId)!;
+  const bookingId=Number(row.booking_id);
+  if(c.coverage&&!practicePolicyCurrent(bookingId,c)){
+   inTransaction(()=>{
+    assertCurrent();
+    const history=archivedPractice(bookingId,releaseId);
+    const replaceHomework=c.replaceHomework&&homeworkWasPublished(c)&&
+     !history.some(prior=>prior.replaceHomework&&prior.homeworkApproval.docId===c.homeworkApproval.docId);
+    const replaceGames=c.replaceGames&&!!(c.games&&handle().prepare(
+     'SELECT 1 FROM native_games WHERE booking_id=? AND source_file_id=? AND content_sha256=?'
+    ).get(bookingId,c.games.id,c.games.sha256))&&
+     !history.some(prior=>prior.replaceGames&&prior.games?.id===c.games?.id&&prior.games?.sha256===c.games?.sha256);
+    if(replaceHomework||replaceGames)handle().prepare("INSERT OR IGNORE INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'approved',?)")
+     .run(`${releaseId}~${c.token}`,bookingId,JSON.stringify({...c,replaceHomework,replaceGames}));
+    clearPrivateCandidate(releaseId,c,practicePolicies(bookingId,policyObjectives(c)),'approved');
+    handle().prepare(`DELETE FROM report_material_authorizations AS a WHERE booking_id=? AND receipt_release=? AND revoked=0
+     AND NOT EXISTS(SELECT 1 FROM native_homework_documents h WHERE h.material_id=a.material_id AND h.doc_id=?)
+     AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.material_id=a.material_id AND g.booking_id=a.booking_id
+      AND (? IS NULL OR (g.source_file_id=? AND g.content_sha256=?)))`)
+     .run(bookingId,releaseId,c.homeworkApproval.docId,c.replaceGames?c.games?.id??null:null,c.games?.id??null,c.games?.sha256??null);
+   },'immediate');
+   return;
+  }
+  if((!c.replaceHomework&&!requireHomeworkReview)||homeworkWasPublished(c))return;
+ }
  const live=await readDoc(c.homeworkApproval.docId);assertCurrent();
  const last=c.docReviews?.at(-1);
- if(c.coverage&&last&&!last.error&&last.review?.status==='pass'&&last.review.rulesHash===createHash('sha256').update(nativeReviewRules()).digest('hex')&&sameHomeworkApproval(last.approval,live)&&sameHomeworkApproval(live,c.homeworkApproval))return;
+ if(c.coverage&&(!requireHomeworkReview||c.replaceHomework)&&last&&!last.error&&last.review?.status==='pass'&&last.review.rulesHash===createHash('sha256').update(nativeReviewRules()).digest('hex')&&sameHomeworkApproval(last.approval,live)&&sameHomeworkApproval(live,c.homeworkApproval))return;
  const next=structuredClone(c);
+ if(requireHomeworkReview)next.replaceHomework=true;
  if(!next.coverage){
   const row=handle().prepare('SELECT booking_id FROM native_practice_candidates WHERE release_id=?').get(releaseId)!;
   const {practiceCoverage,lessonDelivery}=await import('./delivery.ts');
@@ -277,7 +335,7 @@ export async function approveCoveragePractice(releaseId:string,token:string,asse
  if(!c||current?.state!=='review'||token!==c.token)throw Error('practice_approval_changed');
  const row=handle().prepare('SELECT booking_id FROM native_practice_candidates WHERE release_id=?').get(releaseId)!;
  const bookingId=Number(row.booking_id);
- const ids=[...c.coverage.taughtObjectives,...c.coverage.diagnosticObjectives].map(objective=>objective.id);
+ const ids=policyObjectives(c);
  const policies=practicePolicies(bookingId,ids);
  if(!samePolicies(c.policies,policies)){
   clearPrivateCandidate(releaseId,c,policies);

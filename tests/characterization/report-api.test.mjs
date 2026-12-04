@@ -532,3 +532,37 @@ test('with delivery enabled, a failed delivery keeps the report and offers a ret
     assert.equal(db.prepare('SELECT count(*) AS n FROM native_homework_delivery').get().n, 0);
   } finally { await n.cleanup(); }
 });
+
+test('tutor practice preview reads the exact private candidate and gives no student access', async()=>{
+ const n=await nativeLesson();
+ try{
+  const {visualDeckFixture}=await import('../visual-deck-fixture.mjs');
+  const bundle=visualDeckFixture();
+  bundle.games[0].rounds[0].prompt='PRACTICE_PREVIEW_ONLY';
+  const version=createHash('sha256').update(JSON.stringify(bundle)).digest('hex');
+  const release='report-'+'f'.repeat(16);
+  n.db.prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'review',?)")
+   .run(release,n.bookingId,JSON.stringify({bundle,version}));
+  const ref=`${n.bookingId}~${release}~${version}`;
+  const activities=`/app/native-review-activities/${ref}`;
+  const url=n.baseUrl+activities+'?view=game&game='+bundle.games[0].id;
+  const request=(target,cookie)=>fetch(target,{redirect:'manual',headers:cookie?{Cookie:cookie}:{}});
+  const response=await request(url,n.cookie);
+  assert.equal(response.status,200);
+  const html=await response.text();
+  assert.match(html,/PRACTICE_PREVIEW_ONLY/);
+  assert.ok(html.includes(`/api/native-activities/${ref}`),'preview answers are scoped to the replacement bundle');
+  const previewCookie=response.headers.getSetCookie().find(cookie=>cookie.startsWith('mea_visual_preview=')).split(';')[0];
+  const task=bundle.games[0].rounds[0];
+  const answer=await post(n.baseUrl+`/api/native-activities/${ref}`,{
+   version,taskId:task.id,action:'attempt',input:task.check?.kind==='region'?[-1,1]:'1',eventId:'practice-preview-attempt',
+  },n.cookie+'; '+previewCookie);
+  assert.equal(answer.status,200);
+  assert.equal((await answer.json()).attempts,1);
+  assert.equal((await request(url.replace(version,'0'.repeat(64)),n.cookie)).status,404);
+  const child=await studentSession(n.baseUrl,await familySession(n.booked.portal.link),n.booked.portal.code);
+  assert.notEqual((await request(url,child)).status,200);
+  assert.equal(n.db.prepare('SELECT COUNT(*) AS count FROM native_games').get().count,0);
+  assert.equal(n.db.prepare('SELECT COUNT(*) AS count FROM native_results').get().count,0);
+ }finally{await n.cleanup();}
+});

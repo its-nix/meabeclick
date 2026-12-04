@@ -44,6 +44,8 @@ test('L1: restoring old coverage cannot revive an earlier report authorization',
 
 function nativePracticeDouble(f,proof){
  const events=[];
+ const originalRead=f.drive.read,gameFiles=new Map();
+ f.drive.read=async id=>gameFiles.get(id)??originalRead(id);
  const review=async({bundle,model,images,context})=>{
   events.push(context.stage??'generated-review');
   return {version:1,status:'pass',model,provider:'openai',session:'fresh',contentHash:sha(JSON.stringify(bundle)),rulesHash:sha(nativeReviewRules()),
@@ -54,7 +56,13 @@ function nativePracticeDouble(f,proof){
   nativeEvidence:async()=>[{name:'actual-doc-page',path:'/tmp/synthetic-native-doc.png',sha256:sha('native PDF fixture')}],
   generate:async({context})=>{events.push('generate');assert.deepEqual(context.history[0].taughtObjectives,[]);assert.deepEqual(context.history[0].diagnosticObjectives.map(o=>o.id),['area']);const b=visualDeckFixture();for(const t of [...b.homework,...b.games.flatMap(g=>g.rounds)]){t.support='guided';t.prompt='סמנו בעזרת הרמז את המרכז בגרף. '+t.prompt;}return b;},
   render:async()=>[{name:'practice.png',path:'/tmp/synthetic-practice.png',sha256:sha('image')}],
-  publish:async bundle=>{events.push('publish');const text=G.gamesFileText(G.exportGamesFile(bundle,`booking-${f.bookingId}`));f.drive.read=async()=>({revisionId:'diagnostic-1',text});return {receipt:{...f.receipt,homework:{...f.receipt.homework,id:proof.docId,url:`https://docs.google.com/document/d/${proof.docId}/edit`}},games:{id:'diagnosticGamesAAA',url:'https://drive.google.com/file/d/diagnosticGamesAAA/view',sha256:sha(text)}};},
+  publish:async bundle=>{
+   events.push('publish');
+   const text=G.gamesFileText(G.exportGamesFile(bundle,`booking-${f.bookingId}`)),id=`diagnosticGames${gameFiles.size}`;
+   gameFiles.set(id,{revisionId:'diagnostic-1',text});
+   return {receipt:{...f.receipt,homework:{...f.receipt.homework,id:proof.docId,url:`https://docs.google.com/document/d/${proof.docId}/edit`}},
+    games:{id,url:`https://drive.google.com/file/d/${id}/view`,sha256:sha(text)}};
+  },
  };
 }
 test('L1: Doc edited after exact report approval is not shared; renewed exact approval preserves the Doc',async()=>{
@@ -298,11 +306,104 @@ writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.str
  assert.deepEqual(candidate.generation.runFolder.policyIds,[]);
  assert.notEqual(await readFile(guidance,'utf8'),creatorGuidance,'creator revocation invalidates the preparation cache');
  assert.equal(await approve(candidate.token),true);
+ const lateReviewer=policy('LATE_REVIEWER','reviewer','homework');
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ assert.deepEqual(visible(f),{games:0,homework:0},'new rules after approval invalidate an unpublished replacement');
+ candidate=P.coveragePractice(first.releaseId).candidate;
+ assert.ok(candidate.docReviews.at(-1).review.feedbackPolicyIds.includes(lateReviewer));
+ assert.equal(await approve(candidate.token),true);
+ const place=f.hw.place;
+ f.hw.place=async()=>{throw Error('drive_unavailable');};
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'failed');
+ const assignedGames=G.approvedGamesForStudent(f.student.id,f.bookingId);
+ assert.deepEqual(visible(f),{games:2,homework:0});
+ Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===reviewer).runId);
+ f.hw.place=place;
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ await f.sync();
+ assert.deepEqual(G.approvedGamesForStudent(f.student.id,f.bookingId),assignedGames,'the prior exact assignment survives re-review');
+ assert.equal(visible(f).homework,0);
+ const updated=P.coveragePractice(first.releaseId).candidate;
+ assert.notEqual(updated.token,candidate.token);
+ assert.notEqual(updated.games.id,candidate.games.id);
+ assert.deepEqual(updated.docReviews.at(-1).review.feedbackPolicyIds,[lateReviewer]);
+ assert.equal(await approve(updated.token),true);
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
  assert.deepEqual(visible(f),{games:2,homework:1});
  const published=P.coveragePractice(first.releaseId);
- Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===reviewer).runId);
+ Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===lateReviewer).runId);
  await f.sync();
  assert.deepEqual(visible(f),{games:2,homework:1});
  assert.deepEqual(P.coveragePractice(first.releaseId),published);
+});
+
+test('a homework edit reopens review without withdrawing games already released', async()=>{
+ const f=lesson('-partly-released');
+ const reportId=fileNative(f,[]);
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file'],diagnosticObjectiveIds:['area']});
+ const proof={docId:'partlyReleasedDocAAA',revision:'1',contentHash:sha('prior prompt'),token:sha('old')};
+ const practice=nativePracticeDouble(f,proof);
+ f.hw.replacementApproval={...proof};
+ const first=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ const current=()=>P.coveragePractice(first.releaseId);
+ const approve=()=>P.approveCoveragePractice(first.releaseId,current().candidate.token,()=>D.assertDeliveryCurrent(f.bookingId,first.releaseId),practice.readDoc,proof.token,practice);
+ assert.equal(await approve(),true);
+ const place=f.hw.place;
+ f.hw.place=async()=>{throw Error('drive_unavailable');};
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'failed');
+ assert.deepEqual(visible(f),{games:2,homework:0});
+ Object.assign(proof,{revision:'2',contentHash:sha('changed prompt'),token:sha('new')});
+ f.hw.replacementApproval={...proof};
+ f.hw.place=place;
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ await f.sync();
+ assert.deepEqual(visible(f),{games:2,homework:0});
+ assert.equal(await approve(),false);
+ assert.equal(await approve(),true);
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
+ assert.deepEqual(visible(f),{games:2,homework:1});
+});
+
+test('new round identities change when replacement question content changes',()=>{
+ const parent=visualDeckFixture();
+ parent.objectives.push({id:'omitted',title:'Omitted objective'});
+ parent.games[0].rounds[0].objectiveId='omitted';
+ const proposal=visualDeckFixture();
+ const first=P.coveredPracticeBundle(parent,new Set(['area']),proposal);
+ proposal.games[0].rounds[0].prompt='השתמשו בתחום המודגש כדי לענות. '+proposal.games[0].rounds[0].prompt;
+ const second=P.coveredPracticeBundle(parent,new Set(['area']),proposal);
+ const old=first.games[0].rounds.find(round=>round.id.startsWith('practice-'));
+ const next=second.games[0].rounds.find(round=>round.id.startsWith('practice-'));
+ assert.notEqual(old.id,next.id);
+ assert.ok(second.games[0].rounds.some(round=>round.id===parent.games[0].rounds[1].id));
+});
+
+test('a games-only approval cannot release homework added after a Doc edit', async()=>{
+ const f=lesson('-games-first',{editBundle:bundle=>{
+  bundle.objectives.push({id:'omitted',title:'Omitted objective'});
+  bundle.games[0].rounds[0].objectiveId='omitted';
+ }});
+ const reportId=fileNative(f,['area']);
+ const games=f.prefix+'-games-file',homework=f.prefix+'-homework';
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[games]});
+ const proof={...f.hw.approval};
+ const practice=nativePracticeDouble(f,proof);
+ practice.generate=async()=>visualDeckFixture();
+ const first=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ const current=()=>P.coveragePractice(first.releaseId);
+ const approve=()=>P.approveCoveragePractice(first.releaseId,current().candidate.token,()=>D.assertDeliveryCurrent(f.bookingId,first.releaseId),practice.readDoc,proof.token,practice);
+ assert.equal(current().candidate.replaceHomework,false);
+ assert.equal(await approve(),true);
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
+ Object.assign(proof,{revision:'2',contentHash:sha('added question'),token:sha('new')});
+ f.hw.approval={...proof};
+ const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
+ recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[homework,games],homeworkApproval:proof});
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ await f.sync();
+ assert.deepEqual(visible(f),{games:2,homework:0});
+ assert.equal(await approve(),false);
+ assert.equal(await approve(),true);
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
+ assert.equal(visible(f).homework,1);
 });

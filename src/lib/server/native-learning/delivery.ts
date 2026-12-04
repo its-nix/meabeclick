@@ -41,9 +41,9 @@ const now=()=>new Date().toISOString();
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,200)||'error';
 function fail(code:string):never{throw new Error(code);}
 
-export function assertDeliveryCurrent(bookingId:number,releaseId:string){
- const booking=bookingForReport(bookingId),bundle=booking&&nativeReportBundle(booking);
- if(!booking||booking.status!=='confirmed'||!bundle||receiptRelease(bookingId,bundle.jobId,bundle.binding,lessonDelivery(bookingId)?.materials[0]?.diagnosticObjectiveIds)!==releaseId||lessonDelivery(bookingId)?.releaseId!==releaseId)throw Error('report_approval_changed');
+export function assertDeliveryCurrent(bookingId:number,releaseId:string,revision?:string){
+ const booking=bookingForReport(bookingId),bundle=booking&&nativeReportBundle(booking),delivery=lessonDelivery(bookingId);
+ if(!booking||booking.status!=='confirmed'||!bundle||!delivery||receiptRelease(bookingId,bundle.jobId,bundle.binding,delivery.materials[0]?.diagnosticObjectiveIds)!==releaseId||delivery.releaseId!==releaseId||(revision!==undefined&&deliveryRevision(delivery)!==revision))throw Error('report_approval_changed');
 }
 
 /**
@@ -136,12 +136,14 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
   try{
    const booking=bookingForReport(bookingId);
    if(!booking||booking.status!=='confirmed')fail('lesson_unavailable');
+   const revision=deliveryRevision(delivery);
    const assertCurrent=()=>{
-    const current=bookingForReport(bookingId),bundle=current&&nativeReportBundle(current);
-    if(!current||current.status!=='confirmed'||current.student_id!==booking!.student_id||!bundle||receiptRelease(current.id,bundle.jobId,bundle.binding,delivery.materials[0]?.diagnosticObjectiveIds)!==delivery.releaseId||lessonDelivery(bookingId)?.releaseId!==delivery.releaseId)throw Error('report_approval_changed');
+    assertDeliveryCurrent(bookingId,delivery.releaseId,revision);
+    if(bookingForReport(bookingId)?.student_id!==booking.student_id)throw Error('report_approval_changed');
    };
    assertCurrent();
-   await recheckPracticeHomework(delivery.releaseId,assertCurrent,deps.practice?.readDoc);
+   await recheckPracticeHomework(delivery.releaseId,assertCurrent,deps.practice?.readDoc,
+    delivery.materials.some(material=>material.kind==='homework'&&material.nativeReviewRequired));
    try{checkPracticeCoverage(booking!,delivery.materials);}catch{
     const state=coveragePractice(delivery.releaseId);
     if(state?.state!=='approved'){
@@ -158,6 +160,7 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
     setStatus(bookingId,'disabled',null);
     return lessonDelivery(bookingId);
    }
+   assertCurrent();
    authorizeReport(ctx!.workspace,grids,booking!,delivery);
    const result=await ctx!.sync();
    const missing=undelivered(delivery,result,grids,booking!);

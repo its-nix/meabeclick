@@ -70,7 +70,7 @@
 
   async function approvePractice() {
     const review = delivery.practiceReview;
-    if (!review || saving || retrying || deliverySelectionChanged) return;
+    if (!review || !delivery.intent || saving || retrying || deliverySelectionChanged) return;
     retrying = true;
     formError = null;
     try {
@@ -78,7 +78,7 @@
       const res = await fetch('/api/reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId, approvePractice: {releaseId, token, homeworkToken} }),
+        body: JSON.stringify({ bookingId, approvePractice: {releaseId, token, homeworkToken, revision:delivery.intent.revision} }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'לא ניתן לאשר את התרגול');
@@ -130,6 +130,7 @@
     <p class="notice">תרגול חלופי מוכן לבדיקה.
       <a href={review.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a> ·
       <a href={review.slidesUrl} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
+      {#if review.gameUrl} · <a href={review.gameUrl} target="_blank" rel="noreferrer">בדיקת המשחקים</a>{/if}
     </p>
     {#each review.reviewFindings as finding}
       <p class="empty">{finding.issue} — {finding.requestedChange}</p>

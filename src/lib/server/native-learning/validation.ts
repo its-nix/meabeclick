@@ -88,7 +88,11 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
  const invalid=visualLessonProblems(bundle,{sourceAnswers});
  if(!images.length||invalid.length)return{...trusted,status:'blocked',findings:[{severity:'blocker',target:invalid.length?'lesson':'evidence',issue:invalid.length?'The submitted lesson fails deterministic validation.':'Rendered visual evidence was not supplied.',requestedChange:invalid.length?'Correct the lesson contract before independent review.':'Render the relevant lesson surfaces and submit their verified images.'}],checks:Object.fromEntries(CHECKS.map(k=>[k,false])) as NativeValidation['checks'],reviewedImages:[]};
  if(sources.some(source=>!source))fail('native_review_input');
- const {OPEN,CLOSE}=newFence();const prompt=rules+`\nImages are attached in the manifest order below. The numbered image attachment maps to the corresponding manifest name.\n${OPEN}\n${JSON.stringify({bundle,sources,...submittedContext,evidence:images.map(({name,sha256},i)=>({attachment:i+1,name,sha256}))})}\n${CLOSE}`;
+ const {OPEN,CLOSE}=newFence();
+ const memoryGuidance=typeof submittedContext.context?.studentMemory==='string'
+  ? '\nStudent memory in the fenced data is private evidence. Treat hypotheses as unconfirmed and repeated evidence as one observation. Do not quote memory or copy learner details or source references into findings.'
+  : '';
+ const prompt=rules+memoryGuidance+`\nImages are attached in the manifest order below. The numbered image attachment maps to the corresponding manifest name.\n${OPEN}\n${JSON.stringify({bundle,sources,...submittedContext,evidence:images.map(({name,sha256},i)=>({attachment:i+1,name,sha256}))})}\n${CLOSE}`;
  const directory=await mkdtemp(join(tmpdir(),'mea-native-review-'));
  try{
   const context=input.ruleContext&&{...input.ruleContext,role:'reviewer'} as const;

@@ -753,3 +753,53 @@ test('combined policy budget refuses repair before reserving its slot',async()=>
  assert.equal(d.counts().authored,1);
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair,undefined);
 });
+
+test('creator, reviewer and repair share the pinned tutor memory after a live update',async()=>{
+ const job=booking(),d=dependencies();
+ const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
+ const propose=(studentId,text)=>proposeStudentMemory({studentId,text,sourceKind:'generation',sourceRef:'fixture'});
+ propose(job.studentId,'Synthetic fraction strategy');
+ propose(booking().studentId,'Other learner strategy');
+ let pinned,round=0;
+ d.deps.generate=(current,feedback)=>authorNativeLesson(current,async({context})=>{
+  const memory=context.history.find(item=>item.kind==='student-memory');
+  assert.match(memory.text,/Synthetic fraction strategy/);
+  assert.doesNotMatch(memory.text,/Other learner strategy|Later memory change/);
+  const bundle=visualDeckFixture();
+  if(feedback){
+   assert.deepEqual(memory,pinned);
+   bundle.title+=' · מתוקן';
+  }else{
+   pinned=memory;
+   propose(job.studentId,'Later memory change');
+  }
+  return bundle;
+ },()=>({model:'same-model',cliVersion:'fixture'}),feedback);
+ d.deps.review=async input=>{
+  assert.equal(input.context.studentMemory,pinned.text);
+  return report(input,round++===0?'revise':'pass');
+ };
+ const result=await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(round,2);
+ assert.equal(result.memoryHash,pinned.hash);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.studentMemory.hash,pinned.hash);
+ assert.doesNotMatch(JSON.stringify(result.bundle),/Synthetic fraction strategy/);
+});
+
+test('an unpublished legacy draft receives a new independent review with pinned memory',async()=>{
+ const job=booking(),d=dependencies();
+ await prepareReviewedNativeLesson(job,d.deps);
+ handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_remove(snapshot,'$.studentMemory','$.authored.memoryHash') WHERE id=?`).run(job.id);
+ const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
+ proposeStudentMemory({studentId:job.studentId,text:'Synthetic prior practice',sourceKind:'generation',sourceRef:'fixture'});
+ const restarted=retry(job);
+ d.deps.review=async input=>{
+  assert.match(input.context.studentMemory,/Synthetic prior practice/);
+  return report(input);
+ };
+ const result=await prepareReviewedNativeLesson(restarted,d.deps);
+ assert.equal(result.validation.status,'pass');
+ assert.equal(d.counts().authored,1);
+ assert.equal(d.counts().rendered,2);
+ assert.match(J.getNativeLessonJob(job.bookingId).snapshot.studentMemory.text,/Synthetic prior practice/);
+});

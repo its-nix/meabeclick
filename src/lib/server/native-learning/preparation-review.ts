@@ -11,7 +11,7 @@ import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
-import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
+import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,memoryForPreparation,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
 import{nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,nativePreparationUnreleased,type NativeLessonJob}from'./jobs.ts';
 import{commitNativePreparation}from'./persistence.ts';
 import{reviewNativeCandidate,type NativeReviewDependencies,type NativeValidation,type ReviewImage}from'./validation.ts';
@@ -78,12 +78,16 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
  const parent=snapshot.reviewParentValidation;
  const failedChecks=findings.length && parent?.contentHash===repair?.parentVersion
   ? checks.filter(key=>parent?.checks?.[key]===false):[];
- const reviewContext={...context,failedChecks};
+ const memory=snapshot.studentMemory;
+ const reviewContext={...context,failedChecks,...(memory?.itemIds.length?{studentMemory:memory.text}:{})};
  // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
  // pass even when their public vocabulary projections happen to be identical.
- const contextHashFor=(alignment:unknown)=>hash(JSON.stringify({context:{...reviewContext,alignment},feedback,request:snapshot.brief?.request,
-  priorKnowledge:snapshot.brief?.priorKnowledge,findings}));
- return{context:reviewContext,feedback,contextHash:contextHashFor(context.alignment),
+ const contextHashFor=(alignment:unknown,pinned?:typeof memory)=>hash(JSON.stringify({
+  context:{...context,alignment,failedChecks,...(pinned?.itemIds.length?{studentMemory:pinned.text}:{})},
+  feedback,request:snapshot.brief?.request,priorKnowledge:snapshot.brief?.priorKnowledge,findings,
+  ...(pinned?{memoryHash:pinned.hash}:{})
+ }));
+ return{context:reviewContext,feedback,contextHash:contextHashFor(context.alignment,memory),
   sealedV1Hash:()=>contextHashFor(sealedAlignmentV1(snapshot.brief))};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.runFolderHash===report.runFolderHash&&JSON.stringify(binding.feedbackPolicyIds)===JSON.stringify(report.feedbackPolicyIds)&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
@@ -137,7 +141,19 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
  const effectiveTeacher=nativeLessonEffectiveTeacher(current);
  if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
- const {context:ruleContext,rules}=reviewerPolicyForAttempt(currentAuthoringJob(job));
+ current=currentAuthoringJob(job);
+ // Older unpublished drafts can be reviewed with memory. Keep sealed receipts reproducible.
+ if(!current.bundle&&!current.snapshot.studentMemory){
+  const memory=memoryForPreparation(current),now=new Date().toISOString();
+  const saved=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.studentMemory',json(?))
+   WHERE id=? AND attempts=? AND state='preparing' AND lease_until>? AND bundle IS NULL
+   AND json_type(snapshot,'$.studentMemory') IS NULL AND json_extract(snapshot,'$.authored.version')=?
+   AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`)
+   .run(JSON.stringify(memory),current.id,current.attempts,now,candidate.version);
+  if(!saved.changes)throw Error('paused');
+  current=currentAuthoringJob(job);
+ }
+ const {context:ruleContext,rules}=reviewerPolicyForAttempt(current);
  for(let round=0;round<2;round++){
   current=currentAuthoringJob(job);
   if((current.snapshot as any).authored?.version!==candidate.version||candidate.version!==hash(JSON.stringify(candidate.bundle))||!candidate.model)throw Error('native_review_invalid');

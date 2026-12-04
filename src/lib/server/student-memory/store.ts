@@ -183,9 +183,11 @@ export function memoryLine(item:MemoryItem,audience:MemoryAudience):string {
  * The memory as one bounded text block for a run to read, its sha256 and the
  * items it contains. Same database state, same text, same hash.
  */
-export function compileStudentMemory(studentId:number,audience:MemoryAudience):CompiledMemory {
+export function compileStudentMemory(studentId:number,audience:MemoryAudience, representedPlanEvents:readonly number[]=[]):CompiledMemory {
  if(audience!=='tutor'&&audience!=='student')fail('memory_audience');
- const groups=memoryGroups(listStudentMemory(studentId),audience);
+ const represented=new Set(representedPlanEvents.map(id=>`plan-event:${id}`));
+ const groups=memoryGroups(listStudentMemory(studentId).filter(item=>
+  item.sourceKind!=='plan'||!represented.has(item.sourceRef)),audience);
  const title=audience==='student'?'# מה ידוע עליי בלמידה':'# זיכרון למידה (למורה ולבודק)';
  const lines:string[]=[title];const itemIds:number[]=[];let omitted=0;let size=title.length;
  if(!groups.length){

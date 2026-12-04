@@ -30,7 +30,7 @@ jobs:
       - run: node scripts/monitoring/check-coverage.mjs
 
   public:
-    if: github.event_name != 'pull_request' && vars.SUPERCHECK_PUBLIC_ACTIVE != 'true'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -56,11 +56,13 @@ jobs:
       - run: npm run build
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:qa -- --project=chromium-phone --project=chromium-desktop
+        env:
+          PR_QA_DIR: ${{ runner.temp }}/isolated-browser-evidence
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: isolated-browser-evidence
-          path: .qa-results/
+          path: ${{ runner.temp }}/isolated-browser-evidence
           retention-days: 7
 
   isolated-backend:
@@ -91,6 +93,9 @@ jobs:
     needs: [public, isolated-browser, isolated-backend]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     environment: reliability-incidents
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +105,7 @@ jobs:
       - name: Reconcile incidents with completed suites
         run: node scripts/monitoring/incidents.mjs
         env:
+          RELIABILITY_GITHUB_TOKEN: ${{ github.token }}
           RELIABILITY_TODOIST_PROJECT: ${{ vars.RELIABILITY_TODOIST_PROJECT }}
           RELIABILITY_TODOIST_ASSIGNEE: ${{ vars.RELIABILITY_TODOIST_ASSIGNEE }}
           RELIABILITY_HERMES_URL: ${{ secrets.RELIABILITY_HERMES_URL }}

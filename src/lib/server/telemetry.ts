@@ -2,6 +2,7 @@ import { context, metrics, propagation, SpanKind, SpanStatusCode, trace } from '
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { envDetector } from '@opentelemetry/resources';
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 
@@ -21,7 +22,7 @@ export function startTelemetry() {
   if (instruments || !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return;
   const sdk = new NodeSDK({
     serviceName: process.env.OTEL_SERVICE_NAME || 'meabeclick',
-    autoDetectResources: false,
+    resourceDetectors: [envDetector],
     textMapPropagator: new W3CTraceContextPropagator(),
     traceExporter: new OTLPTraceExporter(),
     metricReaders: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() })],

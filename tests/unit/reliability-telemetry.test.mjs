@@ -14,7 +14,10 @@ test('OTLP records errors, metrics and trace context without request or exceptio
   });
   collector.listen(0, '127.0.0.1');
   await once(collector, 'listening');
+  const inherited = Object.entries(process.env).filter(([key]) => key.startsWith('OTEL_'));
+  for (const [key] of inherited) delete process.env[key];
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${collector.address().port}`;
+  process.env.OTEL_RESOURCE_ATTRIBUTES = 'deployment.environment.name=synthetic';
   const sdk = startTelemetry();
   const traceId = '12345678901234567890123456789012';
   try {
@@ -32,6 +35,8 @@ test('OTLP records errors, metrics and trace context without request or exceptio
     assert.ok(traces.includes(Buffer.from(traceId, 'hex')), 'incoming W3C trace ID');
     assert.ok(traces.includes('GET /api/portal/[code]'));
     assert.ok(traces.includes('agent.execute'));
+    assert.ok(traces.includes('deployment.environment.name'));
+    assert.ok(traces.includes('synthetic'));
     const metrics = received.get('/v1/metrics');
     assert.ok(metrics.includes('meabeclick.operation.errors'));
     assert.ok(metrics.includes('meabeclick.operation.duration'));
@@ -42,6 +47,8 @@ test('OTLP records errors, metrics and trace context without request or exceptio
     }
   } finally {
     delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    delete process.env.OTEL_RESOURCE_ATTRIBUTES;
+    for (const [key, value] of inherited) process.env[key] = value;
     await sdk.shutdown();
     collector.close();
   }

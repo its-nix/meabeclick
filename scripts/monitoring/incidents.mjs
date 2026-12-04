@@ -7,11 +7,23 @@ const monitors = new Map([
   ['isolated-backend', { title: 'Synthetic services and workers', priority: 3 }],
 ]);
 
-export async function reconcileIncidents({ repository, runId, attempt, results, project, assignee, request, notify }) {
+const leadReceipt = 'Lead notification admitted';
+function deliveryId(value) {
+  const hex = createHash('sha256').update(value).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export async function reconcileIncidents({
+  repository, runId, attempt, results, project, assignee, request, notify, runNumber, latestCompletedRun,
+}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(runId) || !/^\d+$/.test(attempt)) {
     throw Error('Incident evidence requires a GitHub Actions repository, run ID and attempt');
   }
   if (!project) throw Error('An incident project is required');
+  if (latestCompletedRun) {
+    if (!/^\d+$/.test(runNumber)) throw Error('Missing GitHub workflow run number');
+    if (await latestCompletedRun() > Number(runNumber)) return;
+  }
   const run = `https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}`;
   const tasks = [];
   let cursor = null;
@@ -26,6 +38,7 @@ export async function reconcileIncidents({ repository, runId, attempt, results, 
     seen.add(cursor);
   } while (cursor);
 
+  const pendingNotifications = [];
   for (const [id, config] of monitors) {
     const outcome = results[id];
     if (outcome !== 'success' && outcome !== 'failure') continue;
@@ -34,10 +47,7 @@ export async function reconcileIncidents({ repository, runId, attempt, results, 
     if (matches.length > 1) throw Error(`Duplicate incident tasks for ${key}`);
     let task = matches[0];
     if (task && !/^[\w-]+$/.test(task.id)) throw Error('Invalid incident task identity');
-    const requestId = operation => {
-      const hex = createHash('sha256').update(`${key}:${runId}:${attempt}:${operation}`).digest('hex');
-      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-    };
+    const requestId = operation => deliveryId(`${key}:${runId}:${attempt}:${operation}`);
     const latest = task?.description.match(/\nLatest failure: (\d+)\/(\d+)(?:\n|$)/);
     const sameFailure = latest?.[1] === runId && latest?.[2] === attempt;
     if (task && (!latest || BigInt(latest[1]) > BigInt(runId) ||
@@ -61,6 +71,7 @@ export async function reconcileIncidents({ repository, runId, attempt, results, 
         idempotencyKey: requestId('update'),
         body: { description },
       });
+      task = { ...task, description };
     } else if (outcome === 'success' && task && !sameFailure) {
       await request('/comments', {
         idempotencyKey: requestId('recovery-comment'),
@@ -69,12 +80,25 @@ export async function reconcileIncidents({ repository, runId, attempt, results, 
       await request(`/tasks/${task.id}/close`, { idempotencyKey: requestId('close') });
     }
     if (notify && outcome === 'failure') {
-      if (!task?.id || !/^[\w-]+$/.test(task.id)) throw Error('Todoist returned no incident task identity');
-      await notify({
-        event_type: 'reliability-failure', repository, monitor: id,
-        incident_id: task.id, run_url: run,
-      }, requestId('notify'));
+      if (!task?.id || !/^[\w-]+$/.test(task.id) || typeof task.description !== 'string') {
+        throw Error('Todoist returned no incident task identity');
+      }
+      if (!task.description.split('\n').includes(leadReceipt)) pendingNotifications.push({ id, task });
     }
+  }
+  const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, task }) => {
+    const identity = `${repository}:${id}:${task.id}`;
+    await notify({
+      event_type: 'reliability-failure', repository, monitor: id,
+      incident_id: task.id, run_url: run,
+    }, deliveryId(`${identity}:notify`));
+    await request(`/tasks/${task.id}`, {
+      idempotencyKey: deliveryId(`${identity}:receipt`),
+      body: { description: `${task.description}\n${leadReceipt}` },
+    });
+  }));
+  if (notifications.some(result => result.status === 'rejected')) {
+    throw Error('One or more Hermes incident notifications did not complete');
   }
 }
 
@@ -103,6 +127,25 @@ export function hermesWebhook(endpoint, secret, send = fetch) {
   };
 }
 
+async function latestReliabilityRun() {
+  const repository = process.env.GITHUB_REPOSITORY;
+  const branch = process.env.GITHUB_REF_NAME;
+  const token = process.env.RELIABILITY_GITHUB_TOKEN;
+  if (!repository || !branch || !token) throw Error('Missing GitHub workflow history configuration');
+  const query = new URLSearchParams({ branch, status: 'completed', per_page: '30' });
+  const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/reliability.yml/runs?${query}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw Error(`GitHub workflow history returned HTTP ${response.status}`);
+  const { workflow_runs: runs } = await response.json();
+  if (!Array.isArray(runs)) throw Error('GitHub returned no workflow history');
+  return Math.max(0, ...runs
+    .filter(run => ['schedule', 'workflow_dispatch'].includes(run.event) && ['success', 'failure'].includes(run.conclusion))
+    .map(run => run.run_number));
+}
+
 async function main() {
   const token = process.env.RELIABILITY_TODOIST_TOKEN;
   if (!token) throw Error('Missing reliability Todoist token');
@@ -125,6 +168,8 @@ async function main() {
   await reconcileIncidents({
     repository: process.env.GITHUB_REPOSITORY,
     runId: process.env.GITHUB_RUN_ID,
+    runNumber: process.env.GITHUB_RUN_NUMBER,
+    latestCompletedRun: latestReliabilityRun,
     attempt: process.env.GITHUB_RUN_ATTEMPT,
     project: process.env.RELIABILITY_TODOIST_PROJECT,
     assignee: process.env.RELIABILITY_TODOIST_ASSIGNEE,

@@ -23,6 +23,8 @@ Independent re-reviews passed the preparation, recovery, publication-context and
 
 The independent coverage review checked exact previews, replacement game identity, scoped rule receipts, retained assignments and fresh approval after edits. Local browser tests passed on desktop and phone for both report interfaces. On #235 head `27a75da3`, GitHub code, UI, build and Next.js checks passed. GitHub merged it into main as `229037e0`. These runs establish source and synthetic verification.
 
+The [deployment workflow](https://github.com/its-nix/meabeclick/actions/runs/47431648746) passed on its second attempt. Runtime readback confirmed that staging and production were both running `229037e0` with native lesson authoring enabled and the shared student delivery flag unset.
+
 The existing B2 review-only recheck is **consumed at attempt 4; verdict UNKNOWN**. Its raw new verdict was not durably retained. Preserve its candidate, failed history and consumed marker. Do not reset, reconstruct a verdict or grant another creator, repair or review call. The historical lock holder remains unknown. The observed commit failure mechanism has regression coverage; sufficiently long database contention can still fail a bounded operation and require later normal reconciliation.
 
 ## Remaining live proof
@@ -35,4 +37,4 @@ Use an authorized isolated synthetic journey and real external services, without
 4. Actual student practice and assessment influence the next generated lesson.
 5. Educational feedback follows artifact correction, separate reusable-rule approval and replay, then changes later actual generation.
 
-Human artifact acceptance, reusable-rule approval and student release remain separate explicit decisions. No current quota outage is established; historical quota failures must not be reported as a current blocker without a new probe. This document records no deployment, live Google/model run, approval or student delivery.
+Human artifact acceptance, reusable-rule approval and student release remain separate explicit decisions. Historical quota failures require a fresh probe before they can block acceptance. The live Google and model runs, human approvals, and student delivery remain pending.

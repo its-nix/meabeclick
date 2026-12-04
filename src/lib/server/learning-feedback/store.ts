@@ -6,7 +6,7 @@ import {checkedPolicyScope,feedbackPolicyHash,feedbackRules,selectRunRules,type 
 import manifest from '../native-learning/authoring-manifest.json' with {type:'json'};
 
 export type FeedbackState='collecting'|'queued'|'working'|'awaiting-review'|'applying'|'accepted'|'blocked'|'stale'|'rejected'|'cancelled';
-export interface FeedbackArtifact {fileId:string;title:string;mimeType:string;kind:'slides'|'homework'|'sheet';bookingId:number|null;sourceVersion:string;state:FeedbackState;feedbackHash:string;createdAt:string;updatedAt:string}
+export interface FeedbackArtifact {fileId:string;title:string;mimeType:string;kind:'slides'|'homework'|'sheet'|'guide';bookingId:number|null;sourceVersion:string;state:FeedbackState;feedbackHash:string;createdAt:string;updatedAt:string}
 export interface FeedbackReply {id:string;content:string;author?:string;deleted?:boolean;agent?:boolean}
 export interface FeedbackComment {id:string;content:string;quotedText?:string;location?:string;author?:string;resolved?:boolean;deleted?:boolean;replies?:FeedbackReply[]}
 export const feedbackTopics=['wording','worked-example','independent-practice','pacing','mathematical-notation','visual-layout','tutor-notes','homework','game-behavior','other'] as const;
@@ -19,7 +19,9 @@ function limited(value:unknown,max:number,required=true):string {if(typeof value
 function json(value:unknown,max=1024*1024):string {const text=JSON.stringify(value);if(typeof text!=='string'||Buffer.byteLength(text)>max)throw Error('feedback_limit');return text;}
 function fileId(value:string){if(!/^[A-Za-z0-9_-]{10,200}$/.test(value))throw Error('feedback_schema');return value;}
 function lease(ms=15*60_000){if(!Number.isFinite(ms)||ms<=0||ms>2*60*60_000)throw Error('feedback_lease');return new Date(Date.now()+ms).toISOString();}
-function artifact(row:Record<string,unknown>|undefined):FeedbackArtifact|null {return row?{fileId:String(row.file_id),title:String(row.title),mimeType:String(row.mime_type),kind:row.kind as FeedbackArtifact['kind'],bookingId:row.booking_id==null?null:Number(row.booking_id),sourceVersion:String(row.source_version),state:row.state as FeedbackState,feedbackHash:String(row.feedback_hash),createdAt:String(row.created_at),updatedAt:String(row.updated_at)}:null;}
+const DOCUMENT='application/vnd.google-apps.document';
+// A guidelines rule request is stored under the read-only 'sheet' kind; its Doc MIME type identifies it.
+function artifact(row:Record<string,unknown>|undefined):FeedbackArtifact|null {return row?{fileId:String(row.file_id),title:String(row.title),mimeType:String(row.mime_type),kind:(row.kind==='sheet'&&row.mime_type===DOCUMENT?'guide':row.kind) as FeedbackArtifact['kind'],bookingId:row.booking_id==null?null:Number(row.booking_id),sourceVersion:String(row.source_version),state:row.state as FeedbackState,feedbackHash:String(row.feedback_hash),createdAt:String(row.created_at),updatedAt:String(row.updated_at)}:null;}
 function run(row:Record<string,unknown>|undefined):FeedbackRun|null {return row?{id:Number(row.id),fileId:String(row.file_id),state:row.state as FeedbackRun['state'],attempts:Number(row.attempts),leaseUntil:row.lease_until as string|null,sourceRevision:String(row.source_revision),contentHash:String(row.content_hash),sourceVersion:String(row.source_version),feedbackHash:String(row.feedback_hash),fingerprint:String(row.fingerprint),comments:JSON.parse(String(row.comments)),proposal:row.proposal?JSON.parse(String(row.proposal)):null,validation:row.validation?JSON.parse(String(row.validation)):null,result:row.result?JSON.parse(String(row.result)):null,errorCode:row.error_code as string|null,acceptedAt:row.accepted_at as string|null,createdAt:String(row.created_at),updatedAt:String(row.updated_at)}:null;}
 function bookingCurrent(a:FeedbackArtifact){return a.state!=='cancelled'&&(a.bookingId===null||handle().prepare("SELECT 1 FROM bookings_v2 WHERE id=? AND status='confirmed'").get(a.bookingId));}
 function invalidate(id:string,now:string){handle().prepare("UPDATE learning_feedback_runs SET state='stale',lease_until=NULL,error_code=COALESCE(error_code,'feedback_changed'),updated_at=? WHERE file_id=? AND state IN ('queued','working','awaiting-review','applying','blocked')").run(now,id);}
@@ -27,14 +29,14 @@ function requireArtifact(id:string){const a=getFeedbackArtifact(id);if(!a)throw 
 export function getFeedbackArtifact(id:string):FeedbackArtifact|null{return artifact(handle().prepare('SELECT * FROM learning_feedback_artifacts WHERE file_id=?').get(id));}
 export function listFeedbackArtifacts():FeedbackArtifact[]{return handle().prepare('SELECT * FROM learning_feedback_artifacts ORDER BY created_at,file_id').all().map(r=>artifact(r)!);}
 export function registerFeedbackArtifact(input:{fileId:string;title:string;mimeType:string;kind:FeedbackArtifact['kind'];bookingId?:number|null;sourceVersion:string}):FeedbackArtifact {
- fileId(input.fileId);limited(input.title,500);limited(input.sourceVersion,200);const types={slides:'application/vnd.google-apps.presentation',homework:'application/vnd.google-apps.document',sheet:'application/vnd.google-apps.spreadsheet'};
- if(!Object.hasOwn(types,input.kind)||types[input.kind]!==input.mimeType)throw Error('feedback_schema');
+ fileId(input.fileId);limited(input.title,500);limited(input.sourceVersion,200);const types={slides:'application/vnd.google-apps.presentation',homework:DOCUMENT,sheet:'application/vnd.google-apps.spreadsheet',guide:DOCUMENT};
+ if(!Object.hasOwn(types,input.kind)||types[input.kind]!==input.mimeType||input.kind==='guide'&&!input.fileId.startsWith('guide-rule-'))throw Error('feedback_schema');
  const bookingId=input.bookingId??null;if(bookingId!==null&&(!Number.isSafeInteger(bookingId)||bookingId<=0))throw Error('feedback_schema');
  return inTransaction(()=>{const old=getFeedbackArtifact(input.fileId),now=stamp();
   if(old&&(old.kind!==input.kind||old.mimeType!==input.mimeType||old.bookingId!==bookingId))throw Error('feedback_conflict');
   if(old&&!bookingCurrent(old)||!old&&bookingId!==null&&!handle().prepare("SELECT 1 FROM bookings_v2 WHERE id=? AND status='confirmed'").get(bookingId))throw Error('feedback_cancelled');
   if(old&&old.sourceVersion!==input.sourceVersion){invalidate(input.fileId,now);handle().prepare("UPDATE learning_feedback_artifacts SET state='collecting' WHERE file_id=?").run(input.fileId);}
-  handle().prepare(`INSERT INTO learning_feedback_artifacts(file_id,title,mime_type,kind,booking_id,source_version,feedback_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET title=excluded.title,source_version=excluded.source_version,updated_at=excluded.updated_at`).run(input.fileId,input.title,input.mimeType,input.kind,bookingId,input.sourceVersion,EMPTY,now,now);
+  handle().prepare(`INSERT INTO learning_feedback_artifacts(file_id,title,mime_type,kind,booking_id,source_version,feedback_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET title=excluded.title,source_version=excluded.source_version,updated_at=excluded.updated_at`).run(input.fileId,input.title,input.mimeType,input.kind==='guide'?'sheet':input.kind,bookingId,input.sourceVersion,EMPTY,now,now);
   return getFeedbackArtifact(input.fileId)!;
  });
 }

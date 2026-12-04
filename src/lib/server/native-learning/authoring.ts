@@ -44,7 +44,7 @@ function applySlideRepair(parent:VisualLesson,proposal:VisualLesson,targets:stri
 /** A stale caller may never replace the current authored candidate or its review state. */
 export function currentAuthoringJob(job:NativeLessonJob):NativeLessonJob{
  const now=new Date().toISOString();
- if(!handle().prepare(`SELECT 1 FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id WHERE j.id=? AND j.booking_id=? AND j.student_id=? AND j.attempts=? AND j.state='preparing' AND j.lease_until>? AND b.status='confirmed'`).get(job.id,job.bookingId,job.studentId,job.attempts,now))throw Error('paused');
+ if(!handle().prepare(`SELECT 1 FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id WHERE j.id=? AND j.booking_id=? AND j.student_id=? AND j.attempts=? AND j.state='preparing' AND json_type(j.snapshot,'$.reviewRecheck') IS NULL AND j.lease_until>? AND b.status='confirmed'`).get(job.id,job.bookingId,job.studentId,job.attempts,now))throw Error('paused');
  return getNativeLessonJob(job.bookingId)!;
 }
 function nativeEngineInfo(){

@@ -17,7 +17,7 @@ function errorFields(error:unknown){
  const code=[field(error,'kind'),field(error,'code')].find(value=>typeof value==='string'&&CODES.has(value));
  return {code:typeof code==='string'?code:'unknown',sqliteCode:nativeSqliteCode(error)};
 }
-export type NativeTracePhase='review'|'output-read'|'validate'|'context'|'cleanup';
+export type NativeTracePhase='review'|'output-read'|'validate'|'context'|'cleanup'|'persistence-timeout';
 export function traceNative(phase:NativeTracePhase,outcome:'start'|'completed'|'failed',input:{error?:unknown}={}){
  try{
  const {error}=input;

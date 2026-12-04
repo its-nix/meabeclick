@@ -1,0 +1,9 @@
+# Native preparation persistence: extraction A
+
+2026-12-04. Builder: codex. Main base `a4b033b`; selective reuse of `ee47144` / `37e717e` via `5ec3e95`. Public failure/report persistence now explicitly commits, rejects nesting, bounds busy waits to 2000ms and restores the previous timeout. Report fences run after BEGIN IMMEDIATE. Main transaction hooks, governed bindings and sealed compatibility remain intact; ordinary entry rejects reviewRecheck markers without adding a grant.
+
+Node 22.23.5 synthetic results: 12/12 separate-process lock/persistence tests (14.032s), 238/238 existing native jobs/worker/review/validation, brief, diagnostics, transaction/memory, run-folder/governed-feedback, finding, approval and delivery regressions (2.153s). Build, check:ci (existing three warnings), both manifest checks and diff checks passed. Original tests remain unchanged. Initial type check needed build-generated `$app/tsconfig`; the final check passed.
+
+Red tests reproduced Node 22 RETURNING success without an externally committed row and nested success without commit. Removing only the new post-lock fences in a negative control accepted a stale booking-start verdict. Restored fences passed. Fixtures use temporary databases, inert injected generation/review/render dependencies and isolated Codex settings. Raw logs remain in `/tmp/extraction-a-*.log` on the implementation machine.
+
+No live DB, VPS, model, Google, human approval, reset/requeue, repair or publication activity occurred. B2 remains UNKNOWN after its consumed attempt-four marker; the historical lock holder is unproven. Long database failure can still lose an in-memory raw report. No checkpoint, journal, scheduler, recovery feature, admission or booking/UI change was added. Independent review and live acceptance remain with the parent.

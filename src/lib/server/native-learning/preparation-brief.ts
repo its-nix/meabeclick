@@ -23,7 +23,7 @@ export interface PreparationBrief {
  topic:string|null;request?:string;priorKnowledge?:string;readiness:'unknown'|'tutor-reported';missing:string[];
  practice?:Array<{topic:string;gameId:string;roundId:string;outcome:string;attempts:number;at:string;source?:'game'}>;
  previousAssignedSourceIds?:string[];
- observations:Array<{kind:string;topic:string;status:string|null;at:string}>;
+ observations:Array<{kind:string;topic:string;status:string|null;at:string;eventId?:number}>;
  /** When the evidence below was read; a later claim may reassemble it. */
  assembledAt?:string;
  /** What the family (or tutor) wrote when booking. Never fills the tutor-input `request` field. */
@@ -231,13 +231,13 @@ export function preparationBriefForBooking(input:{bookingId:number;studentId:num
  if(![45,90,135].includes(Number(booking.duration)))missing.push('duration');
  // These mark missing tutor assertions; booking evidence may support diagnostic authoring.
  missing.push('topic','readiness');
- const observations=booking.enrollment_id?db.prepare(`SELECT pn.title topic,pe.type,pe.status,pe.at
+ const observations=booking.enrollment_id?db.prepare(`SELECT pe.id,pn.title topic,pe.type,pe.status,pe.at
  FROM plan_events pe JOIN plans p ON p.id=pe.plan_id JOIN plan_nodes pn ON pn.id=pe.node_id AND pn.plan_id=p.id
  WHERE p.enrollment_id=? AND p.student_id=? AND pe.type IN ('status','covered') AND pn.visibility!='hidden'
  AND NOT EXISTS(SELECT 1 FROM plan_nodes branch LEFT JOIN plan_nodes topic ON topic.id=branch.parent_id WHERE branch.id=pn.parent_id AND (branch.visibility='hidden' OR topic.visibility='hidden'))
  AND (pe.type!='covered' OR pe.corrects IS NULL)
  AND NOT EXISTS(SELECT 1 FROM plan_events correction WHERE correction.corrects=pe.id)
- ORDER BY pe.at DESC,pe.id DESC LIMIT 8`).all(booking.enrollment_id,input.studentId).map(row=>({kind:String(row.type),topic:String(row.topic).slice(0,160),status:row.status===null?null:String(row.status),at:String(row.at)})):[];
+ ORDER BY pe.at DESC,pe.id DESC LIMIT 8`).all(booking.enrollment_id,input.studentId).map(row=>({eventId:Number(row.id),kind:String(row.type),topic:String(row.topic).slice(0,160),status:row.status===null?null:String(row.status),at:String(row.at)})):[];
  // Game practice from this enrollment only: a booking in it, or a skill in its plan.
  const practice=enrollmentId===null?[]:db.prepare(`SELECT COALESCE(pn.title,r.game_id) topic,r.game_id,r.round_id,r.outcome,r.attempts,r.at FROM native_results r
  LEFT JOIN plan_nodes pn ON pn.id=r.skill_node_id LEFT JOIN plans p ON p.id=pn.plan_id LEFT JOIN bookings_v2 b ON b.id=r.booking_id AND b.student_id=r.student_id

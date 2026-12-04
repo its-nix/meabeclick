@@ -43,8 +43,13 @@ test('publication registration receives the reviewed candidate generation folder
  const runFolderHash='c'.repeat(64), reviewFolderHash='d'.repeat(64);
  let registered;
  const worker=controller({
-  generate:async()=>({bundle:{},version:'b'.repeat(64),runFolderHash,
-   validation:{status:'pass',runFolderHash:reviewFolderHash}}),
+  generate:async job=>{
+   const candidate={bundle:{},version:'b'.repeat(64),runFolderHash,validation:{status:'pass',runFolderHash:reviewFolderHash}};
+   const {nativeReviewSubmission}=await import('../../src/lib/server/native-learning/preparation-review.ts');
+   handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.validationBinding',json(?)) WHERE id=?")
+    .run(JSON.stringify({contextHash:nativeReviewSubmission(job.snapshot,candidate).contextHash}),job.id);
+   return candidate;
+  },
   register:async(_access,_workspace,_job,saved)=>{registered=saved;},
  });
  worker.queue();await worker.settled();

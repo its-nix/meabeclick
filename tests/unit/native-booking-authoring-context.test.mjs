@@ -324,3 +324,33 @@ test('approved scoped division guidance compiles into the actual creator folder 
  assert.equal(authored.contextHash,hash(JSON.stringify(data.context)));
  assert.equal(handle().prepare('SELECT approved_at FROM native_lesson_jobs WHERE booking_id=?').get(f.bookingId).approved_at,null);
 });
+
+
+test('instructional changes during publication or registration invalidate the accepted review',async()=>{
+ handle().prepare("UPDATE native_lesson_jobs SET state='cancelled' WHERE state<>'review'").run();
+ for(const stage of ['generate','publish','register','timestamp']){
+  const f=booking();let registered=0,published=0;
+  const mutate=()=>handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.familyReported.goals','PRIVATE_CHANGED_REQUIREMENT') WHERE booking_id=?").run(f.bookingId);
+  const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),access:()=>({assertCurrent(){}}),activityBaseUrl:()=> 'https://example.test',
+   generate:async job=>{const candidate=await prepareReviewedNativeLesson(job,{render:async()=>[{name:'synthetic.png',path:'/unused',sha256:hash('synthetic')}],review:async input=>reviewReport(input)});if(stage==='generate')mutate();return candidate;},
+   publish:async()=>{published++;if(stage==='publish')mutate();if(stage==='timestamp')handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.assembledAt','2099-01-01') WHERE booking_id=?").run(f.bookingId);return{version:1};},
+   register:async()=>{registered++;if(stage==='register')mutate();}});
+  worker.queue();await worker.settled();const done=J.getNativeLessonJob(f.bookingId);
+  if(stage==='timestamp'){assert.equal(done.state,'review');assert.equal(registered,1);}else{assert.notEqual(done.state,'review',stage);assert.equal(registered,stage==='register'?1:0,stage);}
+  if(stage==='generate')assert.equal(published,0);
+  if(stage==='publish')assert.equal(done.bundle,null,'stale publication must not be cached');
+  E.cancelBooking(f.bookingId);
+ }
+});
+
+test('tutor reassignment during rendering stops before the reviewer call',async()=>{
+ const f=booking(),teacher=E.createTeacher({name:'Synthetic render reassignment'});
+ handle().prepare('UPDATE bookings_v2 SET teacher_id=NULL WHERE id=?').run(f.bookingId);
+ const job=J.claimNativeLessonJob({bookingId:f.bookingId});let reviewed=0;
+ await assert.rejects(prepareReviewedNativeLesson(job,{render:async()=>{
+  handle().prepare('UPDATE enrollments SET teacher_id=? WHERE student_id=?').run(teacher.id,f.student.id);
+  return[{name:'synthetic.png',path:'/unused',sha256:hash('synthetic')}];
+ },review:async input=>{reviewed++;return reviewReport(input);}}),/paused/);
+ assert.equal(reviewed,0);assert.equal(J.getNativeLessonJob(f.bookingId).snapshot.validation,undefined);
+ E.cancelBooking(f.bookingId);
+});

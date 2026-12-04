@@ -217,7 +217,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
     const reviewCandidate=candidate;
     report=await reviewPreparedCandidate({candidate:reviewCandidate,submitted,policy:{context:ruleContext,rules},directory,beforeReview(){
      current=currentAuthoringJob(job);
-     if(nativeReviewSubmission(current.snapshot,reviewCandidate).contextHash!==submitted.contextHash)throw Error('paused');
+     if(!nativeLessonBookingCurrent(job)||!nativeLessonBookingCurrent(current)||nativeLessonEffectiveTeacher(current)!==effectiveTeacher||!nativePreparationUnreleased(current)||nativeReviewSubmission(current.snapshot,reviewCandidate).contextHash!==submitted.contextHash)throw Error('paused');
     }},deps);
     if(nativeReviewSubmission(currentAuthoringJob(job).snapshot,candidate).contextHash!==submitted.contextHash)throw Error('paused');
     saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash,feedbackPolicyIds:report.feedbackPolicyIds},effectiveTeacher);

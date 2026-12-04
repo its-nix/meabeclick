@@ -193,12 +193,12 @@ export function nativeLessonBookingCurrent(job:NativeLessonJob):boolean{
  AND b.start=? AND b.duration IS ? AND e.subject IS ? AND e.level IS ?`)
  .get(job.bookingId,job.studentId,s.enrollmentId,s.teacherId,s.start,s.durationMin,s.subject,s.level);
 }
-/** A paused unpublished receipt may resume registration; approvals and assignments always fence re-entry. */
-export function nativePreparationUnreleased(job:NativeLessonJob,allowPending=false):boolean{
+/** Reviews may only be saved before publication, approval or assignment. */
+export function nativePreparationUnreleased(job:NativeLessonJob):boolean{
  return !!handle().prepare(`SELECT 1 FROM native_lesson_jobs j WHERE j.id=?
- AND (? OR j.bundle IS NULL) AND j.approved_release_id IS NULL AND j.approved_at IS NULL
+ AND j.bundle IS NULL AND j.approved_release_id IS NULL AND j.approved_at IS NULL
  AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.booking_id=j.booking_id)
  AND NOT EXISTS(SELECT 1 FROM report_material_authorizations a WHERE a.booking_id=j.booking_id)
  AND NOT EXISTS(SELECT 1 FROM lesson_deliveries l WHERE l.booking_id=j.booking_id)
- AND NOT EXISTS(SELECT 1 FROM native_homework_delivery d WHERE d.material_id='native-'||j.id||'-homework')`).get(job.id,allowPending?1:0);
+ AND NOT EXISTS(SELECT 1 FROM native_homework_delivery d WHERE d.material_id='native-'||j.id||'-homework')`).get(job.id);
 }

@@ -231,10 +231,10 @@ for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
   });
 }
 
-test('a single lesson hold shows its time and concurrent confirmations book it once', async t => {
+test('a single lesson hold shows its price and concurrent confirmations book it once', async t => {
   const { db, book, post, mail, calendar } = await fixture(t, true);
   assert.equal((await book()).status, 200);
-  const held = await book({ ...second, intake: { goals: 'להתכונן לבגרות' } });
+  const held = await book({ ...second, end: '2099-03-29T10:45:00+03:00', durationMin: 45, intake: { goals: 'להתכונן לבגרות' } });
   assert.deepEqual(await held.json(), { ok: true, awaitingConfirmation: true, emailed: true });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
   assert.equal(snapshots(db).length, 1);
@@ -242,7 +242,9 @@ test('a single lesson hold shows its time and concurrent confirmations book it o
   const confirmation = mail().find(m => m.to === 'learner@example.test' && m.text.includes('/confirm-booking?t='));
   const link = new URL(confirmation.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]);
   const page = await fetch(link);
-  assert.match(await page.text(), /לאשר את השיעור/);
+  const html = await page.text();
+  assert.match(html, /לאשר את השיעור/);
+  assert.match(html, /<dt\b[^>]*>מחיר<\/dt>\s*<dd\b[^>]*>₪120<\/dd>/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 1);
   const confirm = () => post('book', { confirm: link.searchParams.get('t') });
   const [a, b] = await Promise.all([confirm(), confirm()]);

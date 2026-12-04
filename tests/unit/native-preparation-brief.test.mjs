@@ -32,3 +32,33 @@ test('authoring identity covers full runtime policy sources',async()=>{
  for(const [file,digest]of Object.entries(m.files))assert.equal(createHash('sha256').update(await readFile(file)).digest('hex'),digest,file+' authoring manifest stale');
  assert.equal(createHash('sha256').update(JSON.stringify(m.files)).digest('hex'),m.fingerprint);
 });
+
+test('enqueue and claim snapshot curriculum keys for a Hebrew request from the booking plan',async()=>{
+ const {createPlan,planData,addStatusEvent}=await import('../../src/lib/server/plans/store.ts');
+ const {templateById}=await import('../../src/lib/server/plans/templates.ts');
+ const {enqueueNativeLesson,claimNativeLessonJob}=await import('../../src/lib/server/native-learning/jobs.ts');
+ const {bindNativePreparation}=await import('../../src/lib/server/native-learning/context.ts');
+ const {bookingRuleContext}=await import('../../src/lib/server/native-learning/rule-context.ts');
+ const f=fixture('brief-plan-targets');
+ const now=Date.now()+86400_000;
+ handle().prepare('UPDATE bookings_v2 SET start=?,end=? WHERE id=?')
+  .run(new Date(now).toISOString(),new Date(now+5400_000).toISOString(),f.b);
+ const plan=createPlan({studentId:f.s.id,enrollmentId:f.e.id,template:templateById('math-3u'),goal:'ממוצע, אחוזים, גרפים ומשוואות'});
+ const skillIds=new Map(planData(plan).nodes.map(node=>[node.key,node.id]));
+ addStatusEvent(plan,skillIds.get('stats.normal.curve'),'guided');
+ const input={bookingId:f.b,studentId:f.s.id};
+ const queued=enqueueNativeLesson(input);
+ assert.equal(queued.snapshot.brief.planTemplateId,'math-3u');
+ assert.ok(queued.snapshot.brief.targetSkillKeys?.includes('stats.normal.curve'));
+ assert.ok(queued.snapshot.brief.targetSkillKeys?.includes('stats.descriptive.sd'));
+ addStatusEvent(plan,skillIds.get('stats.descriptive.sd'),'independent');
+ addStatusEvent(plan,skillIds.get('stats.descriptive.tables'),'guided');
+ bindNativePreparation({...input,request:'לבנות עקומה ולסמן אחוזים',priorKnowledge:'מבין ממוצע'});
+ const {brief}=claimNativeLessonJob({bookingId:f.b}).snapshot;
+ assert.equal(brief.request,'לבנות עקומה ולסמן אחוזים');
+ assert.deepEqual(brief.targetSkillKeys,['stats.descriptive.tables','stats.normal.curve']);
+ const context=bookingRuleContext(brief,'generator');
+ assert.ok(context.skillKeys.includes('stats.normal.curve'));
+ assert.ok(context.skillKeys.includes('stats.descriptive.tables'));
+ assert.ok(!context.skillKeys.includes('models.quad.equation'));
+});

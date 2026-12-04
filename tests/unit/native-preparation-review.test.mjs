@@ -118,7 +118,7 @@ test('cancellation or reclaimed lease during review cannot save a pass or overwr
 
 test('unmatched pass hashes and missing rendered-image coverage cannot be persisted',async()=>{for(const mode of ['hash','coverage']){const job=booking(),d=dependencies();d.deps.review=async input=>({...report(input),...(mode==='hash'?{contentHash:'f'.repeat(64)}:{reviewedImages:[]})});await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_invalid/);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation,undefined);assert.equal(d.counts().authored,1);}});
 
-test('only human-approved guidance reaches generation, and cached candidates keep their hashes',async()=>{
+test('generation approvals stay outside review and cached candidates keep their hashes',async()=>{
  const rule='HUMAN_APPROVED_PERCENTAGE_BRIDGE';
  const artifact=F.registerFeedbackArtifact({fileId:'policy-file-12345',title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});
  F.ingestFeedbackComments(artifact.fileId,[{id:'policy-comment',content:'Use a concrete percentage bridge.'}]);
@@ -131,7 +131,7 @@ test('only human-approved guidance reaches generation, and cached candidates kee
  const pendingJob=booking();
  const pending=await authorNativeLesson(pendingJob,async input=>{
   assert.deepEqual(input.rules,[]);
-  input.onRunFolder(hash('pending folder'));
+  input.onRunFolder({hash:hash('pending folder'),policyIds:[]});
   return visualDeckFixture();
  },info);
  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
@@ -141,8 +141,8 @@ test('only human-approved guidance reaches generation, and cached candidates kee
  const nextJob=booking();
  const next=await authorNativeLesson(nextJob,async input=>{
   assert.ok(!JSON.stringify(input.context).includes(rule));
-  assert.deepEqual(input.rules,[rule]);
-  input.onRunFolder(hash('approved folder'));
+  assert.deepEqual(input.rules.map(r=>r.guidance),[rule]);
+  input.onRunFolder({hash:hash('approved folder'),policyIds:input.rules.map(r=>r.id)});
   return visualDeckFixture();
  },info);
  assert.notEqual(next.feedbackPolicyHash,pending.feedbackPolicyHash);
@@ -151,17 +151,18 @@ test('only human-approved guidance reaches generation, and cached candidates kee
 
  const d=dependencies();
  d.deps.review=async input=>{
-  assert.equal(input.rules,undefined);
+  assert.deepEqual(input.rules,[]);
   return report(input);
  };
  await prepareReviewedNativeLesson(nextJob,d.deps);
  await prepareReviewedNativeLesson(pendingJob,{...d.deps,review:async input=>{
-  assert.equal(input.rules,undefined);
+  assert.deepEqual(input.rules,[]);
   return report(input);
  }});
  const cached=await authorNativeLesson(pendingJob,async()=>{throw Error('must use cached candidate');});
  assert.equal(cached.feedbackPolicyHash,pending.feedbackPolicyHash);
  assert.equal(cached.runFolderHash,hash('pending folder'));
+ F.revokeFeedbackPolicy(applying.id);
 });
 
 test('author writes merge current snapshot fields and are fenced if cancellation happens during generation',async()=>{const job=booking();await authorNativeLesson(job,async()=>{handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.duringGenerationMarker','preserved') WHERE id=?`).run(job.id);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'}));assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.duringGenerationMarker,'preserved');const cancelled=booking();await assert.rejects(authorNativeLesson(cancelled,async()=>{E.cancelBooking(cancelled.bookingId);return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'})),/paused/);assert.equal(J.getNativeLessonJob(cancelled.bookingId).snapshot.authored,undefined);assert.equal(J.getNativeLessonJob(cancelled.bookingId).state,'cancelled');});
@@ -479,6 +480,80 @@ test('a quota refusal during repair preserves the reviewed parent and permits a 
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);
 });
 
+test('booking context selects track and plan focus for each role and stores compiler lineage', async t => {
+ const {createPlan}=await import('../../src/lib/server/plans/store.ts');
+ const {templateById}=await import('../../src/lib/server/plans/templates.ts');
+ const {compileRunFolder}=await import('../../src/lib/server/native-learning/run-folder.ts');
+ const {reviewNativeCandidate}=await import('../../src/lib/server/native-learning/validation.ts');
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {selectRules}=await import('../../src/lib/server/learning-feedback/rules.ts');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+ function approve(label, metadata) {
+  const {fileId}=F.registerFeedbackArtifact({fileId:'scoped-policy-'+label,title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'v1'});
+  F.ingestFeedbackComments(fileId,[{id:'fixture',content:'Synthetic suggestion'}]);
+  const queued=F.queueFeedbackReview(fileId,'revision',hash(label));
+  const claimed=F.claimFeedbackReview({id:queued.id});
+  F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:label,policySuggestion:label,...metadata},validation:{status:'pass'}});
+  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'revision',contentHash:hash(label)});
+  F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
+  F.approveFeedbackPolicy(applying.id);
+  t.after(()=>F.revokeFeedbackPolicy(applying.id));
+  return F.listFeedbackPolicies().find(rule=>rule.runId===applying.id).id;
+ }
+ const generator=approve('GENERATOR_SCOPED_FIXTURE',{level:2,scopeKey:'math-3u:stats.normal',target:'generator',artifactType:'slides'});
+ const both=approve('BOTH_SCOPED_FIXTURE',{level:4,scopeKey:'math',target:'both'});
+ const reviewer=approve('REVIEWER_SCOPED_FIXTURE',{level:3,scopeKey:'math-3u',target:'reviewer',artifactType:'homework'});
+ approve('CHAT_SCOPED_FIXTURE',{level:5,scopeKey:null,artifactType:'chat'});
+ const original=booking();
+ createPlan({studentId:original.studentId,enrollmentId:original.snapshot.enrollmentId,template:templateById('math-3u'),
+  goal:'Synthetic',focus:'stats.normal.curve'});
+ const job=retry(original);
+ assert.ok(selectRules({templateId:'math-3u',skillKeys:['stats.normal.curve'],subject:'math',artifactType:'slides',role:'generator'}).some(rule=>rule.id===generator));
+ const directory=await mkdtemp(join(tmpdir(),'native-guidance-integration-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ let generation;
+ let lateApproved=false;
+ const d=dependencies({
+  generate:current=>authorNativeLesson(current,async input=>{
+   generation=await compileRunFolder(directory,{context:input.ruleContext,rules:input.rules});
+   input.onRunFolder(generation);
+   const contents=await readFile(join(directory,'AGENTS.md'),'utf8');
+   assert.match(contents,/\[slides\] GENERATOR_SCOPED_FIXTURE/);
+   assert.doesNotMatch(contents,/REVIEWER_SCOPED_FIXTURE|CHAT_SCOPED_FIXTURE/);
+   return visualDeckFixture();
+  },()=>({model:'fixture',cliVersion:'fixture'})),
+  render:async(_bundle,dir)=>{
+   if(!lateApproved){
+    approve('LATE_REVIEWER_FIXTURE',{level:3,scopeKey:'math-3u',target:'reviewer'});
+    lateApproved=true;
+   }
+   const path=join(dir,'slide.png');await writeFile(path,png);
+   return [{name:'slide.png',path,sha256:hash(png)}];
+  },
+  review:input=>reviewNativeCandidate(input,{run:async({directory})=>{
+   const contents=await readFile(join(directory,'AGENTS.md'),'utf8');
+   assert.match(contents,/\[homework\] REVIEWER_SCOPED_FIXTURE/);
+   assert.match(contents,/BOTH_SCOPED_FIXTURE/);
+   assert.doesNotMatch(contents,/GENERATOR_SCOPED_FIXTURE|CHAT_SCOPED_FIXTURE|LATE_REVIEWER_FIXTURE/);
+   const {status,findings,checks,reviewedImages}=report(input);
+   return {status,findings,checks,reviewedImages};
+  }}),
+ });
+ await prepareReviewedNativeLesson(job,d.deps);
+ const saved=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.deepEqual(saved.authored.feedbackPolicyIds,generation.policyIds);
+ assert.ok(saved.authoringPolicy.rules.some(rule=>rule.id===generator));
+ assert.ok(!saved.authoringPolicy.rules.some(rule=>rule.id===reviewer));
+ assert.deepEqual(saved.reviewerPolicy.rules.map(rule=>rule.id),[both,reviewer]);
+ assert.ok(saved.authored.feedbackPolicyIds.includes(generator));
+ assert.equal(saved.authored.runFolderHash,generation.hash);
+ assert.ok(saved.validation.feedbackPolicyIds.includes(reviewer));
+ assert.ok(saved.validation.feedbackPolicyIds.includes(both));
+ assert.ok(!saved.validation.feedbackPolicyIds.includes(generator));
+ assert.deepEqual(saved.validationBinding.feedbackPolicyIds,saved.validation.feedbackPolicyIds);
+});
+
 test('authoring checks compiled UTF-8 bytes before invoking the engine',async()=>{
  const job=booking();
  const ids=Array.from({length:18},(_,i)=>acceptedPolicyProposal('א'.repeat(895)+i));
@@ -491,32 +566,17 @@ test('authoring checks compiled UTF-8 bytes before invoking the engine',async()=
  }
 });
 
-function acceptedPolicyProposal(rule){
+function acceptedPolicyProposal(rule,metadata={}){
  const fileId='pinned-policy-'+(++serial);
  F.registerFeedbackArtifact({fileId,title:'Synthetic',mimeType:'application/vnd.google-apps.presentation',kind:'slides',sourceVersion:'policy-source'});
  F.ingestFeedbackComments(fileId,[{id:'comment',content:'Use a concrete bridge.'}]);
  const queued=F.queueFeedbackReview(fileId,'source-revision',hash('content'));
  const claimed=F.claimFeedbackReview({id:queued.id});
- F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:'Clarified bridge',policySuggestion:rule},validation:{status:'pass'}});
+ F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:'Clarified bridge',policySuggestion:rule,...metadata},validation:{status:'pass'}});
  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
  F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
  return applying.id;
 }
-
-test('generation-approved guidance is omitted from the independent review',async()=>{
- const job=booking(),d=dependencies(),rule='GENERATION_ONLY_BRIDGE';
- const id=acceptedPolicyProposal(rule);
- F.approveFeedbackPolicy(id);
- try {
-  d.deps.review=async input=>{
-   assert.equal(input.rules,undefined);
-   assert.doesNotMatch(JSON.stringify(input.context),/GENERATION_ONLY_BRIDGE/);
-   return report(input);
-  };
-  await prepareReviewedNativeLesson(job,d.deps);
-  assert.ok(J.getNativeLessonJob(job.bookingId).snapshot.authoringPolicy.guidance.includes(rule));
- } finally {F.revokeFeedbackPolicy(id);}
-});
 
 test('changed general guidance invalidates both saved unpublished verdicts',async()=>{
  for(const status of ['pass','blocked']){
@@ -526,7 +586,7 @@ test('changed general guidance invalidates both saved unpublished verdicts',asyn
   else await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_blocked/);
   const savedHash=J.getNativeLessonJob(job.bookingId).snapshot.validationBinding.runFolderHash;
   const retryJob=retry(job);
-  d.deps.review=async input=>({...report(input),runFolderHash:(await compileRunFolder(d.dirs.at(-1),{rules:input.rules})).hash});
+  d.deps.review=async input=>({...report(input),runFolderHash:(await compileRunFolder(d.dirs.at(-1),{rules:input.rules,context:input.ruleContext})).hash});
   const result=await prepareReviewedNativeLesson(retryJob,d.deps);
   assert.equal(result.validation.status,'pass');
   assert.notEqual(result.validation.runFolderHash,savedHash);
@@ -545,19 +605,151 @@ test('revocation re-pins the affected unpublished candidate on its next attempt 
  d.deps.review=async input=>report(input,reviews++===0?'revise':'pass');
  await prepareReviewedNativeLesson(job,d.deps);
  const before=J.getNativeLessonJob(job.bookingId);
- assert.ok(before.snapshot.authoringPolicy.guidance.includes(rule));
+ assert.ok(before.snapshot.authoringPolicy.rules.some(entry=>entry.guidance===rule));
  F.revokeFeedbackPolicy(id);
  assert.equal(J.getNativeLessonJob(job.bookingId).attempts,job.attempts);
  d.deps.review=async input=>{
-  assert.equal(input.rules,undefined);
+  assert.ok(!input.rules.some(entry=>entry.guidance===rule));
   return report(input);
  };
  const restarted=retry(job);
  await prepareReviewedNativeLesson(restarted,d.deps);
  const after=J.getNativeLessonJob(job.bookingId);
  assert.equal(d.counts().authored,3);
- assert.ok(!after.snapshot.authoringPolicy.guidance.includes(rule));
+ assert.ok(!after.snapshot.authoringPolicy.rules.some(entry=>entry.guidance===rule));
  assert.deepEqual(after.snapshot.reviewRepair,before.snapshot.reviewRepair);
  assert.deepEqual(after.snapshot.authoredParent,before.snapshot.authoredParent);
  assert.equal(after.attempts,job.attempts+1);
+});
+
+
+function approveFixture(t,rule,metadata){
+ const runId=acceptedPolicyProposal(rule,metadata);
+ F.approveFeedbackPolicy(runId);
+ t.after(()=>F.revokeFeedbackPolicy(runId));
+ return {runId,policyId:F.listFeedbackPolicies().find(entry=>entry.runId===runId).id};
+}
+
+test('slide repair uses the original pin after approval and preserves untouched policy IDs',async t=>{
+ const slides=approveFixture(t,'PINNED_SLIDES',{artifactType:'slides'});
+ const homework=approveFixture(t,'PINNED_HOMEWORK',{artifactType:'homework'});
+ const game=approveFixture(t,'PINNED_GAME',{artifactType:'game'});
+ const job=booking(),d=dependencies();
+ d.deps.generate=(current,feedback)=>authorNativeLesson(current,async input=>{
+  const ids=input.rules.map(rule=>rule.id);
+  input.onRunFolder({hash:hash(JSON.stringify(ids)),policyIds:ids});
+  const bundle=visualDeckFixture();
+  if(feedback){
+   assert.deepEqual(ids,[slides.policyId]);
+   bundle.slides[1].presenterNotes.transition='עכשיו נעבור לתרגול.';
+  }
+  return bundle;
+ },()=>({model:'fixture',cliVersion:'fixture'}),feedback);
+ let reviews=0;
+ d.deps.review=async input=>{
+  if(reviews++)return report(input);
+  F.revokeFeedbackPolicy(slides.runId);
+  approveFixture(t,'LATE_SLIDES',{artifactType:'slides'});
+  const result=report(input,'revise');
+  result.findings[0].target='slide-2';
+  return result;
+ };
+ const result=await prepareReviewedNativeLesson(job,d.deps);
+ assert.ok(result.feedbackPolicyIds.includes(slides.policyId));
+ assert.ok(result.feedbackPolicyIds.includes(homework.policyId));
+ assert.ok(result.feedbackPolicyIds.includes(game.policyId));
+ assert.equal(result.runFolderHash,hash(JSON.stringify([slides.policyId])));
+});
+
+test('reviewer revocation invalidates only the reviewer receipt',async t=>{
+ const revoked=approveFixture(t,'REVIEWER_REVOKED',{target:'reviewer'});
+ const untouched=approveFixture(t,'GENERATOR_KEPT',{target:'generator'});
+ const job=booking(),d=dependencies();
+ const {teachingGuidanceHash}=await import('../../src/lib/server/native-learning/run-folder.ts');
+ d.deps.review=async input=>({...report(input),runFolderHash:teachingGuidanceHash(input.ruleContext,input.rules),
+  feedbackPolicyIds:input.rules.map(rule=>rule.id)});
+ const first=await prepareReviewedNativeLesson(job,d.deps);
+ assert.ok(first.validation.feedbackPolicyIds.includes(revoked.policyId));
+ assert.ok(!first.validation.feedbackPolicyIds.includes(untouched.policyId));
+ F.revokeFeedbackPolicy(revoked.runId);
+ const late=approveFixture(t,'REVIEWER_LATE',{target:'reviewer'});
+ const restarted=retry(job);
+ const second=await prepareReviewedNativeLesson(restarted,d.deps);
+ assert.equal(second.version,first.version);
+ assert.equal(second.rulesHash,first.rulesHash);
+ assert.equal(d.counts().authored,1);
+ assert.equal(d.counts().rendered,2);
+ assert.notEqual(second.validation.runFolderHash,first.validation.runFolderHash);
+ assert.ok(!second.validation.feedbackPolicyIds.includes(revoked.policyId));
+ assert.ok(!second.validation.feedbackPolicyIds.includes(late.policyId));
+ await prepareReviewedNativeLesson(restarted,d.deps);
+ assert.equal(d.counts().rendered,2);
+});
+
+test('generator rules hash changes only with selected instruction content',async t=>{
+ const a=booking(),b=booking();
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.targetSkillKeys',json(?)) WHERE id=?")
+  .run(JSON.stringify(['stats.normal.curve']),b.id);
+ const d=dependencies();
+ const before=await d.deps.generate(a);
+ approveFixture(t,'REVIEWER_ONLY_DIGEST',{target:'reviewer'});
+ const after=await d.deps.generate(b);
+ const pinnedA=J.getNativeLessonJob(a.bookingId).snapshot.authoringPolicy;
+ const pinnedB=J.getNativeLessonJob(b.bookingId).snapshot.authoringPolicy;
+ assert.notDeepEqual(pinnedA.context.skillKeys,pinnedB.context.skillKeys);
+ assert.equal(before.rulesHash,after.rulesHash);
+});
+
+test('legacy guidance is pinned for repair and excluded from the review instruction layer',async()=>{
+ const job=booking(),d=dependencies();
+ const candidate=await d.deps.generate(job);
+ const policy={hash:hash('legacy policy'),guidance:['LEGACY_GENERATOR_GUIDANCE']};
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authoringPolicy',json(?)) WHERE id=?")
+  .run(JSON.stringify(policy),job.id);
+ let reviews=0;
+ d.deps.review=async input=>{
+  assert.deepEqual(input.rules,[]);
+  return report(input,reviews++===0?'revise':'pass');
+ };
+ d.deps.generate=(current,feedback)=>authorNativeLesson(current,async input=>{
+  assert.deepEqual(input.rules.map(rule=>rule.guidance),policy.guidance);
+  const bundle=visualDeckFixture();
+  bundle.title+=' · מתוקן';
+  return bundle;
+ },()=>({model:'fixture',cliVersion:'fixture'}),feedback);
+ const result=await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(result.feedbackPolicyHash,policy.hash);
+ assert.equal(result.rulesHash,hash(JSON.stringify({base:(await import('../../src/lib/learning/deck/rules.ts')).visualAuthoringRules({
+  ...job.snapshot.brief,request:job.snapshot.brief.request+'\nתקנו את ממצאי הבדיקה העצמאית שבהיסטוריה. שמרו על מטרת השיעור והרמה. הפיקו חבילה מלאה ומתוקנת.'
+ }),acceptedFeedback:policy})));
+ assert.notEqual(result.version,candidate.version);
+});
+
+test('a known quota block refuses repair before reserving its slot',async t=>{
+ const {noteEngineSuccess}=await import('../../src/lib/server/lesson/engine-health.ts');
+ t.after(()=>noteEngineSuccess('codex'));
+ const job=booking(),d=dependencies();
+ d.deps.review=async input=>{
+  handle().prepare('INSERT OR REPLACE INTO engine_status(engine,kind,until,at) VALUES(?,?,?,?)')
+   .run('codex','engine-quota',new Date(Date.now()+1800_000).toISOString(),new Date().toISOString());
+  return report(input,'revise');
+ };
+ await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/engine-quota/);
+ assert.equal(d.counts().authored,1);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair,undefined);
+});
+
+test('combined policy budget refuses repair before reserving its slot',async()=>{
+ const job=booking(),d=dependencies();
+ const rules=Array.from({length:18},(_,i)=>({
+  id:i+1,runId:i+1,guidance:'א'.repeat(900)+i,level:4,scopeKey:'math',target:'generator',artifactType:'slides',revokedAt:null,
+ }));
+ d.deps.review=async input=>{
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authoringPolicy.rules',json(?)) WHERE id=?")
+   .run(JSON.stringify(rules),job.id);
+  return report(input,'revise');
+ };
+ await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_feedback_policy_limit/);
+ assert.equal(d.counts().authored,1);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair,undefined);
 });

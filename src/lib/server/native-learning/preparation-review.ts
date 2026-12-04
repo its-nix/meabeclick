@@ -11,7 +11,7 @@ import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
-import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
+import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
 import type{NativeLessonJob}from'./jobs.ts';
 import{reviewNativeCandidate,type NativeValidation,type ReviewImage}from'./validation.ts';
 export interface PreparationReviewDependencies{
@@ -20,7 +20,7 @@ export interface PreparationReviewDependencies{
  review?:typeof reviewNativeCandidate;
  rendererHash?:string;reviewRulesHash?:string;
 }
-interface ValidationBinding{version:1;contentHash:string;evidenceHash:string;rendererHash:string;reviewRulesHash:string;contextHash:string;runFolderHash?:string}
+interface ValidationBinding{version:1;contentHash:string;evidenceHash:string;rendererHash:string;reviewRulesHash:string;contextHash:string;runFolderHash?:string;feedbackPolicyIds?:number[]}
 const checks=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed']as const;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 const digest=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -85,7 +85,7 @@ function submission(current:NativeLessonJob,candidate:AuthoredLesson){
  return{context:reviewContext,feedback,contextHash:contextHashFor(context.alignment),
   sealedV1Hash:()=>contextHashFor(sealedAlignmentV1(snapshot.brief))};
 }
-function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.runFolderHash===report.runFolderHash&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
+function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.runFolderHash===report.runFolderHash&&JSON.stringify(binding.feedbackPolicyIds)===JSON.stringify(report.feedbackPolicyIds)&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
 function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding){
  const now=new Date().toISOString();
  const saved=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.validation',json(?),'$.validationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND json_extract(snapshot,'$.authored.version')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(report),JSON.stringify(binding),now,job.id,job.attempts,now,candidate.version);
@@ -98,6 +98,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback));
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
  if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
+ const {context:ruleContext,rules}=reviewerPolicyForAttempt(currentAuthoringJob(job));
  for(let round=0;round<2;round++){
   current=currentAuthoringJob(job);
   if((current.snapshot as any).authored?.version!==candidate.version||candidate.version!==hash(JSON.stringify(candidate.bundle))||!candidate.model)throw Error('native_review_invalid');
@@ -123,7 +124,8 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    throw Error('native_review_blocked');
   }
   if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash||
-   binding.runFolderHash!==undefined&&binding.runFolderHash!==teachingGuidanceHash([]))report=undefined;
+   binding.runFolderHash!==undefined&&(binding.runFolderHash!==teachingGuidanceHash(ruleContext,rules)||
+    binding.feedbackPolicyIds!==undefined&&JSON.stringify(binding.feedbackPolicyIds)!==JSON.stringify(rules.map(rule=>rule.id))))report=undefined;
   if(!allowedReviewValue(candidate.bundle,VISUAL_LESSON_SCHEMA))throw Error('native_review_input');
   if(submitted.context.alignment.goal.status!=='verified'||submitted.context.alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
   if(!report){
@@ -133,12 +135,12 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
     const images=await render(candidate.bundle,directory);
     current=currentAuthoringJob(job);
     if(submission(current,candidate).contextHash!==submitted.contextHash)throw Error('paused');
-    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback});
+    report=await(deps.review??reviewNativeCandidate)({bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback,ruleContext,rules});
     validReport(report,candidate,images);
     if(report.status==='pass'&&!hasAlignmentEvidence(submitted.context.alignment,candidate.bundle))throw Error('native_review_blocked');
     if(report.rulesHash!==reviewRulesHash)throw Error('native_review_invalid');
     if(submission(currentAuthoringJob(job),candidate).contextHash!==submitted.contextHash)throw Error('paused');
-    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash});
+    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash,feedbackPolicyIds:report.feedbackPolicyIds});
    }catch(e){
     const error=e as {kind?:string;message?:string;meta?:{taskId?:string;state?:string;surface?:string;viewport?:number}};
     const kind=error.kind??error.message??'';

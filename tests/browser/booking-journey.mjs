@@ -2,7 +2,8 @@
 // phone: duration, slot, tutor preview, intake, submit. Then a
 // returning family (retained and cleared intake) and a known email that is
 // not signed in (held, not booked). Only the availability feed is stubbed;
-// preview, booking and the database are the real server. Build first.
+// preview, booking and the database are the real server. Questionnaire checks
+// use the harness’s unavailable engine and its deterministic fallback. Build first.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -60,9 +61,26 @@ async function guestDetails(page, { name, email }) {
   await dialog.locator('#inp-name').fill(name);
   await dialog.locator('#inp-level').selectOption('כיתה י');
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  // Replay the reviewed slow-frame regression from the original closure stack.
+  await dialog.locator('.sheet-foot .btn-primary').evaluate(button => {
+    button.addEventListener('click', () => {
+      const original = window.requestAnimationFrame, pending = [];
+      window.requestAnimationFrame = callback => { pending.push(callback); return 0; };
+      window.releaseContactFocus = () => {
+        window.requestAnimationFrame = original;
+        for (const callback of pending) callback(performance.now());
+      };
+    }, { once: true, capture: true });
+  });
   await dialog.locator('.sheet-foot .btn-primary').click();
   await dialog.locator('#inp-email').fill(email);
-  await dialog.locator('#inp-phone').fill('0501234567');
+  await dialog.locator('#inp-phone').focus();
+  await page.evaluate(() => window.releaseContactFocus());
+  assert.equal(await dialog.locator('#inp-phone').evaluate(input => document.activeElement === input), true,
+    'deferred pane focus must not steal the phone field');
+  await page.keyboard.type('0501234567');
+  assert.equal(await dialog.locator('#inp-phone').inputValue(), '0501234567');
+  assert.equal(await dialog.locator('#inp-email').inputValue(), email);
   await dialog.locator('#intake-school-topics').fill('משוואות ריבועיות');
   await dialog.locator('#intake-goals').fill('הכנה למבחן');
   return dialog;
@@ -74,7 +92,10 @@ async function assignmentText(dialog) {
 }
 
 async function submit(page, dialog) {
+  const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/book');
   await dialog.locator('.sheet-foot .btn-primary').click();
+  const result = await response;
+  assert.equal(result.status(), 200, `booking failed: ${await result.text()}`);
   await page.locator('#confirmation-title').waitFor();
 }
 
@@ -96,6 +117,16 @@ async function guestLesson(browserContext, { viewport, label, email, when }) {
   assert.match(await dialog.locator('.sheet-foot .btn-primary').textContent(), /אישור הזמנה · ₪215/);
   await submit(page, dialog);
   assert.equal(await page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
+  await page.getByRole('heading', { name: 'דקה להכנת השיעור שלכם' }).waitFor();
+  await page.getByRole('button', { name: 'המשך לשאלות קצרות', exact: true }).click();
+  const questions = page.locator('textarea[id^="diagnostic-"]');
+  await questions.nth(1).waitFor();
+  assert.equal(await questions.count(), 2);
+  await questions.nth(0).fill('לא בטוח/ה לגבי הצעד הבא');
+  await questions.nth(1).fill('להבין את דרך הפתרון');
+  await page.getByRole('button', { name: 'שמירת התשובות', exact: true }).click();
+  await page.getByText('התשובות נשמרו לשיעור הזה. תודה!', { exact: true }).waitFor();
+  await assertDocumentFits(page, viewport.width);
   const summary = await page.locator('.bk-summary').textContent();
   assert.match(summary, /₪215/);
   await page.screenshot({ path: join(evidenceDir, `${label}-success.png`) });
@@ -162,6 +193,10 @@ try {
   const phoneBookings = familyRows(db, `SELECT b.id, b.start, b.series_id FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id WHERE a.email = ? ORDER BY b.start`, PHONE_FAMILY);
   assert.equal(phoneBookings.length, 1);
+  for (const booking of [desktopBookings[0], phoneBookings[0]]) {
+    const saved = db.prepare('SELECT answers_json FROM booking_questionnaires WHERE booking_id=?').get(booking.id);
+    assert.deepEqual(JSON.parse(saved.answers_json), { q1: 'לא בטוח/ה לגבי הצעד הבא', q2: 'להבין את דרך הפתרון' });
+  }
   const payments = familyRows(db, `SELECT p.booking_id, p.amount_agorot, p.status FROM payments p
     JOIN bookings_v2 b ON b.id = p.booking_id JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id
     WHERE a.email = ? ORDER BY p.booking_id`, DESKTOP_FAMILY);

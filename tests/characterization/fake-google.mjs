@@ -6,7 +6,7 @@
 // it answers (one JSON line each, in $FAKE_GOOGLE_LOG), and lets every
 // other request through to the real fetch. Production code has no hook for
 // it: the app makes its ordinary calls to Google, and this stands in front.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { SignJWT, exportJWK } from 'jose';
@@ -54,6 +54,8 @@ globalThis.fetch = async (input, init = {}) => {
     return answer(200, { access_token: 'fake-token', expires_in: 3600, token_type: 'Bearer' });
   }
   if (init.method === 'POST' && /^\/calendar\/v3\/calendars\/[^/]+\/events$/.test(url.pathname)) {
+    const barrier = process.env.FAKE_BOOKING_CALENDAR_BARRIER;
+    while (barrier && existsSync(barrier)) await setTimeout(10);
     const requested = JSON.parse(init.body).id;
     const id = requested ?? `fake-event-${++events}`;
     const path = url.pathname + '/' + id;

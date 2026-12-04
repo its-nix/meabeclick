@@ -306,3 +306,65 @@ test('manual confirmation records method and note once, even when retried', asyn
   P.setPaymentStatus([id], 'owed');
   assert.equal(P.paymentById(id).paid_method, null);
 });
+
+function emptyFinanceLedger(t) {
+  const db = DB.handle();
+  db.exec('SAVEPOINT finance_fixture; DELETE FROM payment_events; DELETE FROM payments');
+  t.after(() => db.exec('ROLLBACK TO finance_fixture; RELEASE finance_fixture'));
+}
+
+test('finance summary groups collections by settlement month and flags approximate dates', (t) => {
+  emptyFinanceLedger(t);
+  const add = (date, amountAgorot, paidAt) => {
+    const id = P.addPayment({
+      accountId: acct.id, studentId: dana.id, date, kind: 'single', amountAgorot, status: 'paid',
+    });
+    DB.handle().prepare('UPDATE payments SET paid_at = ? WHERE id = ?').run(paidAt, id);
+  };
+  add('2026-10-05', 10000, '2026-10-31T22:30:00.000Z'); // November in Israel
+  add('2026-11-05', 20000, null);
+  add('2026-12-01', 30000, '2026-12-02T08:00:00.000Z');
+  add('2026-11-01', 90000, '2026-12-31T22:30:00.000Z'); // Outside the range in Israel
+  add('2026-10-31', 90000, null);
+
+  const result = P.financeSummary({ from: '2026-11-01', to: '2026-12-31' });
+  assert.deepEqual(result.collectedByMonth, [
+    { month: '2026-12', amountAgorot: 30000, approximateAgorot: 0 },
+    { month: '2026-11', amountAgorot: 30000, approximateAgorot: 20000 },
+  ]);
+});
+
+test('finance summary includes earlier debts in ageing and lists reconciliation exceptions', (t) => {
+  emptyFinanceLedger(t);
+  const { handle } = DB;
+  const to = '2026-12-31';
+  const add = (date, amountAgorot, status = 'owed', bookingId = null) => P.addPayment({
+    accountId: acct.id, studentId: dana.id, date, kind: 'single', amountAgorot, status, bookingId,
+  });
+  const recent = add('2026-12-01', 1000); // 30 days
+  const middle = add('2026-11-30', 2000); // 31 days
+  add('2026-11-01', 4000); // 60 days
+  add('2026-10-31', 8000); // 61 days
+  add('2026-12-31', 500); // due today
+  add('2027-01-01', 90000); // upcoming
+  add('2026-12-08', 90000, 'void');
+
+  const claim = handle().prepare('UPDATE payments SET claimed_at = ? WHERE id = ?');
+  claim.run('2026-12-23T08:00:00.000Z', middle);
+  claim.run('2026-12-24T08:00:00.000Z', recent); // exactly seven calendar days
+
+  const bookingId = E.reserveBooking({
+    studentId: dana.id, start: '2026-12-05T10:00:00.000Z', end: '2026-12-05T10:45:00.000Z', durationMin: 45,
+  });
+  const cancelled = add('2026-12-05', 12000, 'paid', bookingId);
+  E.cancelBooking(bookingId);
+
+  const result = P.financeSummary({ from: '2026-12-01', to });
+  assert.equal(result.dueAgorot, 15500);
+  assert.equal(result.dueAgorot, P.balanceAllAccounts(to).dueAgorot);
+  assert.deepEqual(result.ageing, { days0To30: 1500, days31To60: 6000, daysOver60: 8000 });
+  assert.equal(result.pendingClaims, 2);
+  assert.deepEqual(result.exceptions.map(({ chargeId, type }) => [chargeId, type]), [
+    [cancelled, 'paid_cancelled_booking'], [middle, 'stale_claim'],
+  ]);
+});

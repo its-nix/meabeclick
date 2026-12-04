@@ -1,5 +1,7 @@
 import '../isolate-lesson-data.mjs';
 import {test} from 'node:test';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import * as E from '../../src/lib/server/entities.ts';
 import {handle} from '../../src/lib/server/db.ts';
@@ -79,7 +81,7 @@ test('protected states, markers, identity and release records remain byte exact'
 
 // Inject a competing write precisely after the fresh booking read. The production
 // writer lock excludes external writers; these hooks also exercise the final CAS.
-for(const change of ['snapshot','state','reason','bundle','attempts','approval','booking','effectiveTeacher'])test(`reconciliation fences a concurrent ${change} change`,t=>{
+for(const change of ['snapshot','state','reason','bundle','attempts','approval','booking','effectiveTeacher','started','horizon'])test(`reconciliation fences a concurrent ${change} change`,t=>{
  const f=fixture(t),db=handle();pause(f);intake(f);
  // Historical null booking tutors resolve only through this learner's enrollment.
  if(change==='effectiveTeacher'){
@@ -96,7 +98,9 @@ for(const change of ['snapshot','state','reason','bundle','attempts','approval',
    if(!injected){
     injected=true;
     const updates={snapshot:"snapshot=json_set(snapshot,'$.reviewRecheck',json('{\"consumed\":true}'))",state:"state='review'",reason:"reason='other_pause'",bundle:"bundle='{}'",attempts:'attempts=4',approval:"approved_release_id='sealed'"};
-    if(change==='booking')prepare("UPDATE bookings_v2 SET duration=45 WHERE id=?").run(f.bookingId);
+    if(change==='started')t.mock.timers.setTime(Date.now()+25*3600000);
+    else if(change==='horizon')process.env.NATIVE_PREP_HORIZON_HOURS='1';
+    else if(change==='booking')prepare("UPDATE bookings_v2 SET duration=45 WHERE id=?").run(f.bookingId);
     else if(change==='effectiveTeacher')prepare('UPDATE enrollments SET teacher_id=? WHERE id=?').run(E.createTeacher({name:'Synthetic race'}).id,f.enrollment.id);
     else prepare(`UPDATE native_lesson_jobs SET ${updates[change]} WHERE booking_id=?`).run(f.bookingId);
     expected=raw(f);
@@ -105,4 +109,26 @@ for(const change of ['snapshot','state','reason','bundle','attempts','approval',
   }};
  });
  J.reconcileNativeLessonJobs();assert.ok(injected);assert.deepEqual(raw(f),expected);
+});
+
+
+test('a lesson that starts during a real writer-lock wait remains paused',{timeout:10000},async t=>{
+ const f=fixture(t);pause(f);intake(f);t.mock.timers.reset();
+ const start=Date.now()+1000,db=handle();
+ db.prepare('UPDATE bookings_v2 SET start=?,end=? WHERE id=?').run(new Date(start).toISOString(),new Date(start+5400000).toISOString(),f.bookingId);
+ const snapshot=J.getNativeLessonJob(f.bookingId).snapshot;snapshot.start=new Date(start).toISOString();
+ db.prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE booking_id=?').run(JSON.stringify(snapshot),f.bookingId);
+ const before=raw(f);
+ const child=spawn(process.execPath,['--input-type=module','-e',`
+  import {DatabaseSync} from 'node:sqlite';
+  const db=new DatabaseSync(process.env.DB_PATH);db.exec('BEGIN IMMEDIATE');
+  process.stdout.write('locked');setTimeout(()=>{db.exec('COMMIT');db.close();},1500);
+ `],{env:process.env,stdio:['ignore','pipe','pipe']});
+ t.after(()=>{if(child.exitCode===null)child.kill();});
+ await once(child.stdout,'data');const exited=once(child,'exit');
+ assert.ok(Date.now()<start,'lesson is future when recovery begins');
+ const recovered=J.reconcileNativeLessonJobs();await exited;
+ assert.ok(Date.now()>start,'lesson starts while recovery waits for the writer');
+ assert.equal(recovered,0);assert.deepEqual(raw(f),before);
+ assert.equal(J.claimNativeLessonJob({bookingId:f.bookingId}),null);
 });

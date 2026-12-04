@@ -193,10 +193,14 @@ export function reconcileNativeLessonJobs(): number {
     const fresh=snapshotForBooking(job).snapshot;
     if(!nativeAuthoringContext(fresh.brief)||!nativeLessonBookingCurrent(job)
      ||nativeLessonEffectiveTeacher(job)!==teacher||!nativePreparationUnreleased(job))return 0;
+    const now=new Date().toISOString();
     return Number(handle().prepare(`UPDATE native_lesson_jobs SET snapshot=?,state='queued',reason=NULL,updated_at=?
      WHERE id=? AND state='needs-preparation' AND reason='missing_brief' AND bundle IS NULL AND snapshot=?
-     AND attempts=? AND attempts<3 AND lease_until IS NULL AND retry_at IS NULL`)
-     .run(JSON.stringify(fresh),new Date().toISOString(),job.id,String(row.snapshot),job.attempts).changes);
+     AND attempts=? AND attempts<3 AND lease_until IS NULL AND retry_at IS NULL
+     AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=native_lesson_jobs.booking_id
+      AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed'
+      AND julianday(b.start)>julianday(?) AND julianday(b.start)<=julianday(?)+?)`)
+     .run(JSON.stringify(fresh),now,job.id,String(row.snapshot),job.attempts,now,now,nativePreparationHorizonHours()/24).changes);
    });
   }catch{/* Leave unreadable or contended evidence paused for the next reconciliation. */}
  }

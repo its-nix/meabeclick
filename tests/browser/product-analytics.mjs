@@ -71,6 +71,7 @@ try {
   assert.equal(error?.stack, '');
 
   await page.goto(app.baseUrl);
+  await page.evaluate(() => localStorage.setItem('student_slug', 'private-synthetic-student-slug'));
   await allow('מדידה וגם הקלטה מוסווית ומפת לחיצות בדף הבית');
   await page.waitForResponse(response => response.request().postDataJSON()?.type === 'record');
   await page.evaluate(value => {
@@ -80,6 +81,9 @@ try {
     form.append(input);
     document.body.append(form);
   }, sentinel);
+  await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
+  await page.locator('#site-menu [href*="private-synthetic-student-slug"]').waitFor();
+  await page.locator('#site-menu').getByRole('button', { name: 'סגירה', exact: true }).click();
   // Let the recorder sample both a click and scrolling on the public page.
   await page.locator('h1').first().click();
   await page.mouse.wheel(0, 350);
@@ -180,7 +184,7 @@ try {
   assert.equal(responses.length, requestsAfterWithdrawal);
 
   assert.ok(responses.every(([, status]) => status === 200 || status === 204), JSON.stringify(responses));
-  for (const value of [sentinel, 'נועה בדיקה', '0501234567', 'privacy_canary']) {
+  for (const value of [sentinel, 'נועה בדיקה', '0501234567', 'privacy_canary', 'private-synthetic-student-slug']) {
     assert.ok(!JSON.stringify(payloads).includes(value), 'no private query strings, errors or inputs sent');
   }
   console.log(JSON.stringify({ requestTypes: [...new Set(payloads.map(data => data.type))], responses: responses.length }));

@@ -45,6 +45,10 @@ test('the analytics collector requires consent and forwards only approved event 
       payload: { website, url: '/booking', hostname: '127.0.0.1', title: '/booking', referrer: '', name: 'booking_submitted' },
     });
     assert.equal(forwarded[0].headers.cookie, undefined);
+
+    const burst = await Promise.all(Array.from({ length: 100 }, () => submit('identify', payload, choice)));
+    assert.ok(burst.some(response => response.status === 429), 'collector rejects bursts before forwarding');
+    assert.equal(forwarded.length, 1);
   } finally {
     await app.stop();
     await new Promise(resolve => upstream.close(resolve));

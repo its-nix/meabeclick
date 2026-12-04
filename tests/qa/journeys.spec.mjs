@@ -69,6 +69,23 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
   }
 });
 
+test('public-booking: anonymous visits send no product analytics', async ({ qa }) => {
+  const page = await qa.page('anonymous');
+  const collectorRequests = [];
+  page.on('request', request => {
+    if (request.url().includes('/product-analytics/')) collectorRequests.push(request.url());
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  expect(collectorRequests).toEqual([]);
+  const status = await page.evaluate(async () => {
+    const response = await fetch('/product-analytics/api/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    return response.status;
+  });
+  expect(status).toBe(404);
+});
+
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');

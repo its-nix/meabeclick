@@ -52,7 +52,7 @@ export async function pastLesson(baseUrl, dbPath) {
 
 /** A past lesson with a native draft in review and a verifiable current deck (fake Google). */
 /** `env` overrides the owner gate only when a test asks for it: the gate stays shut by default, whatever the shell has. */
-export async function nativeLesson({ objectives, title = 'חזקות: חוקי חזקות', games = [{ id: 'g1' }], env = {} } = {}) {
+export async function nativeLesson({ objectives, title = 'חזקות: חוקי חזקות', games, env = {} } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'report-delivery-'));
   const workspacePath = join(dir, 'workspace.json');
   const slidesPath = join(dir, 'slides.json');
@@ -81,10 +81,12 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
 
   const db = openReportDatabase(dbPath);
   const booking = db.prepare('SELECT * FROM bookings_v2 WHERE id=?').get(lesson.bookingId);
-  const bundle = { title, objectives: objectives ?? [{ id: 'planned', title: lesson.skill.title }, { id: 'extra', title: 'נושא מחוץ לתכנית' }], games };
+  const selectedObjectives = objectives ?? [{id:'planned',title:lesson.skill.title},{id:'extra',title:'נושא מחוץ לתכנית'}];
+  const bundle = {title,objectives:selectedObjectives,homework:[{objectiveId:selectedObjectives[0].id}],
+    games:games??[{id:'g1',rounds:selectedObjectives.map(objective=>({objectiveId:objective.id}))}]};
   const version = sha(bundle);
   const receipt = { version: 1, state: 'draft', sourceHash: '9'.repeat(64),
-    reviewFolderId: 'report-synthetic-folder', slides: { id: 'report-synthetic-slides' },
+    reviewFolderId: 'report-synthetic-folder', homeworkContentHash:sha([]), slides: { id: 'report-synthetic-slides' },
     homework: { id: 'report-synthetic-homework' }, notesLocation: 'slides', provenance: { bundleVersion: version } };
   const snapshot = { bookingId: lesson.bookingId, studentId: booking.student_id, enrollmentId: booking.enrollment_id,
     start: booking.start, authored: { version, bundle } };
@@ -96,6 +98,6 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
     mimeType: 'application/vnd.google-apps.presentation', parents: [receipt.reviewFolderId],
     owners: [{ emailAddress: workspace.ownerEmail }], permissions: [{ type: 'user' }], trashed: false, version: '5',
     appProperties: { meaCentralScope: sha(['meabeclick-central-v1', workspace.ownerEmail, workspace.learningFolderId]) } }));
-  return { ...server, ...lesson, db, jobId, receipt, binding, token: sha([binding, '5']),
+  return { ...server, ...lesson, db, jobId, receipt, binding, token: sha([binding, '5']), homeworkToken: sha([receipt.homework.id,'1',sha([])]),
     async cleanup() { db.close(); await server.stop(); await rm(dir, { recursive: true, force: true }); } };
 }

@@ -1,3 +1,4 @@
+import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
 /**
  * Filing (or correcting) one lesson's report. Tutor-only.
  *
@@ -18,20 +19,21 @@ import { teacherFilter } from '$server/tutor-scope.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
 import { STATUSES, type SkillStatus } from '$lib/plan-status.ts';
-import { nativeReportSource } from '$server/reports/native-source.ts';
+import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';
 import { coverageInput, ReportConflict } from '$server/reports/coverage.ts';
 import { canOpenEnrollmentPlan, fileReport, reportForBooking, reportMatchesBooking, bookingForReport, planForReport } from '$server/reports/store.ts';
 import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
 import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
-  DeliverySelectionError } from '$server/native-learning/delivery.ts';
+  DeliverySelectionError, PracticeCoverageError } from '$server/native-learning/delivery.ts';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 const MAX_NOTE = 2000;
 /** How long the request waits for delivery before answering 'pending' (it carries on server-side). */
 const DELIVERY_WAIT_MS = 20_000;
+
 /** Resolves with the promise's value, or undefined after `ms` — never rejects. */
 function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise(resolve => {
@@ -41,7 +43,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   });
 }
 
-async function runDelivery(bookingId: number, revision?: string) {
+async function runDelivery(bookingId: number, revision?:string) {
   const run = deliverLesson(bookingId, {}, revision);
   return publicDelivery((await within(run, DELIVERY_WAIT_MS)) ?? lessonDelivery(bookingId));
 }
@@ -142,13 +144,18 @@ export const POST: RequestHandler = async (event) => {
     const verifiedNative = selection?.source === 'native' && selection.selection === 'current' &&
       selection.confirmed === true && typeof selection.token === 'string' && /^[a-f0-9]{64}$/.test(selection.token)
       ? await nativeReportSource(booking) : undefined;
-    if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });
+    const selected=deliveryIds===undefined?[]:checkDeliverySelection(booking,deliveryIds);
+    const homeworkId = selected.some(material => material.kind === 'homework') ? nativeReportBundle(booking)?.homeworkId : undefined;
+    const homeworkApproval = homeworkId ? await readHomeworkApproval(homeworkId) : undefined;
+    if (homeworkApproval && (body.delivery as {homeworkToken?:unknown})?.homeworkToken !== homeworkApproval.token) throw new ReportConflict();
+    if(!currentTutor(tutor))return json({error:'unauthorized'},{status:401});
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative,
       recordDelivery: deliveryIds === undefined ? undefined : reportId => {
-        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding });
+        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding,homeworkApproval });
       } });
   } catch (err) {
+    if (err instanceof PracticeCoverageError) return json({ error: 'יש לאשר כיסוי של נושאים או לבחור במפורש תרגול אבחוני לפני מסירה.', code: 'practice_coverage' }, { status: 400 });
     if (err instanceof DeliverySelectionError) return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 });
     if (err instanceof ReportConflict) {
       return json({ error: 'הדיווח או גרסת המצגת השתנו או אינם זמינים. העתיקו את השינויים ורעננו את העמוד.' }, { status: 409 });
@@ -164,10 +171,7 @@ export const POST: RequestHandler = async (event) => {
     delivery = await runDelivery(booking.id);
   }
 
-  /* The family's "lesson reported" email, once per lesson. It waits
-     for delivery so a delivered homework Doc can be named in it. */
-  emailFamilyAfterReport(booking.id)
-    .catch(err => console.error('[reports] family email failed:', (err as Error).message));
+  emailFamilyAfterReport(booking.id).catch(err=>console.error('[reports] family email failed:',(err as Error).message));
 
   // Drive verification and delivery may outlast the tutor's assignment.
   if (!currentTutor(tutor)) return json({ error: 'unauthorized' }, { status: 401 });

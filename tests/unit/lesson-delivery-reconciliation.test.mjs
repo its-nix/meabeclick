@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {D, H, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
+import {confirmedCoverage, sha, D, H, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
 
 test('a pending material grant follows the booking tutor when another tutor teaches the enrollment', () => {
   const db = handle();
@@ -146,14 +146,14 @@ for (const refile of [false,true]) {
   f.drive.read=async fileId=>{
    handle().prepare('UPDATE native_lesson_jobs SET bundle=? WHERE id=?')
     .run(JSON.stringify({...f.receipt,slides:{...f.receipt.slides,id:'replacementSlides'}}),f.job.id);
-   if(refile)assert.notEqual(save().releaseId,original.releaseId);
+   if(refile){fileManual(f.bookingId);assert.notEqual(save().releaseId,original.releaseId);}
    return read(fileId);
   };
   const result=await f.sync();
   assert.deepEqual(result.rejections,[{materialId:id,code:'delivery_changed'}]);
   assert.equal(visible(f).games,0);
   f.drive.read=read;
-  if(!refile)save();
+  if(!refile){fileManual(f.bookingId);save();}
   assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
   assert.equal(visible(f).games,2);
  });
@@ -184,3 +184,20 @@ for (const change of ['deselect','disable','replace receipt']) {
   assert.equal(visible(f).homework,0);
  });
 }
+
+test('a pre-upgrade approval retains only its already released artifacts', async () => {
+ const f=lesson(), reportId=fileManual(f.bookingId), homework=f.prefix+'-homework', games=f.prefix+'-games-file';
+ const intent=D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[homework,games]});
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
+ const bundle=confirmedCoverage(f.bookingId).verifiedNative;
+ for(const [id,assignment] of [[homework,homework+'-assignment'],[games,f.prefix+'-games-assignment']]){
+  const doc=cell(f.sheet,'Materials',id,'url').split('/d/')[1].split('/')[0];
+  const fingerprint=cell(f.sheet,'Materials',id,'content_sha256');
+  const signature=sha(JSON.stringify([bundle.binding,`student-${f.student.id}`,`booking-${f.bookingId}`,id,assignment,doc,fingerprint,'review','draft','','draft']));
+  handle().prepare('UPDATE report_material_authorizations SET signature=?,material=?,receipt_release=? WHERE material_id=?')
+   .run(signature,JSON.stringify({materialId:id,kind:id===homework?'homework':'games',title:'test'}),intent.releaseId,id);
+ }
+ process.env.NATIVE_STUDENT_DELIVERY_ENABLED='false';
+ await f.sync();
+ assert.deepEqual(visible(f),{games:2,homework:1});
+});

@@ -12,7 +12,8 @@ import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
 import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
-import type{NativeLessonJob}from'./jobs.ts';
+import{nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,nativePreparationUnreleased,type NativeLessonJob}from'./jobs.ts';
+import{commitNativePreparation}from'./persistence.ts';
 import{reviewNativeCandidate,type NativeReviewDependencies,type NativeValidation,type ReviewImage}from'./validation.ts';
 export interface PreparationReviewDependencies{
  generate?:(job:NativeLessonJob,reviewFeedback?:NativeRepairFeedback)=>Promise<AuthoredLesson>;
@@ -117,10 +118,16 @@ export async function reviewPreparedCandidate(input:{
  if(report.rulesHash!==(deps.reviewRulesHash??hash(nativeReviewRules())))throw Error('native_review_invalid');
  return report;
 }
-function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding){
+function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeValidation,binding:ValidationBinding,effectiveTeacher:number|null){
+ return commitNativePreparation(()=>{
+ const current=currentAuthoringJob(job);
+ if(!nativeLessonBookingCurrent(job)||!nativeLessonBookingCurrent(current)||!nativePreparationUnreleased(current)||
+  nativeLessonEffectiveTeacher(current)!==effectiveTeacher||JSON.stringify((current.snapshot as any).authored)!==JSON.stringify(candidate)||
+  nativeReviewSubmission(current.snapshot,candidate).contextHash!==binding.contextHash)throw Error('paused');
  const now=new Date().toISOString();
  const saved=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.validation',json(?),'$.validationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND json_extract(snapshot,'$.authored.version')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(report),JSON.stringify(binding),now,job.id,job.attempts,now,candidate.version);
  if(!saved.changes)throw Error('paused');
+ });
 }
 /** Creator -> independent fresh reviewer -> at most one creator repair. No publication happens here. */
 export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:PreparationReviewDependencies={}):Promise<AuthoredLesson>{
@@ -128,6 +135,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  if(!digest(rendererHash)||!digest(reviewRulesHash))throw Error('native_review_invalid');
  const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback));
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
+ const effectiveTeacher=nativeLessonEffectiveTeacher(current);
  if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
  const {context:ruleContext,rules}=reviewerPolicyForAttempt(currentAuthoringJob(job));
  for(let round=0;round<2;round++){
@@ -168,7 +176,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
      if(nativeReviewSubmission(current.snapshot,reviewCandidate).contextHash!==submitted.contextHash)throw Error('paused');
     }},deps);
     if(nativeReviewSubmission(currentAuthoringJob(job).snapshot,candidate).contextHash!==submitted.contextHash)throw Error('paused');
-    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash,feedbackPolicyIds:report.feedbackPolicyIds});
+    saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash,feedbackPolicyIds:report.feedbackPolicyIds},effectiveTeacher);
    }catch(e){
     const error=e as {kind?:string;message?:string;meta?:{taskId?:string;state?:string;surface?:string;viewport?:number}};
     const kind=error.kind??error.message??'';

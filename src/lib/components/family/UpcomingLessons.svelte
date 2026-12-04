@@ -122,9 +122,11 @@
         {#if group.name}
           <div class="group-head">
             <h3>{group.name}</h3>
-            <a class="book-link" href={bookingHref} aria-label={`קביעת שיעור עבור ${group.name}`}>
-              <Icon name="booking" size={16} /> קביעת שיעור
-            </a>
+            {#if allowBooking}
+              <a class="book-link" href={bookingHref} aria-label={`קביעת שיעור עבור ${group.name}`}>
+                <Icon name="booking" size={16} /> קביעת שיעור
+              </a>
+            {/if}
           </div>
         {/if}
 

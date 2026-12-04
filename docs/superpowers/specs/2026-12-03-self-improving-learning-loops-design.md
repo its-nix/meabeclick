@@ -88,6 +88,18 @@ job.
   stays independent of the *generator's reasoning*, not of the student. The student
   question box (`/api/ask`) reads only the student-visible section. Parents see
   nothing new.
+- **How runs read it (package 8):** memory is fenced task data in the prompt, not
+  an `AGENTS.md` section, because it carries family and tutor free text that must
+  never gain instruction authority. Booking preparation pins the tutor compile on
+  the job (`studentMemory`, `authored.memoryHash`). Creator, repair and reviewer
+  all read that pin, and a changed pin invalidates a saved unpublished verdict.
+  The creator reads each fact once: a pinned plan-event or intake item replaces
+  the brief's observation or family-report field from the same source. The
+  question box reads the student compile for the session's student, cut to
+  2,000 characters on whole lines. It omits the section when there is nothing
+  to read and logs only the hash. No report-drafting Codex run exists yet. The
+  family-facing booking questionnaire run reads no memory, because tutor-private
+  items must not shape what families see.
 - **Upkeep:** a periodic consolidation pass proposes merges and retirements; every
   item keeps a source link.
 

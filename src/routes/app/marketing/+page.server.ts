@@ -9,10 +9,11 @@
  * mount, same reasoning as app/plan/[code]/+page.server.ts: the funnel table
  * is the whole point of the page, and a spinner in front of it buys nothing.
  */
+import type { MarketingPageData } from '$lib/frontend-tutor-contract.ts';
 import { marketingTrends } from '$server/marketing-trends.ts';
 import { requireOwner } from '$server/auth.ts';
 import { funnel, funnelCompletionTotals, heardFromCounts, distinctVisitors, type FunnelRow } from '$server/marketing.ts';
-import type { PageServerLoad } from './$types';
+import type { RequestEvent } from '@sveltejs/kit';
 
 /** The spec's own toggle: 7 / 30 / 90 days, defaulting to 7. Anything else
  *  in `?days=` — missing, non-numeric, or a value not in this set — falls
@@ -52,7 +53,7 @@ function sortRows(rows: FunnelRow[]): FunnelRow[] {
     || compareNullable(a.content, b.content));
 }
 
-export const load: PageServerLoad = async (event) => {
+export const load = async (event: RequestEvent): Promise<MarketingPageData> => {
   requireOwner(event);
   event.setHeaders({ 'Cache-Control': 'private, no-store' });
 

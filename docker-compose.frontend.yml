@@ -1,0 +1,14 @@
+# Explicit preview overlay. Use with docker-compose.yml only when testing a cutover.
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    environment:
+      MEABECLICK_BACKEND_URL: http://app:3000
+    networks:
+      - internal
+  caddy:
+    volumes:
+      - ./server/next-frontend.caddy:/etc/caddy/frontend/next-frontend.caddy:ro

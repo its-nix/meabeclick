@@ -1,0 +1,50 @@
+name: Next frontend preview
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'src/**'
+      - 'server/**'
+      - 'tests/**'
+      - 'docker-compose*.yml'
+      - 'package*.json'
+      - '.dockerignore'
+      - '.github/workflows/next-frontend.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix frontend
+      - run: npm run build
+      - run: npm run build --prefix frontend
+      - run: npx playwright install --with-deps chromium
+      - name: Install Caddy for ingress test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y caddy
+      - run: node tests/browser/next-ingress.mjs
+      - run: node tests/browser/next-family.mjs
+      - run: npm run test:booking:browser
+        env:
+          NEXT_BOOKING: '1'
+      - run: npm run test:report:browser
+        env:
+          NEXT_REPORT: '1'
+      - name: Build standalone container
+        run: docker build -f frontend/Dockerfile -t meabeclick-next-preview .

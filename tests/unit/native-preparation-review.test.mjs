@@ -831,3 +831,104 @@ test('pre-evidence hashes cannot reuse an unsealed verdict; sealed unknown recei
   else{assert.equal(d.counts().reviewed,2);assert.notEqual(after.validationBinding.contextHash,historical.validationBinding.contextHash);}
  }
 });
+
+test('a changed pinned memory invalidates an unpublished saved verdict and the reviewer reads the new pin, not live memory',async()=>{
+ const job=booking(),d=dependencies();
+ const reviewed=[];
+ d.deps.review=async input=>{reviewed.push(input.context.studentMemory);return report(input);};
+ await prepareReviewedNativeLesson(job,d.deps);
+ const first=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.equal(first.validation.status,'pass');
+ assert.deepEqual(d.counts(),{authored:1,reviewed:0,rendered:1});
+ // Same pin: the saved verdict stands.
+ await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(d.counts().rendered,1);
+ const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
+ proposeStudentMemory({studentId:job.studentId,text:'LIVE_ONLY_MEMORY',sourceKind:'generation',sourceRef:'fixture'});
+ const pin={text:'# זיכרון למידה (למורה ולבודק)\n- REPINNED_MEMORY',hash:hash('# זיכרון למידה (למורה ולבודק)\n- REPINNED_MEMORY'),itemIds:[9001]};
+ handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.studentMemory',json(?)) WHERE id=?`).run(JSON.stringify(pin),job.id);
+ await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(d.counts().authored,1,'the creator is not rerun');
+ assert.equal(d.counts().rendered,2,'the saved verdict was invalidated and re-reviewed');
+ assert.equal(reviewed.at(-1),pin.text);
+ assert.doesNotMatch(reviewed.join('\n'),/LIVE_ONLY_MEMORY/);
+ assert.notEqual(J.getNativeLessonJob(job.bookingId).snapshot.validationBinding.contextHash,first.validationBinding.contextHash);
+});
+
+test('with no memory items the creator and reviewer receive no memory section and no memory instruction',async()=>{
+ const job=booking(),d=dependencies();
+ const family={source:'family-intake',studentId:job.studentId,grade:'כיתה י',bagrutUnits:3,schoolTopics:'אחוזים',difficulties:null,goals:'FAMILY_GOAL_KEPT',upcomingExamDate:null,upcomingExamNote:null};
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.familyReported',json(?)) WHERE id=?").run(JSON.stringify(family),job.id);
+ d.deps.generate=current=>authorNativeLesson(current,async({context})=>{
+  assert.equal(context.history.some(item=>item.kind==='student-memory'),false);
+  assert.equal(context.preparationEvidence.familyReported.goals,'FAMILY_GOAL_KEPT','without memory the family report stays whole');
+  return structuredClone(visualDeckFixture());
+ },()=>({model:'same-model',cliVersion:'fixture'}));
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+ d.deps.render=async(_bundle,dir)=>{const path=join(dir,'slide.png');await writeFile(path,png);return [{name:'slide.png',path,sha256:hash(png)}];};
+ const {reviewNativeCandidate}=await import('../../src/lib/server/native-learning/validation.ts');
+ let prompts=0;
+ d.deps.review=input=>{
+  assert.equal(Object.hasOwn(input.context,'studentMemory'),false);
+  return reviewNativeCandidate(input,{run:async({prompt})=>{
+   prompts++;
+   assert.doesNotMatch(prompt,/Student memory|studentMemory|זיכרון למידה/);
+   const {status,findings,checks,reviewedImages}=report(input);
+   return {status,findings,checks,reviewedImages};
+  }});
+ };
+ const result=await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(prompts,1);
+ assert.equal(result.validation.status,'pass');
+ const pin=J.getNativeLessonJob(job.bookingId).snapshot.studentMemory;
+ assert.deepEqual(pin.itemIds,[]);
+ assert.equal(result.memoryHash,pin.hash,'the empty compile is still pinned and hashed');
+});
+
+test('the creator reads each fact once: pinned memory replaces the brief observations and family fields it already carries',async()=>{
+ const job=booking(),d=dependencies();
+ const {seedMemory}=await import('./student-memory-seed.mjs');
+ const store=await import('../../src/lib/server/student-memory/store.ts');
+ seedMemory(handle,store,{studentId:job.studentId,tier:'confirmed',section:'tutor-private',sourceKind:'plan',sourceRef:'plan-event:31',text:'DUPLICATED_PLAN_EVENT with a tutor note'});
+ seedMemory(handle,store,{studentId:job.studentId,tier:'family',section:'tutor-private',sourceKind:'intake',sourceRef:'intake:goals',text:'מטרות לפי המשפחה: DUPLICATED_FAMILY_GOAL'});
+ // A tutor note whose reference only looks like an intake field never suppresses the family report.
+ seedMemory(handle,store,{studentId:job.studentId,tier:'confirmed',section:'tutor-private',sourceKind:'tutor',sourceRef:'intake:school-topics',text:'Tutor note'});
+ const family={source:'family-intake',studentId:job.studentId,grade:'כיתה י',bagrutUnits:3,schoolTopics:'FAMILY_TOPICS_KEPT',difficulties:null,goals:'DUPLICATED_FAMILY_GOAL',upcomingExamDate:null,upcomingExamNote:null};
+ const at=new Date().toISOString();
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.familyReported',json(?),'$.brief.observations',json(?)) WHERE id=?")
+  .run(JSON.stringify(family),JSON.stringify([{eventId:31,kind:'status',topic:'DUPLICATED_TOPIC',status:'with_help',at},{eventId:32,kind:'status',topic:'UNIQUE_TOPIC',status:'started',at}]),job.id);
+ let rounds=0;
+ d.deps.generate=(current,feedback)=>authorNativeLesson(current,async({context})=>{
+  const memory=context.history.find(item=>item.kind==='student-memory');
+  assert.match(memory.text,/DUPLICATED_PLAN_EVENT/);
+  assert.match(memory.text,/DUPLICATED_FAMILY_GOAL/);
+  const topics=context.history.filter(item=>item.kind==='status').map(item=>item.topic);
+  assert.deepEqual(topics,['UNIQUE_TOPIC']);
+  assert.equal(context.preparationEvidence.familyReported.goals,null);
+  assert.equal(context.preparationEvidence.familyReported.schoolTopics,'FAMILY_TOPICS_KEPT');
+  assert.equal(context.preparationEvidence.familyReported.grade,'כיתה י');
+  const bundle=structuredClone(visualDeckFixture());
+  if(feedback)bundle.title+=' · מתוקן';
+  return bundle;
+ },()=>({model:'same-model',cliVersion:'fixture'}),feedback);
+ d.deps.review=async input=>{
+  assert.match(input.context.studentMemory,/DUPLICATED_PLAN_EVENT/,'the reviewer still sees the plan evidence through memory');
+  return report(input,rounds++===0?'revise':'pass');
+ };
+ await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(rounds,2,'the repair reads the same deduplicated context');
+ const pin=J.getNativeLessonJob(job.bookingId).snapshot.studentMemory;
+ assert.deepEqual(pin.sources.map(s=>s.ref).sort(),['intake:goals','intake:school-topics','plan-event:31']);
+});
+
+test('a legacy pin without sources leaves the creator context exactly as before',async()=>{
+ const job=booking();
+ const {bookingGenerationContext}=await import('../../src/lib/server/native-learning/authoring.ts');
+ const brief={...J.getNativeLessonJob(job.bookingId).snapshot.brief,
+  observations:[{eventId:31,kind:'status',topic:'T',status:'started',at:'2026-12-01T00:00:00Z'}],
+  familyReported:{source:'family-intake',studentId:job.studentId,grade:null,bagrutUnits:null,schoolTopics:null,difficulties:null,goals:'G',upcomingExamDate:null,upcomingExamNote:null}};
+ const legacy={text:'- old',hash:hash('- old'),itemIds:[1]};
+ const context=bookingGenerationContext(brief,legacy);
+ assert.deepEqual(context.history.filter(item=>item.kind==='status'),[{kind:'status',topic:'T',status:'started'}]);
+ assert.equal(context.preparationEvidence.familyReported.goals,'G');
+});

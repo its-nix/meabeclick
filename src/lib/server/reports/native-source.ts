@@ -12,13 +12,13 @@ const isHash = (value: unknown): value is string => typeof value === 'string' &&
 type Objective = { id: string; title: string };
 type Receipt = {
   version?: unknown; state?: unknown; sourceHash?: unknown; reviewFolderId?: unknown;
-  slides?: { id?: unknown }; homework?: { id?: unknown }; tutorNotes?: { id?: unknown };
+  homeworkContentHash?: unknown; slides?: { id?: unknown }; homework?: { id?: unknown }; tutorNotes?: { id?: unknown };
   notesLocation?: unknown; provenance?: { bundleVersion?: unknown };
 };
 
 export type NativeReportBundle = {
   binding: string; jobId: number; reviewFolderId: string; slidesId: string;
-  sourceHash: string; authoredVersion: string; homeworkId: string; tutorNotesId: string | null;
+  sourceHash: string; homeworkContentHash?: string; authoredVersion: string; homeworkId: string; tutorNotesId: string | null;
   objectives: Objective[];
 };
 
@@ -54,7 +54,7 @@ export function nativeReportBundle(booking: BookingRow): NativeReportBundle | nu
   return {
     binding: hash([job.id, booking.id, booking.student_id, booking.enrollment_id, booking.start, receipt]),
     jobId: job.id, reviewFolderId: receipt.reviewFolderId, slidesId: receipt.slides.id,
-    sourceHash: receipt.sourceHash, authoredVersion: authored.version, homeworkId: receipt.homework.id,
+    sourceHash: receipt.sourceHash, ...(isHash(receipt.homeworkContentHash)?{homeworkContentHash:receipt.homeworkContentHash}:{}), authoredVersion: authored.version, homeworkId: receipt.homework.id,
     tutorNotesId: receipt.tutorNotes ? receipt.tutorNotes.id as string : null,
     objectives: objectives.map(({ id, title }) => ({ id, title })),
   };

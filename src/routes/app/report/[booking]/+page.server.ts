@@ -1,3 +1,4 @@
+import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
 /**
  * One lesson's report form. Tutor-only.
  *
@@ -26,11 +27,10 @@ import { planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepo
 import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
-import type { PageServerLoad } from './$types';
 
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
 
-export const load: PageServerLoad = async (event) => {
+export async function load(event: Parameters<typeof requireAuth>[0]) {
   const tutor = requireAuth(event);
   const teacherId = teacherFilter(tutor);
 
@@ -139,6 +139,9 @@ export const load: PageServerLoad = async (event) => {
       : coverage,
   }));
 
+  const homeworkApproval=bundle?await readHomeworkApproval(bundle.homeworkId).catch(()=>null):null;
+  if (!currentTutor(tutor)) error(401, 'unauthorized');
+  if (!bookingForReport(booking.id, teacherId)) error(404, 'לא נמצא');
   return {
     reportable: true as const,
     booking: { id: booking.id, start: booking.start, end: booking.end },
@@ -164,6 +167,10 @@ export const load: PageServerLoad = async (event) => {
     defaultMode: !report && current ? 'current' as const : '' as const,
     delivery: bundle ? {
       binding: bundle.binding,
+      coveredObjectiveIds: savedCoverage?.source === 'native'
+        ? savedCoverage.topics.flatMap(topic => topic.covered && topic.objectiveId ? [topic.objectiveId] : []).sort()
+        : [],
+      homeworkApproval:homeworkApproval?{token:homeworkApproval.token,revision:homeworkApproval.revision,url:`https://docs.google.com/document/d/${bundle.homeworkId}/edit`}:null,
       enabled: studentDeliveryEnabled(),
       materials: deliverableMaterials(booking),
       intent: publicDelivery(lessonDelivery(booking.id)),
@@ -175,4 +182,4 @@ export const load: PageServerLoad = async (event) => {
       ? templatesForSubject(enrollment.subject).map(t => ({ id: t.id, track: t.track }))
       : [],
   };
-};
+}

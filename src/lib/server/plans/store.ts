@@ -16,17 +16,8 @@ import { FOUNDATION_TOPIC_KEY, FOUNDATION_BRANCH_KEY, isFoundationContainerKey, 
 import type { FoundationContext } from './view.ts';
 import { rememberPlanEvent } from '../student-memory/writers.ts';
 
-export type PlanRow = {
-  id: number;
-  student_id: number;
-  enrollment_id: number;
-  template_id: string;
-  template_version: number;
-  goal: string;
-  exam_date: string | null;
-  focus: string | null;
-  created_at: string;
-};
+import type { PlanRow } from '../../plan-contracts.ts';
+export type { PlanRow } from '../../plan-contracts.ts';
 
 const now = (): string => new Date().toISOString();
 

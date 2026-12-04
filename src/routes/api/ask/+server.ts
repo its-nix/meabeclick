@@ -23,8 +23,7 @@ import { join } from 'node:path';
 import { portalDir } from '$server/paths.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
-import { compileStudentMemory } from '$server/student-memory/index.ts';
-import { askAgent, type HistoryTurn } from '$server/ask.ts';
+import { askAgent, studentMemoryForAsk, type HistoryTurn } from '$server/ask.ts';
 import { firstName } from '$lib/names.ts';
 import { LessonGenerationError, engineHasCredentials } from '$server/lesson/engine.ts';
 import { singleton } from '$server/singleton.ts';
@@ -112,8 +111,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         typeof (m as Record<string, unknown>).content === 'string',
     );
 
+  // The session-resolved learner, never a body field: a parent's account can
+  // reach several children, and each question reads only its own child's
+  // student-visible memory. Its hash goes to the log; its text never does.
+  const memory = studentMemoryForAsk(learner.id);
+  const memoryTag = memory.hash ? memory.hash.slice(0, 12) : 'none';
+
   try {
-    const memory = compileStudentMemory(learner.id, 'student');
     const answer = await askAgent(
       {
         /* The first name only: the privacy page promises AI tools never get
@@ -130,7 +134,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // reason that keeps provider text out of the browser. The student gets a
     // status code, and their client turns it into the WhatsApp fallback.
     const kind = err instanceof LessonGenerationError ? err.kind : 'unclassified';
-    console.error(`ask failed [${kind}]`, (err as Error)?.message ?? err);
+    console.error(`ask failed [${kind}] memory=${memoryTag}`, (err as Error)?.message ?? err);
     if (err instanceof LessonGenerationError && err.detail) {
       console.error(`ask detail [${slug}]:\n${err.detail}`);
     }

@@ -104,12 +104,27 @@ export async function renderStudentEvidence(bundle:VisualLesson,directory:string
  async function capture(page:Page,element:Locator,label:string,state:string,surface:string,viewport:number,taskId?:string){
   cursor={state,surface,viewport,...(taskId?{taskId}:{})};await healthy(page,taskId?element:undefined);const file=path.join(output,`raw-${String(frames.length+1).padStart(3,'0')}.png`);await element.screenshot({path:file,animations:'disabled',timeout:15000});await chmod(file,0o600);const info=await sharp(file).metadata();if(!info.width||!info.height||info.width*info.height>20000000)fail('native_player_evidence_limit');frames.push({label,file,width:info.width,height:info.height,state,surface,viewport,...(taskId?{taskId}:{})});if(frames.length>MAX_FRAMES)fail('native_player_evidence_limit');
  }
- const abort=()=>{void browser?.close().catch(()=>{});};
+ const signal=deps.signal;
+ let rejectLaunch:((reason:unknown)=>void)|undefined;
+ const abort=()=>{
+  rejectLaunch?.(signal?.reason);
+  void browser?.close().catch(()=>{});
+ };
  try{
-  deps.signal?.throwIfAborted();
-  browser=await(deps.launch??launch)();
-  deps.signal?.throwIfAborted();
-  deps.signal?.addEventListener('abort',abort,{once:true});
+  signal?.throwIfAborted();
+  const cancelled=new Promise<never>((_,reject)=>{rejectLaunch=reject;});
+  signal?.addEventListener('abort',abort,{once:true});
+  const launching=(deps.launch??launch)().then(async launched=>{
+   if(signal?.aborted){
+    await launched.close().catch(()=>{});
+    signal.throwIfAborted();
+   }
+   browser=launched;
+   return launched;
+  });
+  browser=await Promise.race([launching,cancelled]);
+  rejectLaunch=undefined;
+  signal?.throwIfAborted();
   for(const viewport of VIEWPORTS){const context:BrowserContext=await browser.newContext({viewport,reducedMotion:'reduce',serviceWorkers:'block',locale:'he-IL'});let session=grader.create(version);const taskById=new Map(plan.map(p=>[p.task.id,p.task]));
    try{
     await context.routeWebSocket('**/*',socket=>socket.close({code:1008,reason:'Isolated review'}));

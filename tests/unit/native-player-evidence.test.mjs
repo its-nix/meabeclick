@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,symlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,symlink,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {studentEvidencePlan,studentEvidenceAnswer,studentEvidenceAsset,renderStudentEvidence} from '../../src/lib/server/native-learning/player-evidence.ts';
@@ -30,3 +30,22 @@ test('invalid input or excessive state coverage fails before launching a browser
 });
 
 test('automated graders never evict or access human preview sessions',async()=>{const{isolatedPreviewGrader,createPreviewSession,previewAction}=await import('../../src/lib/server/visual-pilot.ts');const{visualDeckFixture}=await import('../visual-deck-fixture.mjs');const task=visualDeckFixture().homework[0],human=createPreviewSession('human-version'),isolated=isolatedPreviewGrader();for(let i=0;i<220;i++)isolated.create('machine-'+i);assert.throws(()=>isolated.action(human,'human-version',task,'attempt','0','isolated'),/stale preview/);assert.ok(previewAction(human,'human-version',task,'attempt',String(task.check.answer),'human-event'));});
+
+test('abort stops evidence rendering while launch is pending and closes a late browser', {timeout:2000}, async t=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'player-abort-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const controller=new AbortController();
+ const started=Promise.withResolvers();
+ const pending=Promise.withResolvers();
+ const closed=Promise.withResolvers();
+ const rendering=renderStudentEvidence(visualDeckFixture(),directory,{
+  signal:controller.signal,
+  launch:()=>{started.resolve();return pending.promise;}
+ });
+ const rejection=assert.rejects(rendering,/native_player_runtime/);
+ await started.promise;
+ controller.abort();
+ await rejection;
+ pending.resolve({close:async()=>closed.resolve()});
+ await closed.promise;
+});

@@ -167,3 +167,10 @@ test('a failing control surface is reported without stopping the review loop',as
  const flow=feedbackWorkflow({enabled:()=>true,assertCurrent(){},sources:async()=>[],sheet:async()=>{sheets++;return{commands:[]};},control:async()=>{throw Error('privacy');},guide:async()=>{throw Error('privacy');}});
  flow.queue();await flow.settled();assert.equal(sheets,2);assert.equal(flow.status().lastCycle.status,'partial');assert.ok(flow.status().lastCycle.errors['operational-failure']);
 });
+
+test('guide readers are active tutors whose address is not also a family or student sign-in',()=>{
+ handle().prepare("INSERT INTO teachers(name,email,active) VALUES('פעיל',' guide-Active@Example.test ',1),('לשעבר','guide-former@example.test',0),('הורה','guide-parent@example.test',1),('תלמיד','guide-pupil@example.test',1)").run();
+ handle().prepare("INSERT INTO accounts(name,credential,created_at,email) VALUES('Synthetic','guide-reader-account','2026-12-03T10:00:00.000Z','guide-Parent@example.test')").run();
+ handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES('synthetic-subject','student',999,'guide-pupil@example.test','2026-12-03T10:00:00.000Z')").run();
+ assert.deepEqual(D.guideReaders().filter(email=>email.startsWith('guide-')),['guide-active@example.test']);
+});

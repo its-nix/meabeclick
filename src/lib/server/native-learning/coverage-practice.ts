@@ -67,13 +67,6 @@ const samePolicies=(a:PracticePolicies|undefined,b:PracticePolicies)=>!!a&&
 function folderMatches(policy:PracticePolicy,folderHash:string|undefined,ids:number[]|undefined){
  return folderHash===teachingGuidanceHash(policy.context,policy.rules)&&Array.isArray(ids)&&hash(ids)===hash(policy.rules.map(rule=>rule.id));
 }
-function clearPrivateCandidate(releaseId:string,candidate:CoveragePractice,policies:PracticePolicies,state:'review'|'approved'='review'){
- const compatible=samePolicy(candidate.policies?.generator,policies.generator);
- const result=handle().prepare(`UPDATE native_practice_candidates
-  SET state='failed',candidate=NULL,preparation=CASE WHEN ?=1 THEN preparation ELSE NULL END,error='practice_policy_changed'
-  WHERE release_id=? AND state=? AND candidate=?`).run(Number(compatible),releaseId,state,JSON.stringify(candidate));
- if(!result.changes)throw Error('practice_approval_changed');
-}
 export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:NativeBundleReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
 export interface CoveragePracticeDeps {
  generate?:typeof generateVisualLesson;
@@ -106,6 +99,30 @@ export function publishedPractice(bookingId:number,studentId:number,releaseId:st
     .get(materialId,studentId,candidate.homeworkApproval.docId)
   :candidate.replaceGames&&!!candidate.games&&!!handle().prepare('SELECT 1 FROM native_games WHERE material_id=? AND booking_id=? AND student_id=? AND source_file_id=? AND content_sha256=?')
     .get(materialId,bookingId,studentId,candidate.games.id,candidate.games.sha256));
+}
+function clearPrivateCandidate(bookingId:number,releaseId:string,c:CoveragePractice,policies:PracticePolicies,state:'review'|'approved'='review'){
+ inTransaction(()=>{
+  const db=handle(),history=archivedPractice(bookingId,releaseId);
+  const replaceHomework=c.replaceHomework&&homeworkWasPublished(c)&&
+   !history.some(prior=>prior.replaceHomework&&prior.homeworkApproval.docId===c.homeworkApproval.docId);
+  const replaceGames=c.replaceGames&&!!(c.games&&db.prepare(
+   'SELECT 1 FROM native_games WHERE booking_id=? AND source_file_id=? AND content_sha256=?'
+  ).get(bookingId,c.games.id,c.games.sha256))&&
+   !history.some(prior=>prior.replaceGames&&prior.games?.id===c.games?.id&&prior.games?.sha256===c.games?.sha256);
+  if(replaceHomework||replaceGames)db.prepare("INSERT OR IGNORE INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'approved',?)")
+   .run(`${releaseId}~${c.token}`,bookingId,JSON.stringify({...c,replaceHomework,replaceGames}));
+  const compatible=samePolicy(c.policies?.generator,policies.generator);
+  const result=db.prepare(`UPDATE native_practice_candidates
+   SET state='failed',candidate=NULL,preparation=CASE WHEN ?=1 THEN preparation ELSE NULL END,error='practice_policy_changed'
+   WHERE release_id=? AND booking_id=? AND state=? AND candidate=?`).run(Number(compatible),releaseId,bookingId,state,JSON.stringify(c));
+  if(!result.changes)throw Error('practice_approval_changed');
+  const gameFile=c.replaceGames?c.games?.id??null:null;
+  db.prepare(`DELETE FROM report_material_authorizations AS a WHERE booking_id=? AND receipt_release=? AND revoked=0
+   AND NOT EXISTS(SELECT 1 FROM native_homework_documents h WHERE h.material_id=a.material_id AND h.doc_id=?)
+   AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.material_id=a.material_id AND g.booking_id=a.booking_id
+    AND (? IS NULL OR (g.source_file_id=? AND g.content_sha256=?)))`)
+   .run(bookingId,releaseId,c.homeworkApproval.docId,gameFile,gameFile,c.games?.sha256??null);
+ },'immediate');
 }
 export function practiceActivityPath(bookingId:number,releaseId:string,version:string){
  return `/app/native-review-activities/${bookingId}~${releaseId}~${version}`;
@@ -184,7 +201,7 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
   const cached=coveragePractice(input.releaseId);
   if(cached?.candidate){
    if(cached.state==='approved'||samePolicies(cached.candidate.policies,policies))return cached.candidate;
-   clearPrivateCandidate(input.releaseId,cached.candidate,policies);
+   clearPrivateCandidate(input.bookingId,input.releaseId,cached.candidate,policies);
   }
   const saved=handle().prepare('SELECT preparation FROM native_practice_candidates WHERE release_id=?').get(input.releaseId);
   const prior=saved?.preparation?JSON.parse(String(saved.preparation)):null;
@@ -291,24 +308,8 @@ export async function recheckPracticeHomework(releaseId:string,assertCurrent:()=
   const row=handle().prepare('SELECT booking_id FROM native_practice_candidates WHERE release_id=?').get(releaseId)!;
   const bookingId=Number(row.booking_id);
   if(c.coverage&&!practicePolicyCurrent(bookingId,c)){
-   inTransaction(()=>{
-    assertCurrent();
-    const history=archivedPractice(bookingId,releaseId);
-    const replaceHomework=c.replaceHomework&&homeworkWasPublished(c)&&
-     !history.some(prior=>prior.replaceHomework&&prior.homeworkApproval.docId===c.homeworkApproval.docId);
-    const replaceGames=c.replaceGames&&!!(c.games&&handle().prepare(
-     'SELECT 1 FROM native_games WHERE booking_id=? AND source_file_id=? AND content_sha256=?'
-    ).get(bookingId,c.games.id,c.games.sha256))&&
-     !history.some(prior=>prior.replaceGames&&prior.games?.id===c.games?.id&&prior.games?.sha256===c.games?.sha256);
-    if(replaceHomework||replaceGames)handle().prepare("INSERT OR IGNORE INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'approved',?)")
-     .run(`${releaseId}~${c.token}`,bookingId,JSON.stringify({...c,replaceHomework,replaceGames}));
-    clearPrivateCandidate(releaseId,c,practicePolicies(bookingId,policyObjectives(c)),'approved');
-    handle().prepare(`DELETE FROM report_material_authorizations AS a WHERE booking_id=? AND receipt_release=? AND revoked=0
-     AND NOT EXISTS(SELECT 1 FROM native_homework_documents h WHERE h.material_id=a.material_id AND h.doc_id=?)
-     AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.material_id=a.material_id AND g.booking_id=a.booking_id
-      AND (? IS NULL OR (g.source_file_id=? AND g.content_sha256=?)))`)
-     .run(bookingId,releaseId,c.homeworkApproval.docId,c.replaceGames?c.games?.id??null:null,c.games?.id??null,c.games?.sha256??null);
-   },'immediate');
+   assertCurrent();
+   clearPrivateCandidate(bookingId,releaseId,c,practicePolicies(bookingId,policyObjectives(c)),'approved');
    return;
   }
   if((!c.replaceHomework&&!requireHomeworkReview)||homeworkWasPublished(c))return;
@@ -338,7 +339,7 @@ export async function approveCoveragePractice(releaseId:string,token:string,asse
  const ids=policyObjectives(c);
  const policies=practicePolicies(bookingId,ids);
  if(!samePolicies(c.policies,policies)){
-  clearPrivateCandidate(releaseId,c,policies);
+  clearPrivateCandidate(bookingId,releaseId,c,policies);
   return false;
  }
  const assertPolicyCurrent=()=>{

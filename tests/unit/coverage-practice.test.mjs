@@ -317,7 +317,15 @@ writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.str
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'failed');
  const assignedGames=G.approvedGamesForStudent(f.student.id,f.bookingId);
  assert.deepEqual(visible(f),{games:2,homework:0});
+ Object.assign(proof,{revision:'2',contentHash:sha('edited diagnostic'),token:sha('renewed')});
+ f.hw.replacementApproval={...proof};
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ const reopened=P.coveragePractice(first.releaseId);
+ assert.equal(reopened.state,'review');
  Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===reviewer).runId);
+ assert.equal(await approve(reopened.candidate.token),false);
+ await f.sync();
+ assert.deepEqual(G.approvedGamesForStudent(f.student.id,f.bookingId),assignedGames,'clearing reopened review preserves assigned games');
  f.hw.place=place;
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
  await f.sync();

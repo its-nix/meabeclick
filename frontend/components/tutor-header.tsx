@@ -11,7 +11,7 @@ const routes = [
   { id: "marketing", label: "שיווק", href: "/app/marketing", Icon: TrendingUp },
 ] as const;
 
-export function TutorHeader({ section }: { section: typeof routes[number]["id"] }) {
+export function TutorHeader({ section }: { section?: typeof routes[number]["id"] }) {
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
 

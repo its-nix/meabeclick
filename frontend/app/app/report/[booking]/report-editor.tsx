@@ -97,7 +97,16 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
     (mode !== 'current' || confirmed) &&
     (!mode || topics.every(topic => topic.title.trim() && topic.covered !== ''));
   const delivery = data.delivery;
-  const selectionChanged = !!intent && (selection.length !== intent.materialIds.length || selection.some(id => !intent.materialIds.includes(id)));
+  const coveredObjectives = topics.flatMap(topic => topic.objectiveId && topic.covered === true ? [topic.objectiveId] : []);
+  const coverageAvailable = (mode === 'current' || mode === 'saved') && coveredObjectives.length > 0;
+  const coverageMismatch = delivery?.materials.some(material => selection.includes(material.materialId) &&
+    (!material.objectiveIds || material.objectiveIds.some(id => !coveredObjectives.includes(id))));
+  const selectionChanged = !!intent && !!delivery && (
+    !coverageAvailable ||
+    JSON.stringify([...coveredObjectives].sort()) !== JSON.stringify(delivery.coveredObjectiveIds) ||
+    selection.length !== intent.materialIds.length ||
+    selection.some(id => !intent.materialIds.includes(id))
+  );
   const showRetry = intent && (intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery?.enabled));
   const filtered = search.trim() ? data.rest.filter(skill => skill.title.includes(search.trim())) : [];
 
@@ -151,7 +160,11 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
         } : undefined,
         note: note.trim() || null,
         coveredSkillIds: data.planId === null ? undefined : checked.filter(id => skillTitle.has(id)),
-        delivery: delivery ? { materialIds: selection, binding: delivery.binding } : undefined,
+        delivery: delivery ? {
+          materialIds: coverageAvailable ? selection : [],
+          binding: delivery.binding,
+          homeworkToken: delivery.homeworkApproval?.token,
+        } : undefined,
         entries: Object.entries(assessment).filter(([, status]) => status).map(([id, status]) => ({ nodeId: Number(id), status })),
       });
       if (result.delivery?.status === 'failed' || result.delivery?.status === 'pending') {
@@ -313,12 +326,24 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
         <fieldset className={`delivery grid min-w-0 gap-2 ${cardClass}`}>
           <legend className="px-1 text-lg font-bold">מסירה לתלמיד/ה</legend>
           <p className="text-sm text-muted-foreground">{delivery.enabled
-            ? 'שליחת הדיווח מאשרת את החומרים המסומנים ומוסרת אותם לתלמיד/ה. הערות מורה, הערות דוברים ומפתחות פתרון נשארים אצל המורה.'
+            ? 'שליחת הדיווח מאשרת את התרגול הקיים שמתאים לכיסוי שסומן.'
             : 'מסירה אוטומטית לתלמיד/ה ממתינה להפעלה על ידי הבעלים. הדיווח והבחירה יישמרו.'}</p>
+          {!coverageAvailable ? (
+            <p className="text-sm text-muted-foreground">כדי לבחור תרגול, סמנו נושא שנלמד.</p>
+          ) : coverageMismatch && (
+            <p className="text-sm text-muted-foreground">תרגול הכולל נושאים שלא נלמדו יישאר פרטי.</p>
+          )}
+          {coverageAvailable && delivery.homeworkApproval && (
+            <p className="text-sm text-muted-foreground">
+              <a href={delivery.homeworkApproval.url} target="_blank" rel="noreferrer" className="font-semibold text-primary underline underline-offset-2">בדיקת דף העבודה הנוכחי</a>
+              {' '}· השליחה מאשרת את הגרסה הזו ואת התאמתה לנושאים שסומנו.
+            </p>
+          )}
           {delivery.materials.length ? delivery.materials.map(material => (
-            <label key={material.materialId} className="flex min-h-11 items-center gap-3">
+            <label key={material.materialId} className="material-option flex min-h-11 items-center gap-3">
               <input type="checkbox" className="size-5 shrink-0" checked={selection.includes(material.materialId)}
-                disabled={busy || (intent?.status === 'applied' && intent.materialIds.includes(material.materialId))}
+                disabled={busy || !coverageAvailable || (material.kind === 'homework' && !delivery.homeworkApproval)
+                  || (intent?.status === 'applied' && intent.materialIds.includes(material.materialId))}
                 onChange={event => {
                   const selected = event.currentTarget.checked;
                   setSelection(current => selected ? [...current, material.materialId] : current.filter(id => id !== material.materialId));

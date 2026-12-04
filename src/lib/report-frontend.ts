@@ -23,7 +23,9 @@ export interface DeliveryIntent {
 export interface DeliveryOffer {
   binding: string;
   enabled: boolean;
-  materials: { materialId: string; kind: 'homework' | 'games'; title: string }[];
+  coveredObjectiveIds: string[];
+  homeworkApproval: { token: string; revision: string; url: string } | null;
+  materials: { materialId: string; kind: 'homework' | 'games'; title: string; objectiveIds: string[] | null }[];
   intent: DeliveryIntent | null;
 }
 

@@ -86,7 +86,10 @@ try {
     await page.goto(base);
     await page.getByRole('link', { name: 'להתנסות בחידון לדוגמה' }).click();
     assert.equal(new URL(page.url()).pathname, '/sample-game');
-    assert.equal((await page.request.get(`${base}/sample-game`)).status(), 200);
+    const firstQuestion = page.locator('[data-round="0"]');
+    await firstQuestion.locator('[data-choice="0"]').click();
+    await firstQuestion.locator('[data-task-action="attempt"]').click();
+    await firstQuestion.locator('[data-task-feedback][data-result="correct"]').waitFor();
 
     await page.goto(base);
     for (const [name, slug] of [['תקנון', 'terms'], ['מדיניות פרטיות', 'privacy']]) {

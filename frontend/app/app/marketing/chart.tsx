@@ -16,7 +16,7 @@ export function MarketingChart({ data, mode }: { data: MarketingDay[]; mode: "ac
     <div className="h-64 w-full min-w-0" dir="ltr" aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
         {mode === "activity" ? (
-          <LineChart data={data}>
+          <LineChart data={data} accessibilityLayer={false}>
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis {...axes} dataKey="date" tickFormatter={shortDate} minTickGap={24} />
             <YAxis {...axes} width={32} allowDecimals={false} />
@@ -25,7 +25,7 @@ export function MarketingChart({ data, mode }: { data: MarketingDay[]; mode: "ac
             <Line dataKey="bookings" name="הזמנות" stroke="var(--chart-secondary)" dot={false} strokeWidth={2} strokeDasharray="5 4" isAnimationActive={false} />
           </LineChart>
         ) : (
-          <BarChart data={data}>
+          <BarChart data={data} accessibilityLayer={false}>
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis {...axes} dataKey="date" tickFormatter={shortDate} minTickGap={24} />
             <YAxis {...axes} width={52} tickFormatter={value => String(value / 100)} />

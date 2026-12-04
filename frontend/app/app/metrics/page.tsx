@@ -10,7 +10,7 @@ export default async function Metrics() {
   await backendPage<Record<string, never>>("/api/frontend/metrics");
   return (
     <>
-      <TutorHeader section="marketing" />
+      <TutorHeader />
     <main className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8">
       <Button variant="outline" asChild className="justify-self-start"><a href="/app/dashboard">חזרה ללוח הבקרה</a></Button>
       <header className="space-y-3">

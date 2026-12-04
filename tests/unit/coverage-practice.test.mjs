@@ -202,3 +202,107 @@ test('an obsolete Doc token leaves an unshared worksheet available for feedback'
  assert.equal(f.hw.created,0);
  assert.equal(H.homeworkDeliveryStarted(f.receipt.homework.id),false);
 });
+
+test('replacement and native Doc runs pin only applicable approved guidance', async t=>{
+ const {mkdtemp,writeFile,readFile,rm}=await import('node:fs/promises');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {reviewNativeCandidate}=await import('../../src/lib/server/native-learning/validation.ts');
+ const {teachingGuidanceHash}=await import('../../src/lib/server/native-learning/run-folder.ts');
+ const directory=await mkdtemp(join(tmpdir(),'practice-guidance-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const fileId='practice-guidance-fixture';
+ Feedback.registerFeedbackArtifact({fileId,title:'Synthetic guidance',kind:'homework',mimeType:'application/vnd.google-apps.document',sourceVersion:'fixture'});
+ const policy=(label,target,artifactType,level=4,scopeKey='math')=>{
+  Feedback.ingestFeedbackComments(fileId,[{id:label,content:label,replies:[]}]);
+  const queued=Feedback.queueFeedbackReview(fileId,label,sha(label)), run=Feedback.claimFeedbackReview({id:queued.id});
+  Feedback.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{patches:[],summary:label,policySuggestion:label,level,scopeKey,target,artifactType},validation:{status:'pass'}});
+  const applying=Feedback.beginFeedbackApply({id:run.id,sourceRevision:label,contentHash:sha(label)});
+  Feedback.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
+  Feedback.approveFeedbackPolicy(run.id);t.after(()=>Feedback.revokeFeedbackPolicy(run.id));
+  return Feedback.listFeedbackPolicies().find(rule=>rule.runId===run.id).id;
+ };
+ const creator=policy('PRACTICE_CREATOR','generator','homework');
+ const reviewer=policy('PRACTICE_REVIEWER','reviewer','homework');
+ const game=policy('GAME_REVIEWER','reviewer','game');
+ policy('SLIDES_EXCLUDED','both','slides');
+ policy('TRACK_EXCLUDED','both','homework',3,'math-5u');
+
+ const f=lesson('-governed');
+ const job=J.getNativeLessonJob(f.bookingId);
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.subject','מתמטיקה') WHERE id=?").run(job.id);
+ const reportId=fileNative(f,[]);
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file'],diagnosticObjectiveIds:['area']});
+ const proof={docId:'governedHomeworkAAA',revision:'1',contentHash:sha('diagnostic'),token:sha('governed')};
+ f.hw.replacementApproval={...proof};
+ const practice=nativePracticeDouble(f,proof);
+ const proposal=await practice.generate({context:{history:[{taughtObjectives:[],diagnosticObjectives:[{id:'area'}]}]}});
+ const bin=join(directory,'codex.mjs');
+ const guidance=join(directory,'creator-guidance.txt'), output=join(directory,'proposal.json');
+ await writeFile(output,JSON.stringify(proposal));
+ await writeFile(bin,`#!/usr/bin/env node
+import {readFileSync,appendFileSync,writeFileSync} from 'node:fs';
+if(process.argv.includes('--version')){process.stdout.write('inert');process.exit(0);}
+for await(const _ of process.stdin){}
+appendFileSync(${JSON.stringify(guidance)},readFileSync('AGENTS.md'));
+writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.stringify(output)}));
+`,{mode:0o755});
+ const originalEnv={CODEX_BIN:process.env.CODEX_BIN,CODEX_HOME:process.env.CODEX_HOME,NATIVE_LESSON_AUTHORING_ENABLED:process.env.NATIVE_LESSON_AUTHORING_ENABLED};
+ for(const [key,value] of Object.entries({CODEX_BIN:bin,CODEX_HOME:join(directory,'home'),NATIVE_LESSON_AUTHORING_ENABLED:'true'})){
+  process.env[key]=value;
+  t.after(()=>{if(originalEnv[key]===undefined)delete process.env[key];else process.env[key]=originalEnv[key];});
+ }
+ delete practice.generate;
+ const path=join(directory,'fixture.png');
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMZkAAAAASUVORK5CYII=','base64');
+ await writeFile(path,bytes);
+ const images=[{name:'fixture.png',path,sha256:sha(bytes)}];
+ practice.render=practice.nativeEvidence=async()=>images;
+ const reviewerGuidance=[];
+ practice.review=input=>reviewNativeCandidate(input,{run:async({directory})=>{
+  reviewerGuidance.push(await readFile(join(directory,'AGENTS.md'),'utf8'));
+  return {status:'pass',findings:[],reviewedImages:images.map(i=>i.name),checks:{mathCorrect:true,studentAnswersHidden:true,
+   teachingClear:true,brandConsistent:true,visualEvidenceReviewed:true,feedbackAddressed:true}};
+ }});
+ const first=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ assert.equal(first.lastError,'practice_review_required');
+ let candidate=P.coveragePractice(first.releaseId).candidate;
+ assert.deepEqual(candidate.generation.runFolder.policyIds,[creator]);
+ assert.deepEqual(candidate.review.feedbackPolicyIds,[reviewer,game]);
+ assert.deepEqual(candidate.docReviews.at(-1).review.feedbackPolicyIds,[reviewer]);
+ for(const [pin,receipt] of [
+  [candidate.policies.generator,candidate.generation.runFolder.hash],
+  [candidate.policies.reviewer,candidate.review.runFolderHash],
+  [candidate.policies.homeworkReviewer,candidate.docReviews.at(-1).review.runFolderHash],
+ ])assert.equal(receipt,teachingGuidanceHash(pin.context,pin.rules));
+ const creatorGuidance=await readFile(guidance,'utf8');
+ assert.match(creatorGuidance,/PRACTICE_CREATOR/);
+ assert.doesNotMatch(creatorGuidance,/PRACTICE_REVIEWER|GAME_REVIEWER|SLIDES_EXCLUDED|TRACK_EXCLUDED/);
+ assert.match(reviewerGuidance[0],/GAME_REVIEWER/);
+ assert.match(reviewerGuidance[1],/PRACTICE_REVIEWER/);
+ assert.doesNotMatch(reviewerGuidance[1],/GAME_REVIEWER|SLIDES_EXCLUDED|TRACK_EXCLUDED|PRACTICE_CREATOR/);
+
+ const approve=(token)=>P.approveCoveragePractice(first.releaseId,token,()=>D.assertDeliveryCurrent(f.bookingId,first.releaseId),practice.readDoc,proof.token,practice);
+ Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===game).runId);
+ assert.equal(await approve(candidate.token),false);
+ assert.equal(visible(f).games,0);
+ await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ candidate=P.coveragePractice(first.releaseId).candidate;
+ assert.deepEqual(candidate.review.feedbackPolicyIds,[reviewer]);
+ assert.equal(await readFile(guidance,'utf8'),creatorGuidance,'review-only changes reuse compatible generation');
+
+ Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===creator).runId);
+ assert.equal(await approve(candidate.token),false);
+ await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ candidate=P.coveragePractice(first.releaseId).candidate;
+ assert.deepEqual(candidate.generation.runFolder.policyIds,[]);
+ assert.notEqual(await readFile(guidance,'utf8'),creatorGuidance,'creator revocation invalidates the preparation cache');
+ assert.equal(await approve(candidate.token),true);
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
+ assert.deepEqual(visible(f),{games:2,homework:1});
+ const published=P.coveragePractice(first.releaseId);
+ Feedback.revokeFeedbackPolicy(Feedback.listFeedbackPolicies().find(rule=>rule.id===reviewer).runId);
+ await f.sync();
+ assert.deepEqual(visible(f),{games:2,homework:1});
+ assert.deepEqual(P.coveragePractice(first.releaseId),published);
+});

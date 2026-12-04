@@ -33,7 +33,7 @@ export interface NativeActivity {id:string;title:string;url:string}
 export interface NativeBundleInput {bundle:VisualLesson;key?:string;title?:string;activityBaseUrl:string}
 export interface NativeMotionSlide {sceneId:string;slideNumber:number;kind:'spread'|'area';frameCount:number;durationMs:number;gifSha256:string}
 export interface NativeMotionManifest {version:1;slides:NativeMotionSlide[]}
-export interface NativeBundleReceipt {version:1;state:'draft';sourceHash:string;reviewFolderId:string;slides:{id:string;url:string;mimeType:string};notesLocation:'slides';homework:{id:string;url:string;mimeType:string};activities:NativeActivity[];slideCount:number;motion?:NativeMotionManifest}
+export interface NativeBundleReceipt {version:1;state:'draft';sourceHash:string;reviewFolderId:string;slides:{id:string;url:string;mimeType:string};notesLocation:'slides';homework:{id:string;url:string;mimeType:string};homeworkContentHash?:string;activities:NativeActivity[];slideCount:number;motion?:NativeMotionManifest}
 
 async function png(svg:string){return sharp(Buffer.from(svg.replace(/(\sdata-[\w-]+)(?=[\s>])/g,'$1=""'))).resize({width:1800,withoutEnlargement:false}).png().toBuffer();}
 async function formula(tex:string){
@@ -220,6 +220,10 @@ export async function publishNativeReviewBundle(input:NativeBundleInput&{key:str
   const file=(f:CentralFile)=>({id:f.id,url:centralFileUrl(f),mimeType:f.mimeType});
   const slides=await api.nativeImport(`${key}:slides`,names.slides,SLIDES,folder.id,output.slides,PPTX);
   const homework=await api.nativeImport(`${key}:homework`,names.homework,DOC,folder.id,output.homework,DOCX);
-  return {version:1 as const,state:'draft' as const,sourceHash:output.sourceHash,reviewFolderId:folder.id,slides:file(slides.file),notesLocation:'slides' as const,homework:file(homework.file),activities:output.activities,slideCount:output.slideCount,motion:output.motion};
+  // A recovered import may already have been edited. Only a new import establishes the original content.
+  const originalHomework=homework.reused ? null : await import('./homework-approval.ts')
+   .then(({readHomeworkApproval})=>readHomeworkApproval(homework.file.id,api)).catch(()=>null);
+  access.assertCurrent();
+  return {version:1 as const,state:'draft' as const,sourceHash:output.sourceHash,reviewFolderId:folder.id,slides:file(slides.file),notesLocation:'slides' as const,homework:file(homework.file),...(originalHomework?{homeworkContentHash:originalHomework.contentHash}:{}),activities:output.activities,slideCount:output.slideCount,motion:output.motion};
  })();running.set(gate,task);try{return await task;}finally{running.delete(gate);}
 }

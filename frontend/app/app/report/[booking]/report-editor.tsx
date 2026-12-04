@@ -82,6 +82,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
   const [note, setNote] = useState(data.report?.note ?? '');
   const [assessment, setAssessment] = useState<Record<number, Assessment>>({});
   const [selection, setSelection] = useState(data.delivery?.intent?.materialIds ?? []);
+  const [diagnostics, setDiagnostics] = useState(data.delivery?.diagnosticObjectiveIds ?? []);
   const [intent, setIntent] = useState<DeliveryIntent | null>(data.delivery?.intent ?? null);
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -97,17 +98,24 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
     (mode !== 'current' || confirmed) &&
     (!mode || topics.every(topic => topic.title.trim() && topic.covered !== ''));
   const delivery = data.delivery;
+  const practiceReview = delivery?.practiceReview;
   const coveredObjectives = topics.flatMap(topic => topic.objectiveId && topic.covered === true ? [topic.objectiveId] : []);
-  const coverageAvailable = (mode === 'current' || mode === 'saved') && coveredObjectives.length > 0;
+  const nativeCoverage = mode === 'current' || mode === 'saved';
+  const diagnosticOptions = nativeCoverage
+    ? topics.flatMap(topic => topic.objectiveId && topic.covered === false ? [{ id: topic.objectiveId, title: topic.title }] : [])
+    : [];
+  const diagnosticObjectiveIds = diagnostics.filter(id => diagnosticOptions.some(topic => topic.id === id));
+  const coverageAvailable = nativeCoverage && (coveredObjectives.length > 0 || diagnosticObjectiveIds.length > 0);
   const coverageMismatch = delivery?.materials.some(material => selection.includes(material.materialId) &&
-    (!material.objectiveIds || material.objectiveIds.some(id => !coveredObjectives.includes(id))));
+    (diagnosticObjectiveIds.length > 0 || !material.objectiveIds || material.objectiveIds.some(id => !coveredObjectives.includes(id))));
   const selectionChanged = !!intent && !!delivery && (
     !coverageAvailable ||
     JSON.stringify([...coveredObjectives].sort()) !== JSON.stringify(delivery.coveredObjectiveIds) ||
+    JSON.stringify([...diagnosticObjectiveIds].sort()) !== JSON.stringify(delivery.diagnosticObjectiveIds) ||
     selection.length !== intent.materialIds.length ||
     selection.some(id => !intent.materialIds.includes(id))
   );
-  const showRetry = intent && (intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery?.enabled));
+  const showRetry = !practiceReview && intent && (intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery?.enabled));
   const filtered = search.trim() ? data.rest.filter(skill => skill.title.includes(search.trim())) : [];
 
   function changeMode(next: CoverageMode) {
@@ -164,6 +172,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
           materialIds: coverageAvailable ? selection : [],
           binding: delivery.binding,
           homeworkToken: delivery.homeworkApproval?.token,
+          diagnosticObjectiveIds,
         } : undefined,
         entries: Object.entries(assessment).filter(([, status]) => status).map(([id, status]) => ({ nodeId: Number(id), status })),
       });
@@ -190,9 +199,30 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
     setError('');
     try {
       const result = await saveReport({ bookingId: data.booking.id, retryDelivery: true, revision: intent.revision });
-      setIntent(result.delivery ?? null);
+      if (result.delivery?.lastError === 'practice_review_required') location.reload();
+      else setIntent(result.delivery ?? null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'הניסיון החוזר נכשל');
+    } finally {
+      setRetrying(false);
+      workPending.current = false;
+    }
+  }
+
+  async function approvePractice() {
+    if (!practiceReview || !intent || busy || selectionChanged || workPending.current) return;
+    workPending.current = true;
+    setRetrying(true);
+    setError('');
+    try {
+      const { releaseId, token, homeworkToken } = practiceReview;
+      await saveReport({
+        bookingId: data.booking.id,
+        approvePractice: { releaseId, token, homeworkToken, revision: intent.revision },
+      });
+      location.reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'לא ניתן לאשר את התרגול');
     } finally {
       setRetrying(false);
       workPending.current = false;
@@ -328,10 +358,20 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
           <p className="text-sm text-muted-foreground">{delivery.enabled
             ? 'שליחת הדיווח מאשרת את התרגול הקיים שמתאים לכיסוי שסומן.'
             : 'מסירה אוטומטית לתלמיד/ה ממתינה להפעלה על ידי הבעלים. הדיווח והבחירה יישמרו.'}</p>
+          {diagnosticOptions.map(topic => (
+            <label key={topic.id} className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" className="size-5 shrink-0" checked={diagnosticObjectiveIds.includes(topic.id)}
+                disabled={busy} onChange={event => {
+                  const selected = event.currentTarget.checked;
+                  setDiagnostics(current => selected ? [...current, topic.id] : current.filter(id => id !== topic.id));
+                }} />
+              <span>תרגול אבחוני: {topic.title}</span>
+            </label>
+          ))}
           {!coverageAvailable ? (
-            <p className="text-sm text-muted-foreground">כדי לבחור תרגול, סמנו נושא שנלמד.</p>
+            <p className="text-sm text-muted-foreground">כדי לבחור תרגול, סמנו נושא שנלמד או בחרו תרגול אבחוני.</p>
           ) : coverageMismatch && (
-            <p className="text-sm text-muted-foreground">תרגול הכולל נושאים שלא נלמדו יישאר פרטי.</p>
+            <p className="text-sm text-muted-foreground">תרגול חלופי יוכן לפי הכיסוי שסומן ויישאר פרטי עד לאישור.</p>
           )}
           {coverageAvailable && delivery.homeworkApproval && (
             <p className="text-sm text-muted-foreground">
@@ -354,12 +394,30 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
               </span>
             </label>
           )) : <p className="text-sm text-muted-foreground">אין לשיעור הזה חומרים מוכנים לתלמיד/ה.</p>}
+          {practiceReview && (
+            <div className="grid gap-2 rounded-xl bg-muted p-3">
+              <p>תרגול חלופי מוכן לבדיקה.</p>
+              <div className="flex flex-wrap gap-3 text-sm font-semibold text-primary underline underline-offset-2">
+                <a href={practiceReview.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a>
+                <a href={practiceReview.slidesUrl} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
+                {practiceReview.gameUrl && <a href={practiceReview.gameUrl} target="_blank" rel="noreferrer">בדיקת המשחקים</a>}
+              </div>
+              {practiceReview.reviewFindings.map((finding, index) => (
+                <p key={index} className="text-sm text-muted-foreground">{finding.issue} — {finding.requestedChange}</p>
+              ))}
+              {selectionChanged && <p className="text-sm">כדי למסור את הבחירה המעודכנת, שמרו את השינויים בדיווח.</p>}
+              <Button type="button" variant="outline" className="justify-self-start" disabled={!intent || busy || selectionChanged}
+                onClick={() => void approvePractice()}>
+                {practiceReview.homeworkEditedAfterReview || practiceReview.reviewError ? 'בדיקה עצמאית מחדש של הדף' : 'אישור ומסירת התרגול החלופי'}
+              </Button>
+            </div>
+          )}
           {!!intent?.materialIds.length && (
             <div className="mt-2 grid gap-2 rounded-xl bg-muted p-3">
               {intent.status === 'applied' && <p role="status">נמסר לתלמיד/ה{intent.appliedAt ? <> · {fmtDate(intent.appliedAt)} <bdi>{fmtTime(intent.appliedAt)}</bdi></> : null} · <bdi>{intent.titles.join(' · ')}</bdi></p>}
               {intent.status === 'pending' && <p role="status">המסירה בתהליך. רעננו את העמוד בעוד רגע כדי לראות אם הושלמה.</p>}
               {intent.status === 'disabled' && <p role="status">{delivery.enabled ? 'הבחירה נרשמה לפני שהמסירה הופעלה. אפשר למסור עכשיו.' : 'הבחירה נרשמה. המסירה ממתינה להפעלה על ידי הבעלים.'}</p>}
-              {intent.status === 'failed' && <p role="alert" className="font-semibold text-destructive"><span>המסירה לתלמיד/ה נכשלה</span>{intent.lastError ? <> (<bdi>{intent.lastError}</bdi>)</> : null}. הדיווח עצמו נשמר.</p>}
+              {intent.status === 'failed' && !practiceReview && <p role="alert" className="font-semibold text-destructive"><span>המסירה לתלמיד/ה נכשלה</span>{intent.lastError ? <> (<bdi>{intent.lastError}</bdi>)</> : null}. הדיווח עצמו נשמר.</p>}
               {showRetry && (
                 <>
                   {selectionChanged && <p className="text-sm">כדי למסור את הבחירה המעודכנת, שמרו את השינויים בדיווח.</p>}

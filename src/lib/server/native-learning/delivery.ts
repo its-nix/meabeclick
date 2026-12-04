@@ -21,6 +21,9 @@ import {handle,inTransaction} from '../db.ts';
 import {ReportConflict} from '../reports/coverage.ts';
 import {nativeReportBundle} from '../reports/native-source.ts';
 import {bookingForReport} from '../reports/store.ts';
+import {coveragePractice,prepareCoveragePractice,recheckPracticeHomework,type CoveragePracticeDeps} from './coverage-practice.ts';
+import type {NativeBundleReceipt} from './bundle.ts';
+import {getNativeLessonJob} from './jobs.ts';
 import {sameHomeworkApproval,type HomeworkApproval} from './homework-approval.ts';
 import type {ApprovalSheet} from './approval-sync.ts';
 import {authorizeReport,undelivered} from './delivery-approval.ts';
@@ -32,17 +35,22 @@ export type {DeliverableMaterial,DeliveryKind,DeliveryStatus,LessonDelivery} fro
 
 /** What a delivery pass needs from Google; tests pass a double. */
 export interface DeliveryContext {workspace:string;sheet:ApprovalSheet;sync:()=>Promise<unknown>}
-export interface DeliveryDeps {enabled?:()=>boolean;context?:()=>Promise<DeliveryContext|null>;force?:boolean}
+export interface DeliveryDeps {enabled?:()=>boolean;context?:()=>Promise<DeliveryContext|null>;force?:boolean;practice?:CoveragePracticeDeps}
 
 const now=()=>new Date().toISOString();
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,200)||'error';
 function fail(code:string):never{throw new Error(code);}
 
+export function assertDeliveryCurrent(bookingId:number,releaseId:string,revision?:string){
+ const booking=bookingForReport(bookingId),bundle=booking&&nativeReportBundle(booking),delivery=lessonDelivery(bookingId);
+ if(!booking||booking.status!=='confirmed'||!bundle||!delivery||receiptRelease(bookingId,bundle.jobId,bundle.binding,delivery.materials[0]?.diagnosticObjectiveIds)!==releaseId||delivery.releaseId!==releaseId||(revision!==undefined&&deliveryRevision(delivery)!==revision))throw Error('report_approval_changed');
+}
+
 /**
  * Records (or updates) the booking's delivery intent. An already-applied intent keeps its status when the new
  * selection adds nothing; un-selecting a delivered material does not withdraw it (that stays a Sheet edit).
  */
-export function recordDeliveryIntent(input:{bookingId:number;reportId:number|null;materialIds:unknown;binding?:unknown;homeworkApproval?:HomeworkApproval}):LessonDelivery|null {
+export function recordDeliveryIntent(input:{bookingId:number;reportId:number|null;materialIds:unknown;binding?:unknown;homeworkApproval?:HomeworkApproval;diagnosticObjectiveIds?:unknown}):LessonDelivery|null {
  const booking=bookingForReport(input.bookingId);
  if(!booking)throw new DeliverySelectionError();
  const materials=checkDeliverySelection(booking,input.materialIds).map(m=>m.kind==='homework'&&input.homeworkApproval?{...m,homeworkApproval:input.homeworkApproval}:m);
@@ -58,10 +66,16 @@ export function recordDeliveryIntent(input:{bookingId:number;reportId:number|nul
  if(!bundle)return existing;
  if(materials.length){
   if(materials.some(m=>m.kind==='homework'&&m.homeworkApproval?.docId!==bundle.homeworkId))throw new DeliverySelectionError();
-  practiceCoverage(booking);
+  const coverage=practiceCoverage(booking);
+  const diagnostic=input.diagnosticObjectiveIds??[];
+  if(!Array.isArray(diagnostic)||diagnostic.some(id=>typeof id!=='string'||!bundle.objectives.some(o=>o.id===id))||new Set(diagnostic).size!==diagnostic.length)throw new DeliverySelectionError();
+  const ids=[...diagnostic].sort() as string[];
+  if(!coverage.covered.size&&!ids.length)throw new PracticeCoverageError('practice_objective_required');
+  if(ids.some(id=>coverage.covered.has(id)))throw new PracticeCoverageError('practice_diagnostic_already_taught');
+  if(ids.length)for(const material of materials)material.diagnosticObjectiveIds=ids;
  }
  // Empty selections can save a manual report without authorizing any content.
- const releaseId=materials.length?receiptRelease(booking.id,bundle.jobId,bundle.binding):'report-empty';
+ const releaseId=materials.length?receiptRelease(booking.id,bundle.jobId,bundle.binding,materials[0]?.diagnosticObjectiveIds):'report-empty';
  if(inFlight.has(booking.id)){
   if(existing?.releaseId===releaseId && JSON.stringify(existing.materials)===JSON.stringify(materials))return existing;
   throw new ReportConflict();
@@ -122,7 +136,23 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
   try{
    const booking=bookingForReport(bookingId);
    if(!booking||booking.status!=='confirmed')fail('lesson_unavailable');
-   checkPracticeCoverage(booking,delivery.materials);
+   const revision=deliveryRevision(delivery);
+   const assertCurrent=()=>{
+    assertDeliveryCurrent(bookingId,delivery.releaseId,revision);
+    if(bookingForReport(bookingId)?.student_id!==booking.student_id)throw Error('report_approval_changed');
+   };
+   assertCurrent();
+   await recheckPracticeHomework(delivery.releaseId,assertCurrent,deps.practice?.readDoc,
+    delivery.materials.some(material=>material.kind==='homework'&&material.nativeReviewRequired));
+   try{checkPracticeCoverage(booking!,delivery.materials);}catch{
+    const state=coveragePractice(delivery.releaseId);
+    if(state?.state!=='approved'){
+     const job=getNativeLessonJob(bookingId)!;
+     await prepareCoveragePractice({bookingId,releaseId:delivery.releaseId,parent:(job.snapshot as any).authored.bundle,covered:[...practiceCoverage(booking!).covered],diagnosticObjectiveIds:delivery.materials[0]?.diagnosticObjectiveIds??[],
+      subject:job.snapshot.subject??'',level:job.snapshot.level??'',originalReceipt:job.bundle as NativeBundleReceipt,reviewExistingHomework:delivery.materials.some(m=>m.nativeReviewRequired),assertCurrent},deps.practice);
+     fail('practice_review_required');
+    }
+   }
    const ctx=await(deps.context??liveContext)();
    if(!ctx)fail('workspace_unavailable');
    const {grids}=await ctx!.sheet.read();
@@ -130,6 +160,7 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
     setStatus(bookingId,'disabled',null);
     return lessonDelivery(bookingId);
    }
+   assertCurrent();
    authorizeReport(ctx!.workspace,grids,booking!,delivery);
    const result=await ctx!.sync();
    const missing=undelivered(delivery,result,grids,booking!);

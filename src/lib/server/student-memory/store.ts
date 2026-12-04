@@ -41,7 +41,13 @@ export interface MemoryItem {
  sourceKind:MemorySource;sourceRef:string;subjectKey:string|null;state:MemoryState;
  createdAt:string;updatedAt:string;decidedAt:string|null;decidedBy:string|null;
 }
-export interface CompiledMemory {text:string;hash:string;itemIds:number[]}
+/**
+ * `sources` lists the source of each included item, in `itemIds` order. A
+ * reader uses it to drop a fact it would otherwise read twice (a brief
+ * observation of the same plan event, a family-report field of the same intake
+ * field). Pins made before it existed lack it; readers then dedupe nothing.
+ */
+export interface CompiledMemory {text:string;hash:string;itemIds:number[];sources?:Array<{kind:MemorySource;ref:string}>}
 
 /** One item's longest text; writers truncate to it. */
 export const MEMORY_ITEM_LIMIT=500;
@@ -189,10 +195,10 @@ export function compileStudentMemory(studentId:number,audience:MemoryAudience, r
  const groups=memoryGroups(listStudentMemory(studentId).filter(item=>
   item.sourceKind!=='plan'||!represented.has(item.sourceRef)),audience);
  const title=audience==='student'?'# מה ידוע עליי בלמידה':'# זיכרון למידה (למורה ולבודק)';
- const lines:string[]=[title];const itemIds:number[]=[];let omitted=0;let size=title.length;
+ const lines:string[]=[title];const itemIds:number[]=[];const sources:NonNullable<CompiledMemory['sources']>=[];let omitted=0;let size=title.length;
  if(!groups.length){
   const text=`${title}\nאין עדיין פריטים מאושרים. אין להניח דבר על התלמיד/ה מעבר למה שנמסר בבקשה.`;
-  return {text,hash:sha(text),itemIds};
+  return {text,hash:sha(text),itemIds,sources};
  }
  const reserve=80;
  for(const group of groups){
@@ -202,12 +208,12 @@ export function compileStudentMemory(studentId:number,audience:MemoryAudience, r
   group.items.forEach((item,index)=>{
    const line=memoryLine(item,audience);
    if(index>=GROUP_LIMIT||size+line.length+1>MEMORY_TEXT_LIMIT-reserve){omitted++;return;}
-   lines.push(line);size+=line.length+1;itemIds.push(item.id);
+   lines.push(line);size+=line.length+1;itemIds.push(item.id);sources.push({kind:item.sourceKind,ref:item.sourceRef});
   });
  }
  if(omitted)lines.push(`(${omitted} פריטים ישנים יותר הושמטו מהסיכום)`);
  const text=lines.join('\n');
- return {text,hash:sha(text),itemIds};
+ return {text,hash:sha(text),itemIds,sources};
 }
 function groupHeadingForStudent(group:MemoryGroup){return group.tier==='family'?'מה סיפרתם לנו':'מה סיכמנו יחד';}
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');

@@ -110,14 +110,34 @@ export function preparationEvidence(brief:NonNullable<NativeLessonJob['snapshot'
   }:null
  };
 }
+/** Each family-report field and the intake memory item written from it. */
+const FAMILY_FIELD_SOURCES={grade:'intake:grade',bagrutUnits:'intake:bagrut-units',goals:'intake:goals',schoolTopics:'intake:school-topics',
+ difficulties:'intake:difficulties',upcomingExamDate:'intake:exam',upcomingExamNote:'intake:exam'} as const;
+/**
+ * The creator reads each fact once. When the pinned memory carries a plan
+ * event or an intake field, its dated, tiered memory line replaces the brief's
+ * copy of the same source. Only pins that list their sources dedupe, so older
+ * candidates keep the exact context (and replay fingerprint) they were made with.
+ */
+function memorySources(memory?:CompiledMemory){
+ if(!memory?.itemIds.length||!Array.isArray(memory.sources))return null;
+ const refs=(kind:string)=>new Set(memory.sources!.filter(s=>s.kind===kind).map(s=>s.ref));
+ return {planEvents:refs('plan'),intake:refs('intake')};
+}
 export function bookingGenerationContext(brief:NativeLessonJob['snapshot']['brief'],memory?:CompiledMemory){
  const teaching=nativeAuthoringContext(brief);
  if(!teaching||!brief)throw Error('native_brief_required');
+ const carried=memorySources(memory),evidence=preparationEvidence(brief);
+ if(carried&&evidence.familyReported){
+  const family={...evidence.familyReported} as Record<string,unknown>;
+  for(const [field,ref] of Object.entries(FAMILY_FIELD_SOURCES))if(carried.intake.has(ref))family[field]=null;
+  evidence.familyReported=family as typeof evidence.familyReported;
+ }
  return {
   purpose:'booking' as const,subject:brief.subject!,level:brief.level!,durationMin:brief.durationMin!,
-  request:teaching.request,preparationEvidence:preparationEvidence(brief),
+  request:teaching.request,preparationEvidence:evidence,
   history:[
-   ...(brief.observations??[]).map(({at,eventId,...item})=>item),
+   ...(brief.observations??[]).filter(item=>!carried||item.eventId==null||!carried.planEvents.has(`plan-event:${item.eventId}`)).map(({at,eventId,...item})=>item),
    ...(memory?.itemIds.length?[{kind:'student-memory',text:memory.text,hash:memory.hash}]:[]),
    ...(brief.practice??[]).map(({at,...p})=>({kind:'practice',...p,mastery:'not-inferred'})),
    ...(brief.previousAssignedSourceIds??[]).map(sourceId=>({kind:'previous-assignment-source',sourceId,use:'not-confirmed'})),

@@ -55,7 +55,6 @@ test('one learner cannot reserve overlapping bookings with different tutors', ()
 
 test('tutor and learner reservations reject intervals outside SQLite calendar years', async () => {
   const { slotTaken, slotTakenFor, learnerSlotTaken } = await import('../../src/lib/server/entities.ts');
-  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
   const { student } = family('year-limit');
   const teacherId = createTeacher({ name: 'Tutor' }).id;
   const start = '9999-12-31T23:45:00.000Z';
@@ -64,10 +63,6 @@ test('tutor and learner reservations reject intervals outside SQLite calendar ye
   assert.equal(slotTakenFor(teacherId, start, end), true);
   assert.equal(learnerSlotTaken(student.id, start, end), true);
   assert.equal(reserveBooking({ studentId: student.id, teacherId, start, end }), null);
-  for (const [first, weeks] of [[start, 1], ['9999-12-25T08:00:00Z', 2]]) {
-    assert.throws(() => reserveSeries({ studentId: student.id, teacherId, start: first, durationMin: 45, weeks }, []),
-      /invalid lesson interval/);
-  }
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
 });
 
@@ -188,41 +183,6 @@ test('upcoming lessons include expanded years and sort their starts as instants'
   assert.deepEqual(listUpcomingForAccount(account.id).map(b => b.bookingId), [near, far]);
 });
 
-test('a live hold midway through a series leaves zero occurrences', async () => {
-  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
-  const { holdBooking } = await import('../../src/lib/server/pending-bookings.ts');
-  const { student } = family('series');
-  const { account } = family('other');
-  const tutor = createTeacher({ name: 'Tutor' });
-  holdBooking({
-    accountId: account.id, teacherId: tutor.id,
-    body: { start: '2099-03-29T10:00:00+03:00', end: '2099-03-29T10:45:00+03:00' },
-  });
-  assert.deepEqual(await reserveSeries({
-    studentId: student.id, teacherId: tutor.id, start: hour.start, durationMin: 45, weeks: 3,
-  }), { ok: false, conflictDate: '2099-03-29' });
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
-});
-
-test('weekly occurrences keep Israel wall time through the spring clock change', async () => {
-  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
-  const { student } = family('series');
-  const tutor = createTeacher({ name: 'Tutor' });
-  const { ok, seriesId, bookingIds } = await reserveSeries({
-    studentId: student.id, teacherId: tutor.id, start: hour.start, durationMin: 45, weeks: 3,
-  });
-  const rows = db.prepare('SELECT id, start, series_id, teacher_id, calendar_event_id FROM bookings_v2 ORDER BY id').all();
-  assert.equal(ok, true);
-  assert.equal(seriesId, bookingIds[0]);
-  assert.deepEqual(bookingIds, rows.map(row => row.id));
-  assert.deepEqual(rows.map(row => row.start), [
-    hour.start, '2099-03-29T07:00:00.000Z', '2099-04-05T07:00:00.000Z',
-  ]);
-  assert.ok(rows.every(row => row.series_id === seriesId && row.teacher_id === tutor.id && row.calendar_event_id === null));
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM native_lesson_jobs').get().n, 0);
-});
-
 function bookableTutor(name) {
   const tutor = createTeacher({ name });
   db.prepare("UPDATE teachers SET calendar_id = ?, busy_ics = 'http://127.0.0.1:1/test.ics' WHERE id = ?")
@@ -249,15 +209,6 @@ test('preview and move reject an unrepresentable lesson or calendar window', asy
       { ok: false, reason: 'not-allowed' });
   }
   assert.equal(db.prepare('SELECT start FROM bookings_v2 WHERE id=?').get(bookingId).start, hour.start);
-});
-
-test('series reservation rejects a start between milliseconds before writing any booking', async () => {
-  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
-  const { student } = family('fractional-series');
-  const teacherId = bookableTutor('Tutor').id;
-  const input = { studentId: student.id, teacherId, weeks: 1, durationMin: 45 };
-  assert.throws(() => reserveSeries({ ...input, start: '2099-03-22T08:00:00.0004Z' }, []), /invalid lesson interval/);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM bookings_v2').get().n, 0);
 });
 
 test('assignment preview rejects a start that rounding would make available', async () => {
@@ -497,20 +448,6 @@ test('a learner conflict with a different tutor leaves the original booking and 
   const row = db.prepare('SELECT start, "end", teacher_id FROM bookings_v2 WHERE id = ?').get(bookingId);
   assert.deepEqual({ ...row }, { ...hour, teacher_id: first.id });
   assert.equal(getNativeLessonJob(bookingId).snapshot.start, hour.start);
-});
-
-test('a preloaded calendar conflict returns synchronously without leaving partial rows in a caller transaction', async () => {
-  const { reserveSeries } = await import('../../src/lib/server/booking-schedule.ts');
-  const { inTransaction } = await import('../../src/lib/server/db.ts');
-  const { student } = family('series');
-  const tutor = createTeacher({ name: 'Tutor' });
-  const input = { studentId: student.id, teacherId: tutor.id, start: hour.start, durationMin: 45, weeks: 3 };
-  inTransaction(() => {
-    assert.deepEqual(reserveSeries(input, [{
-      start: '2099-03-29T07:00:00.000Z', end: '2099-03-29T08:00:00.000Z',
-    }]), { ok: false, conflictDate: '2099-03-29' });
-  });
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);
 });
 
 test('bookings API scopes reads and denies child mutations while allowing a self-payer', async () => {

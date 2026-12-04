@@ -1,4 +1,4 @@
-import { sql as sql075 } from './075_learning_rule_replay.ts';
+import { sql as sql078 } from './078_learning_rule_replay.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
 import { sql as sql070 } from './070_report_retained_material.ts';
@@ -6,6 +6,7 @@ import { sql as sql071, apply as apply071 } from './071_homework_assigner.ts';
 import { sql as sql072 } from './072_learning_feedback_rule_levels.ts';
 import { sql as sql073 } from './073_review_finding_comments.ts';
 import { sql as sql074 } from './074_student_memory.ts';
+import { sql as sql075 } from './075_expire_recurring_booking_holds.ts';
 import { sql as sql001 } from './001_entities.ts';
 import { sql as sql002 } from './002_family_access.ts';
 import { sql as sql003 } from './003_payment_kinds.ts';
@@ -172,5 +173,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 72, name: '072_learning_feedback_rule_levels', sql: sql072 },
   { version: 73, name: '073_review_finding_comments', sql: sql073 },
   { version: 74, name: '074_student_memory', sql: sql074 },
-  { version: 75, name: '075_learning_rule_replay', sql: sql075 },
+  { version: 75, name: '075_expire_recurring_booking_holds', sql: sql075 },
+  { version: 78, name: '078_learning_rule_replay', sql: sql078 },
 ];

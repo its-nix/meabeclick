@@ -173,7 +173,7 @@ test('an invalid horizon falls back to the 72 hour default', (t) => {
  assert.equal(J.claimNativeLessonJob({bookingId:beyond}),null);
  assert.ok(J.claimNativeLessonJob({bookingId:inside}));
 });
-test('two weekly occurrences booked together: the later one is prepared from evidence recorded in between', (t) => {
+test('an existing weekly booking is prepared from evidence recorded after the first lesson', (t) => {
  withHorizon(t,72,'2042-03-01T08:00:00.000Z');
  const f=learner();const db=handle();
  const firstId=f.book('2042-03-02T10:00:00.000Z'),secondId=f.book('2042-03-09T10:00:00.000Z');

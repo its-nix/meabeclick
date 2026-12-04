@@ -1,3 +1,4 @@
+import type { StudentBoard } from '$lib/family-frontend.ts';
 /**
  * The student board's guard.
  *
@@ -18,7 +19,7 @@ import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
 import { nativeHomeworkIds, studentHomeworkLinks } from '$server/native-learning/homework-share.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url, setHeaders }) => {
+export const load = ({ locals, url, setHeaders }: Pick<Parameters<PageServerLoad>[0], 'locals' | 'url' | 'setHeaders'>): StudentBoard => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
   if (!access) redirect(303, '/portal');
 

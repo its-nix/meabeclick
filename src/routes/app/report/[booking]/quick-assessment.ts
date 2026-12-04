@@ -1,4 +1,4 @@
-import type { SkillStatus } from '$lib/plan-status.ts';
+import type { SkillStatus } from '../../../../lib/plan-status.ts';
 
 /**
  * The report form's two quick choices, as statuses from the plan's existing

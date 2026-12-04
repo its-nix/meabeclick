@@ -75,7 +75,7 @@ def publishing_gaps(days, jobs, destinations):
     )]
 
 
-def weekly_plan(snapshot, date_iso, observations=None):
+def weekly_plan(snapshot, date_iso, observations=None, *, verified=False):
     """Return at most two proposed creatives for the containing Sunday-start week.
 
     Template compatibility is validated by the actual factory. Historical maze
@@ -88,8 +88,8 @@ def weekly_plan(snapshot, date_iso, observations=None):
     start = 20 + week % 60
     alternate = 20 + (week+17) % 60
     rows = [] if observations is None else observations
-    evidence = ops.summarize_results(rows)
-    experiment = ops.next_experiment(rows)
+    evidence = ops.summarize_results(rows, verified=verified)
+    experiment = ops.next_experiment(rows, verified=verified)
     refs = snapshot.get('references', [])
     if not isinstance(refs,list): raise ValueError('Native references must be a list')
     notes = [

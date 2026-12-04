@@ -69,6 +69,22 @@ test('only the owner and assigned tutors may share the guide before any write',a
  await assert.rejects(G.syncGuideDoc(doc,docId,D.renderGuidelines([]),verify),/privacy/);assert.equal(doc.batches.length,0);
 });
 
+test('the guide Doc is only created inside a folder shared with nobody but the owner and tutors',async()=>{
+ const docId='teaching-guide-doc-12345',folderId='teaching-workspace-1',rootId='learning-root-12345';
+ const owner={type:'user',emailAddress:'owner@example.test'},tutor={type:'user',emailAddress:'tutor@example.test'};
+ let folder={},doc={},created=0;
+ const api={scope:'scope',
+  async json(url){return url.includes(`/${folderId}?`)
+   ?{id:folderId,mimeType:'application/vnd.google-apps.folder',parents:[rootId],owners:[{emailAddress:'owner@example.test'}],permissions:[owner,tutor],...folder}
+   :{id:docId,mimeType:G.FEEDBACK_DOC,parents:[folderId],owners:[{emailAddress:'owner@example.test'}],permissions:[owner,tutor],appProperties:{meaCentralScope:'scope'},...doc};},
+  async native(key,name,type,parent){created++;assert.deepEqual([key,name,type,parent],['teaching-guidelines','מדריך ההוראה',G.FEEDBACK_DOC,folderId]);return{file:{id:docId}};}};
+ const open=()=>D.openGuideDoc(api,{folderId,parentId:rootId,ownerEmail:'owner@example.test',tutorEmails:['tutor@example.test']});
+ for(const[value,error]of [[{permissions:[owner,{type:'user',emailAddress:'family@example.test'}]},'privacy'],[{permissions:[owner,{type:'anyone'}]},'privacy'],[{permissions:[owner,{type:'domain',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:[owner,{type:'group',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:undefined},'privacy'],[{owners:[{emailAddress:'tutor@example.test'}]},'ownership'],[{parents:['elsewhere-folder']},'conflict'],[{trashed:true},'conflict'],[{mimeType:G.FEEDBACK_DOC},'conflict']]){folder=value;await assert.rejects(open(),new RegExp(error));}
+ assert.equal(created,0,'nothing is created before the folder sharing is accepted');
+ folder={};assert.equal(await open(),docId);assert.equal(created,1);
+ doc={permissions:[owner,{type:'anyone'}]};await assert.rejects(open(),/privacy/);
+});
+
 test('guide readers are the active tutors only',()=>{
  handle().prepare("INSERT INTO teachers(name,email,active) VALUES('פעיל','active@example.test',1),('לשעבר','former@example.test',0)").run();
  assert.deepEqual(D.guideReaders(),['active@example.test']);

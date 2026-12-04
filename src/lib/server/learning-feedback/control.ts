@@ -26,7 +26,7 @@ export function scopeTitle(scopeKey:string):string {
  return scopeKey;
 }
 
-interface Suggestion {runId:number;fileId:string;state:string;attempts:number;guidance:string;scope:PolicyScope;comments:string[];latest:boolean;cancelled:boolean}
+interface Suggestion {runId:number;fileId:string;state:string;attempts:number;guidance:string;scope:PolicyScope;approvable:boolean;comments:string[];latest:boolean;cancelled:boolean}
 const same=(guidance:string,s:PolicyScope)=>JSON.stringify([guidance,s.level,s.scopeKey,s.target,s.artifactType]);
 /** Lean projection: native snapshots stored with proposals are never loaded. */
 function suggestions():Suggestion[]{
@@ -36,11 +36,15 @@ function suggestions():Suggestion[]{
    json_extract(r.proposal,'$.artifactType') AS artifactType,a.state AS artifactState,
    r.id=(SELECT max(n.id) FROM learning_feedback_runs n WHERE n.file_id=r.file_id) AS latest
   FROM learning_feedback_runs r JOIN learning_feedback_artifacts a ON a.file_id=r.file_id
-  WHERE json_extract(r.proposal,'$.policySuggestion') IS NOT NULL ORDER BY r.id`).all().flatMap(row=>{
-  const scope=checkedPolicyScope({level:row.level??undefined,scopeKey:row.scopeKey??undefined,target:row.target??undefined,artifactType:row.artifactType??undefined});
-  if(!scope)return [];
+  WHERE json_extract(r.proposal,'$.policySuggestion') IS NOT NULL OR r.id IN (SELECT run_id FROM learning_feedback_policies)
+  ORDER BY r.id`).all().map(row=>{
+  const input={level:row.level??undefined,scopeKey:row.scopeKey??undefined,target:row.target??undefined,artifactType:row.artifactType??undefined};
+  const checked=checkedPolicyScope(input);
+  // A renamed curriculum key no longer validates; the stored values are still what the owner sees.
+  const level=(input.level??4) as PolicyScope['level'];
+  const scope=checked??{level,scopeKey:(input.scopeKey??(level===4?'math':null)) as string|null,target:(input.target??'generator') as PolicyScope['target'],artifactType:(input.artifactType??'any') as PolicyScope['artifactType']};
   const comments=(JSON.parse(String(row.comments)) as Array<{id:string;deleted?:boolean}>).filter(c=>!c.deleted).map(c=>`${row.file_id}:${c.id}`);
-  return [{runId:Number(row.id),fileId:String(row.file_id),state:String(row.state),attempts:Number(row.attempts),guidance:String(row.guidance),scope,comments,latest:Boolean(row.latest),cancelled:row.artifactState==='cancelled'}];
+  return {runId:Number(row.id),fileId:String(row.file_id),state:String(row.state),attempts:Number(row.attempts),guidance:String(row.guidance??''),scope,approvable:Boolean(checked),comments,latest:Boolean(row.latest),cancelled:row.artifactState==='cancelled'};
  });
 }
 
@@ -69,9 +73,9 @@ export function ruleBoard(currentSources:ReadonlySet<string>):RuleSheetRow[]{
   else if(policy){const request=requests.get(policy.id);status=request?`פעיל · הערה במדריך: ${request}`:'פעיל';command={command:'revoke-policy',token};}
   else{
    const available=currentSources.has(s.fileId);
-   status=s.state!=='accepted'?'ממתין לאישור ההצעה בלשונית Learning Reviews':available?'ממתין לאישור כלל':'המקור אינו זמין כעת לאישור';
+   status=!s.approvable?'התחולה אינה קיימת בתוכנית הלימודים, לא ניתן לאשר':s.state!=='accepted'?'ממתין לאישור ההצעה בלשונית Learning Reviews':available?'ממתין לאישור כלל':'המקור אינו זמין כעת לאישור';
    if(replaces)status+=` · מחליף את כלל #${replaces}`;
-   if(s.state==='accepted'&&available)command={command:'accept-policy',token};
+   if(s.approvable&&s.state==='accepted'&&available)command={command:'accept-policy',token};
   }
   return [{runId:s.runId,sourceFileId:s.fileId,text:policy?`[כלל #${policy.id}] ${guidance}`:guidance,
    level:levelLabels[scope.level],scope:scope.scopeKey??'כל ההוראה',target:targetLabels[scope.target],artifactType:artifactLabels[scope.artifactType],

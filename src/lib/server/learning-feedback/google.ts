@@ -265,11 +265,20 @@ export async function syncControlSheet(api:FeedbackGoogleApi,indexId:string,rule
 }
 export interface GuideParagraph {text:string;style:'TITLE'|'HEADING_1'|'HEADING_2'|'HEADING_3'|'NORMAL_TEXT'}
 /** Stricter than other review files: every reader must be the owner or a named active tutor. */
-export async function verifyGuideDoc(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string,tutorEmails:readonly string[]){
+async function guideReadable(api:Pick<FeedbackGoogleApi,'json'>,fileId:string,ownerEmail:string,tutorEmails:readonly string[]){
  const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,mimeType,parents,owners(emailAddress),permissions(type,emailAddress),trashed,appProperties`);
  privateFile(file,ownerEmail);
  const allowed=new Set([ownerEmail,...tutorEmails].map(email=>email.toLowerCase()));
  if(file.permissions.some((p:any)=>p.type!=='user'||typeof p.emailAddress!=='string'||!allowed.has(p.emailAddress.toLowerCase())))throw Error('privacy');
+ return file;
+}
+/** A new Doc inherits its folder's sharing, so the folder passes the same test first. */
+export async function verifyGuideFolder(api:Pick<FeedbackGoogleApi,'json'>,folderId:string,parentId:string,ownerEmail:string,tutorEmails:readonly string[]){
+ const folder=await guideReadable(api,folderId,ownerEmail,tutorEmails);
+ if(folder.id!==folderId||folder.mimeType!=='application/vnd.google-apps.folder'||!folder.parents?.includes(id(parentId)))throw Error('conflict');
+}
+export async function verifyGuideDoc(api:Pick<FeedbackGoogleApi,'scope'|'json'>,fileId:string,parentId:string,ownerEmail:string,tutorEmails:readonly string[]){
+ const file=await guideReadable(api,fileId,ownerEmail,tutorEmails);
  if(file.id!==fileId||file.mimeType!==FEEDBACK_DOC||!file.parents?.includes(id(parentId))||file.appProperties?.meaCentralScope!==api.scope)throw Error('conflict');
 }
 async function readGuide(api:FeedbackGoogleApi,fileId:string){

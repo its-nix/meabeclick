@@ -208,9 +208,9 @@ interface SampleRegistration {version:1;receipt:{reviewFolderId:string;slides:{i
 const samplePath=()=>join(process.env.DATA_DIR??'./data','learning-feedback','sample.json');
 /** Rule requests raised by comments on the guidelines Doc. Read only after its readers are verified. */
 async function guideRequests(api:ReturnType<typeof centralDriveApi>,workspace:NativeWorkspace,documentId:string){
- const reference=nativeActivitySource('sample');if(!reference)return{sources:[],comments:[]};
+ const reference=nativeActivitySource('sample');if(!reference)return[];
  const comments=await G.listFeedbackComments(api,documentId);
- return{comments,sources:D.guideSources({docId:documentId,parentId:workspace.workspaceId,comments,bundle:reference.bundle,model:modelName()})};
+ return D.guideSources({docId:documentId,parentId:workspace.workspaceId,comments,bundle:reference.bundle,model:modelName()});
 }
 async function registeredSources(workspace:NativeWorkspace,api?:ReturnType<typeof centralDriveApi>):Promise<FeedbackSource[]>{
  const sources:FeedbackSource[]=[];
@@ -239,13 +239,10 @@ export function learningFeedbackWorker(){
  if(singleton)return singleton;
  let api:ReturnType<typeof centralDriveApi>,access:CentralAccess,workspace:NativeWorkspace;
  // Created at most once per cycle, so a lost response is reconciled by the next listing, not repeated.
- let guideFile:Promise<string>|null=null,listed=new Map<string,S.FeedbackComment[]>();
- const guideDocument=()=>guideFile??=api.native('teaching-guidelines',D.GUIDE_TITLE,G.FEEDBACK_DOC,workspace.workspaceId).then(out=>out.file.id);
+ let guideFile:ReturnType<ReturnType<typeof centralDriveApi>['native']>|null=null;
  const verifyGuide=async()=>{
-  access.assertCurrent();const documentId=await guideDocument();
-  await api.privateFolder(workspace.workspaceId,access.config.learningFolderId);
-  await G.verifyGuideDoc(api,documentId,workspace.workspaceId,access.config.ownerEmail,D.guideReaders());
-  return documentId;
+  access.assertCurrent();
+  return D.openGuideDoc({scope:api.scope,json:api.json,native:(...args)=>guideFile??=api.native(...args)},{folderId:workspace.workspaceId,parentId:access.config.learningFolderId,ownerEmail:access.config.ownerEmail,tutorEmails:D.guideReaders()});
  };
  const verify=async(source:FeedbackSource)=>{
   access.assertCurrent();
@@ -285,16 +282,14 @@ export function learningFeedbackWorker(){
  singleton=feedbackWorkflow({
   enabled:()=>process.env.LEARNING_FEEDBACK_ENABLED==='true',assertCurrent(){access?.assertCurrent();if(workspace&&nativeWorkspace()?.archiveId!==workspace.archiveId)throw Error('paused');},
   async sources(){workspace=nativeWorkspace()!;if(!workspace)throw Error('workspace_unavailable');access=learningService().syncAccess();api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});await api.prepare();const sources=await registeredSources(workspace,api);const index=sources.find(s=>s.fileId===workspace.indexId&&s.kind==='sheet');if(!index)throw Error('conflict');await verify(index);
-   guideFile=null;listed=new Map();
+   guideFile=null;
    // A guide problem is reported by the guide step; it must not stop lesson reviews.
-   try{const requests=await guideRequests(api,workspace,await verifyGuide());for(const source of requests.sources)listed.set(source.fileId,D.guideComments(source.fileId,requests.comments));sources.push(...requests.sources);}catch{listed=new Map();}
+   try{sources.push(...await guideRequests(api,workspace,await verifyGuide()));}catch{}
    return sources;},
   async comments(source){
    await verify(source);
    if(source.kind!=='guide')return G.listFeedbackComments(api,source.fileId);
-   // The first read of a cycle reuses the shared listing; later fences always read again.
-   const first=listed.get(source.fileId);listed.delete(source.fileId);
-   return first??D.guideComments(source.fileId,await G.listFeedbackComments(api,D.feedbackDriveId(source.fileId)));
+   return D.guideComments(source.fileId,await G.listFeedbackComments(api,D.feedbackDriveId(source.fileId)));
   },async read(source){await verify(source);if(source.kind==='guide')return D.guideSnapshot(source.fileId);if(source.kind==='sheet'){const comments=await G.listFeedbackComments(api,source.fileId),targets=comments.filter(c=>!c.deleted&&!c.resolved&&c.quotedText).map(c=>({id:'comment-quote:'+c.id,text:c.quotedText!,kind:'cell' as const,editable:false}));const version=hash(targets);return{fileId:source.fileId,mimeType:source.mimeType,revision:version,contentHash:version,targets};}return G.readFeedbackSnapshot(api,source.fileId,source.mimeType);},
   sheet:(artifacts,items)=>G.syncFeedbackSheet(api,workspace.indexId,artifacts,items),ack:command=>G.ackFeedbackCommand(api,workspace.indexId,command),
   control:(rules,quality)=>G.syncControlSheet(api,workspace.indexId,rules,quality),

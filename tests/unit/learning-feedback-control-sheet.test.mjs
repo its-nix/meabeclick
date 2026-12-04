@@ -144,3 +144,18 @@ test('quality metrics come from stored lesson reviews and stay unknown without t
  const rules=R.selectRunRules({subject:'math',templateId:'math-3u',skillKeys:['math-3u:stats'],artifactTypes:['slides','homework','game'],role:'generator'});
  assert.equal(stats.ruleSet,`${rules.length} כללים · ${R.feedbackPolicyHash(rules).slice(0,12)}`);
 });
+
+test('a rule whose curriculum key was renamed stays on the board and can still be revoked',()=>{
+ const active=review('כלל פעיל עם מפתח ישן',['א']);active.accept();S.approveFeedbackPolicy(active.id);
+ const revoked=review('כלל מבוטל עם מפתח ישן',['ב']);revoked.accept();S.approveFeedbackPolicy(revoked.id);S.revokeFeedbackPolicy(revoked.id);
+ const pending=review('הצעה עם מפתח ישן',['ג']);pending.accept();
+ const gone='math-3u:gone';
+ for(const run of [active,revoked,pending])handle().prepare("UPDATE learning_feedback_runs SET proposal=json_set(proposal,'$.scopeKey',?) WHERE id=?").run(gone,run.id);
+ for(const run of [active,revoked])handle().prepare('UPDATE learning_feedback_policies SET scope_key=? WHERE run_id=?').run(gone,run.id);
+ const board=new Map(C.ruleBoard(new Set([active.fileId,revoked.fileId,pending.fileId])).map(r=>[r.runId,r]));
+ assert.deepEqual([board.get(active.id).status,board.get(active.id).scope,board.get(active.id).command],['פעיל',gone,{command:'revoke-policy',token:active.id+'.2'}]);
+ assert.equal(board.get(active.id).evidence,1);
+ assert.deepEqual([board.get(revoked.id).status,board.get(revoked.id).command],['בוטל',undefined]);
+ assert.equal(board.get(pending.id).scope,gone);assert.match(board.get(pending.id).status,/התחולה אינה קיימת/);
+ assert.equal(board.get(pending.id).command,undefined,'an approval that must fail is never offered');
+});

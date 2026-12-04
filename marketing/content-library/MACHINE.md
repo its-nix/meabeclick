@@ -96,11 +96,61 @@ Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feed
 
 Content review controls are deterministic. Completed historical feedback is mapped without replaying old comments; new comments fan out to all copies and use the existing bounded repair/learning loop. The worker re-reads the content decision before each submission. Unchecking stops remaining deliveries; it does not cancel a post already accepted by Buffer. A missing previously registered review row holds scheduling instead of recreating approval. Posting limits count distinct content, not platform copies.
 
+
+## M1 results trust boundary
+
+`results --file` input is caller-declared evidence. A matching UTM string never
+establishes conversion attribution. File input alone cannot influence later
+ideation: `import_results` requires a trusted `analytics_reader` supplied by the
+application, outside the imported JSON. There is currently no live analytics
+adapter wired to this CLI; it fails closed until an approved source is connected.
+
+The reader receives only provider/post/artifact/destination identity and the
+requested observation window. Its independently fetched response must bind those
+same fields and include `source`, `source_record_id`, `retrieved_at`, and `metrics`.
+Optional per-metric windows must match exactly. Retrieval follows the closed
+window, and the window cannot predate actual publication. Artifact conversions
+also require reader-supplied artifact/event lineage; otherwise conversions remain
+unknown. Store caller metrics separately as `declared_metrics`, retain source and
+readback hashes, and keep each accepted observation immutable.
+
+A published receipt also needs an exact-package Buffer readback retained in the
+local ledger. An imported receipt's `readback_verified` flag cannot create that
+proof. Existing `verify_delivery` can read an already published post again without
+publishing; changed media fails the same exact-package verifier as scheduling.
+Legacy observations stay stored for reconciliation but are excluded from weekly
+planning and future ideation until trusted publication and analytics evidence
+exist. A trusted reimport must explicitly reconcile a conflicting stored window.
+
+`test_results_trust` and `test_buffer_scheduler` use synthetic readers and temporary
+ledgers to demonstrate rejected scheduled/forged/early-window evidence and accepted
+measured context. These tests establish no live publication, analytics access,
+conversion lift or marketing acceptance. Buffer/provider readiness, an approved
+analytics source and an authorized published post remain external prerequisites.
+
+
+### Acceptance M1 independent-review correction — 2026-11-30
+
+Trusted re-fetches of the same closed observation window compare stable identity, metrics, metric windows, attribution event evidence, source identity and publication receipt. Retrieval timestamps/readback hashes and caller-declared fields do not create metric conflicts. The original accepted observation stays immutable; each retrieval attempt is recorded separately in queue events. Actual metric or attribution changes still require explicit reconciliation. Planner summaries retain verified metrics/provenance only through the internal verified path fed by accepted observations; default callers remain unverified.
+
+Two new regressions failed before the correction. Fresh coordinator checks: 107 focused marketing tests passed; a separate 23-test results/planner/ops command passed; whitespace checks passed. The existing conflict regression now changes the trusted reader's returned metrics to trigger a true correction, and separately asserts that changed caller claims cannot poison trusted evidence. No live analytics adapter, publication, outcome or marketing improvement is claimed.
+
+
+## Operation and limits
+
+The worker uses a read-only image, private persistent SQLite/evidence/intent state, bounded CPU/memory, isolated reviewer authorization, and no host Docker socket or site database access. Active ticks refresh a heartbeat every30seconds. Read private `health.json` for actual blockers; container health alone does not prove posting readiness.
+
+Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feedback_learning.py`, `creative_verification.py`, `preparation.py`, `factory.py`, `google_sync.py`, `content_review.py`, `drive_assets.py`, `drive_versions.py`, `buffer_scheduler.py`. Build only with `vps/build-context.py`. Unsupported edits or uncertain operations hold rather than silently weaken verification. The first owner-approved Facebook submissions are confirmed in Buffer. New templates, arbitrary audio and automatic publication/metric retrieval remain separate acceptance work; no full marketing-learning roadmap completion is implied.
+
+Content review controls are deterministic. Completed historical feedback is mapped without replaying old comments; new comments fan out to all copies and use the existing bounded repair/learning loop. The worker re-reads the content decision before each submission. Unchecking stops remaining deliveries; it does not cancel a post already accepted by Buffer. A missing previously registered review row holds scheduling instead of recreating approval. Posting limits count distinct content, not platform copies.
+
 ### Venture lead evidence
 
 Run `python3 machine.py status --config /path/to/config.json --venture` from this directory on the worker. This read-only view uses the existing queue, content ledger and verification reports. It returns pending and held feedback, related release decisions, recurring identical feedback across distinct artifacts, concept dispositions, scoped rule revisions and source feedback IDs. Scope reviews with zero rule IDs produced no reusable guidance. The three canonical render/caption preferences have public descriptions. Other free-text rules, comments, reviewer findings and account details stay private. Stable references can be matched by the operator. Each review run lists its ordered attempts, failed or unverified check categories and final disposition. An unavailable report is evidence of a gap.
 
-Use the existing `python3 machine.py results --db /path/to/queue.sqlite3 --file /path/to/observations.json` intake for closed observation windows. Supply the exact provider, network, account, provider post ID and artifact ID from the published release. The provider receipt must include a timezone-qualified sent time at or before the start of the window. Legacy observations missing this evidence are counted as unverified and excluded from future creative briefs. Record `metrics.qualified_inquiries` as the number of distinct inquiries confirmed by the operator as suitable for tutoring, and `metrics.converted_students` as the number of distinct students who enrolled. Import aggregate counts only. Use explicit zero for a measured zero and null for missing data. An exact artifact-specific `utm_content` is required for either business outcome. A generic `conversions` value alone cannot establish an enrollment. Reused artifact links do not distinguish platforms, so avoid adding their observations together. Compare like observation windows and use the prior premise to propose a new creative test. Attribution and subsequent outcomes still require external measurement.
+The `results --file` intake validates caller data but cannot produce trusted learning evidence by itself. A trusted analytics adapter must independently retrieve the exact provider/network/account/post/artifact identity and closed window, with source record and retrieval provenance. Publication also requires the exact approved package's verified Buffer readback and durable publication event. Legacy or caller-declared rows remain available for reconciliation but stay out of ideation, planning and this venture view.
+
+Record `metrics.qualified_inquiries` as distinct inquiries confirmed suitable for tutoring, and `metrics.converted_students` as distinct enrolled students. Counts must be nonnegative integers; measured zero remains zero and absent values remain unknown. Trusted artifact event lineage is required for these business outcomes and conversions; caller-supplied matching `utm_content` is insufficient. A generic conversion does not establish an enrollment. Compare matching observation windows and keep platforms separate. No live analytics adapter is configured by the file-import CLI.
 
 ### Verified local cycle
 

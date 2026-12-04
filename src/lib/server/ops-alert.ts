@@ -9,11 +9,14 @@
  */
 import type { WhatsAppChannel } from './whatsapp.ts';
 import { sendWhatsAppChecked } from './whatsapp.ts';
+import { esc, sendMessage } from './email.ts';
+import { isValidEmailAddress } from './email-address.ts';
 
 /* ── Where the alert goes ─────────────────────────────────────────────
  *
  * OPS_DISCORD_WEBHOOK_URL targets the private Nix alerts channel. Existing
  * Slack/WhatsApp configurations still work; new setups use Discord.
+ * OPS_ALERT_EMAIL uses the app's existing Gmail SMTP transport.
  *
  * WhatsApp is optional: OPS_CALLMEBOT_PHONE + OPS_CALLMEBOT_API_KEY. CallMeBot
  * is an unofficial, free, personal-use bot (see the PR for the ban-risk
@@ -26,6 +29,7 @@ import { sendWhatsAppChecked } from './whatsapp.ts';
  * half-configured channel, is a 503: never guessed, never silent.
  */
 export type AlertChannel =
+  | { kind: 'email'; to: string }
   | { kind: 'discord'; webhookUrl: string }
   | { kind: 'slack'; webhookUrl: string }
   | { kind: 'whatsapp-ops'; to: WhatsAppChannel }
@@ -42,6 +46,16 @@ const DISCORD_WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/[0-9]+\/[A-Za-z
 
 export function alertChannels(env: NodeJS.ProcessEnv = process.env): AlertChannels {
   const channels: AlertChannel[] = [];
+  if (env.OPS_ALERT_EMAIL) {
+    const email = env.OPS_ALERT_EMAIL.trim();
+    if (!isValidEmailAddress(email)) {
+      return { ok: false, reason: 'OPS_ALERT_EMAIL must be a single email address' };
+    }
+    if (!env.GMAIL_USER?.trim() || !env.GMAIL_APP_PASSWORD?.trim()) {
+      return { ok: false, reason: 'OPS_ALERT_EMAIL requires GMAIL_USER / GMAIL_APP_PASSWORD' };
+    }
+    channels.push({ kind: 'email', to: email });
+  }
   const discord = env.OPS_DISCORD_WEBHOOK_URL?.trim();
   if (discord) {
     if (!DISCORD_WEBHOOK.test(discord)) {
@@ -66,14 +80,15 @@ export function alertChannels(env: NodeJS.ProcessEnv = process.env): AlertChanne
   }
   if (!channels.length && env.CALLMEBOT_API_KEY?.trim()) channels.push({ kind: 'whatsapp-tutor', to: null });
   if (!channels.length) {
-    return { ok: false, reason: 'no alert channel: set OPS_DISCORD_WEBHOOK_URL, or an existing Slack/WhatsApp channel' };
+    return { ok: false, reason: 'no alert channel: set OPS_ALERT_EMAIL, OPS_DISCORD_WEBHOOK_URL, or an existing Slack/WhatsApp channel' };
   }
   return { ok: true, channels };
 }
 
 /** How a channel is named in logs and responses — never the URL or a key. */
 export const channelLabel = (c: AlertChannel): string =>
-  c.kind === 'discord' ? 'discord (OPS_DISCORD_WEBHOOK_URL)'
+  c.kind === 'email' ? 'email (OPS_ALERT_EMAIL)'
+    : c.kind === 'discord' ? 'discord (OPS_DISCORD_WEBHOOK_URL)'
     : c.kind === 'slack' ? 'slack (OPS_SLACK_WEBHOOK_URL)'
     : c.kind === 'whatsapp-ops' ? 'whatsapp (OPS_CALLMEBOT_PHONE)'
     : 'whatsapp (tutor CALLMEBOT_PHONE fallback)';
@@ -132,9 +147,20 @@ export async function sendDiscord(text: string, webhookUrl: string, fetchImpl: t
   }
 }
 
-/** The real sender: Discord/Slack by webhook, WhatsApp by CallMeBot. */
+/** SMTP failures may quote recipients, credentials or private provider bodies. */
+export async function sendOpsEmail(text: string, to: string, send = sendMessage): Promise<SendResult> {
+  try {
+    const sent = await send({ to, subject: 'MeaBeclick — ops alert', text, html: `<pre>${esc(text)}</pre>` });
+    return sent ? { ok: true } : { ok: false, error: 'Email send failed' };
+  } catch {
+    return { ok: false, error: 'Email send failed' };
+  }
+}
+
+/** The real sender: existing Gmail SMTP, webhooks, or CallMeBot. */
 export const sendAlert = (text: string, c: AlertChannel): Promise<SendResult> =>
-  c.kind === 'discord' ? sendDiscord(text, c.webhookUrl)
+  c.kind === 'email' ? sendOpsEmail(text, c.to)
+    : c.kind === 'discord' ? sendDiscord(text, c.webhookUrl)
     : c.kind === 'slack' ? sendSlack(text, c.webhookUrl) : sendWhatsAppChecked(text, c.to);
 
 /**

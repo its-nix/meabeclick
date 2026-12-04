@@ -102,6 +102,13 @@ services:
       # replaced, and the reason for a mount here at all.
       - CODEX_HOME=/app/.codex
     volumes:
+      # Dedicated sanitized export only. Directory mount follows atomic renames.
+      - type: bind
+        source: ${CONTENT_MACHINE_HEALTH_HOST_DIR:-/home/meabeclick/content-machine/health}
+        target: /run/content-machine-health
+        read_only: true
+        bind:
+          create_host_path: false
       # Everything the app generates or writes at runtime — lesson material,
       # drafts, results.db (SQLite), and (via PORTAL_DIR above)
       # portal files — lives under one DATA_DIR-backed mount. This replaced

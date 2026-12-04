@@ -96,6 +96,26 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(result['id'], original['id'])
         self.assertEqual(result['status'], 'published')
         self.assertEqual(self.q.get(self.key)['status'], 'published')
+        self.assertIsNotNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='verified_publication' AND detail=?",(self.key,machine.digest(result))).fetchone())
+
+    def test_historical_published_receipt_can_gain_proof_only_by_fresh_readback(self):
+        self.run_schedule()
+        self.client.readback_change={'status':'sent','sentAt':self.package['scheduled_at']}
+        receipt=buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        self.q.db.execute("DELETE FROM events WHERE action='verified_publication'")
+        legacy={**receipt,'readback_verified':False};legacy.pop('sent_at')
+        self.q.db.execute('UPDATE jobs SET receipt=? WHERE id=?',(json.dumps(legacy),self.key))
+        readback=buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        self.assertEqual(readback,receipt)
+        self.assertIsNotNone(self.q.db.execute("SELECT 1 FROM events WHERE action='verified_publication'").fetchone())
+
+    def test_terminal_readback_with_changed_media_cannot_attest_the_artifact(self):
+        self.run_schedule()
+        self.client.readback_change={'status':'sent','sentAt':self.package['scheduled_at'],
+                                    'assets':[{'video':{'url':'https://example.test/different.mp4'}}]}
+        with self.assertRaises(ValueError):buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        self.assertEqual(self.q.get(self.key)['status'],'scheduled')
+        self.assertIsNone(self.q.db.execute("SELECT 1 FROM events WHERE action='verified_publication'").fetchone())
 
     def test_edited_provider_media_or_format_cannot_be_attributed_to_the_approved_release(self):
         self.run_schedule()
@@ -152,6 +172,7 @@ class SchedulerTests(unittest.TestCase):
         self.client.readback_change = {'status': 'sent', 'sentAt': self.package['scheduled_at']}
         receipt = buffer_scheduler.reconcile_saved_post(self.q, self.key, self.cfg, client=self.client)
         self.assertEqual((receipt['id'], receipt['status']), (POST, 'published'))
+        self.assertIsNotNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='verified_publication' AND detail=?",(self.key,machine.digest(receipt))).fetchone())
         self.assertTrue(receipt['readback_verified'])
         self.assertEqual(self.q.get(self.key)['receipt'], receipt)
         self.assertEqual(self.client.post_reads, [POST, POST])

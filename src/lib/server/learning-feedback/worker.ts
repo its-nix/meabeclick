@@ -17,7 +17,7 @@ import {nativeActivitySource} from '../native-learning/activities.ts';
 import {reviewNativeCandidate,type NativeValidation,type ReviewImage} from '../native-learning/validation.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
 import * as S from './store.ts';
-import {markLearningFeedbackWorkerCycle} from '../runtime-health.ts';
+import {markLearningFeedbackWorkerRequest} from '../runtime-health.ts';
 import * as G from './google.ts';
 import {proposeFeedbackFix,checkedFeedbackProposal} from './proposal.ts';
 import * as F from './findings.ts';
@@ -463,4 +463,4 @@ export function learningFeedbackWorker(){
  });return singleton;
 }
 let timer:ReturnType<typeof setInterval>|undefined;
-export function startLearningFeedbackWorker(){if(timer)return;markLearningFeedbackWorkerCycle();learningFeedbackWorker().queue();timer=setInterval(()=>{markLearningFeedbackWorkerCycle();learningFeedbackWorker().queue();},5*60_000);timer.unref();}
+export function startLearningFeedbackWorker(){if(timer)return;markLearningFeedbackWorkerRequest();learningFeedbackWorker().queue();timer=setInterval(()=>{markLearningFeedbackWorkerRequest();learningFeedbackWorker().queue();},5*60_000);timer.unref();}

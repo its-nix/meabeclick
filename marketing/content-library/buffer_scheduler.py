@@ -167,7 +167,7 @@ def reconcile_saved_post(queue, key, cfg, *, client=None):
     if receipt['id'] != created['id']:
         raise BufferError('Buffer readback returned a different post')
     receipt['readback_verified'] = True
-    queue.receipt(key, receipt)
+    queue.receipt(key, receipt, publication_readback=True)
     return receipt
 
 
@@ -175,19 +175,26 @@ def verify_delivery(queue, key, cfg, *, client=None):
     """Read the outcome of an already scheduled post and retain its identity."""
     job = queue.validate(key)
     receipt = job['receipt']
-    if job['status'] != 'scheduled' or not receipt or receipt.get('provider') != 'buffer':
-        raise BufferError('A scheduled Buffer release is required')
+    if job['status'] not in ('scheduled','published') or not receipt or receipt.get('provider') != 'buffer':
+        raise BufferError('A scheduled or published Buffer release is required')
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Delivery lookup destination mismatch')
     live = _client(cfg, client).get_post(receipt['id'])
-    payload = _payload(job['package'], media_outbox.public_url(job, cfg['public_base_url']))
-    verified = _receipt(live, job['package'], key, payload, allow_terminal=True)
-    if verified['id'] != receipt['id']:
+    result = result_data(live)
+    if isinstance(result, dict) and set(result) == {'post'}:
+        result = result['post']
+    package = job['package']
+    if (not isinstance(result, dict) or result.get('id') != receipt['id']
+            or result.get('channelId') != job['account'] or result.get('text') != package['caption']
+            or _instant(result.get('dueAt')) != _instant(package['scheduled_at'])):
         raise BufferError('Delivery record does not match the approved Buffer post')
-    if verified['status'] == 'scheduled':
+    status = result.get('status')
+    if status in ('scheduled', 'sending'):
         return None
-    verified = {**receipt, **verified, 'readback_verified': True}
-    queue.receipt(key, verified)
+    verified = _receipt(live, package, key,
+                        _payload(package, media_outbox.public_url(job, cfg['public_base_url'])), allow_terminal=True)
+    verified['readback_verified'] = True
+    queue.receipt(key, verified, publication_readback=True)
     return verified
 
 
@@ -232,7 +239,7 @@ def schedule(queue, key, cfg, *, client=None, public_fetch=None):
         if receipt['id'] != created['id']:
             raise BufferError('Buffer readback returned a different post')
         receipt['readback_verified'] = True
-        queue.receipt(key, receipt)
+        queue.receipt(key, receipt, publication_readback=True)
         return receipt
     except Exception as exc:
         raise BufferError('Buffer submission uncertain; reconcile before any further write',

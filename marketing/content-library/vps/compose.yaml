@@ -20,12 +20,18 @@ services:
       CODEX_IDEATION_HOME: /state/codex
       CODEX_CREATIVE_HOME: /state/codex
       CONTENT_MACHINE_STATE: /state
+      CONTENT_MACHINE_HEALTH_DIR: /run/content-machine-health
       RENDER_SPOOL: /render-spool
       TMPDIR: /state/tmp
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=536870912,uid=1002,gid=1002,mode=1770
       - /home/worker:rw,nosuid,nodev,size=67108864,uid=1002,gid=1002,mode=0700
     volumes:
+      - type: bind
+        source: ./health
+        target: /run/content-machine-health
+        bind:
+          create_host_path: false
       - type: bind
         source: /home/meabeclick/mea-beclick/mea-beclick-kb/content-machine-learning
         target: /knowledge

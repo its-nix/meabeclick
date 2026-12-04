@@ -205,6 +205,7 @@ test('permissions: student cannot read sibling, parent money or tutor data', asy
   for (const path of [
     `/api/portal/${qa.sibling}`, `/api/portal/${qa.outsider}`, `/api/portal/${qa.learner.code}?kind=parent`,
     '/api/students', `/api/payments?student=${qa.learner.code}`,
+    `/api/booking-questionnaire/${qa.row('SELECT id FROM bookings_v2 WHERE student_id=?',qa.learner.studentId).id}`,
   ]) {
     const r = await qa.request(path, { cookie: qa.cookies.student });
     expect([401, 403], path).toContain(r.status);
@@ -227,6 +228,8 @@ test('permissions: student cannot read sibling, parent money or tutor data', asy
 test('permissions: migrated API boundaries refuse unsigned or unauthorized writes',async({qa})=>{
  const cases=[
   ['/api/ask','POST',{slug:qa.learner.code,question:'Synthetic question'},401],
+  ['/api/booking-questionnaire/999999','GET',undefined,401],
+  ['/api/booking-questionnaire/999999','POST',{action:'generate'},401],
   ['/api/calendar-failures/999999/resolve','POST',{},401],
   ['/api/enrollments/999999','PATCH',{teacherId:1},401],
   ['/api/remind-family','GET',undefined,401],['/api/remind','GET',undefined,401],

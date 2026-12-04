@@ -1,5 +1,6 @@
-import { BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
+import { BOOKING_ASSIGNED_TEACHER, BOOKING_TEACHER_SCOPE } from '../booking-scope.ts';
 import { handle, inTransaction } from '../db.ts';
+import {commitNativePreparation} from './persistence.ts';
 import {preparationBriefForBooking,type PreparationBrief} from './preparation-brief.ts';
 
 export type NativeLessonState = 'queued' | 'preparing' | 'needs-preparation' | 'review' | 'failed' | 'cancelled';
@@ -81,7 +82,7 @@ export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: numbe
   const claimed=decode(handle().prepare(`UPDATE native_lesson_jobs SET state='preparing',attempts=attempts+1,
   lease_until=?,retry_at=NULL,updated_at=? WHERE id=(
   SELECT j.id FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
-  WHERE b.status='confirmed' AND (? IS NULL OR j.booking_id=?)
+  WHERE b.status='confirmed' AND json_type(j.snapshot,'$.reviewRecheck') IS NULL AND (? IS NULL OR j.booking_id=?)
   AND julianday(b.start)<=julianday(?)+?
   AND NOT EXISTS (SELECT 1 FROM native_lesson_jobs active
   WHERE active.student_id=j.student_id AND active.id<>j.id
@@ -124,7 +125,7 @@ export function cacheNativePublication(input:{bookingId:number;attempt:number;pu
 }
 /** Persist a safe error code, not upstream bodies that might contain private source material. */
 export function failNativeLessonJob(input: {bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}}): NativeLessonJob | null {
- return recordFailure(input,new Date().toISOString());
+ return commitNativePreparation(()=>recordFailure(input,new Date().toISOString()));
 }
 function recordFailure(input:{bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}},now:string): NativeLessonJob | null {
  if (!/^[a-z0-9_-]{1,80}$/.test(input.code)) throw new Error('invalid native lesson error code');
@@ -176,4 +177,28 @@ export function reconcileNativeLessonJobs(): number {
   if (enqueueNativeLessonForBooking({bookingId:Number(row.id),studentId:Number(row.student_id)})) recovered++;
  }
  return recovered;
+}
+
+export function nativeLessonEffectiveTeacher(job:NativeLessonJob):number|null{
+ const row=handle().prepare(`SELECT ${BOOKING_ASSIGNED_TEACHER} AS teacher FROM bookings_v2 b WHERE b.id=? AND b.student_id=?`).get(job.bookingId,job.studentId);
+ return row?.teacher==null?null:Number(row.teacher);
+}
+/** Fence booking identity changes at worker boundaries, including after external awaits. */
+export function nativeLessonBookingCurrent(job:NativeLessonJob):boolean{
+ const s=job.snapshot;
+ if(s.bookingId!==job.bookingId||s.studentId!==job.studentId)return false;
+ return !!handle().prepare(`SELECT 1 FROM bookings_v2 b
+ LEFT JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id
+ WHERE b.id=? AND b.status='confirmed' AND b.student_id=? AND b.enrollment_id IS ? AND b.teacher_id IS ?
+ AND b.start=? AND b.duration IS ? AND e.subject IS ? AND e.level IS ?`)
+ .get(job.bookingId,job.studentId,s.enrollmentId,s.teacherId,s.start,s.durationMin,s.subject,s.level);
+}
+/** Reviews may only be saved before publication, approval or assignment. */
+export function nativePreparationUnreleased(job:NativeLessonJob):boolean{
+ return !!handle().prepare(`SELECT 1 FROM native_lesson_jobs j WHERE j.id=?
+ AND j.bundle IS NULL AND j.approved_release_id IS NULL AND j.approved_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM report_material_authorizations a WHERE a.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM lesson_deliveries l WHERE l.booking_id=j.booking_id)
+ AND NOT EXISTS(SELECT 1 FROM native_homework_delivery d WHERE d.material_id='native-'||j.id||'-homework')`).get(job.id);
 }

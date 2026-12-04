@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { matrixPaths, MATRIX_ROUTES } from '../../scripts/pr-qa/matrix.mjs';
 import { JOURNEYS } from '../../scripts/pr-qa/catalog.mjs';
 
@@ -11,7 +12,11 @@ test('targeted legacy UI matrix opens the actual changed landing and confirmatio
 test('catalog page claims are backed by an executable direct or legacy page check', () => {
   const checks = new Set([...MATRIX_ROUTES, '/booking/questions/[bookingId]', '/app/receipt/[id]', '/onboarding','/app/library/connection','/app/tutor-setup/callback','/app/native-review-activities','/app/native-review-activities/[bookingId]','/app/student/games/[bookingId]/[gameId]']);
   for (const journey of JOURNEYS) for (const route of journey.routes) {
-    if (!route.startsWith('/api/') && !route.startsWith('/auth/')) assert.ok(checks.has(route), `no browser page check: ${route}`);
+    if (route.startsWith('/api/') || route.startsWith('/auth/')) continue;
+    const source = new URL(`../../src/routes${route === '/' ? '' : route}/`, import.meta.url);
+    const endpointOnly = ['ts', 'js'].some(extension => existsSync(new URL(`+server.${extension}`, source)))
+      && !existsSync(new URL('+page.svelte', source));
+    if (!endpointOnly) assert.ok(checks.has(route), `no browser page check: ${route}`);
   }
 });
 test('dynamic routes match their seeded instances without opening unrelated pages', () => {

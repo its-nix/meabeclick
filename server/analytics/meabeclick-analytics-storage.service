@@ -1,0 +1,9 @@
+[Unit]
+Description=Stop MeABeClick analytics if the Docker filesystem is nearly full
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/meabeclick-analytics
+ExecStart=/bin/sh -ec 'available=$(/usr/bin/df -Pk /var/lib/docker | /usr/bin/awk "NR==2 {print \$4}"); if [ "$available" -lt 3145728 ]; then /usr/bin/docker compose stop umami; fi'

@@ -2,6 +2,7 @@
   import BrandMark from '$lib/components/BrandMark.svelte';
   import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
+  import { trackProduct } from '$lib/product-analytics';
   import type { PageData, ActionData } from './$types';
   let { data, form }: { data: PageData; form: ActionData } = $props();
   let role = $state('');
@@ -41,7 +42,18 @@
     <h1>נעים להכיר</h1>
     <p class="intro">רק כמה פרטים, והדף האישי מוכן.</p>
     <p class="account" dir="ltr">{data.email}</p>
-    <form method="POST" use:enhance={() => { rememberBookingProfile(); busy = true; return async ({ update }) => { await update(); busy = false; }; }}>
+    <form method="POST" use:enhance={() => {
+      rememberBookingProfile();
+      busy = true;
+      trackProduct('registration_submitted');
+      return async ({ result, update }) => {
+        if (result.type === 'redirect' && !result.location.startsWith('/portal?authError=')) {
+          trackProduct('registration_completed');
+        }
+        await update();
+        busy = false;
+      };
+    }}>
       <fieldset disabled={busy}>
         <legend>למי פותחים דף?</legend>
         <div class="roles">

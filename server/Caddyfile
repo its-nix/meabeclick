@@ -1,3 +1,12 @@
+(analyticsUpstream) {
+	reverse_proxy meabeclick-analytics:3000 {
+		header_up -Cookie
+		header_up -Authorization
+		header_up -Referer
+		header_up X-Real-IP {remote_host}
+	}
+}
+
 # Caddy runs as the "caddy" service in docker-compose.yml — this file is
 # bind-mounted read-only into it. Caddy gets and renews the Let's Encrypt
 # certificate automatically; no host-level Caddy install needed.
@@ -13,6 +22,32 @@ meabeclick.com {
 	# Express port). Caddy sets X-Forwarded-Proto/X-Forwarded-Host by
 	# default via reverse_proxy, which is what PROTOCOL_HEADER/HOST_HEADER
 	# in docker-compose.yml tell adapter-node to trust.
+	# Only scripts, recorder settings and collector endpoints are public.
+	@analyticsScripts {
+		method GET HEAD
+		path_regexp analyticsScripts ^/product-analytics/(script[.]js|recorder[.]js|api/websites/[0-9a-f-]{36}/recorder)$
+	}
+	@analyticsCollection {
+		method POST
+		path /product-analytics/api/send /product-analytics/api/record
+		header Sec-Fetch-Site same-origin
+	}
+	@analyticsPath path /product-analytics /product-analytics/*
+	handle @analyticsScripts {
+		uri strip_prefix /product-analytics
+		import analyticsUpstream
+	}
+	handle @analyticsCollection {
+		request_body {
+			max_size 512KB
+		}
+		reverse_proxy app:3000
+	}
+	handle @analyticsPath {
+		respond 404
+	}
+	log_skip @analyticsPath
+
 	# Serve approved content-machine exports from the dedicated media service.
 	handle_path /content-media/* {
 		reverse_proxy content-machine-media:8080

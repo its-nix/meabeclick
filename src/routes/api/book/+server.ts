@@ -191,6 +191,11 @@ type Reservation = {
   occurrence: Occurrence;
 };
 
+function questionnaireHandoff({ enrolled, occurrence }: Reservation, sessionAccountId: number | null) {
+  return occurrence.id !== null && (enrolled?.accountCreated || enrolled?.account.id === sessionAccountId)
+    ? { questionnaireBookingId: occurrence.id } : {};
+}
+
 function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrence }: Reservation, sessionAccountId: number | null) {
   const { name, subject, phone, email, level, durationMin } = body;
   const request = resolveRequest(body);
@@ -568,7 +573,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       const booking = { enrolled, tutor, occurrence };
       writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
       const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
-      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, questionnaireBookingId: id } });
+      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, ...questionnaireHandoff(booking, ctx.sessionAccountId) } });
       return { prepared: delivery, reservation: booking };
     }));
   } catch (err) {
@@ -601,7 +606,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     console.error('[book] delivery failed:', err);
     return prepared.fallback;
   });
-  const responseBody = { ...response, ...(reservation.occurrence.id !== null && (reservation.enrolled?.accountCreated || reservation.enrolled?.account.id === ctx.sessionAccountId) ? { questionnaireBookingId: reservation.occurrence.id } : {}) };
+  const responseBody = { ...response, ...questionnaireHandoff(reservation, ctx.sessionAccountId) };
   if (hold) {
     saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });
   } else if (reservation.enrolled?.accountCreated) {

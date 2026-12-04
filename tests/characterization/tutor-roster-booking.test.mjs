@@ -61,7 +61,7 @@ test('payment batches reject any unassigned or missing charge before changing as
 test('booking for a family checks the student before enrollment, reservations or payment', async t => {
   const f = await fixture(t);
   const body = { name: 'scope-b', email: 'shared@example.test', level: 'כיתה ח', phone: '0501234567',
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45, weeks: 3 };
+    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45 };
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, name: 'missing' });
   assert.equal((await f.request(f.owner, 'POST', '/api/book', body)).status, 200);
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, email: 'unknown@example.test' });
@@ -74,7 +74,7 @@ test('booking for a family checks the student before enrollment, reservations or
   assert.equal((await f.request(f.tutor, 'POST', '/api/book', own)).status, 200);
   const booked = f.db.prepare('SELECT b.teacher_id,e.subject FROM bookings_v2 b JOIN enrollments e ON e.id=b.enrollment_id WHERE b.student_id=? AND b.start>=? ORDER BY b.start')
     .all(f.students['scope-a'].id, new Date(body.start).toISOString());
-  assert.deepEqual(booked.map(row => [row.teacher_id,row.subject]), Array(3).fill([2,'מתמטיקה']));
+  assert.deepEqual(booked.map(row => [row.teacher_id,row.subject]), [[2,'מתמטיקה']]);
 });
 
 test('a tutor can create a student whose enrollment is assigned to them', async t => {
@@ -123,7 +123,7 @@ test('business-wide endpoints and connection actions require an owner', async t 
 });
 
 for (const demote of [false,true]) test(
-  (demote ? 'Owner demotion' : 'Tutor reassignment') + ' during calendar I/O refuses the entire series', async t => {
+  (demote ? 'Owner demotion' : 'Tutor reassignment') + ' during calendar I/O refuses the booking', async t => {
   const f = await fixture(t);
   const { createServer } = await import('node:http');
   const student = f.students['scope-a'];
@@ -141,7 +141,7 @@ for (const demote of [false,true]) test(
     f.db.prepare('SELECT count(*) AS n FROM ' + table).get().n);
   const before = counts();
   const response = await f.request(demote ? f.owner : f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
-    level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45,weeks:3});
+    level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
   assert.ok(reads > 0);
   assert.equal(response.status,demote ? 401 : 404);
   assert.deepEqual(counts(),before);
@@ -193,7 +193,7 @@ test('a booking cannot switch to a namesake when the requested email moves durin
   const counts = () => ['bookings_v2','payments'].map(table => f.db.prepare('SELECT count(*) AS n FROM '+table).get().n);
   const before = counts();
   const res = await f.request(f.tutor,'POST','/api/book',{name:a.name,email:'shared@example.test',level:'כיתה ח',phone:'0501234567',
-    start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45,weeks:3});
+    start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
   assert.equal(res.status,404);
   assert.equal(f.db.prepare("SELECT id FROM accounts WHERE email='shared@example.test'").get().id,b.account_id);
   assert.deepEqual(counts(),before);

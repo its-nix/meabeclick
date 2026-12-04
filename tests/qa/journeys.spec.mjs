@@ -72,6 +72,7 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');
+  await expect(page.getByLabel('תדירות השיעורים')).toHaveCount(0);
   const options = page.getByRole('radio');
   await options.first().click();
   await page.keyboard.press('ArrowLeft');
@@ -87,7 +88,9 @@ test('public-booking: plan keyboard navigation and availability failure recovery
   await expect(page.locator('.slot').first()).toBeVisible();
   await page.locator('.slot').first().click();
   await expect(page.locator('#inp-name')).toBeVisible();
-  const preview = await qa.request('/api/booking-preview', { method: 'POST', cookie: '', json: { weeks: 13 } });
+  const preview = await qa.request('/api/booking-preview', {
+    method: 'POST', cookie: '', json: { weeks: 3, start: '2099-03-22T08:00:00Z', durationMin: 45 },
+  });
   expect(preview.status).toBe(400);
   await qa.evidence(page, 'booking-details');
   for (const path of ['/privacy', '/terms']) {

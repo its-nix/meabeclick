@@ -22,7 +22,7 @@ test('074 applies on a database that already has 072 and 073 stamped',()=>{
  db.prepare('INSERT INTO schema_version(version,applied_at) VALUES (72,?),(73,?)').run(at,at);
  migrate(db);
  assert.deepEqual(memoryTables(db),['student_memory_changes','student_memory_items']);
- assert.deepEqual(db.prepare('SELECT version FROM schema_version WHERE version>=72 ORDER BY version').all().map(r=>r.version),[72,73,74]);
+ assert.deepEqual(db.prepare('SELECT version FROM schema_version WHERE version BETWEEN 72 AND 74 ORDER BY version').all().map(r=>r.version),[72,73,74]);
 });
 
 test('073 and 074 both apply when the database starts below 072',()=>{
@@ -30,7 +30,7 @@ test('073 and 074 both apply when the database starts below 072',()=>{
  migrate(db,MIGRATIONS.filter(m=>m.version<72));
  migrate(db);
  assert.deepEqual(memoryTables(db),['student_memory_changes','student_memory_items']);
- assert.deepEqual(db.prepare('SELECT version FROM schema_version WHERE version>=72 ORDER BY version').all().map(r=>r.version),[73,74]);
+ assert.deepEqual(db.prepare('SELECT version FROM schema_version WHERE version BETWEEN 72 AND 74 ORDER BY version').all().map(r=>r.version),[73,74]);
  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='review_finding_comments'").get());
 });
 

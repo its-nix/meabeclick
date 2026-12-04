@@ -6,6 +6,7 @@ import {countableHomework} from '../../learning/native-homework.ts';
 import {addHomework} from '../lessons.ts';
 import {resolveSkillNode} from './results.ts';
 import type {ApprovalSheet} from './approval-sync.ts';
+import {commitNativePreparation} from './persistence.ts';
 
 const LINK='*';
 const idPattern=/^[\w-]{10,200}$/;
@@ -92,8 +93,7 @@ function homeworkSkillNode(target:Target):number|null {
  * The delivery row remembers the homework row, so every later pass (and a withdraw-then-reapprove) finds it and does nothing. */
 function publishHomework(target:Target,resourceKey:string|null,beforePublish:()=>void) {
  const db=handle();
- db.exec('BEGIN IMMEDIATE');
- try{
+ commitNativePreparation(()=>{
   beforePublish();
   const delivery=db.prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
    .get(target.materialId,target.studentId,target.docId);
@@ -108,8 +108,7 @@ function publishHomework(target:Target,resourceKey:string|null,beforePublish:()=
   db.prepare(`UPDATE native_homework_delivery SET homework_id=?,resource_key=?,
    ready=EXISTS(SELECT 1 FROM homework WHERE id=? AND student_id=?)
    WHERE material_id=?`).run(homeworkId,resourceKey,homeworkId,target.studentId,target.materialId);
-  db.exec('COMMIT');
- }catch(e){db.exec('ROLLBACK');throw e;}
+ });
 }
 
 /** Homework rows that stand for a native Doc: the student page shows these through the Doc card, not as written tasks. */

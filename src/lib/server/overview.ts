@@ -9,7 +9,9 @@
  */
 import type { FamilyAccess } from './family.ts';
 import { readPortalSummary } from './portal-file.ts';
-import { balanceForAccount, balanceForStudent, type AccountBalance } from './payments.ts';
+import { balanceForAccount, balanceForStudent } from './payments.ts';
+import type { FamilyOverview } from '../family-frontend.ts';
+export type { FamilyOverview, OverviewChild } from '../family-frontend.ts';
 import { nextBookingForStudent } from './entities.ts';
 import { accessibleHomework } from './native-learning/homework-share.ts';
 import { homeworkForStudent } from './lessons.ts';
@@ -21,27 +23,6 @@ import { lessonPlace, type LessonPlace } from '../lesson-mode.ts';
 function nextLessonFor(studentId: number): { date: string; time: string; place: LessonPlace } | null {
   const next = nextBookingForStudent(studentId);
   return next ? { ...lessonWhen(next.start), place: lessonPlace(next.mode, next.meetUrl) } : null;
-}
-
-export interface OverviewChild {
-  code: string;
-  name: string;
-  emoji: string;
-  subject: string;
-  level: string;
-  nextLesson: { date: string; time: string; place: LessonPlace } | null;
-  openHomework: number;
-  lessonCount: number;
-  dueAgorot: number;
-  upcomingAgorot: number;
-  paidAgorot: number;
-}
-
-export interface FamilyOverview {
-  accountName: string;
-  isSelf: boolean;
-  family: AccountBalance;
-  children: OverviewChild[];
 }
 
 /**

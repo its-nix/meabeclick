@@ -6,16 +6,16 @@
  * page can show is decided here, including which templates could start a plan
  * for a subject that has none.
  */
-import { error } from '@sveltejs/kit';
+import { error, type RequestEvent } from '@sveltejs/kit';
 import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { requireAuth } from '$server/auth.ts';
 import { templatesForSubject, templateById, templateFitsLevel } from '$server/plans/templates.ts';
 import { planForEnrollment, planData, lastLessonAt, foundationContext } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { FILTER_VALUES, type FilterKind } from '$lib/plan-status.ts';
-import type { PageServerLoad } from './$types';
+import type { PlanPageData } from '$lib/plan-contracts.ts';
 
-export const load: PageServerLoad = async (event) => {
+export const load = async (event: RequestEvent<{ code: string }>): Promise<PlanPageData> => {
   const tutor = requireAuth(event);
 
   const student = scopedStudent(tutor, event.params.code);

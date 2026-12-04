@@ -12,12 +12,13 @@
  * a `?s=` parameter or a localStorage key that WhatsApp's in-app browser
  * wipes between sessions.
  */
+import type { PortalPageData } from '$lib/frontend-auth-contract.ts';
 import { redirect } from '@sveltejs/kit';
 import { resolveFamilyAccess, defaultStudent } from '$server/family.ts';
 import { googleEnabled, GOOGLE_ERRORS } from '$server/google-login.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load = ({ locals, url }: Pick<Parameters<PageServerLoad>[0], 'locals' | 'url'>): PortalPageData => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
 
   if (access && !url.searchParams.has('authError')) {

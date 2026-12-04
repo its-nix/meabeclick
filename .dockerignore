@@ -30,3 +30,7 @@ tests
 .env
 service-account.json
 *.md
+/frontend/.next
+/frontend/node_modules
+/frontend/.env*
+/frontend/*.tsbuildinfo

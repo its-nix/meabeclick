@@ -1150,7 +1150,9 @@ either deployment can use the heartbeat. That rollout needs these steps:
    readiness until a completed tick reports it.
 
 Live verification requires the host-wiring change, observer credentials, and an
-authorized deployment. The canonical Hermes dispatcher remains unresolved.
+authorized deployment. The observer currently reports the staging image digest.
+Production reports `null` until the host rollout passes the verified production
+digest into the app environment. The canonical Hermes dispatcher remains unresolved.
 
 **When the app itself is down** it cannot send anything, so both health
 units carry `OnFailure=meabeclick-health-alert@%n.service`. That runs

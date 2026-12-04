@@ -53,6 +53,10 @@ function marketingWorkerStatePath(): string {
   return process.env.CONTENT_MACHINE_HEALTH_DIR?.trim() || '/run/content-machine-health';
 }
 
+// Existing worker entry points mark queue requests, not completed work.
+export const markNativeLessonWorkerCycle = markNativeLessonWorkerRequest;
+export const markLearningFeedbackWorkerCycle = markLearningFeedbackWorkerRequest;
+
 export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMarketingWorkerHealth {
   const directory = marketingWorkerStatePath();
   const path = `${directory}/worker-health.json`;

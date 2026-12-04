@@ -19,7 +19,7 @@ import type {VisualLesson} from '../../learning/deck/model.ts';
 import * as S from './store.ts';
 import {hasReplayReceipt,replayApprovalToken,replayEnabled,replayProposal,replayState,replayText} from './replay.ts';
 import {checkedPolicyScope,type PolicyScope} from './rules.ts';
-import {markLearningFeedbackWorkerRequest} from '../runtime-health.ts';
+import {markLearningFeedbackWorkerCycle} from '../runtime-health.ts';
 import * as G from './google.ts';
 import {ruleBoard,topicQuality} from './control.ts';
 import * as D from './guidelines.ts';
@@ -562,4 +562,4 @@ export function learningFeedbackWorker(){
  });return singleton;
 }
 let timer:ReturnType<typeof setInterval>|undefined;
-export function startLearningFeedbackWorker(){if(timer)return;markLearningFeedbackWorkerRequest();learningFeedbackWorker().queue();timer=setInterval(()=>{markLearningFeedbackWorkerRequest();learningFeedbackWorker().queue();},5*60_000);timer.unref();}
+export function startLearningFeedbackWorker(){if(timer)return;markLearningFeedbackWorkerCycle();learningFeedbackWorker().queue();timer=setInterval(()=>{markLearningFeedbackWorkerCycle();learningFeedbackWorker().queue();},5*60_000);timer.unref();}

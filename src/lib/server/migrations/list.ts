@@ -4,6 +4,7 @@ import { sql as sql070 } from './070_report_retained_material.ts';
 import { sql as sql071, apply as apply071 } from './071_homework_assigner.ts';
 import { sql as sql072 } from './072_learning_feedback_rule_levels.ts';
 import { sql as sql073 } from './073_review_finding_comments.ts';
+import { sql as sql074 } from './074_student_memory.ts';
 import { sql as sql001 } from './001_entities.ts';
 import { sql as sql002 } from './002_family_access.ts';
 import { sql as sql003 } from './003_payment_kinds.ts';
@@ -169,4 +170,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 71, name: '071_homework_assigner', sql: sql071, apply: apply071 },
   { version: 72, name: '072_learning_feedback_rule_levels', sql: sql072 },
   { version: 73, name: '073_review_finding_comments', sql: sql073 },
+  { version: 74, name: '074_student_memory', sql: sql074 },
 ];

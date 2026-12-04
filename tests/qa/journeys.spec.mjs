@@ -72,6 +72,7 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');
+  await expect(page.getByLabel('תדירות השיעורים')).toHaveCount(0);
   const options = page.getByRole('radio');
   await options.first().click();
   await page.keyboard.press('ArrowLeft');
@@ -87,7 +88,9 @@ test('public-booking: plan keyboard navigation and availability failure recovery
   await expect(page.locator('.slot').first()).toBeVisible();
   await page.locator('.slot').first().click();
   await expect(page.locator('#inp-name')).toBeVisible();
-  const preview = await qa.request('/api/booking-preview', { method: 'POST', cookie: '', json: { weeks: 13 } });
+  const preview = await qa.request('/api/booking-preview', {
+    method: 'POST', cookie: '', json: { weeks: 3, start: '2099-03-22T08:00:00Z', durationMin: 45 },
+  });
   expect(preview.status).toBe(400);
   await qa.evidence(page, 'booking-details');
   for (const path of ['/privacy', '/terms']) {
@@ -345,12 +348,14 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
   const home = `/app/student?s=${booked.portal.code}`;
   const page = await qa.page('self');
+  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
   const phone = page.viewportSize().width <= 600;
   if (phone) await page.setViewportSize({ width: 390, height: 700 });
   // No parent dashboard: the old address lands here, keeping the section asked for.
   await page.goto(`/app/parent?s=${booked.portal.code}&v=payments`);
   await expect(page).toHaveURL(new RegExp(`${home.replace('?', '\\?')}&v=payments$`));
   await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
+  await expect(launcher).toBeInViewport({ ratio: 1 });
   const charge = page.locator('.mobile-charges li, .charges-table tbody tr').filter({ hasText: '2027' }).filter({ visible: true }).first();
   await expect(charge).toContainText('₪215');
   await page.getByRole('button', { name: 'שילמתי' }).filter({ visible: true }).first().click();
@@ -377,12 +382,13 @@ test('payments: a self-learner has one home with progress, lessons, payments and
     await expect.poll(overflow).toBeGreaterThan(0);
     await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
     const lastRow = await rows.last().boundingBox();
-    const bottomNav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
-    expect(lastRow.y + lastRow.height).toBeLessThan(bottomNav.y);
+    const chatButton = await launcher.boundingBox();
+    expect(lastRow.y + lastRow.height).toBeLessThan(chatButton.y);
   }
 
   await page.getByRole('button', { name: 'התקדמות', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ההתקדמות שלי', exact: true })).toBeVisible();
+  await expect(launcher).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('heading', { name: 'השיעורים שלי', exact: true })).toBeVisible();
   await expect(page.getByText('עדיין לא נרשמו שיעורים')).toBeVisible();
   await qa.evidence(page, 'self-progress');
@@ -394,10 +400,13 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await expect(page.getByRole('button', { name: /התשלומים שלי/ })).toBeVisible();
   await expect(page.locator('main')).not.toContainText(/ילד|הורה/);
   await qa.evidence(page, 'self-home');
-  await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'עזרה בלמידה', exact: true })).toBeVisible();
-  await page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true }).click();
-  await expect(page).toHaveURL(qa.browserUrl + home);
+  const homeLocation = page.url();
+  await launcher.click();
+  const chat = page.getByRole('dialog', { name: 'עזרה בלמידה' });
+  await expect(chat).toBeVisible();
+  await chat.getByRole('button', { name: 'סגירת העוזר ללמידה' }).click();
+  await expect(chat).toBeHidden();
+  await expect(page).toHaveURL(homeLocation);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
 
   const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים'];

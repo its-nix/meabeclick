@@ -28,14 +28,13 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
     error: typeof receipt.outcome.body.error === 'string' ? receipt.outcome.body.error : undefined,
   };
   const held = pendingById(id);
-  if (!held) return { valid: false as const };
+  if (!held || (held.body.weeks !== undefined && held.body.weeks !== 1)) return { valid: false as const };
   return {
     valid: true as const,
     token,
     studentName: String(held.body.name ?? ''),
     subject: String(held.body.subject ?? ''),
     when: when(held.body.start),
-    weeks: typeof held.body.weeks === 'number' ? held.body.weeks : 1,
     price: planFor(held.body.durationMin)?.shekels ?? null,
     tutorName: held.teacherId === null ? null : getTeacher(held.teacherId)?.name ?? null,
   };

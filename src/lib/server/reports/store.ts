@@ -19,6 +19,7 @@ import { planObjectiveSkills } from './prepopulate.ts';
 import { coverageInput, decodeCoverage, validateCoverage, ReportConflict } from './coverage.ts';
 import { nativeReportBundle, type NativeReportSource } from './native-source.ts';
 import type { SkillStatus } from '../../plan-status.ts';
+import { rememberReport } from '../student-memory/writers.ts';
 
 export type ReportRow = {
   id: number; booking_id: number; student_id: number; enrollment_id: number | null;
@@ -195,7 +196,7 @@ export function fileReport(input: {
   recordDelivery?: (reportId: number) => void;
 }): number {
   const db = handle();
-  return inTransaction(() => {
+  const filed = inTransaction(() => {
     const booking = bookingForReport(input.bookingId, input.teacherId);
     if (!booking) throw new Error(`no booking ${input.bookingId}`);
     const at = now();
@@ -305,4 +306,7 @@ export function fileReport(input: {
     input.recordDelivery?.(reportId);
     return reportId;
   }, 'immediate');
+  // After the commit, and failure-tolerant: memory never undoes or fails a filing.
+  rememberReport(filed);
+  return filed;
 }

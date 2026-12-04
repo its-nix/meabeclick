@@ -9,6 +9,8 @@ const C=await import('../../src/lib/server/learning-feedback/control.ts');
 const{feedbackWorkflow}=await import('../../src/lib/server/learning-feedback/worker.ts');
 const{checkedFeedbackProposal,proposeFeedbackFix}=await import('../../src/lib/server/learning-feedback/proposal.ts');
 const{handle}=await import('../../src/lib/server/db.ts');
+const grants=(file,extra)=>({permissions:extra??(file.permissions??[]).map(p=>({role:p.emailAddress==='owner@example.test'?'owner':'writer',...p}))});
+const ownedByUs=[{emailAddress:'owner@example.test',me:true}];
 const rule=(id,level,scopeKey,artifactType,guidance,target='generator')=>({id,runId:100+id,guidance,level,scopeKey,target,artifactType,createdAt:'2026-12-03T10:00:00.000Z',revokedAt:null});
 
 test('the guidelines render active rules by level, track, topic and artifact with stable markers',()=>{
@@ -61,10 +63,16 @@ test('the guide Doc is regenerated one way with a revision guard, readback and m
 test('only the owner and assigned tutors may share the guide before any write',async()=>{
  const docId='teaching-guide-doc-12345',parent='teaching-workspace-1';let change={};
  const owner={type:'user',emailAddress:'owner@example.test'},tutor={type:'user',emailAddress:'Tutor@example.test'};
- const api={scope:'scope',json:async()=>({id:docId,mimeType:G.FEEDBACK_DOC,parents:[parent],owners:[{emailAddress:'owner@example.test'}],permissions:[owner,tutor],appProperties:{meaCentralScope:'scope'},...change})};
+ let effective;const file=()=>({id:docId,mimeType:G.FEEDBACK_DOC,parents:[parent],owners:ownedByUs,permissions:[owner,tutor],appProperties:{meaCentralScope:'scope'},...change});
+ const api={scope:'scope',json:async url=>url.includes('/permissions?')?(assert.match(url,/includePermissionsForView=published/),grants(file(),effective)):file()};
  const verify=()=>G.verifyGuideDoc(api,docId,parent,'owner@example.test',['tutor@example.test']);
  await verify();
  for(const [value,error]of [[{permissions:[owner,{type:'user',emailAddress:'family@example.test'}]},'privacy'],[{permissions:[owner,{type:'anyone'}]},'privacy'],[{permissions:[owner,{type:'domain',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:[owner,{type:'group',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:[owner,{type:'user'}]},'privacy'],[{permissions:undefined},'privacy'],[{owners:[{emailAddress:'tutor@example.test'}]},'ownership'],[{parents:['elsewhere-folder']},'conflict'],[{trashed:true},'conflict'],[{appProperties:{}},'conflict'],[{mimeType:G.FEEDBACK_SHEET},'conflict']]){change=value;await assert.rejects(verify(),new RegExp(error));}
+ change={};await verify();
+ const held={...owner,role:'owner'};
+ for(const value of [[held,{type:'user',role:'reader',emailAddress:'family@example.test'}],[held,{type:'anyone',role:'reader',view:'published'}],[held,{...tutor,role:'reader',view:'published'}],[{...tutor,role:'writer'}]]){effective=value;await assert.rejects(verify(),/privacy/);}
+ effective=undefined;
+ for(const value of [{owners:[{emailAddress:'owner@example.test',me:false}]},{parents:[parent,'second-folder-1']}]){change=value;await assert.rejects(verify(),/privacy/);}
  change={permissions:[owner,{type:'user',emailAddress:'family@example.test'}]};const doc=fakeGuideDoc(docId);
  await assert.rejects(G.syncGuideDoc(doc,docId,D.renderGuidelines([]),verify),/privacy/);assert.equal(doc.batches.length,0);
 });
@@ -72,21 +80,24 @@ test('only the owner and assigned tutors may share the guide before any write',a
 test('the guide Doc is only created inside a folder shared with nobody but the owner and tutors',async()=>{
  const docId='teaching-guide-doc-12345',folderId='teaching-workspace-1',rootId='learning-root-12345';
  const owner={type:'user',emailAddress:'owner@example.test'},tutor={type:'user',emailAddress:'tutor@example.test'};
- let folder={},doc={},created=0;
+ let folder={},doc={},created=0,inherited;
+ const folderFile=()=>({id:folderId,mimeType:'application/vnd.google-apps.folder',parents:[rootId],owners:ownedByUs,permissions:[owner,tutor],...folder});
+ const docFile=()=>({id:docId,mimeType:G.FEEDBACK_DOC,parents:[folderId],owners:ownedByUs,permissions:[owner,tutor],appProperties:{meaCentralScope:'scope'},...doc});
  const api={scope:'scope',
-  async json(url){return url.includes(`/${folderId}?`)
-   ?{id:folderId,mimeType:'application/vnd.google-apps.folder',parents:[rootId],owners:[{emailAddress:'owner@example.test'}],permissions:[owner,tutor],...folder}
-   :{id:docId,mimeType:G.FEEDBACK_DOC,parents:[folderId],owners:[{emailAddress:'owner@example.test'}],permissions:[owner,tutor],appProperties:{meaCentralScope:'scope'},...doc};},
+  async json(url){const file=url.includes(`/${folderId}`)?folderFile():docFile();return url.includes('/permissions?')?grants(file,file.id===folderId?inherited:undefined):file;},
   async native(key,name,type,parent){created++;assert.deepEqual([key,name,type,parent],['teaching-guidelines','מדריך ההוראה',G.FEEDBACK_DOC,folderId]);return{file:{id:docId}};}};
  const open=()=>D.openGuideDoc(api,{folderId,parentId:rootId,ownerEmail:'owner@example.test',tutorEmails:['tutor@example.test']});
  for(const[value,error]of [[{permissions:[owner,{type:'user',emailAddress:'family@example.test'}]},'privacy'],[{permissions:[owner,{type:'anyone'}]},'privacy'],[{permissions:[owner,{type:'domain',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:[owner,{type:'group',emailAddress:'tutor@example.test'}]},'privacy'],[{permissions:undefined},'privacy'],[{owners:[{emailAddress:'tutor@example.test'}]},'ownership'],[{parents:['elsewhere-folder']},'conflict'],[{trashed:true},'conflict'],[{mimeType:G.FEEDBACK_DOC},'conflict']]){folder=value;await assert.rejects(open(),new RegExp(error));}
+ folder={};inherited=[{...owner,role:'owner'},{type:'user',role:'reader',emailAddress:'family@example.test',permissionDetails:[{inherited:true}]}];await assert.rejects(open(),/privacy/);inherited=undefined;
  assert.equal(created,0,'nothing is created before the folder sharing is accepted');
- folder={};assert.equal(await open(),docId);assert.equal(created,1);
+ assert.equal(await open(),docId);assert.equal(created,1);
  doc={permissions:[owner,{type:'anyone'}]};await assert.rejects(open(),/privacy/);
 });
 
-test('guide readers are the active tutors only',()=>{
- handle().prepare("INSERT INTO teachers(name,email,active) VALUES('פעיל','active@example.test',1),('לשעבר','former@example.test',0)").run();
+test('guide readers are active tutors whose address is not also a family or student sign-in',()=>{
+ handle().prepare("INSERT INTO teachers(name,email,active) VALUES('פעיל',' Active@Example.test ',1),('לשעבר','former@example.test',0),('הורה','parent@example.test',1),('תלמיד','pupil@example.test',1)").run();
+ handle().prepare("INSERT INTO accounts(name,credential,created_at,email) VALUES('Synthetic','guide-reader-account','2026-12-03T10:00:00.000Z','Parent@example.test')").run();
+ handle().prepare("INSERT INTO google_identities(subject,scope_kind,scope_id,email,created_at) VALUES('synthetic-subject','student',999,'pupil@example.test','2026-12-03T10:00:00.000Z')").run();
  assert.deepEqual(D.guideReaders(),['active@example.test']);
 });
 

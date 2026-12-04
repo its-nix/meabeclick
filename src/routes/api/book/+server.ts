@@ -3,13 +3,13 @@ import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
-import { type Assignment } from '$server/tutor-assign.ts';
+import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { HEARD_DETAIL_MAX, HEARD_FROM_VALUES } from '$lib/marketing-labels.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
 import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
-import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, esc, shell, type EnrolledForEmail } from '$server/email.ts';
+import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, type EnrolledForEmail } from '$server/email.ts';
 import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
 import { addLessonRequest } from '$server/requests.ts';
@@ -24,8 +24,8 @@ import { bookingEvent } from '$server/booking-event.ts';
 import { serviceAccount, createLessonEvent } from '$server/lesson-calendar.ts';
 import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
 import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
-import { seriesWindowFits, weeklyOccurrences, seriesCalendar, assignSeries } from '$server/booking-schedule.ts';
-import { sendBookingMessages, seriesBookedEmail } from '$server/booking-messages.ts';
+import { rememberIntake } from '$server/student-memory/writers.ts';
+import { assignBooking } from '$server/booking-schedule.ts';
 import { familyAcquisitionSource, recordFamilyAcquisitionSource } from '$server/acquisition-source.ts';
 
 interface BookBody {
@@ -188,10 +188,10 @@ type Occurrence = { id: number | null; start: string; end: string };
 type Reservation = {
   enrolled: EnrollResult | null;
   tutor: TeacherRow;
-  occurrences: Occurrence[];
+  occurrence: Occurrence;
 };
 
-function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences }: Reservation, sessionAccountId: number | null) {
+function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrence }: Reservation, sessionAccountId: number | null) {
   const { name, subject, phone, email, level, durationMin } = body;
   const request = resolveRequest(body);
   const place = lessonPlace(body.mode ?? null, tutor.meet_url ?? null);
@@ -204,7 +204,6 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
     teacherName: enrolled.teacherName,
   } : null;
   const mayHandOver = enrolled && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
-  const series = occurrences.length > 1;
   const response = {
     place: enrolled ? place : null,
     portal: forEmail && mayHandOver ? {
@@ -213,7 +212,6 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
     } : null,
     linkEmailed: !!forEmail && !mayHandOver,
     ...(!enrolled ? { pending: true } : {}),
-    ...(series ? { seriesId: occurrences[0].id, occurrences: occurrences.map(o => ({ start: o.start })) } : {}),
   };
   const fallback = { ...response, ok: false, fallback: true, emailed: false, familyEmailed: false };
 
@@ -222,7 +220,7 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
     let eventId: string | undefined;
     const sa = serviceAccount();
     if (!sa) inCalendar = false;
-    else for (const occurrence of occurrences) {
+    else {
       try {
         if (!tutor.calendar_id) throw new Error(`no lesson calendar for ${tutor.name}`);
         const { start, end, id } = occurrence;
@@ -238,24 +236,15 @@ function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrences
       }
     }
 
-    const familyMessage = series && forEmail ? seriesBookedEmail({
-      student: forEmail.student, family: { email }, tutor, subject, durationMin, place, occurrences,
-    }) : null;
     const [emailed, familyEmailed] = await Promise.all([
-      sendBookingEmail({ ...booking, occurrences: occurrences.map(({ start }) => ({ start })) }, inCalendar, forEmail).catch(err => {
+      sendBookingEmail(booking, inCalendar, forEmail).catch(err => {
         flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`, tutor.id);
         return false;
       }),
-      familyMessage && forEmail
-        ? sendBookingMessages([{
-            ...familyMessage,
-            text: `${familyMessage.text}\n\nהדף האישי: ${forEmail.portalLink}`,
-            html: familyMessage.html + shell(`<p><a href="${esc(forEmail.portalLink)}">פתיחת הדף האישי</a></p>`),
-          }]).then(result => result.sent === 1)
-        : forEmail ? sendFamilyBookingEmail(booking, forEmail).catch(err => {
-            console.error('[book] family email failed:', (err as Error).message);
-            return false;
-          }) : false,
+      forEmail ? sendFamilyBookingEmail(booking, forEmail).catch(err => {
+        console.error('[book] family email failed:', (err as Error).message);
+        return false;
+      }) : false,
     ]);
     return {
       ...response, emailed, familyEmailed,
@@ -322,10 +311,11 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     return json({ error: 'בחרו אם השיעור אונליין או פנים מול פנים' }, { status: 400 });
   }
 
-  if (body.weeks !== undefined && (!Number.isInteger(body.weeks) || body.weeks < 1 || body.weeks > 12)) {
-    return json({ error: 'בחרו בין שיעור אחד ל-12 שיעורים שבועיים' }, { status: 400 });
+  // Accept old single-lesson clients, and reject stale series requests as a whole.
+  if (body.weeks !== undefined && body.weeks !== 1) {
+    return json({ error: 'אפשר לקבוע שיעור אחד בכל הזמנה. רעננו את הדף ובחרו מועד.' }, { status: 400 });
   }
-  if (!seriesWindowFits(Date.parse(body.start), body.durationMin, body.weeks ?? 1)) {
+  if (!calendarWindowFits(Date.parse(body.start), Date.parse(body.end))) {
     return json({ error: 'המועד שנבחר לא תקין' }, { status: 400 });
   }
 
@@ -415,8 +405,7 @@ async function holdForConfirmation(
      the booking will be. Calendars first; from the choice to holdBooking
      nothing is awaited, as with reserveBooking. */
   const candidates = bookingCandidates(body);
-  const slots = weeklyOccurrences(body.start, body.durationMin, body.weeks ?? 1);
-  const calendar = await seriesCalendar(candidates, slots);
+  const calendar = await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
   const result = inTransaction(() => {
     const student = findStudentInAccountByName(account.id, body.name);
     const intake = parseBookingIntake(body, student?.id ?? null);
@@ -431,12 +420,12 @@ async function holdForConfirmation(
     `).get(account.id, JSON.stringify(payload)) as { id: number } | undefined;
     if (existing) return { id: existing.id };
     const current = candidatesFor(body);
-    const assigned = assignSeries(current, slots, calendar, student?.id ?? null);
-    if (!assigned.tutor) return { error: slots.length > 1 ? seriesConflict(assigned.conflictDate) : slotTaken };
+    const assigned = assignBooking(current, body.start, body.end, calendar, student?.id ?? null);
+    if (!assigned.tutor) return { error: slotTaken };
     const id = holdBooking({ accountId: account.id, teacherId: assigned.tutor.id, body: payload });
     handle().prepare('UPDATE pending_bookings SET validated_intake = ? WHERE id = ?').run(JSON.stringify(intake), id);
     const insert = handle().prepare('INSERT INTO booking_hold_slots (hold_id, student_id, start, "end") VALUES (?, ?, ?, ?)');
-    for (const slot of slots) insert.run(id, student?.id ?? null, slot.start, slot.end);
+    insert.run(id, student?.id ?? null, body.start, body.end);
     return { id };
   });
   if (result.error) return json(result.error.body, { status: result.error.status });
@@ -469,7 +458,9 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
       return json(saved.outcome.body, { status: saved.outcome.status });
     }
     const held = pendingById(id);
-    if (!held) return json(expiredHold.body, { status: expiredHold.status });
+    if (!held || (held.body.weeks !== undefined && held.body.weeks !== 1)) {
+      return json(expiredHold.body, { status: expiredHold.status });
+    }
     const { attribution, heardFrom, heardDetail, ...booking } = held.body as unknown as ConfirmedBookBody & {
       attribution?: Attribution | null; heardFrom?: string | null; heardDetail?: string | null;
     };
@@ -507,11 +498,6 @@ function intakeError(errors: Record<string, string | undefined>) {
   return { status: 400, body: { error: 'בדקו את הפרטים בשאלון ההכנה לשיעור', intakeErrors: errors } };
 }
 
-function seriesConflict(date: string): ConfirmationOutcome {
-  const label = date.split('-').reverse().join('.');
-  return { status: 409, body: { error: `השיעור בתאריך ${label} אינו פנוי. בחרו מועד אחר לסדרה.` } };
-}
-
 class BookingRejected extends Error {
   constructor(readonly outcome: ConfirmationOutcome) {
     super('Booking rejected');
@@ -520,15 +506,13 @@ class BookingRejected extends Error {
 
 async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promise<Response> {
   const { hold, cookies, attribution, heardFrom, heardFromDetail } = ctx;
-  const weeks = body.weeks ?? 1;
-  const slots = weeklyOccurrences(body.start, body.durationMin, weeks);
   const initialTarget = bookingTarget(body);
   let candidates: Candidates;
   try { candidates = candidatesFor(body, ctx, initialTarget); } catch (err) {
     if (err instanceof BookingRejected) return json(err.outcome.body, { status: err.outcome.status });
     throw err;
   }
-  const calendar = await seriesCalendar(candidates, slots);
+  const calendar = await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
   const account = findAccountByEmail(body.email);
   if (!hold && account && account.id !== ctx.sessionAccountId && !ctx.byTutor) {
     return holdForConfirmation(body, account, ctx);
@@ -552,10 +536,10 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       // The claim, assignment, bookings and ledger writes run without an
       // await so another request cannot take the held hour between them.
       const { student } = target;
-      const assigned = assignSeries(currentCandidates, slots, calendar, student?.id ?? null);
+      const assigned = assignBooking(currentCandidates, body.start, body.end, calendar, student?.id ?? null);
       const tutor = assigned.tutor;
       if (!tutor) {
-        throw new BookingRejected(weeks > 1 ? seriesConflict(assigned.conflictDate) : noTutorFree(currentCandidates, assigned));
+        throw new BookingRejected(noTutorFree(currentCandidates, assigned));
       }
 
       const intake = ctx.intake ?? parseBookingIntake(body, student?.id ?? null);
@@ -577,19 +561,12 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
         teacherId: tutor.id,
       };
       const enrolled = enrollFromBooking(body, tutor, write => { portalWrites.push(write); });
-      const occurrences = slots.map(slot => {
-        const start = weeks === 1 ? body.start : slot.start!;
-        const end = weeks === 1 ? body.end : slot.end!;
-        const id = reserveBooking({ ...common, start, end, studentId: enrolled.student.id, enrollmentId: enrolled.enrollment?.id });
-        if (id === null) throw new BookingRejected(weeks > 1 ? seriesConflict(slot.date) : slotTaken);
-        return { id, start, end };
-      });
-      if (weeks > 1) {
-        const link = handle().prepare('UPDATE bookings_v2 SET series_id = ? WHERE id = ?');
-        for (const row of occurrences) link.run(occurrences[0].id, row.id);
-      }
-      const booking = { enrolled, tutor, occurrences };
-      writeBookingDetails(body, enrolled, occurrences, intake, bookingSource, ctx);
+      const { start, end } = body;
+      const id = reserveBooking({ ...common, start, end, studentId: enrolled.student.id, enrollmentId: enrolled.enrollment?.id });
+      if (id === null) throw new BookingRejected(slotTaken);
+      const occurrence = { id, start, end };
+      const booking = { enrolled, tutor, occurrence };
+      writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
       const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
       if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: delivery.fallback });
       return { prepared: delivery, reservation: booking };
@@ -608,6 +585,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     return json(outcome.body, { status: outcome.status });
   }
 
+  // Family-reported context for the learning memory, after the reservation committed.
+  if (reservation.enrolled) rememberIntake(reservation.enrolled.student.id);
+
   for (const write of portalWrites) {
     try {
       write();
@@ -616,7 +596,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     }
   }
 
-  const ids = reservation.occurrences.flatMap(({ id }) => id === null ? [] : [id]);
+  const ids = reservation.occurrence.id === null ? [] : [reservation.occurrence.id];
   const response = await withBookingSideEffects(ids, prepared.deliver).catch(err => {
     console.error('[book] delivery failed:', err);
     return prepared.fallback;
@@ -630,7 +610,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
 }
 
 function writeBookingDetails(
-  body: ConfirmedBookBody, enrolled: EnrollResult, occurrences: Occurrence[],
+  body: ConfirmedBookBody, enrolled: EnrollResult, occurrence: Occurrence,
   intake: Extract<ReturnType<typeof parseBookingIntake>, { ok: true }>, source: string, ctx: CompleteCtx,
 ) {
   const { account, student } = enrolled;
@@ -638,31 +618,27 @@ function writeBookingDetails(
   const plan = planFor(body.durationMin)!;
   const kind = kindFor(body.durationMin)!;
   const request = resolveRequest(body);
-  for (const { id, start } of occurrences) {
-    if (id === null) continue;
-    snapshotIntakeForBooking(id, student.id);
+  const { id: bookingId, start } = occurrence;
+  if (bookingId === null) return;
+  snapshotIntakeForBooking(bookingId, student.id);
+  try {
+    addPayment({
+      accountId: account.id, studentId: student.id, bookingId,
+      date: lessonDateInIsrael(start), kind, amountAgorot: agorot(plan.shekels), status: 'owed',
+    });
+  } catch (err) {
+    // A live charge already recorded for this occurrence is sufficient.
+    const liveCharge = handle().prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status != 'void'").get(bookingId);
+    if (!liveCharge) throw err;
+  }
+  if (request) {
     try {
-      addPayment({
-        accountId: account.id, studentId: student.id, bookingId: id,
-        date: lessonDateInIsrael(start), kind, amountAgorot: agorot(plan.shekels), status: 'owed',
-      });
+      addLessonRequest({ bookingId, studentId: student.id, source: 'parent', text: request });
     } catch (err) {
-      // A live charge already recorded for this occurrence is sufficient.
-      const liveCharge = handle().prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status != 'void'").get(id);
-      if (!liveCharge) throw err;
-    }
-    if (request) {
-      try {
-        addLessonRequest({ bookingId: id, studentId: student.id, source: 'parent', text: request });
-      } catch (err) {
-        console.error('[book] addLessonRequest failed:', err);
-      }
+      console.error('[book] addLessonRequest failed:', err);
     }
   }
 
-  const bookingId = occurrences[0].id;
-  if (bookingId === null) return;
-  // Later occurrences are queued by the preparation horizon near their dates.
   const job = enqueueNativeLessonForBooking({ bookingId, studentId: student.id });
   if (!job) console.error('[book] native lesson enqueue failed; tutor preparation required');
 

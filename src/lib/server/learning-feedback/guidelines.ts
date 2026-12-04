@@ -7,6 +7,7 @@ import {handle} from '../db.ts';
 import {loadTemplates} from '../plans/templates.ts';
 import {feedbackRules,type FeedbackRule,type PolicyScope} from './rules.ts';
 import {listFeedbackArtifacts} from './store.ts';
+import {activeTutorEmails} from './findings.ts';
 import {FEEDBACK_DOC,verifyGuideDoc,verifyGuideFolder,type FeedbackGoogleApi,type FeedbackSnapshot,type GuideParagraph} from './google.ts';
 import type {FeedbackSource} from './worker.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
@@ -97,9 +98,7 @@ export function guideSnapshot(fileId:string):FeedbackSnapshot {
  const targets=[{id:`rule:${id}`,text:ruleLine(rule),kind:'doc' as const,editable:false}],version=hash(targets);
  return {fileId,mimeType:FEEDBACK_DOC,revision:version,contentHash:version,targets,rule:{id,guidance,level,scopeKey,target,artifactType}};
 }
-export function guideReaders():string[]{
- return handle().prepare("SELECT email FROM teachers WHERE active=1 AND email IS NOT NULL AND email<>'' ORDER BY email").all().map(row=>String(row.email));
-}
+export const guideReaders=():string[]=>activeTutorEmails();
 export type GuideApi=Pick<FeedbackGoogleApi,'scope'|'json'>&{native:(key:string,name:string,type:string,parent:string)=>Promise<{file:{id:string}}>};
 /** Folder readers, then the Doc (created on first use), then the Doc's own readers. */
 export async function openGuideDoc(api:GuideApi,input:{folderId:string;parentId:string;ownerEmail:string;tutorEmails:readonly string[]}):Promise<string>{

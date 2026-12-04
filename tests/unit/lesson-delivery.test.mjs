@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {D, G, H, N, Store, DOC, FID, SLIDES, FOLDER, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
+import {confirmedCoverage, D, G, H, N, Store, DOC, FID, SLIDES, FOLDER, cell, fileManual, handle, lesson, setCell, visible} from './lesson-delivery-fixture.mjs';
 
 test('only the lesson’s student-audience homework Doc and games file are offered',()=>{
  const f=lesson();
@@ -147,18 +147,19 @@ test('a correction without delivery waits for the original homework before claim
  const f=lesson();
  handle().prepare('UPDATE accounts SET is_self=1,email=? WHERE id=?').run('correction@example.test',f.account.id);
  const save = extra => Store.fileReport({bookingId:f.bookingId,note:'fixture',entries:[],
-  coverage:{source:'manual',topics:[]},...extra});
+  ...confirmedCoverage(f.bookingId),...extra});
  const reportId=save({expectedFiling:0,recordDelivery(reportId){
   D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework']});
  }});
  let resume;
  const paused=new Promise(resolve=>{resume=resolve;});
- let reachedPause=false;
+ let reachedPause;
+ const atContext=new Promise(resolve=>{reachedPause=resolve;});
  const delivery=D.deliverLesson(f.bookingId,{
   enabled:()=>true,
-  context:async()=>{reachedPause=true;await paused;return f.context();},
+  context:async()=>{reachedPause();await paused;return f.context();},
  });
- assert.equal(reachedPause,true,'the original delivery is paused before the correction is filed');
+ await atContext;
  const sent=[];
  const mail={send:async message=>{sent.push(message.tasks);return true;}};
  save({expectedFiling:Store.lastReportFiling(reportId)});
@@ -236,7 +237,7 @@ test('filing a report commits its delivery intent together with the note',()=>{
  const f=lesson(), materialId=f.prefix+'-homework';
  function file(interrupt){
   return Store.fileReport({bookingId:f.bookingId,note:'fixture',entries:[],expectedFiling:0,
-   coverage:{source:'manual',topics:[]},recordDelivery(reportId){
+   ...confirmedCoverage(f.bookingId),recordDelivery(reportId){
     D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[materialId]});
     if(interrupt)throw Error('interrupted');
    }});
@@ -247,4 +248,26 @@ test('filing a report commits its delivery intent together with the note',()=>{
  const id=file(false);
  assert.equal(D.lessonDelivery(f.bookingId).reportId,id);
  assert.deepEqual(D.lessonDelivery(f.bookingId).materials.map(m=>m.materialId),[materialId]);
+});
+
+test('an all-untaught report cannot deliver the full lesson practice', async () => {
+ const f = lesson();
+ const reportId = Store.fileReport({bookingId:f.bookingId,note:null,entries:[],expectedFiling:0,...confirmedCoverage(f.bookingId,[])});
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file']});
+ const result = await D.deliverLesson(f.bookingId,{context:f.context});
+ assert.equal(result.lastError,'practice_coverage_mismatch');
+ assert.deepEqual(visible(f),{games:0,homework:0});
+ assert.equal(f.contextCalls,0);
+});
+
+test('an edited Doc needs fresh coverage review even at the first report', async () => {
+ const f = lesson();
+ const reportId = fileManual(f.bookingId);
+ f.hw.approval = {...f.hw.approval,revision:'changed',contentHash:'c'.repeat(64)};
+ const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
+ recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework'],homeworkApproval:f.hw.approval});
+ const result=await D.deliverLesson(f.bookingId,{context:f.context});
+ assert.equal(result.lastError,'practice_native_review_required');
+ assert.equal(f.contextCalls,0);
+ assert.equal(visible(f).homework,0);
 });

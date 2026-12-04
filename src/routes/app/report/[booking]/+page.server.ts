@@ -1,3 +1,4 @@
+import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
 /**
  * One lesson's report form. Tutor-only.
  *
@@ -138,6 +139,9 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
       : coverage,
   }));
 
+  const homeworkApproval=bundle?await readHomeworkApproval(bundle.homeworkId).catch(()=>null):null;
+  if (!currentTutor(tutor)) error(401, 'unauthorized');
+  if (!bookingForReport(booking.id, teacherId)) error(404, 'לא נמצא');
   return {
     reportable: true as const,
     booking: { id: booking.id, start: booking.start, end: booking.end },
@@ -163,6 +167,10 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
     defaultMode: !report && current ? 'current' as const : '' as const,
     delivery: bundle ? {
       binding: bundle.binding,
+      coveredObjectiveIds: savedCoverage?.source === 'native'
+        ? savedCoverage.topics.flatMap(topic => topic.covered && topic.objectiveId ? [topic.objectiveId] : []).sort()
+        : [],
+      homeworkApproval:homeworkApproval?{token:homeworkApproval.token,revision:homeworkApproval.revision,url:`https://docs.google.com/document/d/${bundle.homeworkId}/edit`}:null,
       enabled: studentDeliveryEnabled(),
       materials: deliverableMaterials(booking),
       intent: publicDelivery(lessonDelivery(booking.id)),

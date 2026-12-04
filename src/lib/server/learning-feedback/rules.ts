@@ -13,7 +13,7 @@ export interface PolicyScope {
   artifactType: typeof policyArtifacts[number];
 }
 
-export function checkedPolicyScope(input: Partial<Record<keyof PolicyScope, unknown>>): PolicyScope | null {
+export function checkedPolicyScope(input: Partial<Record<keyof PolicyScope, unknown>>, { historical = false } = {}): PolicyScope | null {
   const { level = 4, scopeKey = level === 5 ? null : level === 4 ? 'math' : undefined,
     target = 'generator', artifactType = 'any' } = input;
   if (!policyLevels.includes(level as PolicyScope['level']) ||
@@ -25,8 +25,8 @@ export function checkedPolicyScope(input: Partial<Record<keyof PolicyScope, unkn
   } else {
     if (typeof scopeKey !== 'string' || !scopeKey || scopeKey.length > 200) return null;
     if (level === 4 && scopeKey !== 'math') return null;
-    if (level === 3 && !templateById(scopeKey)) return null;
-    if (level === 2) {
+    if (level === 3 && !historical && !templateById(scopeKey)) return null;
+    if (level === 2 && !historical) {
       const ref = parseFoundationRef(scopeKey);
       const template = ref && templateById(ref.templateId);
       if (!template || !template.topics.some(topic => topic.key === ref.skillKey ||

@@ -10,7 +10,9 @@ export interface FeedbackGoogleApi {scope:string;json:(url:string,init?:RequestI
 export interface FeedbackReply {id:string;content:string;author?:string;authorEmail?:string;authorPermissionId?:string;createdTime?:string;me:boolean;deleted:boolean;agent:boolean}
 export interface FeedbackGoogleComment {id:string;content:string;quotedText?:string;location?:string;author?:string;me?:boolean;resolved:boolean;deleted:boolean;replies:FeedbackReply[]}
 export interface FeedbackTarget {id:string;text:string;kind:'slide'|'notes'|'doc'|'cell';slideNumber?:number;pageId?:string;objectId?:string;startIndex?:number;endIndex?:number;tabId?:string;editable:boolean}
-export interface FeedbackSnapshot {fileId:string;mimeType:string;revision:string;contentHash:string;targets:FeedbackTarget[];pageCount?:number}
+/** Present only on a request about an approved rule, raised from the guidelines Doc. */
+export interface FeedbackRuleSubject {id:number;guidance:string;level:number;scopeKey:string|null;target:string;artifactType:string}
+export interface FeedbackSnapshot {fileId:string;mimeType:string;revision:string;contentHash:string;targets:FeedbackTarget[];pageCount?:number;rule?:FeedbackRuleSubject}
 export interface FeedbackPatch {targetId:string;oldText:string;newText:string}
 export interface FeedbackArtifactRow {fileId:string;title:string;url?:string;kind:string;sourceVersion:string;state:string;summary?:string;runId?:string|number|null;updatedAt?:string;retryReplay?:boolean}
 export interface FeedbackItemRow {id:string|number;fileId:string;location?:string;content:string;state:string;proposal?:string;verification?:string}
@@ -242,6 +244,150 @@ export async function syncFeedbackSheet(api:FeedbackGoogleApi,indexId:string,art
   void columns;
  }
  return{commands:output,sheetId:selected[0].properties.sheetId};
+}
+export interface RuleSheetRow {runId:number;sourceFileId:string;text:string;level:string;scope:string;target:string;artifactType:string;evidence:number;replay:string;status:string;command?:{command:'accept-policy'|'revoke-policy';token:string}}
+export interface QualitySheetRow {scope:string;title:string;reviewed:number;firstPass:{passed:number;of:number}|null;findings:number|null;ruleSet:string|null}
+// The command stays in column I, where validation and compare-and-clear acknowledgements expect it.
+const ruleTitle='כללים מוצעים',qualityTitle='איכות';
+const ruleHeaders=['מזהה','כלל','רמה','תחולה','יעד','סוג חומר','ראיות','בדיקת שחזור','פעולה','מצב'];
+const qualityHeaders=['תחולה','נושא','שיעורים שנבדקו','אישור בבדיקה ראשונה','ממצאי בדיקה','סט כללים פעיל'];
+const ruleChoiceLabels={'accept-policy':'אישור כלל להמשך','revoke-policy':'ביטול כלל להמשך'} as const;
+const post=(body:unknown)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function managedTab(api:FeedbackGoogleApi,base:string,sheets:any[],role:string,title:string,headers:string[],setup:(sheetId:number)=>object[]){
+ const mark=`${api.scope}:learning-feedback:${role}`;
+ const owned=sheets.filter((s:any)=>s.developerMetadata?.some((d:any)=>d.metadataKey==='meaLearningFeedback'&&d.metadataValue===mark));
+ if(owned.length>1)throw Error('conflict');
+ if(owned[0]){if(owned[0].properties.title!==title)throw Error('conflict');return owned[0];}
+ if(sheets.some((s:any)=>s.properties.title===title))throw Error('conflict');
+ const used=new Set(sheets.map((s:any)=>s.properties.sheetId));let sheetId=1;while(used.has(sheetId))sheetId++;
+ const sheet={properties:{sheetId,title,rightToLeft:true,gridProperties:{rowCount:1000,columnCount:15,frozenRowCount:1}}};
+ await api.json(`${base}:batchUpdate`,post({requests:[{addSheet:{properties:sheet.properties}},{createDeveloperMetadata:{developerMetadata:{metadataKey:'meaLearningFeedback',metadataValue:mark,visibility:'DOCUMENT',location:{sheetId}}}},{updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:[{values:headers.map(stringCell)}],fields:'userEnteredValue'}},{repeatCell:{range:{sheetId,startRowIndex:0,endRowIndex:1},cell:{userEnteredFormat:{backgroundColor:{red:.04,green:.18,blue:.32},textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}},fields:'userEnteredFormat'}},{updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:1,endIndex:2},properties:{pixelSize:360},fields:'pixelSize'}},...setup(sheetId)]}));
+ sheets.push(sheet);return sheet;
+}
+async function tabValues(api:FeedbackGoogleApi,base:string,title:string):Promise<any[][]>{
+ const value=await api.json(`${base}/values/${encodeURIComponent(`'${title}'!A:O`)}?valueRenderOption=UNFORMATTED_VALUE`);
+ const rows=value.values??[];if(!Array.isArray(rows)||rows.length>40000)throw Error('source_limit');return rows;
+}
+const cellsMatch=(actual:any[]|undefined,expected:Array<string|undefined>)=>expected.every((v,i)=>v===undefined||String(actual?.[i]??'')===v);
+async function writeVerified(api:FeedbackGoogleApi,base:string,sheet:any,title:string,needed:number,requests:object[],expected:Map<number,Array<string|undefined>>){
+ if(!requests.length)return;
+ if(needed>(sheet.properties.gridProperties?.rowCount??1000))requests.unshift({updateSheetProperties:{properties:{sheetId:sheet.properties.sheetId,gridProperties:{rowCount:needed}},fields:'gridProperties.rowCount'}});
+ if(JSON.stringify(requests).length>1800000)throw Error('source_limit');
+ await api.json(`${base}:batchUpdate`,post({requests}));
+ const after=await tabValues(api,base,title);
+ for(const[row,cells]of expected)if(!cellsMatch(after[row],cells))throw Error('conflict');
+}
+/** Proposed, active and revoked rules, with only the existing owner commands in the action cell. */
+async function syncRuleTab(api:FeedbackGoogleApi,base:string,sheet:any,rules:RuleSheetRow[]):Promise<FeedbackSheetCommand[]>{
+ const sheetId=sheet.properties.sheetId,existing=await tabValues(api,base,ruleTitle);
+ const byKey=new Map<string,number>();existing.forEach((r,i)=>{if(i&&r[0]){if(byKey.has(String(r[0])))throw Error('conflict');byKey.set(String(r[0]),i);}});
+ const requests:object[]=[],expected=new Map<number,Array<string|undefined>>(),commands:FeedbackSheetCommand[]=[],listed=new Set<string>();
+ let appendAt=Math.max(1,existing.length);
+ const cells=(row:number,column:number,values:string[])=>({updateCells:{start:{sheetId,rowIndex:row,columnIndex:column},rows:[{values:values.map(stringCell)}],fields:'userEnteredValue'}});
+ const choose=(row:number,action?:RuleSheetRow['command'])=>{
+  const range={sheetId,startRowIndex:row,endRowIndex:row+1,startColumnIndex:8,endColumnIndex:9};
+  if(!action)return {setDataValidation:{range}};
+  const value=`${ruleChoiceLabels[action.command]} · בדיקה ${action.token}`;
+  if(action.command==='revoke-policy')return validationRequest(sheetId,row,row+1,[value]);
+  return {setDataValidation:{range,rule:{
+   condition:{type:'BOOLEAN',values:[{userEnteredValue:value}]},strict:true,showCustomUi:true,
+   inputMessage:`לאישור יש להוסיף הערת בעלים בגיליון: accept-policy ${action.token}`,
+  }}};
+ };
+ for(const rule of rules){
+  const key=`rule:${rule.runId}`;listed.add(key);
+  const at=byKey.get(key)??appendAt++,old=existing[at],raw=String(old?.[8]??''),pending=commandFor(raw);
+  if(pending&&pending.command!=='ready'){
+   // Both rule commands are routed by what was typed, so a row that has moved on still gets acknowledged.
+   if(pending.command==='accept-policy'||pending.command==='revoke-policy')commands.push({fileId:pending.command==='accept-policy'?rule.sourceFileId:`policy:${rule.runId}`,command:pending.command,value:raw,reviewToken:pending.reviewToken,row:at,sheetId});
+   continue;
+  }
+  const before=[key,rule.text,rule.level,rule.scope,rule.target,rule.artifactType,String(rule.evidence),rule.replay];
+  if(cellsMatch(old,[...before,undefined,rule.status]))continue;
+  requests.push(cells(at,0,before),cells(at,9,[rule.status]),choose(at,rule.command));
+  expected.set(at,[...before,undefined,rule.status]);
+ }
+ const inactive='ההצעה אינה בתוקף';
+ for(const[key,at]of byKey)if(!listed.has(key)&&String(existing[at][9]??'')!==inactive){
+  requests.push(cells(at,9,[inactive]),choose(at));expected.set(at,[key,...Array(8).fill(undefined),inactive]);
+ }
+ await writeVerified(api,base,sheet,ruleTitle,appendAt+1,requests,expected);
+ return commands;
+}
+/** Server-owned: every sync replaces the whole table, and unknown values stay visibly unknown. */
+async function syncQualityTab(api:FeedbackGoogleApi,base:string,sheet:any,quality:QualitySheetRow[]){
+ const existing=await tabValues(api,base,qualityTitle),width=qualityHeaders.length;
+ const rows=[qualityHeaders,...quality.map(q=>[q.scope,q.title,String(q.reviewed),q.firstPass?`${Math.round(q.firstPass.passed*100/q.firstPass.of)}% (${q.firstPass.passed}/${q.firstPass.of})`:'—',q.findings===null?'—':String(q.findings),q.ruleSet??'—'])];
+ const total=Math.max(rows.length,existing.length),expected=new Map<number,string[]>();
+ for(let i=0;i<total;i++)expected.set(i,rows[i]??Array(width).fill(''));
+ if([...expected].every(([i,cells])=>cellsMatch(existing[i],cells)))return;
+ const sheetId=sheet.properties.sheetId,gridRows=Math.max(total,sheet.properties.gridProperties?.rowCount??1000);
+ await writeVerified(api,base,sheet,qualityTitle,total,[{updateCells:{range:{sheetId,startRowIndex:0,endRowIndex:gridRows,startColumnIndex:0,endColumnIndex:width},rows:rows.map(row=>({values:row.map(stringCell)})),fields:'userEnteredValue'}}],expected);
+}
+export async function syncControlSheet(api:FeedbackGoogleApi,indexId:string,rules:RuleSheetRow[],quality:QualitySheetRow[]):Promise<{commands:FeedbackSheetCommand[]}>{
+ if(rules.length>5000||quality.length>2000||new Set(rules.map(r=>r.runId)).size!==rules.length)throw Error('source_limit');
+ const base=indexUrl(indexId),metadata=await api.json(`${base}?fields=spreadsheetId,sheets(properties,developerMetadata)`);if(!Array.isArray(metadata.sheets))throw Error('google_response');
+ const ruleSheet=await managedTab(api,base,metadata.sheets,'rules',ruleTitle,ruleHeaders,sheetId=>[{updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:0,endIndex:1},properties:{hiddenByUser:true},fields:'hiddenByUser'}}]);
+ const qualitySheet=await managedTab(api,base,metadata.sheets,'quality',qualityTitle,qualityHeaders,sheetId=>[{addProtectedRange:{protectedRange:{range:{sheetId},warningOnly:false,editors:{domainUsersCanEdit:false},description:'מתעדכן אוטומטית'}}}]);
+ const commands=await syncRuleTab(api,base,ruleSheet,rules);
+ // A readback problem on the metrics must not discard owner commands already observed.
+ try{await syncQualityTab(api,base,qualitySheet,quality);}catch(e){if(!commands.length)throw e;}
+ return{commands};
+}
+export interface GuideParagraph {text:string;style:'TITLE'|'HEADING_1'|'HEADING_2'|'HEADING_3'|'NORMAL_TEXT'}
+/** Stricter than other review files: every reader must be the owner or a named active tutor. */
+export async function verifyGuideSharing(api:FeedbackGoogleApi,fileId:string,ownerEmail:string,tutorEmails:readonly string[]){
+ const owner=ownerEmail.toLowerCase(),allowed=new Set([owner,...tutorEmails.map(email=>email.toLowerCase())]);
+ const permissions=await paged(api,`${DRIVE}/${id(fileId)}/permissions?pageSize=100&includePermissionsForView=published&fields=nextPageToken,permissions(type,emailAddress,role,view)`,'permissions',1000);
+ if(!permissions.some(p=>p?.type==='user'&&p.role==='owner'&&p.emailAddress?.toLowerCase()===owner)||
+    permissions.some(p=>p?.type!=='user'||p.view||typeof p.emailAddress!=='string'||!allowed.has(p.emailAddress.toLowerCase())))throw Error('privacy');
+}
+export async function verifyGuideDoc(api:FeedbackGoogleApi,fileId:string,parentId:string,ownerEmail:string,tutorEmails:readonly string[]){
+ const file=await api.json(`${DRIVE}/${id(fileId)}?fields=id,mimeType,parents,owners(emailAddress),permissions(type,emailAddress),trashed,appProperties`);
+ privateFile(file,ownerEmail);
+ const allowed=new Set([ownerEmail,...tutorEmails].map(email=>email.toLowerCase()));
+ if(file.permissions.some((p:any)=>p.type!=='user'||typeof p.emailAddress!=='string'||!allowed.has(p.emailAddress.toLowerCase())))throw Error('privacy');
+ if(file.id!==fileId||file.mimeType!==FEEDBACK_DOC||!file.parents?.includes(id(parentId))||file.appProperties?.meaCentralScope!==api.scope)throw Error('conflict');
+ await verifyGuideSharing(api,fileId,ownerEmail,tutorEmails);
+}
+async function readGuide(api:FeedbackGoogleApi,fileId:string){
+ const value=await api.json(`https://docs.googleapis.com/v1/documents/${id(fileId)}?fields=documentId,revisionId,body(content(startIndex,endIndex,sectionBreak,table(rows),tableOfContents(content(startIndex)),paragraph(paragraphStyle(namedStyleType),elements(textRun(content)))))`);
+ if(value.documentId!==fileId||typeof value.revisionId!=='string'||!value.revisionId||!Array.isArray(value.body?.content)||value.body.content.length>5000)throw Error('google_response');
+ const content=value.body.content.filter((node:any,i:number)=>!(i===0&&node.sectionBreak));
+ const paragraphs=content.map((node:any)=>({start:Number(node.startIndex),end:Number(node.endIndex),style:node.paragraph?.paragraphStyle?.namedStyleType??'NORMAL_TEXT',text:node.paragraph?String((node.paragraph.elements??[]).map((e:any)=>e.textRun?.content??'\uFFFC').join('')).replace(/\n$/,''):'\uFFFC',plain:Boolean(node.paragraph)}));
+ if(!paragraphs.length||paragraphs.some((p:any)=>!Number.isSafeInteger(p.start)||!Number.isSafeInteger(p.end)||p.end<=p.start))throw Error('google_response');
+ return{revision:value.revisionId as string,paragraphs:paragraphs as Array<GuideParagraph&{start:number;end:number;plain:boolean}>};
+}
+const sameParagraph=(a:GuideParagraph,b:GuideParagraph)=>a.text===b.text&&a.style===b.style;
+/**
+ * One-way regeneration. Only the changed middle is replaced, so comments on unchanged rules keep
+ * their anchors; the write is bound to the revision that was read, then read back.
+ */
+export async function syncGuideDoc(api:FeedbackGoogleApi,fileId:string,paragraphs:GuideParagraph[],verify:()=>Promise<unknown>):Promise<{changed:boolean}>{
+ if(!paragraphs.length||paragraphs.length>2000||JSON.stringify(paragraphs).length>400000||paragraphs.some(p=>!p.text||/[\r\n]/.test(p.text)))throw Error('source_limit');
+ // The Doc's final newline cannot be removed, so the rendering ends with an empty paragraph.
+ const desired:GuideParagraph[]=[...paragraphs,{text:'',style:'NORMAL_TEXT'}];
+ const matches=(actual:GuideParagraph[])=>actual.length===desired.length&&actual.every((p,i)=>sameParagraph(p,desired[i]));
+ await verify();
+ const current=await readGuide(api,fileId),old=current.paragraphs;
+ if(matches(old))return{changed:false};
+ const plain=old.every(p=>p.plain),limit=plain?Math.min(old.length,desired.length):0;
+ let head=0,tail=0;
+ while(head<limit&&sameParagraph(old[head],desired[head]))head++;
+ while(tail<limit-head&&sameParagraph(old[old.length-1-tail],desired[desired.length-1-tail]))tail++;
+ const added=desired.slice(head,desired.length-tail),final=old.at(-1)!.end-1;
+ let start:number,end:number,text:string,first:number;
+ if(tail){start=old[head]?.start??final;end=old[old.length-tail].start;text=added.map(p=>p.text+'\n').join('');first=start;}
+ else if(head){start=old[head-1].end-1;end=final;text=added.map(p=>'\n'+p.text).join('');first=start+1;}
+ else{start=old[0].start;end=final;text=added.map(p=>p.text).join('\n');first=start;}
+ const requests:object[]=[];
+ if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end}}});
+ if(text)requests.push({insertText:{location:{index:start},text}});
+ for(const p of added){requests.push({updateParagraphStyle:{range:{startIndex:first,endIndex:first+p.text.length+1},paragraphStyle:{namedStyleType:p.style,direction:'RIGHT_TO_LEFT'},fields:'namedStyleType,direction'}});first+=p.text.length+1;}
+ await verify();
+ await api.json(`https://docs.googleapis.com/v1/documents/${fileId}:batchUpdate`,post({writeControl:{requiredRevisionId:current.revision},requests}));
+ if(!matches((await readGuide(api,fileId)).paragraphs))throw Error('conflict');
+ return{changed:true};
 }
 /** Compare-and-clear on Google's server, so a different newly entered action survives. */
 export async function ackFeedbackCommand(api:FeedbackGoogleApi,indexId:string,observed:{sheetId:number;row:number;value:string}){

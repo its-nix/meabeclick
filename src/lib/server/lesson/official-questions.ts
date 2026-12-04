@@ -46,6 +46,21 @@ export function officialQuestion(id:string):OfficialQuestion|null{
  if(!/^[a-z0-9-]{1,80}$/.test(id))return null;
  const q=CATALOGUE.find(c=>c.id===id);return q?structuredClone(q):null;
 }
+/** Explicit curriculum links, not fuzzy topic matching or model-granted verification. Existing source records/IDs stay intact. */
+const CURRICULUM_MATCHES = [
+ {id:'moe-2025a-35372-3',levels:['כיתה יב'],skillKeys:['stats.normal.curve','stats.normal.zscore','stats.normal.compare']},
+ {id:'moe-2025b-35571-1c2',levels:['כיתה יא','כיתה יב'],skillKeys:['integral.basics.definite']},
+];
+/** Optional grounding only. An empty catalogue match means original practice, never a fabricated official source. */
+export function selectOfficialQuestionIds(input:{programme:string;level:string|null;skillKeys:string[];format:'visual'|'numeric';previousSourceIds?:string[]}):string[]{
+ const previous=new Set(input.previousSourceIds??[]);
+ return CURRICULUM_MATCHES.filter(link=>{
+  const q=CATALOGUE.find(q=>q.id===link.id)!;
+  return q.programme===input.programme&&link.levels.includes(input.level?.trim()??'')&&
+   link.skillKeys.some(key=>input.skillKeys.includes(key))&&!previous.has(q.id)&&
+   (input.format==='visual'?!!q.answers:input.format==='numeric'&&!q.visualOnly);
+ }).map(link=>link.id);
+}
 /** Student-safe provenance allowlist. No transcript solution, verification notes or private context. */
 export function sourceCaption(id:string){const q=officialQuestion(id);return q?{id:q.id,url:q.url,label:`${q.kind==='adapted'?'עיבוד של שאלה':'שאלה מקורית'} · משרד החינוך · ${q.year} · ${q.session} · שאלון ${q.questionnaire} · שאלה ${q.question} ${q.subparts}`,page:q.page}:null;}
 export function officialQuestionAsset(id:string){

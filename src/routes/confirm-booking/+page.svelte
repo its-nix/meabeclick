@@ -41,19 +41,14 @@
 <main class="wrap">
   <div class="brand"><BrandMark height={28} /></div>
   {#if data.valid}
-    <h1>{data.weeks > 1 ? 'לאשר את סדרת השיעורים?' : 'לאשר את השיעור?'}</h1>
+    <h1>לאשר את השיעור?</h1>
     <p class="lead">התקבלה בקשת הזמנה עם כתובת המייל שלכם.</p>
     <dl>
       <dt>תלמיד/ה</dt><dd>{data.studentName}</dd>
-      <dt>{data.weeks > 1 ? 'מועד ראשון' : 'מועד'}</dt><dd>{data.when}</dd>
+      <dt>מועד</dt><dd>{data.when}</dd>
       <dt>מקצוע</dt><dd>{data.subject}</dd>
       {#if data.tutorName}<dt>מורה</dt><dd><bdi>{data.tutorName}</bdi></dd>{/if}
-      {#if data.weeks > 1}
-        <dt>תדירות</dt><dd>{data.weeks} שיעורים שבועיים</dd>
-        {#if data.price !== null}
-          <dt>מחיר</dt><dd>{formatPrice(data.price * data.weeks)} · {formatPrice(data.price)} בחיוב נפרד לכל שיעור</dd>
-        {/if}
-      {/if}
+      {#if data.price !== null}<dt>מחיר</dt><dd>{formatPrice(data.price)}</dd>{/if}
     </dl>
     <button class="btn" onclick={confirm} disabled={sending}>{sending ? 'מאשרים…' : 'כן, זה אנחנו — לאשר'}</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}

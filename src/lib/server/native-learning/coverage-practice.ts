@@ -1,0 +1,225 @@
+/** Private replacements for report coverage. Original files, assignments and results are retained. */
+import {execFileSync} from 'node:child_process';
+import {engineBin} from '../lesson/engine.ts';
+import {visualAuthoringRules} from '../../learning/deck/rules.ts';
+import authoringManifest from './authoring-manifest.json' with {type:'json'};
+import rendererManifest from './renderer-manifest.json' with {type:'json'};
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {handle} from '../db.ts';
+import {visualLessonProblems,GAME_MIN_ROUNDS,type VisualLesson} from '../../learning/deck/model.ts';
+import {generateVisualLesson} from '../lesson/visual-generation.ts';
+import {reviewNativeCandidate,type NativeValidation,type ReviewImage} from './validation.ts';
+import {nativeReviewRules} from '../../learning/deck/review-rules.ts';
+import {readFeedbackSnapshot,feedbackVisualEvidence,FEEDBACK_DOC,type FeedbackSnapshot} from '../learning-feedback/google.ts';
+import {readHomeworkApproval,sameHomeworkApproval,type HomeworkApproval} from './homework-approval.ts';
+import type {NativeBundleReceipt} from './bundle.ts';
+import type {GamesFileReceipt} from './register.ts';
+const reviewChecks=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed'] as const;
+const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+export interface CoveragePractice {bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:NativeBundleReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string}}
+export interface CoveragePracticeDeps {
+ generate?:typeof generateVisualLesson;
+ render?:(bundle:VisualLesson,directory:string)=>Promise<ReviewImage[]>;
+ review?:typeof reviewNativeCandidate;
+ publish?:(bundle:VisualLesson,key:string)=>Promise<{receipt:NativeBundleReceipt;games:GamesFileReceipt|null}>;
+ readDoc?:typeof readHomeworkApproval;
+ nativeSnapshot?:(docId:string)=>Promise<FeedbackSnapshot>;
+ nativeEvidence?:(snapshot:FeedbackSnapshot,directory:string)=>Promise<ReviewImage[]>;
+}
+export function coveragePractice(releaseId:string):{state:string;candidate:CoveragePractice|null}|null{
+ const row=handle().prepare('SELECT state,candidate FROM native_practice_candidates WHERE release_id=?').get(releaseId);
+ return row?{state:String(row.state),candidate:row.candidate?JSON.parse(String(row.candidate)):null}:null;
+}
+export function practiceHomework(bookingId:number,docId:string):CoveragePractice|null{
+ for(const row of handle().prepare("SELECT candidate FROM native_practice_candidates WHERE booking_id=? AND state='approved'").all(bookingId)){
+  const c=JSON.parse(String(row.candidate)) as CoveragePractice;
+  if(c.replaceHomework&&c.receipt.homework.id===docId)return c;
+ }
+ return null;
+}
+const suitable=(tasks:Array<{objectiveId:string}>,covered:Set<string>)=>tasks.length>0&&tasks.every(t=>covered.has(t.objectiveId));
+/** Keep suitable task/round IDs. Only the missing work comes from the normal structured generator. */
+export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,proposal?:VisualLesson,diagnostic:Set<string>=new Set()):VisualLesson{
+ const allowed=new Set([...covered,...diagnostic]);
+ const reusable=new Set([...covered].filter(id=>!diagnostic.has(id)));
+ const result=structuredClone(proposal??parent);
+ result.objectives=parent.objectives.filter(o=>allowed.has(o.id));
+ const homework=parent.homework.filter(t=>reusable.has(t.objectiveId));
+ const missingHomework=Math.max(0,parent.homework.length-homework.length);
+ if(missingHomework&&!proposal)throw Error('practice_generation_required');
+ result.homework=[...homework,...(proposal?.homework??[]).filter(t=>allowed.has(t.objectiveId)).slice(0,missingHomework).map((t,n)=>({...t,id:`coverage-homework-${n+1}`}))];
+ if(result.homework.length<parent.homework.length)throw Error('practice_generation_required');
+ result.games=parent.games.map((g,i)=>{
+  const rounds=g.rounds.filter(t=>reusable.has(t.objectiveId));
+  const missing=Math.max(0,GAME_MIN_ROUNDS-rounds.length);
+  if(missing&&!proposal)throw Error('practice_generation_required');
+  const extras=(proposal?.games[i]?.rounds??[]).filter(t=>allowed.has(t.objectiveId)).slice(0,missing)
+   .map((t,n)=>({...t,id:`${g.id}-coverage-${n+1}`}));
+  return {...(missing?proposal!.games[i]:g),id:g.id,rounds:[...rounds,...extras].sort((a,b)=>(a.difficulty??0)-(b.difficulty??0))};
+ });
+ if([...result.homework,...result.games.flatMap(g=>g.rounds)].some(t=>!allowed.has(t.objectiveId)))throw Error('practice_coverage_mismatch');
+ for(const id of diagnostic){
+  if(!result.homework.some(t=>t.objectiveId===id)){
+   const question=proposal?.homework.find(t=>t.objectiveId===id);if(!question)throw Error('practice_diagnostic_unsuitable');
+   result.homework.push({...question,id:`coverage-diagnostic-${id}`});
+  }
+  for(const [i,game] of result.games.entries())if(!game.rounds.some(t=>t.objectiveId===id)){
+   const question=proposal?.games[i]?.rounds.find(t=>t.objectiveId===id);if(!question)throw Error('practice_diagnostic_unsuitable');
+   game.rounds.push({...question,id:`${game.id}-diagnostic-${id}`});game.rounds.sort((a,b)=>(a.difficulty??0)-(b.difficulty??0));
+  }
+ }
+ const tasks=[...result.homework,...result.games.flatMap(g=>g.rounds)];
+ const ordinary=[...parent.homework,...parent.games.flatMap(g=>g.rounds)].filter(t=>diagnostic.has(t.objectiveId));
+ const question=(t:typeof tasks[number])=>hash([t.prompt,t.givens,t.model,t.check]);
+ for(const id of diagnostic){
+  const questions=tasks.filter(t=>t.objectiveId===id);
+  if(!questions.length||questions.some(t=>!t.prompt?.trim()||!t.givens?.trim()||t.support!=='guided'||!t.hints?.some(h=>h.trim())||ordinary.some(old=>question(old)===question(t))))throw Error('practice_diagnostic_unsuitable');
+ }
+ if(visualLessonProblems(result).length)throw Error('practice_generation_required');
+ return result;
+}
+const running=new Map<string,Promise<CoveragePractice>>();
+export function prepareCoveragePractice(input:{bookingId:number;releaseId:string;parent:VisualLesson;covered:string[];diagnosticObjectiveIds?:string[];subject:string;level:string;originalReceipt?:NativeBundleReceipt;reviewExistingHomework?:boolean;assertCurrent:()=>void},deps:CoveragePracticeDeps={}):Promise<CoveragePractice>{
+ const existing=running.get(input.releaseId);if(existing)return existing;
+ const run=(async()=>{
+  input.assertCurrent();
+  const cached=coveragePractice(input.releaseId);if(cached?.candidate)return cached.candidate;
+  const saved=handle().prepare('SELECT preparation FROM native_practice_candidates WHERE release_id=?').get(input.releaseId);
+  const preparation=saved?.preparation?JSON.parse(String(saved.preparation)):null;
+  handle().prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state) VALUES (?,?,'preparing') ON CONFLICT(release_id) DO UPDATE SET state='preparing',error=NULL WHERE candidate IS NULL").run(input.releaseId,input.bookingId);
+  const diagnostic=new Set(input.diagnosticObjectiveIds??[]),covered=new Set(input.covered.filter(id=>!diagnostic.has(id))),allowed=new Set([...covered,...diagnostic]),model=process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra';
+  const context={purpose:'booking' as const,subject:input.subject,level:input.level,durationMin:input.parent.durationMin,
+   request:'Prepare replacement practice for the supplied taught objectives and explicitly selected diagnostic objectives only. Retain exact IDs, game kinds and order. Reuse suitable TAUGHT questions only. For EACH diagnostic objective generate NEW short guided readiness questions with givens, helpful hints and prerequisite scaffolding for UNKNOWN readiness; ordinary advanced independent questions are unsuitable even when relabelled diagnostic. Do not require omitted objectives. Diagnostic choice proves neither teaching nor a gap. Fill only missing/inappropriate work.',
+   readiness:'Tutor confirmed coverage, not mastery. Other readiness is unassessed.',history:[{kind:'tutor-confirmed-coverage-and-explicit-diagnostic-choice',diagnosticObjectiveIds:input.diagnosticObjectiveIds??[],diagnosticProvenance:'tutor-selected, not taught or confirmed gap',objectives:input.parent.objectives.filter(o=>allowed.has(o.id)),taughtObjectives:input.parent.objectives.filter(o=>covered.has(o.id)),diagnosticObjectives:input.parent.objectives.filter(o=>diagnostic.has(o.id)),
+    reuseHomework:input.parent.homework.filter(t=>covered.has(t.objectiveId)),reuseGames:input.parent.games.map(g=>({...g,rounds:g.rounds.filter(t=>covered.has(t.objectiveId))}))}]};
+  const generation=preparation?.generation??{kind:'coverage-practice-generation',
+   cliVersion:deps.generate?'test-double':process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true'
+    ?execFileSync(engineBin(),['--version'],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']}).trim().slice(0,120):'',
+   authoringFingerprint:authoringManifest.fingerprint,rendererHash:rendererManifest.rendererHash};
+  const persist=(value:unknown)=>{input.assertCurrent();handle().prepare("UPDATE native_practice_candidates SET preparation=? WHERE release_id=? AND state='preparing' AND candidate IS NULL").run(JSON.stringify(value),input.releaseId);};
+  let bundle:VisualLesson;
+  if(preparation?.bundle){
+   if(preparation.contextHash!==hash(context)||preparation.model!==model||visualLessonProblems(preparation.bundle).length)throw Error('practice_approval_changed');
+   bundle=preparation.bundle;
+  }else if(input.reviewExistingHomework&&!diagnostic.size&&suitable(input.parent.homework,covered)&&
+   input.parent.games.every(game=>suitable(game.rounds,covered))){
+   bundle=input.parent;
+  }else try{bundle=coveredPracticeBundle(input.parent,covered,undefined,diagnostic);}catch{
+   if(process.env.NATIVE_LESSON_AUTHORING_ENABLED!=='true'&&!deps.generate)throw Error('authoring_disabled');
+   const proposal=await(deps.generate??generateVisualLesson)({context,sourceIds:[],model});input.assertCurrent();
+   if(proposal.objectives.some(o=>!allowed.has(o.id)))throw Error('practice_coverage_mismatch');
+   bundle=coveredPracticeBundle(input.parent,covered,proposal,diagnostic);
+  }
+  persist({bundle,model,generation,contextHash:hash(context),...(preparation?.review?{review:preparation.review,images:preparation.images}:{})});
+  const directory=await mkdtemp(join(tmpdir(),'mea-coverage-practice-'));
+  try{
+   const render=deps.render??(async(bundle,dir)=>{
+    const {exportNativeBundle}=await import('./bundle.ts');const {renderStudentEvidence}=await import('./player-evidence.ts');
+    const output=await exportNativeBundle({bundle,activityBaseUrl:new URL(`/app/native-review-activities/${input.bookingId}`,process.env.SITE_URL).href},{evidenceDirectory:join(dir,'native')});
+    return [...output.reviewImages,...await renderStudentEvidence(bundle,join(dir,'student'))];
+   });
+   const images=preparation?.review?preparation.images:await render(bundle,directory);input.assertCurrent();
+   const review=preparation?.review??await(deps.review??reviewNativeCandidate)({bundle,model,images,context});input.assertCurrent();
+   const version=hash(bundle);
+   if(!passingReview(review,bundle,model,images,context))throw Error('native_review_blocked');
+   persist({bundle,model,generation,contextHash:hash(context),review,images:images.map((i:ReviewImage)=>({name:i.name,sha256:i.sha256}))});
+   const publish=deps.publish??(async(bundle,key)=>{
+    const {publishNativeReviewBundle}=await import('./bundle.ts');const {writeNativeGamesFile}=await import('./register.ts');
+    const {learningService}=await import('../learning-google.ts');const {centralDriveApi}=await import('../central-drive/api.ts');
+    const access=learningService().syncAccess();const {nativeWorkspace}=await import('../learning-archive.ts');const workspace=nativeWorkspace();if(!workspace)throw Error('workspace_unavailable');
+    const api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});
+    const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(`/app/native-review-activities/${input.bookingId}`,process.env.SITE_URL).href},{access,workspace});
+    input.assertCurrent();await api.prepare();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
+   });
+   const replaceHomework=diagnostic.size>0||!suitable(input.parent.homework,covered),replaceGames=diagnostic.size>0||!input.parent.games.every(g=>suitable(g.rounds,covered));
+   const published=!replaceHomework&&!replaceGames&&input.originalReceipt?{receipt:structuredClone(input.originalReceipt),games:null}:await publish(bundle,input.releaseId);input.assertCurrent();
+   // Suitable homework keeps its actual file and tutor history even when games need replacement.
+   if(!replaceHomework&&input.originalReceipt)published.receipt={...published.receipt,homework:input.originalReceipt.homework};
+   const homeworkApproval=await(deps.readDoc??readHomeworkApproval)(published.receipt.homework.id);input.assertCurrent();
+   const candidate:CoveragePractice={coverage:{taughtObjectives:input.parent.objectives.filter(o=>covered.has(o.id)),diagnosticObjectives:input.parent.objectives.filter(o=>diagnostic.has(o.id)),provenance:'tutor-confirmed actual coverage; diagnostic choice is unassessed, not taught or confirmed gap'},bundle,version,model,contextHash:hash(context),rulesHash:hash(visualAuthoringRules(context)),generation,review,...published,homeworkApproval,
+    replaceHomework:replaceHomework||!!input.reviewExistingHomework,replaceGames,token:''};
+   await reviewPracticeHomework(candidate,input.assertCurrent,deps);
+   candidate.token=hash(candidate);
+   input.assertCurrent();
+   const saved=handle().prepare("UPDATE native_practice_candidates SET state='review',candidate=?,error=NULL WHERE release_id=? AND state='preparing' AND candidate IS NULL").run(JSON.stringify(candidate),input.releaseId);
+   if(!saved.changes)throw Error('practice_approval_changed');
+   return candidate;
+  }finally{await rm(directory,{recursive:true,force:true});}
+ })().catch(e=>{handle().prepare("UPDATE native_practice_candidates SET state='failed',error=? WHERE release_id=? AND candidate IS NULL").run(String(e.message).replace(/[^\w.-]/g,'').slice(0,80),input.releaseId);throw e;});
+ running.set(input.releaseId,run);return run.finally(()=>running.delete(input.releaseId));
+}
+async function nativeApi(){
+ const {learningService}=await import('../learning-google.ts');const {centralDriveApi}=await import('../central-drive/api.ts');
+ return centralDriveApi({access:learningService().syncAccess(),checkpoint:{read:()=>null,write:()=>{}}});
+}
+function passingReview(review:NativeValidation,bundle:VisualLesson,model:string,images:ReviewImage[],context:unknown){
+ return review.version===1&&review.status==='pass'&&review.session==='fresh'&&review.provider==='openai'&&review.model===model&&review.contentHash===hash(bundle)&&
+  review.rulesHash===createHash('sha256').update(nativeReviewRules()).digest('hex')&&images.length>0&&review.reviewedImages.length===images.length&&images.every(i=>review.reviewedImages.includes(i.name))&&reviewChecks.every(k=>review.checks[k]===true)&&review.findings.every(f=>f.severity==='minor')&&
+  review.evidenceHash===hash({images:images.map(({name,sha256})=>({name,sha256})),context:{feedback:[],context}});
+}
+/** Read and render the actual Google Doc; the generated bundle is reference only. Never edit it here. */
+async function reviewPracticeHomework(c:CoveragePractice,assertCurrent:()=>void,deps:CoveragePracticeDeps){
+ const directory=await mkdtemp(join(tmpdir(),'mea-practice-doc-'));
+ let entry:NonNullable<CoveragePractice['docReviews']>[number]={approval:c.homeworkApproval,review:null};
+ try{
+  const api=deps.nativeSnapshot&&deps.nativeEvidence?null:await nativeApi();
+  const snapshot=await(deps.nativeSnapshot??(id=>readFeedbackSnapshot(api!,id,FEEDBACK_DOC)))(c.homeworkApproval.docId);assertCurrent();
+  if(snapshot.fileId!==c.homeworkApproval.docId||snapshot.mimeType!==FEEDBACK_DOC||snapshot.revision!==c.homeworkApproval.revision||snapshot.contentHash!==c.homeworkApproval.contentHash||!snapshot.targets.some(t=>t.kind==='doc'&&t.text.trim()))throw Error('homework_content_changed');
+  const images=await(deps.nativeEvidence??((snap,dir)=>feedbackVisualEvidence(api!,snap,dir)))(snapshot,directory);assertCurrent();
+  const context={stage:'coverage-practice-native-homework',nativeSnapshot:snapshot,coverage:c.coverage,purpose:'taught-practice-and-explicit-diagnostic',bundleRole:'stale generated reference only; current questions are in nativeSnapshot and actual Doc PDF images',instruction:'Validate every CURRENT native question against taught or explicit diagnostic objectives. Reject any untaught ordinary practice, missing relevant diagnostic questions, or unsuitable independent advanced diagnostic work. Unknown readiness remains unknown. Review actual native images for the entire Doc.'};
+  entry={...entry,snapshotHash:hash(snapshot),contextHash:hash(context),images:images.map(({name,sha256})=>({name,sha256}))};
+  const review=await(deps.review??reviewNativeCandidate)({bundle:c.bundle,model:c.model,images,context});assertCurrent();entry.review=review;
+  if(!sameHomeworkApproval(c.homeworkApproval,await(deps.readDoc??readHomeworkApproval)(c.homeworkApproval.docId)))throw Error('homework_content_changed');assertCurrent();
+  if(!passingReview(review,c.bundle,c.model,images,context))throw Error('native_review_blocked');
+ }catch(e){entry.error=String((e as {kind?:string;message:string}).kind??(e as Error).message).replace(/[^\w.-]/g,'').slice(0,80);}
+ finally{c.docReviews=[...(c.docReviews??[]),entry];await rm(directory,{recursive:true,force:true});}
+ return !entry.error;
+}
+/** Reopen an undelivered approval after a tutor edit, retaining every prior review. */
+export async function recheckPracticeHomework(releaseId:string,assertCurrent:()=>void,readDoc=readHomeworkApproval){
+ const state=coveragePractice(releaseId),c=state?.candidate;
+ if(!c||!['approved','review'].includes(state!.state)||(state!.state!=='approved'&&c.coverage)||(!c.replaceHomework&&c.coverage))return;
+ const live=await readDoc(c.homeworkApproval.docId);assertCurrent();
+ const last=c.docReviews?.at(-1);
+ if(c.coverage&&last&&!last.error&&last.review?.status==='pass'&&last.review.rulesHash===createHash('sha256').update(nativeReviewRules()).digest('hex')&&sameHomeworkApproval(last.approval,live)&&sameHomeworkApproval(live,c.homeworkApproval))return;
+ const next=structuredClone(c);
+ if(!next.coverage){
+  const row=handle().prepare('SELECT booking_id FROM native_practice_candidates WHERE release_id=?').get(releaseId)!;
+  const {practiceCoverage,lessonDelivery}=await import('./delivery.ts');const {bookingForReport}=await import('../reports/store.ts');const {getNativeLessonJob}=await import('./jobs.ts');
+  const bookingId=Number(row.booking_id),taught=practiceCoverage(bookingForReport(bookingId)!).covered,diagnostic=new Set(lessonDelivery(bookingId)?.materials[0]?.diagnosticObjectiveIds??[]);
+  const parent=(getNativeLessonJob(bookingId)!.snapshot as any).authored.bundle as VisualLesson;
+  next.coverage={taughtObjectives:parent.objectives.filter(o=>taught.has(o.id)&&!diagnostic.has(o.id)),diagnosticObjectives:parent.objectives.filter(o=>diagnostic.has(o.id)),provenance:'current tutor-confirmed coverage; explicit diagnostic choice is unassessed, not taught or confirmed gap'};
+ }
+ next.token=hash([c,live,'native-edit-after-approval']);
+ handle().prepare("UPDATE native_practice_candidates SET state='review',candidate=? WHERE release_id=? AND state=? AND candidate=?").run(JSON.stringify(next),releaseId,state!.state,JSON.stringify(c));
+}
+export async function approveCoveragePractice(releaseId:string,token:string,assertCurrent:()=>void,readDoc=readHomeworkApproval,homeworkToken?:string,deps:CoveragePracticeDeps={}):Promise<boolean>{
+ assertCurrent();
+ if(coveragePractice(releaseId)?.candidate&&!coveragePractice(releaseId)!.candidate!.coverage)await recheckPracticeHomework(releaseId,assertCurrent,readDoc);
+ const current=coveragePractice(releaseId),c=current?.candidate?structuredClone(current.candidate):null;
+ if(!c||current?.state!=='review'||token!==c.token)throw Error('practice_approval_changed');
+ const live=await readDoc(c.homeworkApproval.docId);assertCurrent();
+ if(homeworkToken!==undefined && homeworkToken!==live.token)throw Error('homework_content_changed');
+ const last=c.docReviews?.at(-1);
+ const needsReview=!sameHomeworkApproval(live,c.homeworkApproval)||!last||!!last.error||last.review?.status!=='pass'||last.review.rulesHash!==createHash('sha256').update(nativeReviewRules()).digest('hex')||!sameHomeworkApproval(last.approval,live);
+ if(needsReview){
+  c.homeworkApproval=live;
+  // Invalidate the human token BEFORE awaited review, including quota/error paths.
+  c.token=hash([c,live,'independent-review-required']);
+  const held=JSON.stringify(c);
+  const reserved=handle().prepare("UPDATE native_practice_candidates SET candidate=? WHERE release_id=? AND state='review' AND candidate=?").run(held,releaseId,JSON.stringify(current!.candidate));
+  if(!reserved.changes)throw Error('practice_approval_changed');
+  await reviewPracticeHomework(c,assertCurrent,{...deps,readDoc});
+  c.token='';c.token=hash(c);
+  handle().prepare("UPDATE native_practice_candidates SET state='review',candidate=? WHERE release_id=? AND state='review' AND candidate=?").run(JSON.stringify(c),releaseId,held);
+  return false; // A later human request must approve the NEW reviewed revision.
+ }
+ const after=await readDoc(c.homeworkApproval.docId);assertCurrent();
+ if(!sameHomeworkApproval(live,after))throw Error('homework_content_changed');
+ const update=handle().prepare("UPDATE native_practice_candidates SET state='approved',candidate=? WHERE release_id=? AND state='review' AND candidate=?").run(JSON.stringify(c),releaseId,JSON.stringify(current!.candidate));
+ if(!update.changes)throw Error('practice_approval_changed');
+ return true;
+}

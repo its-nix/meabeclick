@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
 import {BOOKING_TEACHER_SCOPE} from '../booking-scope.ts';
 import {decodeCoverage} from '../reports/coverage.ts';
+import {coveragePractice} from './coverage-practice.ts';
 import type {HomeworkApproval} from './homework-approval.ts';
 import {getNativeLessonJob} from './jobs.ts';
 import {nativeReviewNames} from './names.ts';
@@ -23,7 +24,7 @@ export function deliveriesAwaitingRetry(teacherId: number | null, studentId: num
 
 export type DeliveryKind='homework'|'games';
 export type DeliveryStatus='pending'|'applied'|'failed'|'disabled';
-export interface DeliverableMaterial {materialId:string;kind:DeliveryKind;title:string;objectiveIds:string[]|null;homeworkApproval?:HomeworkApproval;nativeReviewRequired?:boolean}
+export interface DeliverableMaterial {materialId:string;kind:DeliveryKind;title:string;objectiveIds:string[]|null;homeworkApproval?:HomeworkApproval;diagnosticObjectiveIds?:string[];nativeReviewRequired?:boolean}
 export interface LessonDelivery {
  bookingId:number;reportId:number|null;materials:DeliverableMaterial[];releaseId:string;
  status:DeliveryStatus;lastError:string|null;attempts:number;createdAt:string;updatedAt:string;appliedAt:string|null;
@@ -107,16 +108,17 @@ export function checkPracticeCoverage(booking:BookingRow,materials:DeliverableMa
  if(!materials.length)return;
  if(materials.some(m=>m.nativeReviewRequired))throw new PracticeCoverageError('practice_native_review_required');
  const {covered}=practiceCoverage(booking);
+ if(materials.some(m=>m.diagnosticObjectiveIds?.length))throw new PracticeCoverageError('practice_diagnostic_review_required');
  const offered=deliverableMaterials(booking);
  for(const material of materials){
   const current=offered.find(m=>m.materialId===material.materialId);
   if(!current?.objectiveIds?.length||current.objectiveIds.some(id=>!covered.has(id)))throw new PracticeCoverageError('practice_coverage_mismatch');
  }
 }
-export function receiptRelease(bookingId:number,jobId:number,binding:string):string {
+export function receiptRelease(bookingId:number,jobId:number,binding:string,diagnostic:string[]=[]):string {
  const booking=bookingForReport(bookingId);
  const coverage=booking?practiceCoverage(booking).version:null;
- return 'report-'+createHash('sha256').update(JSON.stringify([bookingId,jobId,binding,coverage])).digest('hex').slice(0,16);
+ return 'report-'+createHash('sha256').update(JSON.stringify([bookingId,jobId,binding,coverage,...(diagnostic.length?[diagnostic]:[])])).digest('hex').slice(0,16);
 }
 
 /** Optional wording for the exact homework row bound to this reported receipt. Visibility is decided by the caller. */
@@ -125,10 +127,10 @@ export function reportHomeworkTitle(bookingId:number):{id:number;title:string}|n
  if(!booking || !delivery)return null;
  const bundle=nativeReportBundle(booking);
  if(!bundle||!delivery.materials.length)return null;
- try{if(receiptRelease(bookingId,bundle.jobId,bundle.binding)!==delivery.releaseId)return null;}catch{return null;}
+ try{if(receiptRelease(bookingId,bundle.jobId,bundle.binding,delivery.materials[0]?.diagnosticObjectiveIds)!==delivery.releaseId)return null;}catch{return null;}
  const material=delivery.materials.find(m=>m.kind==='homework' && m.materialId===`native-${bundle.jobId}-homework`);
  if(!material)return null;
  const row=handle().prepare('SELECT homework_id FROM native_homework_delivery WHERE material_id=? AND student_id=? AND doc_id=?')
-  .get(material.materialId,booking.student_id,bundle.homeworkId);
+  .get(material.materialId,booking.student_id,coveragePractice(delivery.releaseId)?.candidate?.replaceHomework?coveragePractice(delivery.releaseId)!.candidate!.receipt.homework.id:bundle.homeworkId);
  return row?.homework_id ? {id:Number(row.homework_id),title:material.title} : null;
 }

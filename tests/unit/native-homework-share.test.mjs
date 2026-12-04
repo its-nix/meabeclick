@@ -585,3 +585,15 @@ test('an active correction holds homework delivery and a delivered worksheet sta
  assert.throws(next,/feedback_assigned_material/);
  assert.equal(f.value,'student answer');
 });
+
+test('approval changing after the permission lookup stops the grant before transport',async()=>{
+ const f=fixture(), acl=homeworkDeliveryPermissions(f.api);
+ f.file.writersCanShare=false;
+ let checks=0, writes=0;
+ await assert.rejects(acl.ensure(docId,review,'*','writer',undefined,async()=>{
+  if(++checks===2)throw Error('homework_approval_changed');
+ },()=>{writes++;}),/homework_approval_changed/);
+ assert.equal(checks,2);
+ assert.equal(writes,0);
+ assert.equal(f.writes.some(write=>write.method==='POST'),false);
+});

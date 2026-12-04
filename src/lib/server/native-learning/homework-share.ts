@@ -1,3 +1,4 @@
+import {practiceHomework} from './coverage-practice.ts';
 import {decodeWorkspaceRows} from '../../learning/workspace.ts';
 import {handle,inTransaction} from '../db.ts';
 import {parentGoogleEmail,studentGoogleEmail} from '../google-login.ts';
@@ -36,8 +37,8 @@ function feedbackHomeworkHeld(docId:string):boolean {
 function registeredDoc(materialId:string,docId:string){
  const id=/^native-(\d+)-homework$/.exec(materialId)?.[1];
  if(!id||!idPattern.test(docId))return false;
- const row=handle().prepare('SELECT bundle FROM native_lesson_jobs WHERE id=?').get(Number(id));
- return Boolean(row?.bundle&&JSON.parse(String(row.bundle)).homework?.id===docId);
+ const row=handle().prepare('SELECT booking_id,bundle FROM native_lesson_jobs WHERE id=?').get(Number(id));
+ return Boolean(row?.bundle&&(JSON.parse(String(row.bundle)).homework?.id===docId||practiceHomework(Number(row.booking_id),docId)));
 }
 const currentJob=(id:number)=>handle().prepare(`SELECT j.student_id,j.booking_id,j.state,j.bundle
  FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
@@ -54,7 +55,7 @@ function eligibleHomework(grids:Awaited<ReturnType<ApprovalSheet['read']>>['grid
   if(!jobId||!docId||typeof m.release_id!=='string'||!m.release_id.trim())continue;
   const job=currentJob(Number(jobId));
   if(job?.state!=='review'||m.student_id!==`student-${job.student_id}`||!job.bundle)continue;
-  const receipt=JSON.parse(String(job.bundle));
+  const receipt=practiceHomework(Number(job.booking_id),docId)?.receipt??JSON.parse(String(job.bundle));
   if(receipt.homework?.id!==docId||receipt.sourceHash!==m.content_sha256||!idPattern.test(receipt.reviewFolderId??''))continue;
   const live=assignments.rows.some(a=>a.assignment_id===`${materialId}-assignment`&&a.material_id===materialId&&a.student_id===m.student_id&&
     a.lesson_id===`booking-${job.booking_id}`&&a.is_demo===false&&['assigned','submitted','reviewed'].includes(String(a.status)));
@@ -80,7 +81,7 @@ function bookingEnrollment(target:Target):number|null {
 function homeworkSkillNode(target:Target):number|null {
  const row=handle().prepare("SELECT json_extract(snapshot,'$.authored.bundle') AS bundle FROM native_lesson_jobs WHERE booking_id=? AND student_id=?").get(target.bookingId,target.studentId);
  try{
-  const bundle=JSON.parse(String(row?.bundle)) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
+  const bundle=(practiceHomework(target.bookingId,target.docId)?.bundle??JSON.parse(String(row?.bundle))) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
   const ids=new Set((bundle.homework??[]).map(t=>String(t?.objectiveId??'')));
   if(ids.size!==1)return null;
   const [objectiveId]=ids;
@@ -252,7 +253,7 @@ export function studentHomeworkLinks(access:FamilyAccess,studentId:number) {
   JOIN homework h ON h.id=d.homework_id AND h.student_id=d.student_id
   JOIN native_lesson_jobs j ON d.material_id='native-'||j.id||'-homework' AND j.student_id=d.student_id
   JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
-  WHERE d.student_id=? AND d.ready=1 AND b.status='confirmed' AND j.state='review' AND json_extract(j.bundle,'$.homework.id')=d.doc_id
+  WHERE d.student_id=? AND d.ready=1 AND b.status='confirmed' AND j.state='review' AND (json_extract(j.bundle,'$.homework.id')=d.doc_id OR EXISTS(SELECT 1 FROM native_practice_candidates c WHERE c.booking_id=b.id AND c.state='approved' AND json_extract(c.candidate,'$.replaceHomework')=1 AND json_extract(c.candidate,'$.receipt.homework.id')=d.doc_id))
   AND ((? IS NULL AND d.access_mode='link') OR (d.access_mode='named' AND EXISTS (
     SELECT 1 FROM native_homework_grants g WHERE g.material_id=d.material_id AND g.doc_id=d.doc_id
     AND g.grantee=? AND g.role='writer' AND g.permission_id IS NOT NULL)))

@@ -1,4 +1,5 @@
 import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
+import {approveCoveragePractice} from '$server/native-learning/coverage-practice.ts';
 /**
  * Filing (or correcting) one lesson's report. Tutor-only.
  *
@@ -26,7 +27,7 @@ import { planData, nodeInPlan, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
 import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
-  DeliverySelectionError, PracticeCoverageError } from '$server/native-learning/delivery.ts';
+  assertDeliveryCurrent, DeliverySelectionError, PracticeCoverageError } from '$server/native-learning/delivery.ts';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = { error: 'לא נמצא' };
@@ -71,6 +72,20 @@ export const POST: RequestHandler = async (event) => {
     return json({ error: 'אי אפשר לדווח על שיעור שטרם הסתיים' }, { status: 400 });
   }
 
+  if(body.approvePractice && typeof body.approvePractice==='object'){
+    const approval = body.approvePractice as {releaseId?:unknown;token?:unknown;homeworkToken?:unknown};
+    const {releaseId, token, homeworkToken} = approval;
+    if (typeof releaseId !== 'string' || typeof token !== 'string' || typeof homeworkToken !== 'string') {
+      return json({error: 'יש לרענן את התרגול לפני האישור.'}, {status: 400});
+    }
+    try{
+      const approved=await approveCoveragePractice(releaseId, token, () => {
+        if (!currentTutor(tutor) || !bookingForReport(booking.id, teacherId)) throw new ReportConflict();
+        assertDeliveryCurrent(booking.id, releaseId);
+      }, undefined, homeworkToken);
+      return json(approved ? {delivery: await runDelivery(booking.id)} : {reviewRequired: true});
+    }catch{return json({error:'התרגול או הכיסוי השתנו. יש לרענן ולבדוק שוב.'},{status:409});}
+  }
   if (body.retryDelivery === true) {
     const report = reportForBooking(booking.id);
     if (!report) return json({ error: 'עוד לא נשלח דיווח על השיעור הזה' }, { status: 409 });
@@ -152,7 +167,7 @@ export const POST: RequestHandler = async (event) => {
     fileReport({ bookingId: booking.id, teacherId, note, entries, coveredSkillIds, expectedFiling: body.expectedFiling,
       coverage: body.coverage, verifiedNative,
       recordDelivery: deliveryIds === undefined ? undefined : reportId => {
-        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding,homeworkApproval });
+        recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding,homeworkApproval,diagnosticObjectiveIds:(body.delivery as {diagnosticObjectiveIds?:unknown})?.diagnosticObjectiveIds });
       } });
   } catch (err) {
     if (err instanceof PracticeCoverageError) return json({ error: 'יש לאשר כיסוי של נושאים או לבחור במפורש תרגול אבחוני לפני מסירה.', code: 'practice_coverage' }, { status: 400 });

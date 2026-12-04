@@ -5,7 +5,9 @@
     "src/lib/learning/deck/review-rules.ts": "5688672b6860ec9a3e52db8d61e12b72da1ba6c3182cd7f642a1b553f06a492e",
     "src/lib/learning/deck/rules.ts": "c644edccf0c6ce20697c37f95354d3d53ec879a475ec83aaa2aecddbf0bf4d75",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
+    "src/lib/server/booking-questionnaire.ts": "3c17f7f87ea51d2285aeb4880bbda2b21375011d231e9b2bd738008bb0aa4a79",
     "src/lib/server/learning-feedback/rules.ts": "3a62062beae743082f4784997455548ea85afd08d76d4fc9cc3afcf12f150926",
+    "src/lib/server/lesson/official-questions.ts": "07d4e7d00acf879092fd8c8a7bfe5143885bfa884ea2a874daea5010a53867b2",
     "src/lib/server/lesson/prompt.ts": "1b876cda3f21139d64426e39df92f9b711af534f444eacc45da9e3faae9dbfe3",
     "src/lib/server/lesson/spawn.ts": "31ccf0f6113bcd0d0fe802449849bbb4354c1a2a9c1e2c5b12d94cb4593d006a",
     "src/lib/server/lesson/structured-output.ts": "288b1f716e7cca075fe0509306ce178b9afa6f5a136a80fdeb14e01ff8a869f5",
@@ -13,12 +15,13 @@
     "src/lib/server/native-learning/authoring.ts": "ce046f3a2af778ff47a17d560476e7714a009e272259d76c4f6d1ad020a321d8",
     "src/lib/server/native-learning/context.ts": "1ff701b30eeb3c8eba23eac0e6f04e184d596e71acc3e7e9d28d0e2d7789a937",
     "src/lib/server/native-learning/diagnostics.ts": "713e1b51e8ec3cc85f8a1ffa7f40e7c11aa0b184d69e88213b7435806995c17b",
-    "src/lib/server/native-learning/preparation-brief.ts": "0747854fadf2486769b2e046ccc520dcce4a875badeb52f547ddd878f6a3efb0",
+    "src/lib/server/native-learning/preparation-brief.ts": "c9dd9b4e411393b423ddf7019c2f9c1bec51c142b1aee3bd486bc658e0e0f83c",
     "src/lib/server/native-learning/preparation-review.ts": "d0dddfcdc6c530f10ec8f2c1f9e9aadcdc3ef22dd02df627df4afd861b1fa433",
-    "src/lib/server/native-learning/review-alignment.ts": "e4294c8353d56acd34ac5af829e68a45f97435432393346da7424ceabfe2e226",
+    "src/lib/server/native-learning/review-alignment.ts": "2ee0fb2deba41b048504625460ce4d9297100700f435a88d919293a778eab9cf",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
-    "src/lib/server/native-learning/validation.ts": "a4dfc307ae7c357ce3df10b653f52e3aa2593cc3a4d2b31418df2b2c58d613c0"
+    "src/lib/server/native-learning/validation.ts": "a4dfc307ae7c357ce3df10b653f52e3aa2593cc3a4d2b31418df2b2c58d613c0",
+    "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9"
   },
-  "fingerprint": "561c7847e686165e2a3c24a2be866de32ab915ecef6539dec893935d76da05a5"
+  "fingerprint": "80dbfddf8dcfd6fa0eb0bc42b64187b521b4297a54f72375a9d8a349ba315f46"
 }

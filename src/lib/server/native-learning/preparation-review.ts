@@ -6,7 +6,10 @@ import{handle}from'../db.ts';
 import{teachingGuidanceHash}from'./run-folder.ts';
 import{VISUAL_LESSON_SCHEMA}from'../../learning/deck/schema.ts';
 import type{OutputSchema}from'../lesson/structured-output.ts';
-import { tutorAlignment, sealedAlignmentV1, hasAlignmentEvidence } from './review-alignment.ts';
+import { tutorAlignment, sealedAlignmentV1, hasAlignmentEvidence, parseGoal } from './review-alignment.ts';
+import{curriculumForLevel,templateById,selectPrerequisiteDiagnostics}from'../plans/templates.ts';
+import{STATUSES}from'../../plan-status.ts';
+import{preparationEvidence}from'./authoring.ts';
 import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
@@ -58,13 +61,45 @@ function bookingContext(brief: NativeLessonJob['snapshot']['brief']){
   level:typeof level==='string'&&knownLevel.test(level)?level:null,
   durationMin:[45,90,135].includes(brief?.durationMin??0)?brief!.durationMin:null};
 }
+/** Re-resolve catalog identity locally; private prose and database IDs never cross review. */
+function reviewEvidence(brief:NativeLessonJob['snapshot']['brief']){
+ const units=brief?.level?.match(/([345]) יחידות/u)?.[1]??brief?.questionnaire?.context.bagrutUnits??brief?.familyReported?.bagrutUnits;
+ const track=units&&[3,4,5].includes(Number(units))?`math-${units}u`:null;
+ const curriculum=(brief?.curriculum??[]).flatMap(selected=>{
+  const template=templateById(selected.templateId);if(!template?.curriculum)return [];
+  const refs=new Set(selected.skills.filter(s=>!brief?.excludedCurriculumRefs?.includes(s.ref)).map(s=>s.ref));
+  const grade=brief?.level?.split(' · ')[0];
+  const levels=[...(grade?[grade]:[]),...(template.grades??[])];
+  const exams=selected.questionnaires.filter(q=>template.questionnaires?.includes(q));
+  const rows=levels.flatMap(level=>(exams.length?exams:[null]).flatMap(questionnaire=>curriculumForLevel({level,questionnaire}).filter(m=>m.templateId===template.id)));
+  const row=exams.length===1?rows.find(m=>m.skills.some(s=>refs.has(s.ref))):levels.flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===template.id)).find(m=>m.skills.some(s=>refs.has(s.ref)));if(!row)return [];
+  const restrictions=[...new Map(rows.flatMap(m=>m.restrictions).map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()];
+  return [{...row,skills:row.skills.filter(s=>refs.has(s.ref)),restrictions:restrictions.filter(r=>refs.has(`${row.templateId}:${r.skillKey}`))}];
+ });
+ const parsed=(text:unknown)=>parseGoal(text);
+ const status=(s:unknown)=>STATUSES.includes(s as typeof STATUSES[number])?s as typeof STATUSES[number]:null;
+ const prerequisiteDiagnostics=curriculum.flatMap(m=>selectPrerequisiteDiagnostics({templateId:m.templateId,skillKeys:m.skills.map(s=>s.key)})).filter(d=>!brief?.excludedCurriculumRefs?.includes(d.ref)&&brief?.prerequisiteDiagnostics?.some(r=>r.ref===d.ref)).map(d=>{
+  const recorded=brief?.prerequisiteDiagnostics?.find(r=>r.ref===d.ref&&r.targetRefs.some(ref=>d.targetRefs.includes(ref)));
+  const saved=status(recorded?.status);
+  return {...d,status:saved??'not_checked',kind:saved==='needs_review'?'confirmed-gap':saved&&saved!=='not_checked'?'in-progress':'unassessed'};
+ }).filter(d=>!['independent','with_help'].includes(d.status));
+ const excludedCurriculum=(brief?.excludedCurriculumRefs??[]).flatMap(ref=>{
+  const at=ref.indexOf(':'),template=templateById(ref.slice(0,at));
+  const skill=template?.topics.flatMap(t=>t.branches.flatMap(b=>b.skills)).find(s=>s.key===ref.slice(at+1));
+  return skill?[{ref,title:skill.title,source:'plan-visibility'}]:[];
+ });
+ return {track,curriculum,prerequisiteDiagnostics,...(excludedCurriculum.length?{excludedCurriculum}:{}),
+  reports:(brief?.reports??[]).slice(0,6).map(r=>({source:'report',coverage:r.coverage?.map(c=>({topic:parsed(c.title),covered:c.covered===true}))??null,skills:(r.skills??[]).map(s=>({topic:parsed(s.skill),status:status(s.status),needsPractice:typeof s.needsPractice==='boolean'?s.needsPractice:null}))})),
+  homework:(brief?.homework??[]).slice(0,8).map(h=>({source:'homework',topic:parsed(h.skill),grade:['ok','partial','redo'].includes(h.grade??'')?h.grade:null,submitted:h.submitted===true})),
+  practice:(brief?.practice??[]).slice(0,8).map(p=>({source:'game',topic:parsed(p.topic),outcome:['correct','assisted','incorrect','awaiting-review'].includes(p.outcome)?p.outcome:null,mastery:'not-inferred'}))};
+}
 export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candidate:AuthoredLesson){
  const snapshot=input as typeof input & {
   reviewRepair?:NativeRepairFeedback; reviewParentValidation?:NativeValidation
  };
  const repair=snapshot.reviewRepair;
  const findings=repair && repair.parentVersion!==candidate.version && Array.isArray(repair.findings) ? repair.findings : [];
- const context={...bookingContext(snapshot.brief),alignment:tutorAlignment(snapshot.brief)};
+ const context={...bookingContext(snapshot.brief),alignment:tutorAlignment(snapshot.brief),evidence:reviewEvidence(snapshot.brief)};
  // Historical findings can contain private text in EVERY field, including target and severity.
  // Return candidate-relative positions and exact server-defined check names only.
  const sections={slides:candidate.bundle.slides,tasks:candidate.bundle.tasks,homework:candidate.bundle.homework,games:candidate.bundle.games};
@@ -81,10 +116,19 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
  const reviewContext={...context,failedChecks};
  // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
  // pass even when their public vocabulary projections happen to be identical.
- const contextHashFor=(alignment:unknown)=>hash(JSON.stringify({context:{...reviewContext,alignment},feedback,request:snapshot.brief?.request,
+ const preEvidenceHash=(alignment:unknown)=>hash(JSON.stringify({context:{...bookingContext(snapshot.brief),alignment,failedChecks},feedback,request:snapshot.brief?.request,
   priorKnowledge:snapshot.brief?.priorKnowledge,findings}));
- return{context:reviewContext,feedback,contextHash:contextHashFor(context.alignment),
-  sealedV1Hash:()=>contextHashFor(sealedAlignmentV1(snapshot.brief))};
+ // Admission may now be invalid; hashing must still detect that change before any cached verdict reuse.
+ const brief=snapshot.brief;
+ const instructional=brief?{
+  subject:brief.subject,level:brief.level,durationMin:brief.durationMin,topic:brief.topic,
+  request:brief.request,priorKnowledge:brief.priorKnowledge,readiness:brief.readiness,missing:brief.missing,
+  evidence:preparationEvidence(brief),observations:(brief.observations??[]).map(({at,...item})=>item),
+  practice:(brief.practice??[]).map(({at,...item})=>item),previousAssignedSourceIds:brief.previousAssignedSourceIds??[]
+ }:null;
+ const contextHash=hash(JSON.stringify({context:reviewContext,feedback,instructional,findings}));
+ return{context:reviewContext,feedback,contextHash,
+  sealedV1Hash:()=>preEvidenceHash(sealedAlignmentV1(snapshot.brief)),preEvidenceHash:()=>preEvidenceHash(context.alignment)};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.runFolderHash===report.runFolderHash&&JSON.stringify(binding.feedbackPolicyIds)===JSON.stringify(report.feedbackPolicyIds)&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
 async function renderReviewEvidence(bundle:VisualLesson,directory:string,signal?:AbortSignal){
@@ -150,7 +194,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   // An upgrade may re-render an unpublished candidate, but must never approve new visuals for already sealed old files.
   if(pending){
    if(report?.status==='pass'){
-    if(bound||bindingMatches(binding,report,submitted.sealedV1Hash()))return{...candidate,validation:report};
+    if(bound||bindingMatches(binding,report,submitted.sealedV1Hash())||bindingMatches(binding,report,submitted.preEvidenceHash()))return{...candidate,validation:report};
     // Previously sealed files retain their exact historical receipt. This compatibility hash stays local.
     const snapshot=current.snapshot as any,repair=snapshot.reviewRepair;
     const context={brief:snapshot.brief??null,acceptedGuidance:snapshot.authoringPolicy??null};

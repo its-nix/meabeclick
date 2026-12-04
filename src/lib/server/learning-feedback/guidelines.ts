@@ -4,6 +4,7 @@
  */
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
+import {israelDay} from '../../dates.ts';
 import {loadTemplates} from '../plans/templates.ts';
 import {feedbackRules,type FeedbackRule,type PolicyScope} from './rules.ts';
 import {listFeedbackArtifacts} from './store.ts';
@@ -23,7 +24,7 @@ export function guideRules():GuideRule[]{
  const created=new Map(handle().prepare('SELECT id,created_at FROM learning_feedback_policies').all().map(row=>[Number(row.id),String(row.created_at)]));
  return feedbackRules().map(rule=>({...rule,createdAt:created.get(rule.id)!}));
 }
-const ruleLine=(rule:GuideRule)=>oneLine(`[כלל #${rule.id} · ${rule.createdAt.slice(0,10)}] ${rule.guidance} · יעד: ${targetLabels[rule.target]}`);
+const ruleLine=(rule:GuideRule)=>oneLine(`[כלל #${rule.id} · ${israelDay(rule.createdAt)}] ${rule.guidance} · יעד: ${targetLabels[rule.target]}`);
 
 const artifactOrder=['any','slides','homework','game','chat'] as const;
 /** General, then mathematics, then each track with its topics; artifact headings inside each. */

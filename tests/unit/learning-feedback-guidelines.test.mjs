@@ -38,6 +38,11 @@ test('the guidelines render active rules by level, track, topic and artifact wit
  assert.match(D.renderGuidelines([]).at(-1).text,/אין כרגע כללים פעילים/);
 });
 
+test('a rule is dated by the day in Israel on which it was approved',()=>{
+ const late={...rule(8,5,null,'any','כלל שאושר אחרי חצות'),createdAt:'2026-12-02T22:30:00.000Z'};
+ assert.match(D.renderGuidelines([late]).at(-1).text,/^\[כלל #8 · 2026-12-03\]/);
+});
+
 test('the guide Doc is regenerated one way with a revision guard, readback and minimal rewrites',async()=>{
  const api=fakeGuideDoc(),verified=[];const verify=async()=>{verified.push(api.batches.length);};
  const first=D.renderGuidelines([rule(1,5,null,'any','כלל ראשון'),rule(2,4,'math','any','כלל שני')]);

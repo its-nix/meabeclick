@@ -82,7 +82,7 @@ export async function reviewNativeCandidate(input:{bundle:VisualLesson;model:str
   const source=officialQuestion(id);
   if(!source)return null;
   const {transcript,accessibleText,answer,answers}=source;
-  return {id,transcript,accessibleText,answer,answers};
+  return {id,documentSha256:source.documentSha256,transcript,accessibleText,answer,answers};
  });
  const sourceAnswers=Object.fromEntries(sources.filter(source=>source?.answers).map(source=>[source!.id,source!.answers!]));
  const invalid=visualLessonProblems(bundle,{sourceAnswers});

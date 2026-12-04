@@ -31,6 +31,13 @@ for (const role of ['parent', 'self']) {
     const phone = info.project.name.endsWith('phone');
     const page = await qa.page(role, { isMobile: phone, hasTouch: phone,
       viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
+    const bookingPreloads = new Set();
+    page.on('request', request => {
+      if (new URL(request.url()).pathname !== '/booking/__data.json') return;
+      const settled = request.response().then(response => response?.finished());
+      bookingPreloads.add(settled);
+      void settled.then(() => bookingPreloads.delete(settled));
+    });
     await page.goto('/app/parent');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     if (role === 'parent') {
@@ -95,6 +102,9 @@ for (const role of ['parent', 'self']) {
     const next = page.locator(role === 'self' ? '.next' : '.next-lesson-box');
     await expect(next).toContainText(OFFICE_ADDRESS);
     await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
+    // Reloading mid-preload can surface WebKit's cancelled speculative fetch as a page error.
+    await page.mouse.move(0, 0);
+    await Promise.all(bookingPreloads);
     await page.reload();
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
     if (role === 'self' && phone) {

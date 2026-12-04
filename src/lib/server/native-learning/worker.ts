@@ -6,7 +6,9 @@ import {centralDriveApi,centralFileUrl,type CentralAccess} from '../central-driv
 import {getStudentById,enrollmentsForStudent} from '../entities.ts';
 import {type AuthoredLesson} from './authoring.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
-import {claimNativeLessonJob,cacheNativePublication,getNativeLessonJob,finishNativeLessonJob,failNativeLessonJob,reconcileNativeLessonJobs,type NativeLessonJob} from './jobs.ts';
+import {nativeAuthoringContext} from './preparation-brief.ts';
+import {nativeReviewSubmission} from './preparation-review.ts';
+import {nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,claimNativeLessonJob,cacheNativePublication,getNativeLessonJob,finishNativeLessonJob,failNativeLessonJob,reconcileNativeLessonJobs,type NativeLessonJob} from './jobs.ts';
 import {nativeStudentFolder,placeHomeworkDoc} from './homework-placement.ts';
 import {markNativeLessonWorkerCycle} from '../runtime-health.ts';
 import {nativeDraftRecords,appendNativeDraftRecords,validateNativeDraftFiles,writeNativeGamesFile} from './register.ts';
@@ -54,18 +56,25 @@ export function nativeLessonWorker(options:Options){
  let active:Promise<void>|null=null;
  async function run(job:NativeLessonJob){
   const finish=(reason:string)=>finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'needs-preparation',reason});
-  const check=()=>{const current=getNativeLessonJob(job.bookingId);if(current?.state!=='preparing'||current.attempts!==job.attempts||!current.leaseUntil||Date.parse(current.leaseUntil)<=Date.now())throw Error('paused');};
+  const effectiveTeacher=nativeLessonEffectiveTeacher(job);
+  const pending=(job.bundle as {pendingPublication?:{receipt:Receipt;sourceVersion:string;archiveId:string}}|null)?.pendingPublication;
+  let reviewed:{candidate:AuthoredLesson;contextHash:string}|undefined;
+  const check=()=>{const current=getNativeLessonJob(job.bookingId);if(!nativeLessonBookingCurrent(job)||!current||!nativeLessonBookingCurrent(current)||nativeLessonEffectiveTeacher(current)!==effectiveTeacher||Object.hasOwn(current.snapshot,'reviewRecheck')||current.state!=='preparing'||current.attempts!==job.attempts||!current.leaseUntil||Date.parse(current.leaseUntil)<=Date.now()||reviewed&&nativeReviewSubmission(current.snapshot,reviewed.candidate).contextHash!==reviewed.contextHash)throw Error('paused');};
   try{
    check();
-   if((job.snapshot.brief?.readiness!=='tutor-reported'||!job.snapshot.brief.request?.trim()||!job.snapshot.brief.priorKnowledge?.trim()||job.snapshot.brief.missing.length)){finish('missing_brief');return;}
+   if(!nativeAuthoringContext(job.snapshot.brief)){finish('missing_brief');return;}
    if(!options.enabled()){finish('authoring_disabled');return;}
    const workspace=options.workspace();if(!workspace){finish('workspace_unavailable');return;}
-   const rawAccess=options.access(),access={...rawAccess,assertCurrent(){check();rawAccess.assertCurrent();if(!options.enabled()||options.workspace()?.archiveId!==workspace.archiveId)throw Error('paused');}};
+   const rawAccess=options.access(),access={...rawAccess,assertCurrent(){check();rawAccess.assertCurrent();check();if(!options.enabled()||options.workspace()?.archiveId!==workspace.archiveId)throw Error('paused');}};
    access.assertCurrent();
    const source=await options.generate(job);
+   const reviewedJob=getNativeLessonJob(job.bookingId);if(!reviewedJob)throw Error('paused');
+   const contextHash=nativeReviewSubmission(reviewedJob.snapshot,source).contextHash;
+   // Sealed historical receipts retain their original binding; only subsequent changes are fenced.
+   if(source.validation&&!pending&&(reviewedJob.snapshot as any).validationBinding?.contextHash!==contextHash)throw Error('paused');
+   reviewed={candidate:source,contextHash};
    access.assertCurrent();
    const key=`booking-${job.bookingId}-student-${job.studentId}-${createHash('sha256').update(source.version).digest('hex').slice(0,20)}`;
-   const pending=(job.bundle as {pendingPublication?:{receipt:Receipt;sourceVersion:string;archiveId:string}}|null)?.pendingPublication;
    if(pending&&(pending.sourceVersion!==source.version||pending.archiveId!==workspace.archiveId))throw Error('conflict');
    const published=pending?.receipt??await options.publish({bundle:source.bundle,key,activityBaseUrl:`${options.activityBaseUrl()}/${job.bookingId}`},{access,workspace});
    const authored=source as AuthoredLesson,brief=job.snapshot.brief!;

@@ -65,7 +65,7 @@ test('the source question is asked only when no source is saved yet', () => {
   assert.match(page, /\{#if askSource\}/);
   assert.doesNotMatch(page, /editingSource|cancelSourceEdit|מקור היכרות/, 'no recap or edit flow for returning families');
   assert.match(page, /const includeSource = askSource;/);
-  const server = readFileSync(join(ROOT, 'src/routes/booking/+page.server.ts'), 'utf8');
+  const server = readFileSync(join(ROOT, 'src/routes/booking/booking-data.server.ts'), 'utf8');
   assert.match(server, /askSource: savedSource === null/);
   assert.match(server, /askSource: true/);
 });

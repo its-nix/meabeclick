@@ -1,3 +1,4 @@
+import type { ParentBoard } from '$lib/family-frontend.ts';
 /**
  * The parent view's guard and its student list.
  *
@@ -24,7 +25,7 @@ import { todayInIsrael } from '$server/payments.ts';
 import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load = ({ locals, url }: Pick<Parameters<PageServerLoad>[0], 'locals' | 'url'>): ParentBoard => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
   if (!access) redirect(303, '/portal');
 

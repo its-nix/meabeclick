@@ -53,6 +53,8 @@ meabeclick.com {
 		reverse_proxy content-machine-media:8080
 	}
 
+	import /etc/caddy/frontend/*.caddy
+
 	handle {
 		reverse_proxy app:3000
 	}
@@ -64,7 +66,7 @@ meabeclick.com {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options    "nosniff"
 		X-Frame-Options           "SAMEORIGIN"
-		Referrer-Policy           "strict-origin-when-cross-origin"
+		?Referrer-Policy          "strict-origin-when-cross-origin"
 		-Server
 	}
 

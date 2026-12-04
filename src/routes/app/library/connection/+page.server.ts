@@ -2,9 +2,10 @@ import {fail,redirect,error} from '@sveltejs/kit';
 import {requireOwner,COOKIE_NAME} from '$server/auth.ts';
 import {learningGoogleConfig,learningService,learningFiles,LEARNING_FLOW_COOKIE,LEARNING_GOOGLE_ERRORS} from '$server/learning-google.ts';
 import {centralLearningSync} from '$server/central-drive/sync.ts';
-import type {Actions,PageServerLoad} from './$types';
+import type {Actions} from './$types';
+import type {RequestEvent} from '@sveltejs/kit';
 
-export const load:PageServerLoad=event=>{
+export const load=(event:RequestEvent)=>{
  requireOwner(event);
  // no-referrer makes native same-origin POSTs send Origin:null in Chromium.
  event.setHeaders({'Cache-Control':'private, no-store','Referrer-Policy':'same-origin'});

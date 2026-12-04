@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession } from '../characterization/harness.mjs';
+import { startNextBrowserFrontend } from './next-browser-frontend.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright-core');
@@ -30,6 +31,13 @@ const slot = iso => {
 };
 
 const server = await startServer({ fakeGoogle: true, fakeMail: true });
+const nextMode = process.env.NEXT_BOOKING;
+let nextServer;
+
+function isNextBookingPath(pathname) {
+  return pathname === '/booking' || pathname === '/confirm-booking'
+    || /^\/booking\/questions\/\d+$/.test(pathname);
+}
 let browser;
 const errors = [];
 let offered = [];
@@ -38,6 +46,7 @@ const familyRows = (db, sql, email) => db.prepare(sql).all(email);
 
 async function newPage(context) {
   await context.route('**/*', route => new URL(route.request().url()).origin === server.baseUrl ? route.continue() : route.abort());
+  if (nextServer) await context.route('**/*', route => nextServer.handle(route, isNextBookingPath));
   await context.route('**/api/availability?*', route => route.fulfill({ json: {
     calendarConnected: true, calendarFailures: 0, slots: offered,
   } }));
@@ -139,8 +148,13 @@ async function returningLesson(browserContext, { when, edit }) {
   const dialog = page.getByRole('dialog');
   await dialog.locator('.pick-card', { hasText: LEARNER }).click();
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  const bookings = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/book') bookings.push(request);
+  });
   await dialog.locator('.sheet-foot .btn-primary').click();
   const tutor = await assignmentText(dialog);
+  assert.equal(bookings.length, 0, 'continuing to the review pane never submits the booking');
   assert.equal(await dialog.locator('.sheet-assignment span').textContent(), 'המורה הקבוע/ה שלכם');
   const intake = dialog.locator('.intake-fieldset');
   assert.match(await intake.locator('.recap-text').textContent(), /משוואות ריבועיות/);
@@ -154,6 +168,7 @@ async function returningLesson(browserContext, { when, edit }) {
 }
 
 try {
+  if (nextMode) nextServer = await startNextBrowserFrontend(server.baseUrl);
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true, args: ['--no-sandbox'] });
   const desktop = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   const phone = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce', isMobile: true, hasTouch: true });
@@ -261,9 +276,31 @@ try {
   const calendarWrites = server.googleRequests().filter(r => r.method === 'POST' && /\/calendar\/v3\/calendars\/[^/]+\/events$/.test(new URL(r.url).pathname));
   assert.equal(calendarWrites.length, 4, 'every confirmed lesson reaches the tutor calendar');
 
+  if (nextMode) {
+    const confirmation = server.mail().find(message => message.to === DESKTOP_FAMILY && message.text.includes('/confirm-booking?t='));
+    assert.ok(confirmation, 'the known account receives a confirmation link');
+    const link = confirmation.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0];
+    const response = await held.goto(link);
+    assert.equal(response.headers()['referrer-policy'], 'no-referrer');
+    await held.getByRole('heading', { name: 'לאשר את השיעור?' }).waitFor();
+    db = dbRead();
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, bookingsBefore, 'opening the confirmation page never books');
+    db.close();
+    await held.getByRole('button', { name: 'כן, זה אנחנו — לאשר' }).click();
+    await held.waitForURL(/\/booking\/questions\/\d+$/);
+    await held.getByRole('heading', { name: 'דקה להכנת השיעור שלכם' }).waitFor();
+    await held.getByRole('button', { name: 'המשך לשאלות קצרות' }).waitFor();
+    db = dbRead();
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, bookingsBefore + 1);
+    db.close();
+  }
+
   assert.deepEqual(errors, [], 'no uncaught page errors');
   console.log(JSON.stringify({ desktop: 'PASS', phone: 'PASS', returning: 'PASS', heldKnownEmail: 'PASS',
     tutorsPreviewed: { desktop: desktopRun.tutor, phone: phoneRun.tutor }, evidenceDir }));
 } finally {
-  try { await browser?.close(); } finally { await server.stop(); }
+  try { await browser?.close(); } finally {
+    await nextServer?.stop();
+    await server.stop();
+  }
 }

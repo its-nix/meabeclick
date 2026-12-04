@@ -148,3 +148,26 @@ test('questionnaire API changes select executable permissions coverage', () => {
   assert.deepEqual(plan.unmappedRoutes,[]);
   assert.ok(plan.journeys.includes('permissions'));
 });
+
+test('Next data endpoints select the existing journey for the affected role', () => {
+  for (const [route, journey] of [
+    ['/api/frontend/auth', 'roles-smoke'],
+    ['/api/frontend/booking', 'public-booking'],
+    ['/api/frontend/dashboard', 'tutor-create'],
+    ['/api/frontend/student', 'parent-history'],
+    ['/api/frontend/receipt/[id]', 'payments'],
+    ['/api/frontend/report/[booking]', 'learning'],
+    ['/api/frontend/library/connection', 'workspace'],
+  ]) {
+    const path = `src/routes${route}/+server.ts`;
+    const plan = run([path], {}, { [path]: 'export const GET = () => new Response();' });
+    assert.deepEqual(plan.unmappedRoutes, [], route);
+    assert.ok(plan.journeys.includes(journey), route);
+  }
+});
+
+test('Next preview routing and Compose changes run the legacy UI gate', () => {
+  for (const path of ['docker-compose.frontend.yml', 'server/next-frontend.caddy']) {
+    assert.equal(run([path]).mode, 'full', path);
+  }
+});

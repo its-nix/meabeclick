@@ -15,7 +15,7 @@
     "src/lib/server/native-learning/authoring.ts": "c1ccebaec4b68362396f6b6caf46c9318b6ebf6dfb52305d133afd8b1a4fc6f0",
     "src/lib/server/native-learning/context.ts": "1ff701b30eeb3c8eba23eac0e6f04e184d596e71acc3e7e9d28d0e2d7789a937",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
-    "src/lib/server/native-learning/jobs.ts": "ad72782bbfddace4e1ea70ff59fa25f6f799ff002ff54a53cf50b8bfa722d83f",
+    "src/lib/server/native-learning/jobs.ts": "4d378cd4cdd98f00eaf64de726dfef63ec843cdf167829c595db58c45480b115",
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
     "src/lib/server/native-learning/preparation-brief.ts": "d4fe481f49a057e572ff86fb7750503064a960c5c74c837c1db5f0f4b457661a",
     "src/lib/server/native-learning/preparation-review.ts": "18ab5ae16fcf839205e931567c57cdb5d1527d1cca61a19ae7622488c903305f",
@@ -27,5 +27,5 @@
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
     "src/lib/server/student-memory/store.ts": "a50375351d572835a0d9820e05e19c2774067831e6032926a94a98e5668c98ab"
   },
-  "fingerprint": "69fecb12d74a79fa796758ae6ff29dc85fc900de233f038a34787132add6ed69"
+  "fingerprint": "e6c9033e63ec2766df5518a659bd3316124fdbd07d1789c6f7873da641d0d0ef"
 }

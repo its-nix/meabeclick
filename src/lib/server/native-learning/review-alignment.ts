@@ -317,10 +317,15 @@ function goalEvidence(text: string): string[] {
   return [...evidence];
 }
 
+function plainMathText(text:string):string {
+  for(const delimiter of ['\\(', '\\)', '\\[', '\\]'])text=text.replaceAll(delimiter,'');
+  return text.replaceAll('\\%','%');
+}
+
 // Deliberately bounded first-degree arithmetic: no powers, other variables, functions or prose.
 // More complex algebra still requires independent review; this is evidence of scope, not correctness.
 function firstDegreeEquation(raw: string): boolean {
-  const text = raw.replace(/\\[()[\]]/gu, '').replace(/\s/gu, '');
+  const text = plainMathText(raw).replace(/\s/gu, '');
   const number = String.raw`(?:\d+(?:\.\d+)?)`;
   const term = `(?:${number}\\*?x|x|${number})`;
   const side = `[+-]?${term}(?:[+-]${term})*`;
@@ -351,7 +356,7 @@ function hasNormalRegionWork(bundle: VisualLesson): boolean {
     if (/[;\n]/u.test(task.prompt) || /(?<![\p{L}\p{N}])(?:לא|בלי|ללא|אל|התעלמו|התעלם|התעלמי|not|no|without|ignore|disregard)(?![\p{L}\p{N}])/iu.test(prompt)) return false;
     // Match the complete instruction, not a region prefix plus an unrelated
     // percentage later in the sentence. The task's model supplies the stimulus.
-    const text=prompt.replace(/\\[()]/gu,'').replace(/\\%/gu,'%').replace(/\s+/gu,' ').trim();
+    const text=plainMathText(prompt).replace(/\s+/gu,' ').trim();
     const number=String.raw`-?\d+(?:\.\d+)?`,percent=String.raw`\d+(?:\.\d+)?\s*%`;
     const hebrew=String.raw`(?:בנו|סמנו|הצלילו|מצאו|בחרו|תארו|הסבירו)\s+(?:(?:בעקומה|בגרף)\s+)?(?:את\s+)?ה?(?:אזור|תחום|שטח)(?:\s+המרכזי)?\s+`;
     const english=String.raw`(?:construct|mark|shade|find|select|describe|explain)\s+(?:the\s+)?(?:central\s+)?(?:region|interval|area)\s+`;

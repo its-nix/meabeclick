@@ -5,7 +5,7 @@
     "src/lib/learning/deck/review-rules.ts": "5dadcd9fea32b1c722df9a292addedd84b64c8ebe16c995d07cf6e0df1271605",
     "src/lib/learning/deck/rules.ts": "c644edccf0c6ce20697c37f95354d3d53ec879a475ec83aaa2aecddbf0bf4d75",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
-    "src/lib/server/booking-questionnaire.ts": "b5629aabc66f87427023c4591b0770514dee487c7afa6f67500b1cc9c0bf5b33",
+    "src/lib/server/booking-questionnaire.ts": "3c17f7f87ea51d2285aeb4880bbda2b21375011d231e9b2bd738008bb0aa4a79",
     "src/lib/server/lesson/official-questions.ts": "07d4e7d00acf879092fd8c8a7bfe5143885bfa884ea2a874daea5010a53867b2",
     "src/lib/server/lesson/prompt.ts": "1b876cda3f21139d64426e39df92f9b711af534f444eacc45da9e3faae9dbfe3",
     "src/lib/server/lesson/spawn.ts": "06fe7eabb26783efc06258efa6028db7a9f0bf571307f03b3ad6a05b95fbb9be",
@@ -16,10 +16,10 @@
     "src/lib/server/native-learning/diagnostics.ts": "713e1b51e8ec3cc85f8a1ffa7f40e7c11aa0b184d69e88213b7435806995c17b",
     "src/lib/server/native-learning/preparation-brief.ts": "898ece9a635c3700b856ae2d1517cef49ec3dc2d3d330e1c011c130712c3d946",
     "src/lib/server/native-learning/preparation-review.ts": "40e8166a987b5b0ec2baf1125a3339402fe6c3ba9d64e0ee4cd459f53ee6f926",
-    "src/lib/server/native-learning/review-alignment.ts": "227040bf53623efd0b1bb5278a01575e0e77d100513a7c9c533cbd1dcdb94d49",
+    "src/lib/server/native-learning/review-alignment.ts": "0b9fb8efd1ecffeb1625e03aa89c4acc95649a764853f43f4a722883154195df",
     "src/lib/server/native-learning/run-folder.ts": "1e16f761409febe1984798f711ebb4a56529397ab3e6ee1662e88e0fc6bd3743",
     "src/lib/server/native-learning/validation.ts": "bf98c39f436e613962c30ba3beab3eb96da99ef4b93fde5b52d157e1a061abb8",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9"
   },
-  "fingerprint": "23dd7a934b12ab87781bb9932c441f4dd108f22940ec73ba815b350264e2384f"
+  "fingerprint": "5801d65271d2d96ae5a6224f9f6c5663fd480ea95071aceb38553f936675a377"
 }

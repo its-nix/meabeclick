@@ -102,7 +102,7 @@ export function questionnaireEvidence(bookingId:number,accountId:number):Record<
  const explicitlySelected=(s:typeof skills[number])=>explicit.has(s.key)||explicit.has(refOf(s))||explicit.has(s.title)||statements.some(raw=>goalSelectsSkill(raw,{...s,ref:refOf(s)}));
  const selected=skills.filter(s=>(eligible.has(refOf(s))||p&&!templateById(p.template_id))&&(explicitlySelected(s)||historyIds.has(s.id))).sort((a,b)=>Number(explicitlySelected(b))-Number(explicitlySelected(a))).slice(0,3);
  const planTargets=selected.map(s=>({id:s.id as number|null,ref:refOf(s),key:s.key,title:clip(s.title),status:s.status,source:'plan'}));
- const catalogTargets=selected.length||mappings.length!==1?[]:goalTargetMappings(mappings).flatMap(m=>m.skills).filter(s=>!hiddenRefs.has(s.ref)&&statements.some(raw=>goalSelectsSkill(raw,s))).slice(0,3).map(s=>({id:null,ref:s.ref,key:s.key,title:clip(s.title),status:'not_checked' as const,source:'curriculum-target'}));
+ const catalogTargets=selected.length||mappings.length!==1?[]:goalTargetMappings(mappings).flatMap(m=>m.skills).filter(s=>!hiddenRefs.has(s.ref)&&statements.some(raw=>goalSelectsSkill(raw,s))).slice(0,3).map(s=>{const attached=skills.find(n=>refOf(n)===s.ref);return {id:attached?.id??null,ref:s.ref,key:attached?.key??s.key,title:clip(attached?.title??s.title),status:attached?.status??'not_checked',source:attached?'plan':'curriculum-target'};});
  const selectedTargets=[...planTargets,...catalogTargets];
  const statuses:Partial<Record<string,SkillStatus>>=Object.fromEntries(skills.map(s=>[refOf(s),s.status]));
  const byTemplate=new Map<string,string[]>();

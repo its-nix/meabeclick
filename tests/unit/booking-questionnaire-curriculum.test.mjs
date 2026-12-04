@@ -151,3 +151,12 @@ test('grade8 no-plan linear request selects only its explicit earlier foundation
  const foundation=P.planData(plan).nodes.find(n=>n.key==='math-7:alg.eq.linear');P.setVisibility(plan,foundation.parent_id,'hidden');
  assert.deepEqual(refs(),[]);brief=preparationBriefForBooking({bookingId,studentId:student.id});assert.deepEqual(brief.curriculum,[]);
 });
+
+test('attached foundation selected alone retains its assessed identity',()=>{
+ const f=fixture('math-9:func.quad.graph');
+ P.attachFoundationSkills(f.plan,P.planData(f.plan).nodes.find(n=>n.key==='func.basics.linquad').id,['math-9:func.quad.graph'],'synthetic');
+ const node=P.planData(f.plan).nodes.find(n=>n.key==='math-9:func.quad.graph');
+ P.addStatusEvent(f.plan,node.id,'needs_review');
+ const [target]=Q.questionnaireEvidence(f.bookingId,f.account.id).selectedTargets;
+ assert.deepEqual([target.ref,target.id,target.status,target.source],['math-9:func.quad.graph',node.id,'needs_review','plan']);
+});

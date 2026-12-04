@@ -135,7 +135,7 @@ test('Q1 review: questionnaire migration coexists with existing report authoriza
  const {CANDIDATE_MIGRATIONS}=await import('../candidate-migration-lineage.mjs');
  const questionnaire=CANDIDATE_MIGRATIONS.find(m=>m.name.endsWith('booking_questionnaires'));
  assert.equal(questionnaire.version,66);
- const report=MIGRATIONS.find(m=>m.name==='065_report_material_authorizations')??{version:65,name:'065_report_material_authorizations',sql:'CREATE TABLE report_material_authorizations(workspace TEXT,material_id TEXT,booking_id INTEGER,receipt_release TEXT,signature TEXT,revoked INTEGER DEFAULT 0);'};
+ const report=MIGRATIONS.find(m=>m.name==='065_report_material_authorizations');assert.ok(report);
  for(const first of ['report','questionnaire']) {
   const db=new DatabaseSync(':memory:');try{
    migrate(db,MIGRATIONS.filter(m=>m.version<65));

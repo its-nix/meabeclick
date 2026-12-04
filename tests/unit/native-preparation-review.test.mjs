@@ -206,7 +206,7 @@ test('historical repair quotes stay out of the serialized independent prompt aft
   const data=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"bundle":')));
   assert.deepEqual(data.context,{subject:'מתמטיקה',level:calls===0?'3 יחידות':null,durationMin:90,
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
-   failedChecks:['teachingClear']});
+   evidence:{track:calls===0?'math-3u':null,curriculum:[],prerequisiteDiagnostics:[],reports:[{source:'report',coverage:null,skills:[]}],homework:[],practice:[]},failedChecks:['teachingClear']});
   assert.deepEqual(data.feedback,[{section:'lesson'},{section:'slides',position:2}]);
   assert.ok(!prompt.includes(privateQuote));
   assert.doesNotMatch(prompt,/PRIVATE_|8473001|https?:\/\/|familyReported|Private synthetic name|acceptedGuidance/);
@@ -363,7 +363,7 @@ test('naming a missing prerequisite cannot authorize independent practice on any
 });
 
 test('sealed receipts from all three earlier context formats survive without resending private findings',async()=>{
- for(const format of ['full-brief','booking','ordered-terms']){
+ for(const format of ['full-brief','booking','ordered-terms','pre-evidence']){
   const job=booking(),d=dependencies(),first=await prepareReviewedNativeLesson(job,d.deps);
   const snap=J.getNativeLessonJob(job.bookingId).snapshot;
   const finding={target:'PRIVATE_TARGET',severity:'major',issue:'PRIVATE_ISSUE',requestedChange:'PRIVATE_CHANGE'};
@@ -374,6 +374,10 @@ test('sealed receipts from all three earlier context formats survive without res
   if(format==='ordered-terms'){
    const alignment={goal:['area','percentages'],priorKnowledge:['knows','mean','struggles','percentages'],goalConcepts:['area','percentages'],priorInterpretable:true};
    snap.validationBinding.contextHash=hash(JSON.stringify({context:{...context,alignment,failedChecks:[]},feedback:[{section:'lesson'}],request:snap.brief.request,priorKnowledge:snap.brief.priorKnowledge,findings:[finding]}));
+  }
+  if(format==='pre-evidence'){
+   const {tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
+   snap.validationBinding.contextHash=hash(JSON.stringify({context:{...context,alignment:tutorAlignment(snap.brief),failedChecks:[]},feedback:[{section:'lesson'}],request:snap.brief.request,priorKnowledge:snap.brief.priorKnowledge,findings:[finding]}));
   }
   handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snap),job.id);
   J.cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{sourceVersion:first.version,receipt:{sourceHash:hash('sealed')},archiveId:'fixture'}});
@@ -752,4 +756,22 @@ test('combined policy budget refuses repair before reserving its slot',async()=>
  await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_feedback_policy_limit/);
  assert.equal(d.counts().authored,1);
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair,undefined);
+});
+
+
+test('pre-evidence hashes cannot reuse an unsealed verdict; sealed unknown receipts remain verbatim',async()=>{
+ const {tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
+ for(const sealed of [false,true]){
+  const job=booking(),d=dependencies(),first=await prepareReviewedNativeLesson(job,d.deps);
+  const snap=J.getNativeLessonJob(job.bookingId).snapshot;
+  if(sealed){snap.brief.readiness='unknown';snap.brief.bookingRequest={text:'אחוזים',source:'family-request',from:'parent',scope:'booking',at:'fixture'};delete snap.brief.request;delete snap.brief.priorKnowledge;}
+  snap.validationBinding.contextHash=hash(JSON.stringify({context:{subject:'מתמטיקה',level:'3 יחידות',durationMin:90,alignment:tutorAlignment(snap.brief),failedChecks:[]},feedback:[],request:snap.brief.request,priorKnowledge:snap.brief.priorKnowledge,findings:[]}));
+  const historical=structuredClone(snap);
+  handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snap),job.id);
+  if(sealed)J.cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{sourceVersion:first.version,receipt:{sourceHash:hash('sealed')},archiveId:'fixture'}});
+  await prepareReviewedNativeLesson(job,{...d.deps,...(sealed?{generate:()=>assert.fail('sealed creator'),render:()=>assert.fail('sealed render'),review:()=>assert.fail('sealed reviewer')}:{})});
+  const after=J.getNativeLessonJob(job.bookingId).snapshot;
+  if(sealed){assert.deepEqual(after,historical);assert.deepEqual(d.counts(),{authored:1,reviewed:1,rendered:1});}
+  else{assert.equal(d.counts().reviewed,2);assert.notEqual(after.validationBinding.contextHash,historical.validationBinding.contextHash);}
+ }
 });

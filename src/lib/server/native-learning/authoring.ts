@@ -1,10 +1,13 @@
 import{createHash}from'node:crypto';
 import{execFileSync}from'node:child_process';
+import{nativeAuthoringContext}from'./preparation-brief.ts';
+import{tutorAlignment}from'./review-alignment.ts';
+import{officialQuestion}from'../lesson/official-questions.ts';
 import{engineBin}from'../lesson/engine.ts';
 import{engineDown}from'../lesson/engine-health.ts';
 import manifest from './authoring-manifest.json' with{type:'json'};
 import{handle}from'../db.ts';
-import{generateVisualLesson,type VisualContext,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
+import{generateVisualLesson,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
 import{visualAuthoringRules}from'../../learning/deck/rules.ts';
 import{visualLessonProblems,type VisualLesson}from'../../learning/deck/model.ts';
 import{feedbackPolicyHash,feedbackRules,selectRunRules,type FeedbackRule,type RunRuleContext}from'../learning-feedback/rules.ts';
@@ -90,27 +93,52 @@ function pinBookingPolicy(context:RunRuleContext,active:FeedbackRule[]):PinnedSc
  return {context,rules,hash:feedbackPolicyHash(rules)};
 }
 
-export function bookingGenerationContext(brief:NativeLessonJob['snapshot']['brief']):VisualContext{
- if(brief?.readiness!=='tutor-reported'||!brief.request?.trim()||!brief.priorKnowledge?.trim()||brief.missing.length)throw Error('native_brief_required');
+/** Instructional inputs only: refresh/write timestamps and private material links are bookkeeping. */
+export function preparationEvidence(brief:NonNullable<NativeLessonJob['snapshot']['brief']>){
  return {
-  purpose:'booking',subject:brief.subject??'',level:brief.level??'',durationMin:brief.durationMin!,
-  request:brief.request,
+  bookingRequest:brief.bookingRequest?(({text,from,scope,source})=>({text,from,scope,source}))(brief.bookingRequest):null,
+  planGoal:brief.planGoal??null,planTemplateId:brief.planTemplateId??null,targetSkillKeys:brief.targetSkillKeys??[],
+  profileGoals:brief.profileGoals??null,excludedCurriculumRefs:brief.excludedCurriculumRefs??[],
+  curriculum:brief.curriculum??[],prerequisiteDiagnostics:brief.prerequisiteDiagnostics??[],officialSourceIds:brief.officialSourceIds??[],
+  recommendations:brief.recommendations??[],prerequisiteBlockers:brief.prerequisiteBlockers??[],
+  reports:brief.reports??[],homework:(brief.homework??[]).map(({at,...item})=>item),questionnaire:brief.questionnaire??null,
+  familyReported:brief.familyReported?{
+   source:brief.familyReported.source,grade:brief.familyReported.grade,bagrutUnits:brief.familyReported.bagrutUnits,
+   schoolTopics:brief.familyReported.schoolTopics,difficulties:brief.familyReported.difficulties,goals:brief.familyReported.goals,
+   upcomingExamDate:brief.familyReported.upcomingExamDate,upcomingExamNote:brief.familyReported.upcomingExamNote
+  }:null
+ };
+}
+export function bookingGenerationContext(brief:NativeLessonJob['snapshot']['brief']){
+ const teaching=nativeAuthoringContext(brief);
+ if(!teaching||!brief)throw Error('native_brief_required');
+ return {
+  purpose:'booking' as const,subject:brief.subject!,level:brief.level!,durationMin:brief.durationMin!,
+  request:teaching.request,preparationEvidence:preparationEvidence(brief),
   history:[
-   ...(brief.observations??[]),
-   ...(brief.practice??[]).map(p=>({kind:'practice',...p,mastery:'not-inferred'})),
+   ...(brief.observations??[]).map(({at,...item})=>item),
+   ...(brief.practice??[]).map(({at,...p})=>({kind:'practice',...p,mastery:'not-inferred'})),
    ...(brief.previousAssignedSourceIds??[]).map(sourceId=>({kind:'previous-assignment-source',sourceId,use:'not-confirmed'})),
-  ],
-  readiness:brief.priorKnowledge
+  ] as unknown[],
+  preparation:{mode:teaching.mode,requestSource:teaching.requestSource,readiness:brief.readiness},
+  readiness:teaching.readiness
  };
 }
 
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{
  const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation};
- const brief=snapshot.brief,context=bookingGenerationContext(brief);
+ const brief=snapshot.brief;
  const cached=snapshot.authored;
  const refresh=Boolean(cached&&!reviewFeedback&&authoringPolicyNeedsRefresh(current));
  if(cached&&!reviewFeedback&&!refresh)return cached;
  if(current.bundle)throw Error('native_authoring_locked');
+ const context=bookingGenerationContext(brief);
+ const instructionalHash=hash(JSON.stringify(context));
+ const alignment=tutorAlignment(brief);
+ if(alignment.goal.status!=='verified'||alignment.priorKnowledge.status!=='verified')throw Error('native_review_blocked');
+ const sources=(brief?.officialSourceIds??[]).map(id=>{
+  const source=officialQuestion(id);if(!source?.answers)throw Error('native_authoring_invalid');return source;
+ });
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
  if(reviewFeedback&&(snapshot.reviewRepair?.count??0)>=1)throw Error('native_review_repair_limit');
  const repairSlides=reviewFeedback?slideRepairIds(cached!.bundle,reviewFeedback):[];
@@ -143,7 +171,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  }
  const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
  let runFolder:CompiledRunFolder|undefined;
- const proposal=await generate({context,sourceIds:[],model,rules,ruleContext,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{
+ const proposal=await generate({context,sourceIds:sources.map(source=>source.id),model,rules,ruleContext,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{
   rejections.push({attempt,diagnostic});
   const now=new Date().toISOString();
   const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
@@ -154,13 +182,14 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
    .run(JSON.stringify(diagnostics),now,job.id,job.attempts,now);
   if(!saved.changes)throw Error('paused');
  }});
+ if(hash(JSON.stringify(bookingGenerationContext(currentAuthoringJob(job).snapshot.brief)))!==instructionalHash)throw Error('paused');
  // Keep the full response schema, but only take replacements at trusted parent slide IDs.
  const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;
- if(visualLessonProblems(bundle,{durationMin:context.durationMin}).length)throw Error('native_authoring_invalid');
+ if(visualLessonProblems(bundle,{durationMin:context.durationMin,sourceAnswers:Object.fromEntries(sources.map(source=>[source.id,source.answers!]))}).length)throw Error('native_authoring_invalid');
  const feedbackPolicyHashForBundle='rules' in policy?feedbackPolicyHash(pinnedRunRules(policy,policyContext)):policy.hash;
  const feedbackPolicyIds=runFolder&&[...new Set([...(repairSlides.length?cached?.feedbackPolicyIds??[]:[]),...runFolder.policyIds])];
  const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,
-  authoringFingerprint:manifest.fingerprint,sources:[],
+  authoringFingerprint:manifest.fingerprint,sources:sources.map(source=>({id:source.id,sha256:source.documentSha256})),
   rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:'rules' in policy?feedbackPolicyHash(rules):policy})),
   contextHash:hash(JSON.stringify(context)),feedbackPolicyHash:feedbackPolicyHashForBundle,
   ...(runFolder?{runFolderHash:runFolder.hash,feedbackPolicyIds}:{})};

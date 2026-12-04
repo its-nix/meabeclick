@@ -24,9 +24,9 @@
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
-    "src/lib/server/native-learning/worker.ts": "2d834150ecdcc564379c877e1daacf0d4782dd75988c0b5e0247ddb643c7daf8",
+    "src/lib/server/native-learning/worker.ts": "e8a7ef8fd9abdc32c1176bf7271aacda5211dc9c4ba7d137452493b23b03c4fa",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
     "src/lib/server/student-memory/store.ts": "a50375351d572835a0d9820e05e19c2774067831e6032926a94a98e5668c98ab"
   },
-  "fingerprint": "596e96ca5548a2da950c10303d5026c880dc6ec8a98388d2c839e3aefbe1c573"
+  "fingerprint": "da10087e0312b7a7bca1d664d0f69bfee70c039db05d776c76a8292f3db6ed6c"
 }

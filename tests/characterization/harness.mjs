@@ -42,7 +42,7 @@ const BLOCKED = [
   'GOOGLE_SERVICE_ACCOUNT_KEY', 'GMAIL_USER', 'GMAIL_APP_PASSWORD',
   'CALLMEBOT_API_KEY', 'OPENAI_API_KEY',
   // The health check's own alert channels: never from a test.
-  'OPS_CALLMEBOT_PHONE', 'OPS_CALLMEBOT_API_KEY', 'OPS_SLACK_WEBHOOK_URL', 'OPS_DISCORD_WEBHOOK_URL',
+  'OPS_CALLMEBOT_PHONE', 'OPS_CALLMEBOT_API_KEY', 'OPS_SLACK_WEBHOOK_URL', 'OPS_DISCORD_WEBHOOK_URL', 'OPS_ALERT_EMAIL', 'OPS_OBSERVER_KEY',
   // The Drive login (the backups' and the lesson sync's): a test must never
   // create folders in the business's real Drive.
   'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REFRESH_TOKEN',

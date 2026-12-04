@@ -14,7 +14,7 @@ import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
 import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
-import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
+import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,memoryForPreparation,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
 import{nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,nativePreparationUnreleased,type NativeLessonJob}from'./jobs.ts';
 import{commitNativePreparation}from'./persistence.ts';
 import{reviewNativeCandidate,type NativeReviewDependencies,type NativeValidation,type ReviewImage}from'./validation.ts';
@@ -113,7 +113,8 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
  const parent=snapshot.reviewParentValidation;
  const failedChecks=findings.length && parent?.contentHash===repair?.parentVersion
   ? checks.filter(key=>parent?.checks?.[key]===false):[];
- const reviewContext={...context,failedChecks};
+ const memory=snapshot.studentMemory;
+ const reviewContext={...context,failedChecks,...(memory?.itemIds.length?{studentMemory:memory.text}:{})};
  // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
  // pass even when their public vocabulary projections happen to be identical.
  const preEvidenceHash=(alignment:unknown)=>hash(JSON.stringify({context:{...bookingContext(snapshot.brief),alignment,failedChecks},feedback,request:snapshot.brief?.request,
@@ -126,7 +127,7 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
   evidence:preparationEvidence(brief),observations:(brief.observations??[]).map(({at,...item})=>item),
   practice:(brief.practice??[]).map(({at,...item})=>item),previousAssignedSourceIds:brief.previousAssignedSourceIds??[]
  }:null;
- const contextHash=hash(JSON.stringify({context:reviewContext,feedback,instructional,findings}));
+ const contextHash=hash(JSON.stringify({context:reviewContext,feedback,instructional,findings,...(memory?{memoryHash:memory.hash}:{})}));
  return{context:reviewContext,feedback,contextHash,
   sealedV1Hash:()=>preEvidenceHash(sealedAlignmentV1(snapshot.brief)),preEvidenceHash:()=>preEvidenceHash(context.alignment)};
 }
@@ -181,7 +182,19 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
  const effectiveTeacher=nativeLessonEffectiveTeacher(current);
  if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
- const {context:ruleContext,rules}=reviewerPolicyForAttempt(currentAuthoringJob(job));
+ current=currentAuthoringJob(job);
+ // Older unpublished drafts can be reviewed with memory. Keep sealed receipts reproducible.
+ if(!current.bundle&&!current.snapshot.studentMemory){
+  const memory=memoryForPreparation(current),now=new Date().toISOString();
+  const saved=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.studentMemory',json(?))
+   WHERE id=? AND attempts=? AND state='preparing' AND lease_until>? AND bundle IS NULL
+   AND json_type(snapshot,'$.studentMemory') IS NULL AND json_extract(snapshot,'$.authored.version')=?
+   AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`)
+   .run(JSON.stringify(memory),current.id,current.attempts,now,candidate.version);
+  if(!saved.changes)throw Error('paused');
+  current=currentAuthoringJob(job);
+ }
+ const {context:ruleContext,rules}=reviewerPolicyForAttempt(current);
  for(let round=0;round<2;round++){
   current=currentAuthoringJob(job);
   if((current.snapshot as any).authored?.version!==candidate.version||candidate.version!==hash(JSON.stringify(candidate.bundle))||!candidate.model)throw Error('native_review_invalid');

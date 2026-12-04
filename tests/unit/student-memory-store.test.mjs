@@ -131,3 +131,13 @@ test('the schema itself refuses a student-visible measured item and an unpropose
  assert.throws(()=>handle().prepare(`INSERT INTO student_memory_items(student_id,tier,section,text,text_key,source_kind,source_ref,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`).run(s,'measured','student-visible','x','x','homework','h','confirmed',at,at),/CHECK/);
  assert.throws(()=>handle().prepare(`INSERT INTO student_memory_items(student_id,tier,section,text,text_key,source_kind,source_ref,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`).run(s,'confirmed','tutor-private','x','x','tutor','h','proposed',at,at),/CHECK/);
 });
+
+test('brief observations suppress their matching plan events without suppressing other evidence',()=>{
+ const s=student();
+ add(s,{sourceKind:'plan',sourceRef:'plan-event:21',text:'Already in the brief'});
+ add(s,{sourceKind:'plan',sourceRef:'plan-event:22',text:'Older learning evidence'});
+ const view=M.compileStudentMemory(s,'tutor',[21]);
+ assert.doesNotMatch(view.text,/Already in the brief/);
+ assert.match(view.text,/Older learning evidence/);
+ assert.equal(view.itemIds.length,1);
+});

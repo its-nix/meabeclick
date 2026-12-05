@@ -112,6 +112,33 @@ try {
     await theme.click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
 
+    const orbit = page.locator('#hero [data-orbit]');
+    await orbit.scrollIntoViewIfNeeded();
+    const orbitIcons = await orbit.locator('img').all();
+    assert.equal(orbitIcons.length, 3);
+    for (const icon of orbitIcons) {
+      assert.ok(await icon.evaluate(async image => {
+        await image.decode();
+        return image.naturalWidth > 0 && getComputedStyle(image).animationName === 'none';
+      }), 'reduced motion keeps the 3D artwork still');
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const pause = page.getByRole('button', { name: 'השהיית תנועת האיורים' });
+    await pause.focus();
+    await page.keyboard.press('Space');
+    const resume = page.getByRole('button', { name: 'הפעלת תנועת האיורים' });
+    await resume.waitFor();
+    await orbitIcons[0].evaluate(async image => { await image.getAnimations()[0].ready; });
+    const offset = () => orbitIcons[0].evaluate(image => getComputedStyle(image).offsetDistance);
+    const pausedPosition = await offset();
+    await orbitIcons[0].evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await offset(), pausedPosition);
+    await resume.click();
+    await page.waitForFunction(previous => getComputedStyle(document.querySelector('[data-orbit] img')).offsetDistance !== previous, pausedPosition);
+    if (evidence) await page.screenshot({ path: join(evidence, `orbit-${viewport.width}.png`) });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => scrollTo(0, 0));
+
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
     await tutor.focus();
     await page.keyboard.press('Enter');

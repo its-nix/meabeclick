@@ -62,7 +62,85 @@
 }
 
 .heroArt {
-  min-block-size: clamp(11rem, 19vw, 15rem);
+  min-block-size: clamp(13rem, 20vw, 16rem);
+}
+
+.orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.orbitIcon {
+  position: absolute;
+  inline-size: clamp(2rem, 4vw, 3rem);
+  block-size: auto;
+  filter: drop-shadow(0 4px 3px #152e293d);
+}
+
+.orbitIcon:nth-child(1) {
+  inset-block-start: 12%;
+  inset-inline-start: 9%;
+  --orbit-start: 18%;
+  --orbit-delay: -5.4s;
+}
+
+.orbitIcon:nth-child(2) {
+  inset-block-end: 10%;
+  inset-inline-start: 20%;
+  --orbit-start: 51%;
+  --orbit-delay: -15.3s;
+}
+
+.orbitIcon:nth-child(3) {
+  inset-block-end: 13%;
+  inset-inline-end: 9%;
+  --orbit-start: 84%;
+  --orbit-delay: -25.2s;
+}
+
+.orbitToggle {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0.4rem;
+  inset-block-end: 0.4rem;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--accent-ink);
+  box-shadow: var(--notebook-shadow);
+}
+
+@supports (offset-path: ellipse(50% 50%)) {
+  .orbit > .orbitIcon {
+    /* The ellipse uses physical illustration coordinates in both text directions. */
+    inset: 0 auto auto 0;
+    offset-path: ellipse(calc(50% - 1.85rem) calc(50% - 1.85rem) at 50% 50%);
+    offset-distance: var(--orbit-start);
+    offset-rotate: 0deg;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .orbitIcon {
+      animation: orbit-learning 30s linear var(--orbit-delay) infinite;
+    }
+
+    .orbit[data-paused="true"] .orbitIcon {
+      animation-play-state: paused;
+    }
+
+    .orbitToggle {
+      display: grid;
+    }
+  }
+}
+
+@keyframes orbit-learning {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
 }
 
 .paper {

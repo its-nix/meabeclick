@@ -362,6 +362,9 @@ test('production deploy verifies the live site after SSH rollout succeeds', () =
   assert.match(verify, /https:\/\/meabeclick\.com\/booking/);
   assert.match(verify, /הזמנת שיעור/);
   assert.match(verify, /\/_next\/static\//);
+  assert.match(verify, /next_asset_healthy js && next_asset_healthy css/);
+  assert.match(verify, /"https:\/\/meabeclick\.com\$asset"/);
+  assert.match(verify, /\[\[ "\$asset_code" == 200 \]\]/);
 });
 
 test('staging requires exact HTTPS ingress verification for the digest before authorizing promotion', () => {

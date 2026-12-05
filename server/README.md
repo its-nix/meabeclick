@@ -594,6 +594,28 @@ The promotion run verifies the receipt against current `main`, deploys the
 recorded image by digest, and checks `https://meabeclick.com` after rollout.
 If `main` moves before promotion, accept its staged release first.
 
+### Unified Next cutover on Hostinger
+
+Before dispatching the authorized promotion, record the active application
+digest and the mounted Caddy preview snippet. The old preview matcher in
+`/srv/meabeclick-frontend/next-frontend.caddy` intercepts `/_next/*` and
+selected application pages. After live staging approval, move the snippet to
+a filename outside the `*.caddy` include and retain it for rollback. Validate
+and reload Caddy before dispatching promotion:
+
+```bash
+docker exec mea-beclick-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker exec mea-beclick-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Check the active Caddy HTTP routes for `meabeclick.com` and confirm the
+`frontend:3001` upstream is absent before dispatching. The existing app
+serves those routes during the switch. After promotion, CI checks public
+booking and fetches Next JavaScript and CSS from the booking response through
+Caddy. For rollback, restore the recorded app digest and preview snippet and
+validate and reload Caddy again. Keep the preview app available during the
+rollback window if the recorded configuration uses it.
+
 To run the image check locally, use `bash scripts/smoke-release-image.sh IMAGE`
 with an image already built or loaded in Docker.
 

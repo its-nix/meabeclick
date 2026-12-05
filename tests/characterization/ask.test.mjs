@@ -28,6 +28,21 @@ const ask = (baseUrl, body, cookie) => fetch(`${baseUrl}/api/ask`, {
   body: JSON.stringify(body),
 });
 
+const enabled = { env: { STUDENT_ASSISTANT_ENABLED: 'true' } };
+
+test('the deferred assistant returns 503 to authorized callers before rate limiting', async () => {
+  const { baseUrl, stop } = await startServer();
+  try {
+    const mine = await book(baseUrl);
+    const cookie = await familySession(mine.portal.link);
+    for (let i = 0; i < 35; i++) {
+      const response = await ask(baseUrl, { slug: mine.portal.code, question: `שאלה ${i}` }, cookie);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: 'assistant disabled' });
+    }
+  } finally { await stop(); }
+});
+
 test('asking requires a session that already reaches that student', async () => {
   const { baseUrl, stop } = await startServer();
   try {
@@ -67,7 +82,7 @@ test('an engine failure answers a status the client can fall back on', async () 
   // CODEX_BIN points at nothing in the harness, so this exercises the real
   // failure path. The client renders "ask your tutor on WhatsApp" on any
   // non-200, and must never be shown the engine's own words.
-  const { baseUrl, stop } = await startServer();
+  const { baseUrl, stop } = await startServer(enabled);
   try {
     const mine = await book(baseUrl);
     const cookie = await familySession(mine.portal.link);
@@ -84,7 +99,7 @@ test('a student cannot spawn unlimited agents', async () => {
   // Each question is a subprocess, which the previous HTTP-based
   // implementation was not. A bored child holding down Enter must not be
   // able to fork the box.
-  const { baseUrl, stop } = await startServer();
+  const { baseUrl, stop } = await startServer(enabled);
   try {
     const mine = await book(baseUrl);
     const cookie = await familySession(mine.portal.link);

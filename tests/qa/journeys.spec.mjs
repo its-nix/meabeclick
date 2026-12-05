@@ -8,6 +8,8 @@ import {STUDENT_GAMES_PATH} from '../../src/lib/native-links.ts';
 import {REMOVED_ROUTES} from '../../scripts/pr-qa/removed-routes.mjs';
 import {BRAND_LOGO_SRC} from '../../src/lib/brand.ts';
 
+test.use({ studentAssistant: true });
+
 const profilePath = qa => `/app/students/${qa.learner.code}`;
 const studentPath = qa => `/app/student?s=${qa.learner.code}`;
 const parentPath = qa => `/app/parent?s=${qa.learner.code}`;

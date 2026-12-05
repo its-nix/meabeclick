@@ -3,9 +3,9 @@ import { observeOperation } from '../telemetry.ts';
  * The periodic student-memory pass: for every student with memory, record
  * consolidation proposals and sync their `זיכרון למידה` Doc.
  *
- * Runs behind the same switch and the same learning-workspace connection as the
- * learning-feedback worker. With Google not connected, or no native workspace,
- * it does nothing. One student's failure never stops the others.
+ * Uses the learning-feedback worker's workspace connection. Its own switch
+ * keeps memory review off by default for the MVP. One student's failure never
+ * stops the others.
  */
 import {handle} from '../db.ts';
 import {accountForStudent,getStudentById} from '../entities.ts';
@@ -22,7 +22,7 @@ export interface MemorySyncConnection {
 export interface MemorySyncDeps {enabled?:()=>boolean;connect?:()=>Promise<MemorySyncConnection|null>}
 export interface MemorySyncOutcome {state:'disabled'|'not-configured'|'done';students:number;failed:number}
 
-export const memorySyncEnabled=()=>process.env.LEARNING_FEEDBACK_ENABLED==='true';
+export const memorySyncEnabled=()=>process.env.STUDENT_MEMORY_SYNC_ENABLED==='true';
 
 async function connectWorkspace():Promise<MemorySyncConnection|null> {
  const {nativeWorkspace}=await import('../learning-archive.ts');
@@ -61,7 +61,7 @@ export async function runStudentMemorySync(deps:MemorySyncDeps={}):Promise<Memor
 }
 
 let timer:ReturnType<typeof setInterval>|undefined;let running=false;
-/** Started beside the learning-feedback worker; a no-op until that switch is on. */
+/** Started beside the learning-feedback worker. */
 export function startStudentMemorySync(){
  if(timer)return;
  const tick=()=>{if(running)return;running=true;observeOperation('student-memory.sync', runStudentMemorySync, result => result.state === 'disabled' || (result.state === 'done' && result.failed === 0)).catch(err=>console.error('[student-memory] sync failed:',(err as Error).message)).finally(()=>{running=false;});};

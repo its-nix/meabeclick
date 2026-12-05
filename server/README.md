@@ -282,10 +282,26 @@ Boot warns (never fails) when the CLI is missing or unauthenticated, and the
 tutor dashboard now names which of the two went wrong instead of showing one
 generic "technical error" for every cause.
 
-The same credential answers the student question box (`/api/ask`), which
-used to need a separate `ANTHROPIC_API_KEY` and had been returning 503 for
-its whole life because that key was never set here. There is nothing extra
-to configure for it.
+The student question box (`/api/ask`) uses the same Codex credential when enabled.
+
+Leave both MVP deferral switches unset in production. Each enables its feature
+only when set to `true`.
+
+- `STUDENT_ASSISTANT_ENABLED` controls the question box on student pages. With
+  the switch off, `/api/ask` returns 503 to authorized callers before checking
+  the rate limit or running Codex.
+- `STUDENT_MEMORY_SYNC_ENABLED` controls the periodic memory pass, including
+  consolidation proposals and comment review in the per-student `זיכרון למידה`
+  Doc. `LEARNING_FEEDBACK_ENABLED` independently controls teaching feedback.
+  Lesson generation and review use factual memory tiers (confirmed, measured,
+  family) regardless of either switch. Restoring hypothesis input would require
+  a product decision and a code change.
+
+Before rolling out with memory sync off, notify tutors that existing
+learning-memory Docs retain their last contents and open comments. The
+rollout notice must tell tutors that replies there are paused, direct them to
+lesson reports and practice records for current history, and direct teaching
+feedback to lesson files.
 
 ```bash
 APP_TAG=latest docker compose pull app

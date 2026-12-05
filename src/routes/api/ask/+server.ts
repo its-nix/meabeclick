@@ -24,6 +24,7 @@ import { portalDir } from '$server/paths.ts';
 import { readJson } from '$server/http.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { askAgent, studentMemoryForAsk, type HistoryTurn } from '$server/ask.ts';
+import { studentAssistantEnabled } from '$server/student-assistant.ts';
 import { firstName } from '$lib/names.ts';
 import { LessonGenerationError, engineHasCredentials } from '$server/lesson/engine.ts';
 import { singleton } from '$server/singleton.ts';
@@ -78,6 +79,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (!learner) {
     return json({ error: 'אין גישה' }, { status: 401 });
   }
+
+  if (!studentAssistantEnabled()) return json({ error: 'assistant disabled' }, { status: 503 });
 
   // Checked after authorization, so an anonymous caller cannot learn which
   // student codes exist by watching for a 429 instead of a 401.

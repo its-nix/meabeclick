@@ -6,11 +6,12 @@
   let { children }: { children: Snippet } = $props();
   // Both student pages supply the code only after checking the family session.
   const code = $derived(typeof page.data.code === 'string' ? page.data.code : undefined);
+  const assistant = $derived(Boolean(code) && page.data.assistantEnabled === true);
 </script>
 
-<div class="student-layout">
+<div class="student-layout" class:assistant-enabled={assistant}>
   {@render children()}
-  {#if code}
+  {#if code && assistant}
     {#key code}
       <StudentChatPopup {code} />
     {/key}
@@ -18,5 +19,6 @@
 </div>
 
 <style>
-  .student-layout { --student-chat-clearance: 56px; }
+  .student-layout { --student-chat-clearance: 0px; }
+  .assistant-enabled { --student-chat-clearance: 56px; }
 </style>

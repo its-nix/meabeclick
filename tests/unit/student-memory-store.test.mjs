@@ -19,13 +19,16 @@ test('the student audience never sees tutor-private, measured or unconfirmed inf
  add(s,{tier:'family',section:'student-visible',sourceKind:'intake',text:'כיתה: כיתה יא',sourceRef:'intake:grade'});
  const hypothesis=M.proposeStudentMemory({studentId:s,sourceKind:'generation',sourceRef:'run-1',text:'Seems to confuse area and perimeter'});
  assert.equal(hypothesis.state,'proposed');assert.equal(hypothesis.tier,'inferred');assert.equal(hypothesis.section,'tutor-private');
+ const confirmed=M.proposeStudentMemory({studentId:s,sourceKind:'review',sourceRef:'run-2',text:'Possible number sense gap'});
+ M.confirmMemoryItem(confirmed.id,'tutor');
  const view=M.compileStudentMemory(s,'student');
  assert.match(view.text,/כיתה יא/);
  assert.doesNotMatch(view.text,/Avoids asking/);assert.doesNotMatch(view.text,/3\/4/);assert.doesNotMatch(view.text,/area and perimeter/);
  assert.equal(view.itemIds.length,1);
  const tutor=M.compileStudentMemory(s,'tutor');
- for(const t of ['Avoids asking','3/4','כיתה יא','area and perimeter'])assert.ok(tutor.text.includes(t),t);
- assert.match(tutor.text,/השערות שטרם אושרו[\s\S]*area and perimeter/);
+ for(const t of ['Avoids asking','3/4','כיתה יא'])assert.ok(tutor.text.includes(t),t);
+ assert.doesNotMatch(tutor.text,/area and perimeter|number sense gap|השערה|השערות/);
+ assert.equal(tutor.itemIds.length,3);
 });
 
 test('the student compile enforces a source-and-field allowlist whatever the stored label says',()=>{
@@ -94,9 +97,9 @@ test('confirm, reject and retire are one-way decisions, and a rejected hypothesi
  assert.equal(M.proposeStudentMemory({studentId:s,sourceKind:'generation',sourceRef:'g9',text:'struggles with negative numbers'}),null);
  const q=M.proposeStudentMemory({studentId:s,sourceKind:'review',sourceRef:'r2',text:'Reads questions carefully'});
  const c=M.confirmMemoryItem(q.id,'tutor');assert.equal(c.state,'confirmed');assert.equal(c.decidedBy,'tutor');
- assert.match(M.compileStudentMemory(s,'tutor').text,/Reads questions carefully/);
+ assert.deepEqual(M.listStudentMemory(s,['confirmed']).map(i=>i.id),[q.id]);
  assert.equal(M.retireMemoryItem(q.id,'tutor').state,'retired');
- assert.doesNotMatch(M.compileStudentMemory(s,'tutor').text,/Reads questions carefully/);
+ assert.deepEqual(M.listStudentMemory(s,['confirmed']),[]);
 });
 
 test('compiled memory is deterministic, bounded and hash-stable; private and proposed additions do not move the student hash',()=>{

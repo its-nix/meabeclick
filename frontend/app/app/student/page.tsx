@@ -102,6 +102,6 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
       </div>}
     </FamilyMain>
     <FamilyNav code={board.code} active={active} isSelf={board.isSelf} />
-    <StudentChat key={board.code} code={board.code} phone={portal?.tutorPhone} subject={portal?.subject} initiallyOpen={search.v === "ask"} />
+    {board.assistantEnabled && <StudentChat key={board.code} code={board.code} phone={portal?.tutorPhone} subject={portal?.subject} initiallyOpen={search.v === "ask"} />}
   </div>
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handle } from '../db.ts';
 import { generateVisualLesson } from '../lesson/visual-generation.ts';
+import { factualPinnedMemory } from '../student-memory/store.ts';
 import { nativeReviewRules } from '../../learning/deck/review-rules.ts';
 import { bookingGenerationContext, pinnedRunRules, type AuthoredLesson, type PinnedAuthoringPolicy } from '../native-learning/authoring.ts';
 import type { NativeLessonSnapshot } from '../native-learning/jobs.ts';
@@ -72,6 +73,7 @@ function candidateFrom(row: Record<string, unknown>, parent: boolean, sample: bo
      report.rulesHash !== digest(nativeReviewRules()) || authored.version !== fingerprint(authored.bundle)) return null;
 
  const submitted = nativeReviewSubmission(snapshot, authored);
+ // A hypothesis-era verdict is not a baseline for testing a teaching rule against factual memory.
  if (submitted.contextHash !== binding.contextHash) return null;
  const generator = snapshot.authoringPolicy && 'context' in snapshot.authoringPolicy
   ? snapshot.authoringPolicy.context : bookingRuleContext(snapshot.brief, 'generator');
@@ -82,11 +84,15 @@ function candidateFrom(row: Record<string, unknown>, parent: boolean, sample: bo
  if (report.runFolderHash && report.runFolderHash !== teachingGuidanceHash(reviewer, reviewerRules)) return null;
  let generationContext: Candidate['generationContext'];
  if (sample) {
-  try { generationContext = bookingGenerationContext(snapshot.brief, authored.memoryHash ? snapshot.studentMemory : undefined); } catch { return null; }
+  const memory = authored.memoryHash ? snapshot.studentMemory : undefined;
+  const factual = memory && factualPinnedMemory(memory);
   if (!Number.isFinite(Date.parse(String(row.start))) || Date.parse(String(row.start)) > Date.now() ||
-      authored.contextHash !== fingerprint(generationContext) ||
       (authored.sources?.length ?? 0) > 0 ||
       (authored.runFolderHash && authored.runFolderHash !== teachingGuidanceHash(generator, generatorRules))) return null;
+  try {
+   generationContext = bookingGenerationContext(snapshot.brief, factual);
+   if (authored.contextHash !== fingerprint(generationContext)) return null;
+  } catch { return null; }
  }
 
  // Record dispositions by reference and hash their state without copying tutor prose.

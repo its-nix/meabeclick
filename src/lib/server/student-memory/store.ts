@@ -151,6 +151,7 @@ const STUDENT_TEXTS:Record<string,ReadonlySet<string>>={
 export const TIER_LABEL:Record<MemoryTier,string>={confirmed:'אושר על ידי המורה',measured:'נמדד',family:'דיווח המשפחה',inferred:'השערה שאושרה על ידי המורה'};
 export const SECTION_LABEL:Record<MemorySection,string>={'student-visible':'גלוי לתלמיד/ה','tutor-private':'פרטי למורה'};
 export const SOURCE_LABEL:Record<MemorySource,string>={report:'דיווח שיעור',plan:'תכנית הלמידה',homework:'שיעורי בית','native-result':'משחק תרגול',intake:'שאלון ההרשמה',tutor:'המורה',generation:'הכנת שיעור',review:'בדיקה',chat:'שאלות התלמיד/ה'};
+const LEGACY_PROPOSED_HEADING='השערות שטרם אושרו — לא לשימוש כעובדה';
 const TIER_ORDER:MemoryTier[]=['confirmed','family','measured','inferred'];
 /** Per group, newest first: older detail is what drops first. */
 const GROUP_LIMIT=40;
@@ -176,7 +177,7 @@ export function memoryGroups(items:MemoryItem[],audience:MemoryAudience):MemoryG
   if(members.length)groups.push({key:`${section}:${tier}`,heading:`${SECTION_LABEL[section]} · ${TIER_LABEL[tier]}`,section,tier,hypotheses:false,items:members});
  }
  const proposed=active.filter(i=>i.state==='proposed').sort(order);
- if(proposed.length)groups.push({key:'proposed',heading:'השערות שטרם אושרו — לא לשימוש כעובדה',section:'tutor-private',tier:'inferred',hypotheses:true,items:proposed});
+ if(proposed.length)groups.push({key:'proposed',heading:LEGACY_PROPOSED_HEADING,section:'tutor-private',tier:'inferred',hypotheses:true,items:proposed});
  return groups;
 }
 export function memoryLine(item:MemoryItem,audience:MemoryAudience):string {
@@ -193,7 +194,7 @@ export function compileStudentMemory(studentId:number,audience:MemoryAudience, r
  if(audience!=='tutor'&&audience!=='student')fail('memory_audience');
  const represented=new Set(representedPlanEvents.map(id=>`plan-event:${id}`));
  const groups=memoryGroups(listStudentMemory(studentId).filter(item=>
-  item.sourceKind!=='plan'||!represented.has(item.sourceRef)),audience);
+  item.tier!=='inferred'&&(item.sourceKind!=='plan'||!represented.has(item.sourceRef))),audience);
  const title=audience==='student'?'# מה ידוע עליי בלמידה':'# זיכרון למידה (למורה ולבודק)';
  const lines:string[]=[title];const itemIds:number[]=[];const sources:NonNullable<CompiledMemory['sources']>=[];let omitted=0;let size=title.length;
  if(!groups.length){
@@ -217,4 +218,33 @@ export function compileStudentMemory(studentId:number,audience:MemoryAudience, r
 }
 function groupHeadingForStudent(group:MemoryGroup){return group.tier==='family'?'מה סיפרתם לנו':'מה סיכמנו יחד';}
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
+
+/** Project pre-MVP tutor pins without rereading live memory or mutating historical receipts. */
+export function factualPinnedMemory(memory:CompiledMemory):CompiledMemory {
+ // These headings are part of the persisted pre-MVP format.
+ const hypothesisHeadings=[
+  LEGACY_PROPOSED_HEADING,
+  'גלוי לתלמיד/ה · השערה שאושרה על ידי המורה',
+  'פרטי למורה · השערה שאושרה על ידי המורה',
+ ];
+ const excluded=new Set<number>();
+ let excluding=false,changed=false;
+ const lines=memory.text.split('\n').filter(line=>{
+  if(line.startsWith('## ')){
+   excluding=hypothesisHeadings.includes(line.slice(3));
+   changed||=excluding;
+  }
+  if(excluding){
+   if(/^\(\d+ פריטים ישנים יותר הושמטו מהסיכום\)$/.test(line))return true;
+   const id=line.match(/ · #(\d+)\)$/)?.[1];
+   if(id)excluded.add(Number(id));
+  }
+  return !excluding;
+ });
+ if(!changed)return memory;
+ const text=lines.join('\n');
+ const keep=(id:number)=>!excluded.has(id);
+ return {text,hash:sha(text),itemIds:memory.itemIds.filter(keep),
+  sources:memory.sources?.filter((_,index)=>keep(memory.itemIds[index]))};
+}
 export {MemoryError};

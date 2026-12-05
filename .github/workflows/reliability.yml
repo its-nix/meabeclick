@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   coverage:
+    if: github.event_name != 'schedule' || vars.RELIABILITY_SCHEDULE_ACTIVE == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +31,7 @@ jobs:
       - run: node scripts/monitoring/check-coverage.mjs
 
   public:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -45,7 +46,7 @@ jobs:
       - run: timeout --verbose --kill-after=15s 3m npx --no-install playwright test --config monitoring/supercheck/playwright.config.mjs
 
   isolated-browser:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -71,7 +72,7 @@ jobs:
           retention-days: 7
 
   isolated-backend:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -98,7 +99,7 @@ jobs:
           retention-days: 7
 
   incidents:
-    if: always() && !cancelled() && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.RELIABILITY_TODOIST_ACTIVE == 'true'
+    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.RELIABILITY_TODOIST_ACTIVE == 'true'
     needs: [public, isolated-browser, isolated-backend]
     runs-on: ubuntu-latest
     timeout-minutes: 5

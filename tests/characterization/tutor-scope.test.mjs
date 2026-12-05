@@ -70,6 +70,7 @@ test('Next dashboard data keeps tutor scope, owner-only fields and private cachi
   assert.ok(data.nativePreparations.every(preparation => preparation.studentId === f.students['scope-a'].id));
   assert.equal(data.students[0].dueAgorot, null);
   assert.equal(data.balanceDueAgorot, null);
+  assert.equal(data.finance, null);
   assert.equal(data.centralDrive, null);
   assert.equal(data.nativeWorkspace, null);
 
@@ -89,4 +90,7 @@ test('Next dashboard data keeps tutor scope, owner-only fields and private cachi
   const ownerData = await owner.json();
   assert.ok(ownerData.students.some(student => student.code === 'scope-b'));
   assert.equal(typeof ownerData.balanceDueAgorot, 'number');
+  assert.equal(ownerData.finance.dueAgorot, ownerData.balanceDueAgorot);
+  const ownerDetail = await f.request(f.owner, 'GET', `${dashboard}?student=scope-a`);
+  assert.equal((await ownerDetail.json()).finance, null);
 });

@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
 
-const markup = (h) => h.split(/<script nonce=/)[0];
+const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[^]*?-->/g, '');
+const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name: 'דנה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
@@ -19,13 +20,13 @@ function run(dbPath, sql, ...params) {
   const db = new DatabaseSync(dbPath);
   try { db.prepare(sql).run(...params); } finally { db.close(); }
 }
-const pickerOf = (page) => page.match(/<select id="pf-tutor-[^"]+"[\s\S]*?<\/select>/)?.[0] ?? '';
+const pickerOf = (page) => page.match(/<select\b[^>]*id="(?:pf-tutor|enrollment-tutor)-[^"]+"[\s\S]*?<\/select>/)?.[0] ?? '';
 
 test('a tutor who cannot take bookings yet is labelled in the picker', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const booked = await (await book(baseUrl)).json();
-    const picker = pickerOf(markup(await (await fetch(`${baseUrl}/app/students/${booked.portal.code}`, { headers: { cookie: await login(baseUrl) } })).text()));
+    const picker = pickerOf(markup(await (await fetch(`${baseUrl}/app/students/${booked.portal.code}${profile}`, { headers: { cookie: await login(baseUrl) } })).text()));
     assert.match(picker, /ליאור \(עוד לא מקבל\/ת הזמנות\)/);
     assert.doesNotMatch(picker, /ניקול \(/, 'Nikol takes bookings: her name alone');
   } finally { await stop(); }
@@ -37,9 +38,10 @@ test("a student whose tutor was deactivated shows that, not another tutor's name
     const booked = await (await book(baseUrl)).json();
     run(dbPath, `INSERT INTO teachers (name, phone, active) VALUES ('לשעבר', NULL, 0)`);
     run(dbPath, `UPDATE enrollments SET teacher_id = (SELECT id FROM teachers WHERE name = 'לשעבר')`);
-    const picker = pickerOf(markup(await (await fetch(`${baseUrl}/app/students/${booked.portal.code}`, { headers: { cookie: await login(baseUrl) } })).text()));
-    assert.match(picker, /<option value="" selected[^>]*>— מורה שכבר לא פעיל\/ה —<\/option>/);
-    assert.doesNotMatch(picker, /<option value="\d+" selected/, 'no active tutor is shown as theirs');
+    const picker = pickerOf(markup(await (await fetch(`${baseUrl}/app/students/${booked.portal.code}${profile}`, { headers: { cookie: await login(baseUrl) } })).text()));
+    assert.match(picker, /<option\b(?=[^>]*\bvalue="")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>— מורה שכבר לא פעיל\/ה —<\/option>/);
+    assert.doesNotMatch(picker, /<option\b(?=[^>]*\bvalue="\d+")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>/,
+      'no active tutor is shown as theirs');
   } finally { await stop(); }
 });
 

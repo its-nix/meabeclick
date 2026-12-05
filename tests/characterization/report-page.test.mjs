@@ -64,8 +64,11 @@ test('the form names the lesson and offers the plan’s skills', async () => {
     assert.match(html, /מה עברתם/);
     assert.match(html, /חוקי חזקות|נגזרת|פונקציה/, 'at least one real skill from the template');
     // Without a native lesson there is nothing to prepopulate or deliver.
-    assert.match(html, /coveredSkillIds:\[\]/);
-    assert.match(html, /delivery:null/);
+    const reportData = await fetch(`${baseUrl}/api/frontend/report/${bookingId}`, { headers: { Cookie: cookie } });
+    assert.equal(reportData.status, 200);
+    const data = await reportData.json();
+    assert.deepEqual(data.coveredSkillIds, []);
+    assert.equal(data.delivery, null);
     assert.doesNotMatch(html, /מסירה לתלמיד/);
     assert.doesNotMatch(html, /aria-pressed="true"/, 'no quick assessment is pre-chosen');
   } finally { await stop(); }

@@ -59,7 +59,14 @@ test('an existing plan renders its topics and counts', async () => {
 
     const html = await (await fetch(`${baseUrl}/app/plan/${booked.portal.code}`, { headers: { Cookie: cookie } })).text();
     assert.match(html, /חשבון דיפרנציאלי/, 'a topic from the template');
-    assert.match(html, /לא נבדק/, 'the untouched count');
+    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      const response = await fetch(`${baseUrl}/api/frontend/plan/${booked.portal.code}`, { headers: { Cookie: cookie } });
+      assert.equal(response.status, 200);
+      const { plan } = await response.json();
+      const skills = plan.tree.flatMap(topic => topic.branches.flatMap(branch => branch.skills));
+      assert.ok(skills.length > 0);
+      assert.ok(skills.every(skill => skill.status === 'not_checked'), 'the plan starts with unassessed skills');
+    } else assert.match(html, /לא נבדק/, 'the untouched count');
     assert.match(html, /התבנית טרם נסקרה/, 'reviewed is null in the shipped templates');
   } finally { await stop(); }
 });
@@ -138,7 +145,8 @@ test('the dashboard links to the plan page for each student', async () => {
     const cookie = await login(baseUrl);
     const overview = await (await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: cookie } })).text();
     assert.ok(overview.includes(`/app/students/${booked.portal.code}`), 'the roster opens the student workspace');
-    const html = await (await fetch(`${baseUrl}/app/students/${booked.portal.code}`, { headers: { Cookie: cookie } })).text();
+    const tab = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=learning-plan' : '';
+    const html = await (await fetch(`${baseUrl}/app/students/${booked.portal.code}${tab}`, { headers: { Cookie: cookie } })).text();
     assert.match(html, /\/app\/plan\//, 'the roster must offer a way in');
     assert.ok(
       html.includes(`/app/plan/${booked.portal.code}`),

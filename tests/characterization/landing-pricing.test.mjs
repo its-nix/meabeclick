@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './harness.mjs';
-import { PLANS, formatPrice } from '../../src/lib/plans.ts';
+import { PLANS, formatPrice, RECOMMENDED_BADGE } from '../../src/lib/plans.ts';
 
 const landing = async (baseUrl) => (await fetch(`${baseUrl}/`)).text();
 
@@ -68,6 +68,19 @@ test('the pricing cards keep their scoped reveal animation', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await landing(baseUrl);
+    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      const cards = [...html.matchAll(/<article class="pricing-card\b[^"]*"[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
+      assert.equal(cards.length, PLANS.length);
+      const featured = cards.filter(card => card.includes(RECOMMENDED_BADGE));
+      assert.equal(featured.length, 1);
+      assert.ok(featured[0].includes(PLANS.find(plan => plan.recommended).duration));
+      const styles = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
+        .map(([tag]) => tag.match(/href="([^"]+)"/)?.[1]).filter(Boolean);
+      const css = (await Promise.all(styles.map(path => fetch(new URL(path, baseUrl)).then(r => r.text())))).join('');
+      assert.match(css, /\.pricing-card\s*\{[^}]*animation-timeline:\s*view\(/);
+      assert.match(css, /prefers-reduced-motion\s*:\s*no-preference/);
+      return;
+    }
     // Anchored so the inner pricing-card-name / -price / -duration divs do
     // not count as cards: "pricing-card" must be followed by whitespace or
     // the closing quote, never a hyphen.

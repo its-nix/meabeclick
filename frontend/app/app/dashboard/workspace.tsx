@@ -10,6 +10,7 @@ import { NewStudent } from "./new-student";
 import { CalendarNotices, DriveStatus } from "./operations";
 import { Preparations } from "./preparations";
 import { ProfileImport } from "./profile-import";
+import { OwnerFinance } from "./owner-finance";
 import { TutorSettings } from "./tutor-settings";
 
 const card = "rounded-2xl border border-border bg-card p-4 sm:p-6";
@@ -69,7 +70,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         <section aria-labelledby="tutor-today" className="grid gap-3">
           <h2 id="tutor-today" className="text-xl font-bold">לטיפול היום</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <ReportList title="שיעורים שמחכים לדיווח" action="דיווח" items={dashboard.pendingReports} />
+            <ReportList title={dashboard.pendingReports.length === 1 ? "שיעור אחד מחכה לדיווח" : "שיעורים שמחכים לדיווח"} action="דיווח" items={dashboard.pendingReports} />
             <ReportList title="מסירת תרגול שטרם הושלמה" action="בדיקת המסירה" items={dashboard.pendingDeliveries} />
           </div>
         </section>
@@ -102,16 +103,17 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
             </ul>
           </section>
         )}
-        {dashboard.balanceDueAgorot !== null && (
+        {dashboard.role === "owner" && (
           <details className={card}>
             <summary className="group flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <h2 className="text-lg font-bold">מעקב תשלומים</h2>
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                <bdi>{formatAgorot(dashboard.balanceDueAgorot)}</bdi> לגבייה
+                {dashboard.balanceDueAgorot !== null && <><bdi>{formatAgorot(dashboard.balanceDueAgorot)}</bdi> לגבייה</>}
                 <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
               </span>
             </summary>
-            {balances.length ? (
+            <OwnerFinance finance={dashboard.finance} />
+            {dashboard.finance && (balances.length ? (
               <ul className="mt-2 divide-y divide-border">
                 {balances.map(student => (
                   <li key={student.code} className="flex flex-wrap items-center justify-between gap-x-3 py-1">
@@ -120,7 +122,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                   </li>
                 ))}
               </ul>
-            ) : <p className="pt-2 text-muted-foreground">אין יתרות פתוחות</p>}
+            ) : <p className="pt-2 text-muted-foreground">אין יתרות פתוחות</p>)}
           </details>
         )}
       </div>

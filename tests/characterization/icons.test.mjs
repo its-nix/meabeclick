@@ -21,12 +21,14 @@ import { ICONS } from '../../src/lib/icons/registry.ts';
 /** The span the Icon component emits, with whatever it chose to put inside —
  *  Svelte's hydration comments and the vendored licence header included. */
 const ICON_SPAN = /<span class="icon[^"]*"[^>]*>([\s\S]*?)<\/span>/g;
+const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+const nextIcons = HTML => HTML.match(/<svg\b[^>]*class="lucide\b[^"]*"[^>]*>[\s\S]*?<\/svg>/g) ?? [];
 
 test('branded artwork actually reaches the page', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await (await fetch(`${baseUrl}/`)).text();
-    const rendered = [...html.matchAll(ICON_SPAN)].map(m => m[1]);
+    const rendered = next ? nextIcons(html) : [...html.matchAll(ICON_SPAN)].map(m => m[1]);
     assert.ok(rendered.length >= 5, `expected icons on the landing page, found ${rendered.length}`);
 
     const withSvg = rendered.filter(inner => inner.includes('<svg'));
@@ -42,7 +44,7 @@ test('the artwork inherits its colour rather than hardcoding one', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await (await fetch(`${baseUrl}/`)).text();
-    const svgs = [...html.matchAll(ICON_SPAN)].map(m => m[1]).filter(s => s.includes('<svg'));
+    const svgs = next ? nextIcons(html) : [...html.matchAll(ICON_SPAN)].map(m => m[1]).filter(s => s.includes('<svg'));
     assert.ok(svgs.length > 0);
     for (const svg of svgs) {
       assert.match(svg, /stroke="currentColor"/, 'icons must stroke with currentColor');
@@ -57,7 +59,8 @@ test('icons are decorative unless they carry meaning alone', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await (await fetch(`${baseUrl}/`)).text();
-    const spans = html.match(/<span class="icon[^"]*"[^>]*>/g) ?? [];
+    const spans = next ? nextIcons(html).map(svg => svg.slice(0, svg.indexOf('>') + 1))
+      : html.match(/<span class="icon[^"]*"[^>]*>/g) ?? [];
     assert.ok(spans.length > 0);
     for (const s of spans) {
       const labelled = s.includes('role="img"');

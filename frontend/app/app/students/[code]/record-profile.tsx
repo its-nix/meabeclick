@@ -165,14 +165,15 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
           {owner && detail.enrollments.length > 0 && (
             <fieldset className="my-4 grid gap-2">
               <legend className="font-semibold">שיבוץ מורים</legend>
-              {detail.enrollments.map(enrollment => (
-                <label key={enrollment.id} className="grid max-w-md gap-1">{enrollment.subject}
-                  <select className={textInput} defaultValue={enrollment.teacherId ?? ""} disabled={busy} onChange={event => reassign(enrollment.id, Number(event.target.value), event.currentTarget, enrollment.teacherId)}>
-                    <option value="" disabled>בחירת מורה</option>
+              {detail.enrollments.map(enrollment => {
+                const activeTutorId = tutors.find(tutor => tutor.id === enrollment.teacherId)?.id ?? null;
+                return <label key={enrollment.id} className="grid max-w-md gap-1">{enrollment.subject}
+                  <select id={`enrollment-tutor-${enrollment.id}`} className={textInput} defaultValue={activeTutorId ?? ""} disabled={busy} onChange={event => reassign(enrollment.id, Number(event.target.value), event.currentTarget, activeTutorId)}>
+                    <option value="" disabled>{enrollment.teacherId !== null && activeTutorId === null ? "— מורה שכבר לא פעיל/ה —" : "בחירת מורה"}</option>
                     {tutors.map(tutor => <option key={tutor.id} value={tutor.id}>{tutor.name}{tutor.missing.length ? " (עוד לא מקבל/ת הזמנות)" : ""}</option>)}
                   </select>
-                </label>
-              ))}
+                </label>;
+              })}
             </fieldset>
           )}
         </>

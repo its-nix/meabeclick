@@ -5,10 +5,31 @@ import { Button } from "@/components/ui/button";
 import { israelToday } from "../../../../../src/lib/dates";
 import { formatAgorot, PLANS } from "../../../../../src/lib/plans";
 import type { TutorStudentLedger } from "../../../../../src/lib/tutor-dashboard-frontend";
-import { dashboardRequest } from "../../dashboard/dashboard-api";
+import { dashboardRequest, DashboardRequestError } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";
 
 const filters = { all: "הכול", owed: "פתוח", paid: "שולם", void: "בוטל" } as const;
+const methods = { cash: "מזומן", bit: "ביט", transfer: "העברה בנקאית", paybox: "פייבוקס", other: "אחר" };
+const paymentErrors = new Map([
+  ["unknown_charge", "החיוב לא נמצא."],
+  ["amount_mismatch", "סכום החיוב השתנה. יש לבדוק את הסכום המעודכן."],
+  ["void_charge", "החיוב בוטל ואי אפשר לאשר עליו תשלום."],
+  ["reference_conflict", "אסמכתת התשלום מתנגשת עם אישור קיים."],
+]);
+
+function ConfirmationFields() {
+  return <>
+    <label className="grid gap-1">אמצעי תשלום (רשות)
+      <select className={textInput} name="method">
+        <option value="">ללא ציון אמצעי</option>
+        {Object.entries(methods).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
+    <label className="grid gap-1">הערה פנימית על התשלום (רשות)
+      <input className={textInput} name="paymentNote" maxLength={200} />
+    </label>
+  </>;
+}
 
 export function StudentPayments({ code }: { code: string }) {
   const path = `/api/payments?student=${encodeURIComponent(code)}`;
@@ -17,12 +38,15 @@ export function StudentPayments({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [addPaid, setAddPaid] = useState(false);
 
   useEffect(() => {
     let active = true;
     dashboardRequest<TutorStudentLedger>(path).then(result => { if (active) setLedger(result); })
       .catch(() => {
-        if (active) { setError("לא ניתן לטעון כרגע את החיובים."); setStale(true); }
+        if (active) { setRefreshError("לא ניתן לטעון כרגע את החיובים."); setStale(true); }
       });
     return () => { active = false; };
   }, [path]);
@@ -31,42 +55,61 @@ export function StudentPayments({ code }: { code: string }) {
     try {
       setLedger(await dashboardRequest<TutorStudentLedger>(path));
       setStale(false);
-      setError("");
+      setRefreshError("");
     } catch {
       setStale(true);
-      setError("לא ניתן לעדכן את החיובים. הרשימה אינה מעודכנת.");
+      setRefreshError("לא ניתן לעדכן את החיובים. הרשימה אינה מעודכנת.");
     }
   }
 
   async function update(url: string, method: string, data: object) {
-    if (busy || stale) return false;
+    if (busy || stale) return null;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      await dashboardRequest(url, method, data);
+      const result = await dashboardRequest<{ reused?: boolean }>(url, method, data);
       await refresh();
-      return true;
+      return result;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "העדכון לא נשמר.");
-      return false;
+      const fallback = "לא ניתן לעדכן את התשלום. אפשר לנסות שוב.";
+      const message = problem instanceof DashboardRequestError
+        ? problem.status === 401 ? problem.message : paymentErrors.get(problem.code ?? "") ?? fallback
+        : fallback;
+      setError(message);
+      await refresh();
+      return null;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function retry() {
+    if (busy) return;
+    setBusy(true);
+    try { await refresh(); } finally { setBusy(false); }
   }
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
+    const paid = values.get("paid") === "paid";
     const saved = await update("/api/payments", "POST", {
       studentCode: code,
       date: values.get("date"),
       kind: values.get("kind"),
       amountAgorot: Math.round(Number(values.get("amount")) * 100),
-      paid: values.get("paid") === "paid",
+      paid,
       note: values.get("note"),
+      ...(paid ? { method: values.get("method") || undefined, paymentNote: values.get("paymentNote") || undefined } : {}),
     });
-    if (saved) form.reset();
+    if (saved?.reused) {
+      setNotice("החיוב הזה כבר נרשם. פרטי התשלום שהזנתם כעת לא נשמרו.");
+    } else if (saved) {
+      form.reset();
+      setAddPaid(false);
+    }
   }
 
   const visible = ledger?.charges.filter(charge => filter === "all" || charge.status === filter) ?? [];
@@ -76,14 +119,16 @@ export function StudentPayments({ code }: { code: string }) {
     <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
       <h2 className="text-xl font-bold">תשלומים</h2>
       {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
-      {stale && <Button type="button" variant="outline" onClick={refresh}>ניסיון טעינה נוסף</Button>}
+      {refreshError && <p role="alert" className="mt-2 text-destructive">{refreshError}</p>}
+      {notice && <p role="status" className="mt-2">{notice}</p>}
+      {stale && <Button type="button" variant="outline" disabled={busy} onClick={retry}>{busy ? "טוענים…" : "ניסיון טעינה נוסף"}</Button>}
       {ledger ? (
         <div className="mt-3 flex flex-wrap gap-3">
           <div className="rounded-lg bg-muted p-3">לתשלום עכשיו <bdi className="font-bold">{formatAgorot(ledger.balance.dueAgorot)}</bdi></div>
           <div className="rounded-lg bg-muted p-3">שולם <bdi className="font-bold">{formatAgorot(ledger.balance.paidAgorot)}</bdi></div>
         </div>
       ) : !stale && <p role="status">טוענים את הרישומים…</p>}
-      {!stale && (
+      {ledger && (
         <details className="mt-3 rounded-xl border border-border px-3">
           <summary className="min-h-11 cursor-pointer py-2 font-semibold">הוספת חיוב עבור שיעור</summary>
           <form className="grid gap-3 pb-4 sm:grid-cols-2" onSubmit={add}>
@@ -92,8 +137,9 @@ export function StudentPayments({ code }: { code: string }) {
               <select className={textInput} name="kind">{PLANS.map(plan => <option key={plan.kind} value={plan.kind}>{plan.name}</option>)}</select>
             </label>
             <label className="grid gap-1">סכום בשקלים<input className={textInput} name="amount" type="number" min="0.01" step="0.01" required /></label>
-            <label className="grid gap-1">מצב תשלום<select className={textInput} name="paid"><option value="owed">פתוח</option><option value="paid">שולם</option></select></label>
+            <label className="grid gap-1">מצב תשלום<select className={textInput} name="paid" value={addPaid ? "paid" : "owed"} onChange={event => setAddPaid(event.target.value === "paid")}><option value="owed">פתוח</option><option value="paid">שולם</option></select></label>
             <label className="grid gap-1 sm:col-span-2">הערות<input className={textInput} name="note" maxLength={1000} /></label>
+            {addPaid && <ConfirmationFields />}
             <div><Button type="submit" disabled={locked}>שמירת חיוב</Button></div>
           </form>
         </details>
@@ -123,13 +169,29 @@ export function StudentPayments({ code }: { code: string }) {
                   {charge.claim_note && <p className="break-words text-muted-foreground">{charge.claim_note}</p>}
                   {charge.status !== "void" && (
                     <div className="flex flex-wrap gap-2">
-                      <Button type="button" variant="outline" disabled={locked} onClick={() => update("/api/payments/mark", "POST", { ids: [charge.id], status: charge.status === "paid" ? "owed" : "paid" })}>{charge.status === "paid" ? "סימון כלא שולם" : "סימון כשולם"}</Button>
+                      <Button type="button" variant="outline" disabled={locked} onClick={() => update("/api/payments/mark", "POST", charge.status === "paid"
+                        ? { ids: [charge.id], status: "owed" }
+                        : { ids: [charge.id], status: "paid", amountAgorot: charge.amount_agorot })}>{charge.status === "paid" ? "סימון כלא שולם" : "סימון כשולם"}</Button>
                       {charge.status === "owed" && charge.claimed_at && <Button type="button" variant="ghost" disabled={locked} onClick={() => update("/api/payments/claim", "DELETE", { ids: [charge.id] })}>דחיית דיווח</Button>}
                       <Button type="button" variant="ghost" className="text-destructive" disabled={locked} onClick={() => {
                         if (window.confirm("לבטל את החיוב הזה?")) void update("/api/payments/mark", "POST", { ids: [charge.id], status: "void" });
                       }}>ביטול חיוב</Button>
                     </div>
                   )}
+                  {charge.status === "owed" && <details className="rounded-lg border border-border px-3">
+                    <summary className="min-h-11 cursor-pointer py-2 font-semibold">אישור עם פרטים</summary>
+                    <form className="grid gap-2 pb-3 sm:grid-cols-2" onSubmit={event => {
+                      event.preventDefault();
+                      const values = new FormData(event.currentTarget);
+                      void update("/api/payments/mark", "POST", {
+                        ids: [charge.id], status: "paid", amountAgorot: charge.amount_agorot,
+                        method: values.get("method") || undefined, note: values.get("paymentNote") || undefined,
+                      });
+                    }}>
+                      <ConfirmationFields />
+                      <div><Button type="submit" disabled={locked}>אישור תשלום</Button></div>
+                    </form>
+                  </details>}
                 </li>
               ))}
             </ul>

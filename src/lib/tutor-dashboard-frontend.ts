@@ -1,6 +1,7 @@
 import type { TopicView } from './plan-contracts.ts';
 import type { TutorHomework } from './tutor-homework.ts';
 import type { TeachingHours } from './teaching-hours.ts';
+import type { FinanceSummary } from './server/payments.ts';
 
 export interface TutorDashboardStudent {
   id: number;
@@ -111,4 +112,5 @@ export interface TutorDashboard {
   nativeWorkspace: { reviewId: string; feedbackIndexId: string | null } | null;
   engineAlert: { kind: string; until: string | null; affected: { student: string; lessonAt: string }[] } | null;
   balanceDueAgorot: number | null;
+  finance: FinanceSummary | null;
 }

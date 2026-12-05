@@ -353,6 +353,12 @@ export function financeSummary({ from, to }: { from: string; to: string }) {
 
 export type FinanceSummary = ReturnType<typeof financeSummary>;
 
+export function financeDefaultFrom(to: string): string {
+  const firstMonth = new Date(`${to.slice(0, 7)}-01T00:00:00Z`);
+  firstMonth.setUTCMonth(firstMonth.getUTCMonth() - 5);
+  return israelDay(firstMonth.toISOString());
+}
+
 /**
  * Dates here are Israel's (see israelDay in $lib/dates.ts), never
  * `iso.slice(0, 10)`. Booking slots are minted with `toISOString()`,

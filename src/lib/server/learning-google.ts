@@ -4,10 +4,11 @@ import {readFileSync,writeFileSync,mkdirSync,renameSync,unlinkSync} from 'node:f
 import {join,dirname} from 'node:path';
 import {workspaceClient,type LearningWorkspaceConfig} from './learning-workspace.ts';
 import {accessToken} from '../../../server/drive/client.mjs';
+import type {DriveConnectionError} from '../frontend-tutor-contract.ts';
 
 export const LEARNING_CONNECTION_PATH='/app/library/connection';
 export const LEARNING_FLOW_COOKIE='maab_learning_google';
-export const LEARNING_GOOGLE_ERRORS:Record<string,string>={
+export const LEARNING_GOOGLE_ERRORS:Record<DriveConnectionError,string>&Record<string,string>={
  cancelled:'החיבור בוטל. אפשר להתחיל שוב כשנוח לך.',
  expired:'החיבור הזה כבר לא תקף. התחילו שוב מאותו דפדפן.',
  selection:'יש לבחור את התיקייה הוראה שבתוך MeaBeclick. התחילו שוב ובחרו אותה בחלון Google.',

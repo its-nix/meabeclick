@@ -1,3 +1,4 @@
+import { observeOperation } from '../telemetry.ts';
 import {createHash} from 'node:crypto';
 import {engineDown} from '../lesson/engine-health.ts';
 import {nativeWorkspace,type NativeWorkspace} from '../learning-archive.ts';
@@ -67,7 +68,7 @@ export function nativeLessonWorker(options:Options){
    const workspace=options.workspace();if(!workspace){finish('workspace_unavailable');return;}
    const rawAccess=options.access(),access={...rawAccess,assertCurrent(){check();rawAccess.assertCurrent();check();if(!options.enabled()||options.workspace()?.archiveId!==workspace.archiveId)throw Error('paused');}};
    access.assertCurrent();
-   const source=await options.generate(job);
+   const source=await observeOperation('lesson.prepare', () => options.generate(job));
    const reviewedJob=getNativeLessonJob(job.bookingId);if(!reviewedJob)throw Error('paused');
    const contextHash=nativeReviewSubmission(reviewedJob.snapshot,source).contextHash;
    // Sealed historical receipts retain their original binding; only subsequent changes are fenced.
@@ -76,12 +77,12 @@ export function nativeLessonWorker(options:Options){
    access.assertCurrent();
    const key=`booking-${job.bookingId}-student-${job.studentId}-${createHash('sha256').update(source.version).digest('hex').slice(0,20)}`;
    if(pending&&(pending.sourceVersion!==source.version||pending.archiveId!==workspace.archiveId))throw Error('conflict');
-   const published=pending?.receipt??await options.publish({bundle:source.bundle,key,activityBaseUrl:`${options.activityBaseUrl()}/${job.bookingId}`},{access,workspace});
+   const published=pending?.receipt??await observeOperation('lesson.publish', () => options.publish({bundle:source.bundle,key,activityBaseUrl:`${options.activityBaseUrl()}/${job.bookingId}`},{access,workspace}));
    const authored=source as AuthoredLesson,brief=job.snapshot.brief!;
    const receipt={...published,provenance:{kind:'fresh-booking-generation',bundleVersion:source.version,sourceIds:(authored.sources??[]).map(x=>x.id),context:{subject:brief.subject,level:brief.level,durationMin:brief.durationMin,readiness:brief.readiness},generation:{version:source.version,model:authored.model,rulesHash:authored.rulesHash,contextHash:authored.contextHash,cliVersion:authored.cliVersion,authoringFingerprint:authored.authoringFingerprint,sources:authored.sources,feedbackPolicyHash:authored.feedbackPolicyHash,runFolderHash:authored.runFolderHash,feedbackPolicyIds:authored.feedbackPolicyIds,validation:authored.validation}}};
    access.assertCurrent();
    if(!pending&&!cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{receipt,sourceVersion:source.version,archiveId:workspace.archiveId}}))throw Error('paused');
-   await options.register(access,workspace,job,receipt,source.bundle);
+   await observeOperation('lesson.register', () => options.register(access,workspace,job,receipt,source.bundle));
    access.assertCurrent();
    finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'review',bundle:{...receipt,studentDelivery:'blocked-owner-review-required'}});
   }catch(e){

@@ -1,3 +1,4 @@
+import { observeOperation } from '../telemetry.ts';
 /**
  * Running a coding-agent CLI as a subprocess, with the prompt on stdin.
  *
@@ -63,6 +64,16 @@ export interface SpawnOptions {
 const ANSWER_MAX = 4 * 1024 * 1024;
 
 export function spawnAgent(
+  bin: string,
+  args: string[],
+  prompt: string,
+  cwd: string,
+  options: SpawnOptions,
+): Promise<string> {
+  return observeOperation('agent.execute', () => runAgent(bin, args, prompt, cwd, options));
+}
+
+function runAgent(
   bin: string,
   args: string[],
   prompt: string,

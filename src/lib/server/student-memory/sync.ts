@@ -1,3 +1,4 @@
+import { observeOperation } from '../telemetry.ts';
 /**
  * The periodic student-memory pass: for every student with memory, record
  * consolidation proposals and sync their `זיכרון למידה` Doc.
@@ -63,6 +64,6 @@ let timer:ReturnType<typeof setInterval>|undefined;let running=false;
 /** Started beside the learning-feedback worker; a no-op until that switch is on. */
 export function startStudentMemorySync(){
  if(timer)return;
- const tick=()=>{if(running)return;running=true;runStudentMemorySync().catch(err=>console.error('[student-memory] sync failed:',(err as Error).message)).finally(()=>{running=false;});};
+ const tick=()=>{if(running)return;running=true;observeOperation('student-memory.sync', runStudentMemorySync, result => result.state === 'disabled' || (result.state === 'done' && result.failed === 0)).catch(err=>console.error('[student-memory] sync failed:',(err as Error).message)).finally(()=>{running=false;});};
  tick();timer=setInterval(tick,15*60_000);timer.unref();
 }

@@ -48,7 +48,8 @@ class OperationsTests(unittest.TestCase):
         self.assertIsNone(result['posts'][0]['metrics']['conversions'])
         self.assertEqual(result['posts'][0]['metrics']['reach'], 100)
         row['utm_content'] = 'artifact-1'
-        self.assertEqual(ops.summarize_results([row])['posts'][0]['metrics']['conversions'], 3)
+        self.assertIsNone(ops.summarize_results([row])['posts'][0]['metrics']['conversions'])
+        self.assertEqual(ops.summarize_results([row])['posts'][0]['evidence_kind'], 'caller-declared')
         row['metric_windows'] = {'reach': {'start': row['window_start'], 'end': '2026-11-09T00:00:00Z'}}
         with self.assertRaises(ValueError): ops.summarize_results([row])
 
@@ -57,7 +58,7 @@ class OperationsTests(unittest.TestCase):
                'window_end':'2026-11-08T00:00:00Z', 'metrics':{'qualified_inquiries':3,'converted_students':1,'views':100}}
         unknown = ops.summarize_results([row])['posts'][0]['metrics']
         self.assertEqual(unknown, {'qualified_inquiries':None,'converted_students':None,'views':100,'conversions':None})
-        observed = ops.summarize_results([{**row, 'utm_content':'a'}])['posts'][0]['metrics']
+        observed = ops.summarize_results([{**row, 'conversion_attribution':'verified_artifact_events'}],verified=True)['posts'][0]['metrics']
         self.assertEqual((observed['qualified_inquiries'], observed['converted_students']), (3,1))
         self.assertIsNone(observed['conversions'])
 

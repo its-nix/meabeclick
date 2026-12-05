@@ -87,11 +87,12 @@ class ImprovementCycle(unittest.TestCase):
                        'network':'instagram', 'status':'scheduled', 'readback_verified':True}
             publisher.import_receipt(queue, key, receipt)
             publisher.import_receipt(queue, key, {**receipt, 'status':'published', 'sent_at':'2025-01-02T12:00:01Z'})
+            queue.receipt(key,{**receipt,'status':'published','sent_at':'2025-01-02T12:00:01Z'},publication_readback=True)
             observed = {'provider':'buffer','provider_post_id':receipt['id'],'network':'instagram','account':'brand',
                         'artifact_id':item['artifact_id'], 'utm_content':item['artifact_id'],
                         'window_start':'2025-01-03T00:00:00Z', 'window_end':'2025-01-10T00:00:00Z',
                         'metrics':{'views':120,'qualified_inquiries':3,'converted_students':1}}
-            machine.import_results(queue,[observed])
+            machine.import_results(queue,[observed],analytics_reader=lambda identity:{**identity,'source':'synthetic-provider','source_record_id':'cycle-counts','retrieved_at':'2025-01-11T00:00:00Z','metrics':observed['metrics'],'attribution':{'artifact_id':item['artifact_id'],'event_ids':['cycle-1']}})
             rules = feedback.rules(queue, hypothesis['format'])
             context = autonomous._idea_context({'creative_preferences':rules}, {'ideas':[]}, 2, store, queue)
             brief = json.loads(idea_generation._prompt(context, 1).split('BRIEF DATA:\n')[-1])

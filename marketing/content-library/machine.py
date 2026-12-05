@@ -147,18 +147,25 @@ class Queue:
             package=self.submission_package(key)
             self.db.execute('UPDATE jobs SET status=?,updated=? WHERE id=?',('uncertain',now(),key));self.event(key,'submission_intent')
         return package
-    def receipt(self,key,receipt):
+    def receipt(self,key,receipt,*,publication_readback=False):
         if receipt.get('status') not in ('scheduled','published','failed') or not receipt.get('id') or not receipt.get('provider'):raise ValueError('Verified provider receipt required')
         with self.transaction():
             job=self.get(key)
-            if job['status'] not in ('uncertain','scheduled'):raise ValueError('No submission intent to reconcile')
+            if job['status'] not in ('uncertain','scheduled') and not (publication_readback and job['status']=='published' and receipt['status']=='published'):raise ValueError('No submission intent to reconcile')
             if any(receipt.get(k)!=v for k,v in {'package_sha256':key,'network':job['network'],'account':job['account']}.items()):raise ValueError('Receipt destination/package mismatch')
             for other in self.rows():
                 old=other['receipt']
                 if other['id']!=key and old and (old['provider'],old['id'])==(receipt['provider'],receipt['id']):raise ValueError('Provider receipt already bound')
             if job['receipt'] and job['receipt']['provider']!=receipt['provider']:raise ValueError('Provider changed')
             if job['receipt'] and job['receipt']['id']!=receipt['id']:raise ValueError('Provider post ID changed')
+            if job['status']=='published':
+                previous_sha=digest(job['receipt'])
+                proof=self.db.execute("SELECT 1 FROM events WHERE job=? AND action='verified_publication' AND detail=?",(key,previous_sha)).fetchone()
+                if proof:
+                    if digest(receipt)!=previous_sha:raise ValueError('Verified publication receipt changed; reconcile explicitly')
+                    return
             self.db.execute('UPDATE jobs SET status=?,receipt=?,updated=? WHERE id=?',(receipt['status'],json.dumps(receipt),now(),key));self.event(key,'provider_receipt',receipt['status'])
+            if publication_readback and receipt['status']=='published':self.event(key,'verified_publication',digest(receipt))
     def rows(self):return [self.get(r[0]) for r in self.db.execute('SELECT id FROM jobs ORDER BY updated')]
 
 
@@ -231,8 +238,8 @@ def tick(config):
             else:
                 import planner
                 previous=Queue(root/'queue.sqlite3')
-                observations=ops.published_observations(previous.db);previous.close()
-                weekly=planner.weekly_plan(snapshot,str(today),observations)
+                observations=accepted_observations(previous);previous.close()
+                weekly=planner.weekly_plan(snapshot,str(today),observations,verified=True)
                 (root/'weekly-proposal.json').write_text(json.dumps(weekly,ensure_ascii=False,indent=2)+'\n')
                 snapshot['batch']=weekly['batch'];path.write_text(json.dumps(snapshot,ensure_ascii=False,indent=2)+'\n')
                 cfg.update(requests=weekly['requests'],slots=weekly['slots'],seed_bundles=[])
@@ -464,31 +471,123 @@ def tick(config):
         return report
 
 
-def import_results(queue,records):
+RESULT_IDENTITY=('provider','network','account','provider_post_id','artifact_id','window_start','window_end')
+
+
+def result_identity(record):
+    value={k:record.get(k) for k in RESULT_IDENTITY}
+    for key in ('window_start','window_end'):value[key]=ops.instant(value[key]).isoformat()
+    return value
+
+
+def result_job(queue,record):
+    known=[r for r in queue.rows() if r['receipt'] and r['receipt'].get('id')==record['provider_post_id']
+           and r['artifact']==record['artifact_id'] and r['network']==record.get('network')
+           and r['account']==record.get('account') and r['receipt'].get('provider')==record.get('provider')]
+    if len(known)!=1:raise ValueError('Result does not match one actual provider receipt')
+    return known[0]
+
+
+def published_receipt(queue,job,record):
+    receipt=job['receipt'] or {}
+    if (job['status']!='published' or receipt.get('status')!='published'
+            or receipt.get('provider')!='buffer' or receipt.get('readback_verified') is not True
+            or receipt.get('package_sha256')!=job['id'] or job['approval_sha']!=job['id']
+            or any(receipt.get(k)!=job[k] for k in ('network','account'))):
+        raise ValueError('Verified published Buffer readback required')
+    if not receipt.get('sent_at'):raise ValueError('Verified publication time required')
+    sent=ops.instant(receipt['sent_at'])
+    if ops.instant(record['window_start'])<sent or sent>datetime.now(timezone.utc):
+        raise ValueError('Observation window must start after verified publication')
+    proof=queue.db.execute("SELECT 1 FROM events WHERE job=? AND action='verified_publication' AND detail=?",(job['id'],digest(receipt))).fetchone()
+    if not proof:raise ValueError('Trusted publication readback provenance required')
+    return receipt
+
+
+def accepted_observations(queue,limit=40):
+    """Retain legacy/untrusted rows for reconciliation, excluding them from generation."""
+    accepted=[]
+    for row in queue.db.execute("""
+        SELECT payload FROM observations WHERE json_valid(payload)
+        ORDER BY julianday(json_extract(payload,'$.window_end')) DESC,id DESC
+    """):
+        try:
+            record=json.loads(row['payload']);job=result_job(queue,record)
+            receipt=published_receipt(queue,job,record)
+            if record.get('publication_receipt_sha256')!=digest(receipt):continue
+            proof=queue.db.execute("SELECT 1 FROM events WHERE job=? AND action='verified_analytics' AND detail=?",(job['id'],digest(record))).fetchone()
+            if not proof or record.get('evidence_kind')!='verified-analytics':continue
+            ops.summarize_results([record],verified=True)
+            accepted.append(record)
+            if limit is not None and len(accepted)>=limit:break
+        except (ValueError,KeyError,TypeError):continue
+    return accepted
+
+
+def import_results(queue,records,*,analytics_reader=None):
+    """Read analytics through a trusted adapter, never through flags in an import file.
+
+    The adapter receives only exact post identity/windows and returns independently
+    fetched aggregates with source, source_record_id, retrieved_at and metric windows.
+    No live analytics adapter is configured by the file-import CLI.
+    """
     for record in records:
         for metric in ops.PRIMARY_OUTCOMES:
-            count = (record.get('metrics') or {}).get(metric)
-            if count is not None and not ops.valid_outcome_count(count):
-                raise ValueError('Business outcome counts must be nonnegative integers or unknown')
-    result=ops.summarize_results(records)
+            count=(record.get('metrics') or {}).get(metric)
+            if count is not None and not ops.valid_outcome_count(count):raise ValueError('Business outcome counts must be nonnegative integers or unknown')
+    ops.summarize_results(records)
     normalized=[]
     for record in records:
-        value=dict(record)
-        for k in ('window_start','window_end'):value[k]=ops.instant(value[k]).isoformat()
-        identity={k:value.get(k) for k in ('provider','network','account','provider_post_id','artifact_id','window_start','window_end')}
-        normalized.append((digest(identity),value))
+        identity=result_identity(record);job=result_job(queue,identity)
+        receipt=published_receipt(queue,job,identity)
+        if analytics_reader is None:raise ValueError('Trusted analytics reader required; caller-declared metrics are not learning evidence')
+        evidence=analytics_reader(dict(identity))
+        if not isinstance(evidence,dict) or result_identity(evidence)!=identity:
+            raise ValueError('Analytics readback identity/window mismatch')
+        if not all(isinstance(evidence.get(k),str) and evidence[k].strip() for k in ('source','source_record_id','retrieved_at')):
+            raise ValueError('Analytics source provenance required')
+        retrieved=ops.instant(evidence['retrieved_at'])
+        if not ops.instant(identity['window_end'])<=retrieved<=datetime.now(timezone.utc):
+            raise ValueError('Analytics must be read after the closed observation window')
+        if not isinstance(evidence.get('metrics'),dict) or not evidence['metrics']:
+            raise ValueError('Analytics metrics required')
+        attribution=evidence.get('attribution') or {}
+        events=attribution.get('event_ids')
+        attributed=(attribution.get('artifact_id')==identity['artifact_id'] and isinstance(events,list)
+                    and bool(events) and all(isinstance(e,str) and e.strip() for e in events)
+                    and len(set(events))==len(events))
+        value={**identity,'metrics':dict(evidence['metrics']),'metric_windows':evidence.get('metric_windows',{}),
+               'declared_metrics':dict(record.get('metrics') or {}),'declared_utm_content':record.get('utm_content'),
+               'evidence_kind':'verified-analytics','publication_receipt_sha256':digest(receipt),
+               'analytics_provenance':{k:evidence[k] for k in ('source','source_record_id','retrieved_at')},
+               'analytics_readback_sha256':digest(evidence),
+               'attribution_evidence':{'artifact_id':identity['artifact_id'],'event_ids':sorted(events)} if attributed else None,
+               'conversion_attribution':'verified_artifact_events' if attributed else 'unknown'}
+        for metric in (*ops.PRIMARY_OUTCOMES,'conversions'):
+            if not attributed and metric in value['metrics']:value['metrics'][metric]=None
+        for metric in ops.PRIMARY_OUTCOMES:
+            count=value['metrics'].get(metric)
+            if count is not None and not ops.valid_outcome_count(count):raise ValueError('Business outcome counts must be nonnegative integers or unknown')
+        ops.summarize_results([value],verified=True)
+        normalized.append((digest(identity),value,job['id']))
+    values=[]
+    def stable(record):
+        provenance=record.get('analytics_provenance') or {}
+        return {**result_identity(record),**{k:record.get(k) for k in ('metrics','metric_windows','conversion_attribution','attribution_evidence','publication_receipt_sha256')},
+                'analytics_source':provenance.get('source'),'source_record_id':provenance.get('source_record_id')}
     with queue.transaction():
-        for identity,record in normalized:
-            known=[r for r in queue.rows() if r['receipt'] and r['receipt']['id']==record['provider_post_id'] and r['artifact']==record['artifact_id'] and r['network']==record.get('network') and r['account']==record.get('account') and r['receipt']['provider']==record.get('provider')]
-            if len(known)!=1 or known[0]['status'] != 'published':
-                raise ValueError('Result requires one matching published provider receipt')
-            publication = known[0]['receipt'].get('sent_at')
-            if not ops.publication_covers_window(publication,record['window_start']):
-                raise ValueError('Result requires a verified publication time at or before the window start')
+        for identity,record,job_id in normalized:
+            receipt=published_receipt(queue,queue.get(job_id),record)
+            if record['publication_receipt_sha256']!=digest(receipt):raise ValueError('Publication receipt changed during analytics readback')
             existing=queue.db.execute('SELECT payload FROM observations WHERE id=?',(identity,)).fetchone()
-            if existing and json.loads(existing[0])!=record:raise ValueError('Observation window already stored with different metrics; reconcile the correction explicitly')
-            queue.db.execute('INSERT OR IGNORE INTO observations VALUES(?,?)',(identity,json.dumps(record,ensure_ascii=False)))
-    result['next_experiment']=ops.next_experiment(records)
+            if existing and stable(json.loads(existing[0]))!=stable(record):raise ValueError('Observation window already stored with different metrics; reconcile the correction explicitly')
+            if not existing:
+                queue.db.execute('INSERT INTO observations VALUES(?,?)',(identity,json.dumps(record,ensure_ascii=False)))
+                queue.event(job_id,'verified_analytics',digest(record))
+            queue.event(job_id,'analytics_readback',json.dumps({k:record.get(k) for k in ('analytics_provenance','analytics_readback_sha256','declared_metrics','declared_utm_content')},ensure_ascii=False,sort_keys=True))
+            values.append(json.loads(existing[0]) if existing else record)
+    result=ops.summarize_results(values,verified=True)
+    result['next_experiment']=ops.next_experiment(values,verified=True)
     return result
 
 
@@ -502,13 +601,15 @@ def venture_status(root):
         report = feedback.improvement_evidence(db)
         report['deliveries_by_state'] = dict(db.execute('SELECT status,count(*) FROM jobs GROUP BY status'))
         report['observations'] = []
-        for observed in ops.summarize_results(ops.published_observations(db))['posts']:
+        reader = Queue.__new__(Queue)
+        reader.db = db  # Reuse read methods without Queue's schema initialization on this read-only connection.
+        for observed in ops.summarize_results(accepted_observations(reader,limit=None),verified=True)['posts']:
             report['observations'].append({
                 'artifact_ref': feedback._hash(observed['artifact_id']),
                 'destination_ref': feedback._hash([observed['network'], observed['account']]),
                 'window_start': observed['window_start'], 'window_end': observed['window_end'],
                 'attribution': observed['conversion_attribution'],
-                **{k: observed['metrics'][k] for k in ops.PRIMARY_OUTCOMES}})
+                **{k: observed['metrics'].get(k) for k in ops.PRIMARY_OUTCOMES}})
         report['unverified_observations'] = db.execute('SELECT count(*) FROM observations').fetchone()[0] - len(report['observations'])
     finally:
         db.close()
@@ -566,8 +667,7 @@ def main():
     args=parser.parse_args()
     if args.command=='tick':result=tick(args.config)
     elif args.command=='status':
-        cfg=json.loads(Path(args.config).read_text())
-        result = venture_status(cfg['state_dir']) if args.venture else json.loads((Path(cfg['state_dir'])/'health.json').read_text())
+        cfg=json.loads(Path(args.config).read_text());result=venture_status(cfg['state_dir']) if args.venture else json.loads((Path(cfg['state_dir'])/'health.json').read_text())
     elif args.command=='approve':
         queue=Queue(args.db)
         # Prevalidate every record before applying the batch.

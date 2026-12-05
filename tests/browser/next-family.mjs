@@ -17,7 +17,7 @@ function api(base, path, body, cookie) {
   });
 }
 
-const server = await startServer();
+const server = await startServer({ env: { STUDENT_ASSISTANT_ENABLED: 'true' } });
 const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined);
 const evidence = process.env.NEXT_FAMILY_EVIDENCE_DIR;

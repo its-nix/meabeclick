@@ -202,16 +202,75 @@ Todoist: label `@Infra`
   Lior reversed that direction for a processor on the site (2026-11-19).
 - **Teaching quality improves through two governed learning loops (Lior,
   2026-12-03).** Tutor feedback is distilled into general teaching rules at
-  levels from one topic up to all teaching, and each student has a curated,
-  evidence-tagged learning memory that every Codex run reads — generation,
-  independent review, corrections and the student question box (which sees only
-  the student-visible part). The tutor reviews entirely in Google Slides, Docs
-  and Sheets through comments and replies. No rule activates without Lior's
-  approval, every rule change is replay-checked first, every run records the
-  hashes of what it read, and model inferences about a student stay hypotheses
-  until the tutor confirms them. Codex's built-in automatic memories are not
-  used. See
+  levels from one topic up to all teaching. Lesson generation and independent
+  review read curated, evidence-tagged student history. The tutor reviews
+  teaching feedback in Google Slides, Docs and Sheets through comments and
+  replies. Each rule requires replay verification and Lior's approval before
+  activation. Runs record hashes of their inputs. See
   `docs/superpowers/specs/2026-12-03-self-improving-learning-loops-design.md`.
+  The MVP deferral below narrows the student-memory inputs to factual tiers.
+  Codex's automatic memories remain disabled. If the deferred paths are
+  re-enabled, model inferences stay hypotheses until tutor confirmation and
+  the question box reads only the student-visible part of memory.
+  Enabling memory Doc sync restores proposal review and consolidation. Using
+  confirmed hypotheses in lesson prompts requires a separate product decision
+  and a code change.
+- **MVP is exactly six agentic workflows (Lior, 2026-12-05).**
+  1. *Dynamic questionnaire.* Use booking and existing student context to ask
+     at most three necessary questions and persist the answers. Skip generation
+     when the context is sufficient. Use a deterministic fallback to keep
+     booking available.
+  2. *Lesson generation.* Use booking evidence, curriculum, student history and
+     teaching rules. Run one generator and one independent reviewer, with at
+     most one automatic repair per candidate. Keep Google Slides, Docs and
+     candidate games private until the tutor approves the exact version.
+     For games, tutor approval verifies the exact Drive revision, including
+     revisions the tutor edited after independent review.
+  3. *Adaptive practice.* Use confirmed lesson coverage to reuse suitable
+     homework and games and generate only what is missing. Verify changed
+     materials, approve them and deliver them. Target untaught objectives only
+     when diagnostic practice is explicitly requested.
+  4. *Educational content improvement.* Turn tutor feedback into a correction
+     proposal, independently verify it, and apply the verified correction after
+     acceptance by any tutor with edit access to the review Sheet. Extract
+     reusable teaching rules when justified, replay-test them, and require
+     Lior's separate owner approval before activation.
+  5. *Marketing production.* Fill calendar gaps by selecting concepts and
+     producing video, audio and captions. Independently verify each batch,
+     obtain weekly owner approval of the exact version, schedule it in Buffer
+     and verify publication by reading back the result.
+  6. *Marketing improvement.* Hold pending publication when new feedback
+     arrives. Correct the content, verify it and obtain fresh approval. Apply
+     reusable creative preferences to subsequent batches.
+
+  Each workflow requires durable state and restart recovery, idempotent
+  execution and external writes, bounded retries, timeouts and model usage,
+  exact-version approval, independent verification of generated output,
+  actionable failure monitoring, correct authorization and student privacy.
+  Use deterministic logic wherever a model is unnecessary.
+  Use the existing Supercheck, synthetic journeys, worker health, stalled-job
+  and failure monitoring, sanitized telemetry and actionable alerts.
+
+  The standalone student AI assistant, AI student-memory hypotheses and
+  consolidation, routine student-memory proposal review, and standalone
+  marketing performance optimization are deferred. Retain the implementations,
+  factual student history and measured marketing outcomes. Business operations
+  and Hermes workflows are outside MVP acceptance.
+
+  The repository's marketing timer invokes the production and feedback worker
+  (`marketing/content-library/install-timer.py` and `machine.py`). Its measured
+  outcomes feed production ideation in `autonomous.py`. The repository's worker,
+  server timers and GitHub workflows have no separate performance optimizer to
+  switch off. External schedules are outside this change.
+
+  This change intentionally records the decision and implements the student
+  deferrals. The remaining release blockers are tracked here until accepted:
+
+  - [ ] Verify the workflow rules above independently for each of the six workflows.
+  - [ ] Verify the shared reliability and approval guarantees for all six workflows.
+  - [ ] Map each workflow to the existing monitors and verify failure alerts and recovery.
+  - [ ] Notify tutors that learning-memory Docs and their open proposal threads are paused, and identify the records and lesson files to use instead.
+  - [ ] Pass CI and staging acceptance, then release the exact verified image through the existing production process.
 - **Two named tutors, shown by face.** The landing page sells Nikol and
   Lior by name, with testimonials that name them individually. This is
   the positioning, not decoration.

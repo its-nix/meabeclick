@@ -33,6 +33,6 @@ export default async function GamesPage() {
       </ul> : <div className={familyPanel}><p>עדיין אין משחקים לתרגול. משחקים שאושרו יופיעו כאן.</p></div>}
     </FamilyMain>
     <FamilyNav code={data.code} active="games" isSelf={data.isSelf} />
-    <StudentChat code={data.code} phone={portal?.tutorPhone} subject={portal?.subject} />
+    {data.assistantEnabled && <StudentChat code={data.code} phone={portal?.tutorPhone} subject={portal?.subject} />}
   </div>
 }

@@ -43,6 +43,10 @@ jobs:
       - run: npm run build --prefix frontend
       - run: npm run build:next-api
       - run: npx playwright install --with-deps chromium
+      - name: Verify disabled and enabled student assistant behavior on Next
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: npm run test:qa -- tests/qa/student-chat.spec.mjs --project=chromium-phone --project=chromium-desktop
       - name: Install Caddy for ingress test
         run: |
           sudo apt-get update

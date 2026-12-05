@@ -61,6 +61,7 @@ export interface StudentBoard extends FamilyGoogleStatus {
   isSelf: boolean;
   nativeHomework: { url: string; forwardable: boolean; homeworkId: number | null }[];
   nativeHomeworkIds: number[];
+  assistantEnabled: boolean;
 }
 
 export interface ParentBoard extends FamilyGoogleStatus {
@@ -76,6 +77,7 @@ export interface StudentGames {
   code: string;
   name: string;
   isSelf: boolean;
+  assistantEnabled: boolean;
   lessons: {
     bookingId: number;
     games: { id: string; title: string; intro: string; kind: string; rounds: number }[];

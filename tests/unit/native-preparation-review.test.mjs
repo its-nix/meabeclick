@@ -10,7 +10,7 @@ import*as J from'../../src/lib/server/native-learning/jobs.ts';
 import{bindNativePreparation}from'../../src/lib/server/native-learning/context.ts';
 import{authorNativeLesson}from'../../src/lib/server/native-learning/authoring.ts';
 import{compileRunFolder}from'../../src/lib/server/native-learning/run-folder.ts';
-import{prepareReviewedNativeLesson}from'../../src/lib/server/native-learning/preparation-review.ts';
+import{nativeReviewSubmission,prepareReviewedNativeLesson}from'../../src/lib/server/native-learning/preparation-review.ts';
 delete process.env.NATIVE_PREP_HORIZON_HOURS; // Exercise the production default of 72 hours.
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
@@ -387,6 +387,33 @@ test('sealed receipts from all three earlier context formats survive without res
  }
 });
 
+test('sealed publication resumes with its original hypothesis-era receipt and rejects a modified pin',async()=>{
+ const job=booking(),d=dependencies(),first=await prepareReviewedNativeLesson(job,d.deps);
+ const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;
+ const text='# זיכרון למידה (למורה ולבודק)\n## השערות שטרם אושרו — לא לשימוש כעובדה\n- LEGACY_PIN (הכנת שיעור · 2026-12-01 · #9001)';
+ snapshot.studentMemory={text,hash:hash(text),itemIds:[9001]};
+ const submitted=nativeReviewSubmission(snapshot,first);
+ assert.notEqual(submitted.historicalContextHash,submitted.contextHash);
+ snapshot.validationBinding.contextHash=submitted.historicalContextHash;
+ const save=handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?');
+ save.run(JSON.stringify(snapshot),job.id);
+ J.cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{sourceVersion:first.version,receipt:{sourceHash:hash('sealed')},archiveId:'fixture'}});
+ const noModelOrRender={
+  generate:()=>assert.fail('sealed creator'),
+  render:()=>assert.fail('sealed render'),
+  review:()=>assert.fail('sealed reviewer'),
+ };
+
+ const retained=await prepareReviewedNativeLesson(J.getNativeLessonJob(job.bookingId),noModelOrRender);
+ assert.deepEqual(retained.validation,first.validation);
+ assert.deepEqual(J.getNativeLessonJob(job.bookingId).snapshot,snapshot);
+
+ const changed=text.replace('LEGACY_PIN','CHANGED_PIN');
+ snapshot.studentMemory={...snapshot.studentMemory,text:changed,hash:hash(changed)};
+ save.run(JSON.stringify(snapshot),job.id);
+ await assert.rejects(prepareReviewedNativeLesson(J.getNativeLessonJob(job.bookingId),noModelOrRender),/native_review_blocked/);
+});
+
 test('natural Hebrew retains instructional scope, grammatical polarity, and prerequisite qualifiers',async()=>{
  const {tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
  const parse=(request,priorKnowledge)=>tutorAlignment({readiness:'tutor-reported',request,priorKnowledge});
@@ -760,28 +787,34 @@ test('combined policy budget refuses repair before reserving its slot',async()=>
 
 test('creator, reviewer and repair share the pinned tutor memory after a live update',async()=>{
  const job=booking(),d=dependencies();
- const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
- const propose=(studentId,text)=>proposeStudentMemory({studentId,text,sourceKind:'generation',sourceRef:'fixture'});
- propose(job.studentId,'Synthetic fraction strategy');
  const {seedMemory}=await import('./student-memory-seed.mjs');
  const store=await import('../../src/lib/server/student-memory/store.ts');
+ const seed=(studentId,text)=>seedMemory(handle,store,{studentId,text,sourceRef:'fixture:'+text});
+ seed(job.studentId,'Synthetic fraction strategy');
  seedMemory(handle,store,{studentId:job.studentId,tier:'confirmed',section:'tutor-private',
   sourceKind:'plan',sourceRef:'plan-event:21',text:'Synthetic plan evidence with a tutor note'});
  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.observations',json(?)) WHERE id=?")
   .run(JSON.stringify([{eventId:21,kind:'status',topic:'Fractions',status:'with_help',at:new Date().toISOString()}]),job.id);
- propose(booking().studentId,'Other learner strategy');
+ seed(booking().studentId,'Other learner strategy');
+ const factual=store.compileStudentMemory(job.studentId,'tutor');
+ const legacyText=factual.text+'\n## השערות שטרם אושרו — לא לשימוש כעובדה\n- LEGACY_HYPOTHESIS (הכנת שיעור · 2026-12-01 · #9003)\n(2 פריטים ישנים יותר הושמטו מהסיכום)';
+ const legacyPin={text:legacyText,hash:hash(legacyText),itemIds:[...factual.itemIds,9003],
+  sources:[...factual.sources,{kind:'generation',ref:'fixture-legacy'}]};
+ assert.deepEqual(store.factualPinnedMemory(legacyPin).sources,factual.sources);
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.studentMemory',json(?)) WHERE id=?").run(JSON.stringify(legacyPin),job.id);
  let pinned,round=0;
  d.deps.generate=(current,feedback)=>authorNativeLesson(current,async({context})=>{
   const memory=context.history.find(item=>item.kind==='student-memory');
   assert.match(memory.text,/Synthetic fraction strategy/);
-  assert.doesNotMatch(memory.text,/Other learner strategy|Later memory change/);
+  assert.doesNotMatch(memory.text,/Other learner strategy|Later memory change|LEGACY_HYPOTHESIS/);
+  assert.match(memory.text,/2 פריטים ישנים יותר הושמטו/);
   const bundle=visualDeckFixture();
   if(feedback){
    assert.deepEqual(memory,pinned);
    bundle.title+=' · מתוקן';
   }else{
    pinned=memory;
-   propose(job.studentId,'Later memory change');
+   seed(job.studentId,'Later memory change');
   }
   return bundle;
  },()=>({model:'same-model',cliVersion:'fixture'}),feedback);
@@ -793,7 +826,7 @@ test('creator, reviewer and repair share the pinned tutor memory after a live up
  const result=await prepareReviewedNativeLesson(job,d.deps);
  assert.equal(round,2);
  assert.equal(result.memoryHash,pinned.hash);
- assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.studentMemory.hash,pinned.hash);
+ assert.deepEqual(J.getNativeLessonJob(job.bookingId).snapshot.studentMemory,legacyPin);
  assert.doesNotMatch(JSON.stringify(result.bundle),/Synthetic fraction strategy/);
 });
 
@@ -801,8 +834,9 @@ test('an unpublished legacy draft receives a new independent review with pinned 
  const job=booking(),d=dependencies();
  await prepareReviewedNativeLesson(job,d.deps);
  handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_remove(snapshot,'$.studentMemory','$.authored.memoryHash') WHERE id=?`).run(job.id);
- const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
- proposeStudentMemory({studentId:job.studentId,text:'Synthetic prior practice',sourceKind:'generation',sourceRef:'fixture'});
+ const {seedMemory}=await import('./student-memory-seed.mjs');
+ const store=await import('../../src/lib/server/student-memory/store.ts');
+ seedMemory(handle,store,{studentId:job.studentId,text:'Synthetic prior practice',tier:'measured',sourceKind:'native-result',sourceRef:'fixture'});
  const restarted=retry(job);
  d.deps.review=async input=>{
   assert.match(input.context.studentMemory,/Synthetic prior practice/);
@@ -845,12 +879,14 @@ test('a changed pinned memory invalidates an unpublished saved verdict and the r
  assert.equal(d.counts().rendered,1);
  const {proposeStudentMemory}=await import('../../src/lib/server/student-memory/index.ts');
  proposeStudentMemory({studentId:job.studentId,text:'LIVE_ONLY_MEMORY',sourceKind:'generation',sourceRef:'fixture'});
- const pin={text:'# זיכרון למידה (למורה ולבודק)\n- REPINNED_MEMORY',hash:hash('# זיכרון למידה (למורה ולבודק)\n- REPINNED_MEMORY'),itemIds:[9001]};
+ const factualText='# זיכרון למידה (למורה ולבודק)\n- REPINNED_MEMORY';
+ const legacyText=factualText+'\n## פרטי למורה · השערה שאושרה על ידי המורה\n- CONFIRMED_HYPOTHESIS (בדיקה · 2026-12-01 · #9002)\n## השערות שטרם אושרו — לא לשימוש כעובדה\n- [השערה, לא אושרה] PROPOSED_HYPOTHESIS (הכנת שיעור · 2026-12-01 · #9003)';
+ const pin={text:legacyText,hash:hash(legacyText),itemIds:[9001,9002,9003]};
  handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.studentMemory',json(?)) WHERE id=?`).run(JSON.stringify(pin),job.id);
  await prepareReviewedNativeLesson(job,d.deps);
  assert.equal(d.counts().authored,1,'the creator is not rerun');
  assert.equal(d.counts().rendered,2,'the saved verdict was invalidated and re-reviewed');
- assert.equal(reviewed.at(-1),pin.text);
+ assert.equal(reviewed.at(-1),factualText);
  assert.doesNotMatch(reviewed.join('\n'),/LIVE_ONLY_MEMORY/);
  assert.notEqual(J.getNativeLessonJob(job.bookingId).snapshot.validationBinding.contextHash,first.validationBinding.contextHash);
 });

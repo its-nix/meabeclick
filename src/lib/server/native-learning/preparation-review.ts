@@ -3,6 +3,7 @@ import{mkdtemp,rm}from'node:fs/promises';
 import{tmpdir}from'node:os';
 import{join}from'node:path';
 import{handle}from'../db.ts';
+import{factualPinnedMemory,type CompiledMemory}from'../student-memory/store.ts';
 import{teachingGuidanceHash}from'./run-folder.ts';
 import{VISUAL_LESSON_SCHEMA}from'../../learning/deck/schema.ts';
 import type{OutputSchema}from'../lesson/structured-output.ts';
@@ -113,8 +114,10 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
  const parent=snapshot.reviewParentValidation;
  const failedChecks=findings.length && parent?.contentHash===repair?.parentVersion
   ? checks.filter(key=>parent?.checks?.[key]===false):[];
- const memory=snapshot.studentMemory;
- const reviewContext={...context,failedChecks,...(memory?.itemIds.length?{studentMemory:memory.text}:{})};
+ const pinned=snapshot.studentMemory;
+ const memory=pinned&&factualPinnedMemory(pinned);
+ const withMemory=(pin:CompiledMemory|undefined)=>({...context,failedChecks,...(pin?.itemIds.length?{studentMemory:pin.text}:{})});
+ const reviewContext=withMemory(memory);
  // Bind raw inputs locally too. Distinct private requirements must invalidate a cached
  // pass even when their public vocabulary projections happen to be identical.
  const preEvidenceHash=(alignment:unknown)=>hash(JSON.stringify({context:{...bookingContext(snapshot.brief),alignment,failedChecks},feedback,request:snapshot.brief?.request,
@@ -127,8 +130,9 @@ export function nativeReviewSubmission(input:NativeLessonJob['snapshot'],candida
   evidence:preparationEvidence(brief),observations:(brief.observations??[]).map(({at,...item})=>item),
   practice:(brief.practice??[]).map(({at,...item})=>item),previousAssignedSourceIds:brief.previousAssignedSourceIds??[]
  }:null;
- const contextHash=hash(JSON.stringify({context:reviewContext,feedback,instructional,findings,...(memory?{memoryHash:memory.hash}:{})}));
- return{context:reviewContext,feedback,contextHash,
+ const hashContext=(value:typeof reviewContext,pin:CompiledMemory|undefined)=>hash(JSON.stringify({context:value,feedback,instructional,findings,...(pin?{memoryHash:pin.hash}:{})}));
+ const contextHash=hashContext(reviewContext,memory);
+ return{context:reviewContext,feedback,contextHash,historicalContextHash:pinned!==memory?hashContext(withMemory(pinned),pinned):contextHash,
   sealedV1Hash:()=>preEvidenceHash(sealedAlignmentV1(snapshot.brief)),preEvidenceHash:()=>preEvidenceHash(context.alignment)};
 }
 function bindingMatches(binding:ValidationBinding|undefined,report:NativeValidation,contextHash:string){return !!binding&&binding.version===1&&binding.contentHash===report.contentHash&&binding.evidenceHash===report.evidenceHash&&binding.reviewRulesHash===report.rulesHash&&binding.runFolderHash===report.runFolderHash&&JSON.stringify(binding.feedbackPolicyIds)===JSON.stringify(report.feedbackPolicyIds)&&binding.contextHash===contextHash&&digest(binding.rendererHash);}
@@ -207,7 +211,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   // An upgrade may re-render an unpublished candidate, but must never approve new visuals for already sealed old files.
   if(pending){
    if(report?.status==='pass'){
-    if(bound||bindingMatches(binding,report,submitted.sealedV1Hash())||bindingMatches(binding,report,submitted.preEvidenceHash()))return{...candidate,validation:report};
+    if(bound||bindingMatches(binding,report,submitted.historicalContextHash)||bindingMatches(binding,report,submitted.sealedV1Hash())||bindingMatches(binding,report,submitted.preEvidenceHash()))return{...candidate,validation:report};
     // Previously sealed files retain their exact historical receipt. This compatibility hash stays local.
     const snapshot=current.snapshot as any,repair=snapshot.reviewRepair;
     const context={brief:snapshot.brief??null,acceptedGuidance:snapshot.authoringPolicy??null};

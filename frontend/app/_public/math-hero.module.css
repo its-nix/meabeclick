@@ -1,54 +1,130 @@
 .stage {
   position: relative;
   min-inline-size: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  box-shadow: var(--notebook-shadow);
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  pointer-events: none;
+  user-select: none;
 }
 
-.frame {
-  aspect-ratio: 4 / 3;
-  background: #f3f3f3 url('/images/math-hero/light.webp') center / cover no-repeat;
+.anchor {
+  position: absolute;
+  inset-inline-start: var(--x);
+  inset-block-start: var(--y);
+  inline-size: min(var(--size), 114px);
+  margin-inline-start: calc(min(var(--size), 114px) / -2);
+  transform: translateY(-50%);
 }
 
-:global(:root[data-theme="dark"]) .frame {
-  background-color: #242424;
-  background-image: url('/images/math-hero/dark.webp');
+.ruler {
+  --x: 23%;
+  --y: 28%;
+  --size: 23cqi;
+  --tilt: -13deg;
+  --drift: 7px;
+  --delay: 75ms;
 }
 
-.video {
+.die {
+  --x: 51%;
+  --y: 17%;
+  --size: 16cqi;
+  --tilt: 10deg;
+  --drift: -8px;
+  --delay: 200ms;
+}
+
+.chart {
+  --x: 80%;
+  --y: 32%;
+  --size: 20cqi;
+  --tilt: -9deg;
+  --drift: 5px;
+  --delay: 100ms;
+}
+
+.fraction {
+  --x: 50%;
+  --y: 57%;
+  --size: 23cqi;
+  --tilt: 8deg;
+  --drift: -8px;
+  --delay: 0ms;
+}
+
+.abacus {
+  --x: 75%;
+  --y: 79%;
+  --size: 23cqi;
+  --tilt: 10deg;
+  --drift: 7px;
+  --delay: 225ms;
+}
+
+.cap {
+  --x: 21%;
+  --y: 75%;
+  --size: 21cqi;
+  --tilt: -11deg;
+  --drift: 6px;
+  --delay: 150ms;
+}
+
+.float {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  rotate: var(--tilt);
+}
+
+.float img {
   display: block;
   inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
-  visibility: hidden;
+  block-size: auto;
+  filter: drop-shadow(0 7px 6px #0003);
 }
 
-.video[data-frame-visible="true"] {
-  visibility: visible;
-}
-
-.toggle {
-  position: absolute;
-  inset-block-end: 0.65rem;
-  inset-inline-end: 0.65rem;
+.fractionMark {
   display: grid;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--card);
-  color: var(--foreground);
-  cursor: pointer;
+  justify-items: stretch;
+  min-inline-size: 1.12em;
+  color: var(--primary);
+  font-size: min(12cqi, 60px);
+  font-weight: 800;
+  line-height: 0.91;
+  text-align: center;
+  text-shadow: 0 2px color-mix(in srgb, var(--primary) 65%, var(--background));
 }
 
-.toggle:hover {
-  background: var(--muted);
+.fractionMark span:first-child {
+  margin-block-end: 0.08em;
+  padding-block-end: 0.1em;
+  border-block-end: 0.07em solid;
+  box-shadow: 0 2px color-mix(in srgb, var(--primary) 65%, var(--background));
 }
 
-.toggle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+@media (min-width: 64rem) {
+  .stage {
+    aspect-ratio: 4 / 3;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .stage[data-math-hero-entered] .float {
+    animation: float-in 3.9s ease-in-out var(--delay) backwards;
+  }
+}
+
+@keyframes float-in {
+  from, to {
+    translate: 0 0;
+  }
+
+  26% {
+    translate: 0 var(--drift);
+  }
+
+  66% {
+    translate: 0 calc(var(--drift) * -0.5);
+  }
 }

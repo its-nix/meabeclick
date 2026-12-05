@@ -37,7 +37,46 @@ try {
     await page.getByRole('heading', { level: 1, name: 'לוח בקרה' }).waitFor();
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const navigation = page.getByRole('navigation', { name: 'ניווט ראשי', exact: true });
+    const dashboard = navigation.getByRole('link', { name: 'לוח בקרה', exact: true });
+    const library = navigation.getByRole('link', { name: 'ספריית תוכן', exact: true });
+    const marketing = navigation.getByRole('link', { name: 'שיווק', exact: true });
+    await expect(dashboard).toHaveAttribute('aria-current', 'page');
+    if (width === 390) {
+      await expect(navigation).toHaveCSS('position', 'fixed');
+      const dock = await navigation.boundingBox();
+      assert.equal(dock.y + dock.height, 844);
+      const links = await Promise.all([dashboard, library, marketing].map(link => link.boundingBox()));
+      assert.ok(links.every(link => link.width >= 44 && link.height >= 44));
+      assert.ok(links[0].x > links[1].x && links[1].x > links[2].x);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+      const mainBottom = await page.getByRole('main').evaluate(main => main.getBoundingClientRect().bottom);
+      assert.ok(mainBottom <= dock.y + 1, `Content ends at ${mainBottom}px with navigation beginning at ${dock.y}px`);
+      assert.deepEqual(await navigation.boundingBox(), dock);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    } else {
+      await expect(navigation).toHaveCSS('position', 'static');
+      assert.ok((await navigation.boundingBox()).y < 64);
+    }
     if (evidence) await page.screenshot({ path: join(evidence, `tutor-dashboard-${width}.png`) });
+
+    const theme = page.getByRole('switch', { name: 'מצב כהה' });
+    await theme.click();
+    await library.click();
+    await page.waitForURL(`${base}/app/library`);
+    await expect(library).toHaveAttribute('aria-current', 'page');
+    await expect(theme).toHaveAttribute('aria-checked', 'true');
+    await marketing.click();
+    await page.waitForURL(`${base}/app/marketing`);
+    await expect(marketing).toHaveAttribute('aria-current', 'page');
+    await theme.click();
+    await dashboard.click();
+    await page.waitForURL(`${base}/app/dashboard`);
+    await expect(dashboard).toHaveAttribute('aria-current', 'page');
+
     const search = page.getByRole('searchbox', { name: 'חיפוש תלמידים' });
     await search.fill('אין תלמיד בשם הזה');
     await page.getByText('לא נמצאו תלמידים בחיפוש הזה.', { exact: true }).waitFor();
@@ -49,6 +88,9 @@ try {
     await dialog.waitFor();
     const bounds = await dialog.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width);
+    if (width === 390) {
+      assert.ok(await page.evaluate(() => !document.elementFromPoint(innerWidth / 2, innerHeight - 20)?.closest('nav')));
+    }
     const input = dialog.getByRole('textbox', { name: /שם התלמיד/ });
     await expect(input).toBeFocused();
     await page.keyboard.press('Escape');
@@ -66,6 +108,7 @@ try {
     const rosterLink = page.locator('.roster-table').getByRole('link', { name, exact: true });
     await rosterLink.click();
     await page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
+    await expect(dashboard).toHaveAttribute('aria-current', 'page');
     const record = new URL(page.url()).pathname;
     if (evidence) await page.screenshot({ path: join(evidence, `student-record-${width}.png`) });
     assert.equal((await page.request.get(`${base}/app/students/preview-fixture`)).status(), 404);

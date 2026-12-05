@@ -5,6 +5,7 @@ import { LayoutDashboard, Library, TrendingUp, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BRAND_LOGO_SRC } from "../../src/lib/brand";
+import styles from "./tutor-header.module.css";
 
 const routes = [
   { id: "dashboard", label: "לוח בקרה", href: "/app/dashboard", Icon: LayoutDashboard },
@@ -39,10 +40,10 @@ export function TutorHeader({ section }: { section?: typeof routes[number]["id"]
             </span>
             מאה בקליק
           </a>
-          <nav className="col-span-2 row-start-2 grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 md:col-span-1 md:row-start-auto md:flex md:justify-self-center" aria-label="ניווט ראשי">
+          <nav className={`${styles.navigation} grid grid-cols-3 gap-1 md:flex md:justify-self-center md:rounded-lg md:bg-muted md:p-1`} aria-label="ניווט ראשי">
             {routes.map(({ id, href, label, Icon }) => (
-              <a key={id} href={href} aria-current={id === section ? "page" : undefined} className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-center text-sm leading-tight font-semibold text-muted-foreground hover:bg-card hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-primary aria-[current=page]:ring-1 aria-[current=page]:ring-border sm:px-3">
-                <Icon size={17} className="hidden shrink-0 min-[360px]:block" aria-hidden="true" />{label}
+              <a key={id} href={href} aria-current={id === section ? "page" : undefined} className="relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1.5 px-1 text-center text-xs leading-tight font-semibold text-muted-foreground hover:text-foreground aria-[current=page]:text-primary max-md:rounded-b-xl max-md:hover:bg-muted max-md:aria-[current=page]:bg-secondary max-md:aria-[current=page]:before:absolute max-md:aria-[current=page]:before:inset-x-4 max-md:aria-[current=page]:before:top-0 max-md:aria-[current=page]:before:h-0.5 max-md:aria-[current=page]:before:rounded-full max-md:aria-[current=page]:before:bg-primary md:flex-row md:rounded-md md:px-3 md:text-sm md:hover:bg-card md:aria-[current=page]:bg-card md:aria-[current=page]:ring-1 md:aria-[current=page]:ring-border forced-colors:aria-[current=page]:underline">
+                <Icon className="size-5 shrink-0 md:size-[17px]" aria-hidden="true" />{label}
               </a>
             ))}
           </nav>

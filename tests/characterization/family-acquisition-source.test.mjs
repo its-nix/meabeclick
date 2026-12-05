@@ -26,10 +26,19 @@ test('ask once, carry forward, correct current/future only, and never carry othe
     const cookie = await familySession(first.portal.link);
     assert.equal(source(db), 'other');
     const page = await fetch(baseUrl + '/booking', { headers: { Cookie: cookie } });
-    assert.match(page.headers.get('cache-control'), /private, no-store/);
-    const html = await page.text();
-    assert.match(html, /acquisitionSource:"other"/, 'authenticated loader includes the saved source');
-    assert.match(html, /askSource:false/, 'a family with a saved source is not asked again');
+    assert.equal(page.status, 200);
+    const directives = page.headers.get('cache-control')?.split(/,\s*/) ?? [];
+    assert.ok(directives.includes('private') && directives.includes('no-store'));
+    const html = (await page.text()).replaceAll('\\"', '"');
+    assert.match(html, /"?acquisitionSource"?:"other"/, 'authenticated loader includes the saved source');
+    assert.match(html, /"?askSource"?:false/, 'a family with a saved source is not asked again');
+    assert.doesNotMatch(html, /synthetic source/);
+    const signedOut = await fetch(baseUrl + '/booking');
+    assert.equal(signedOut.status, 200);
+    const publicHtml = (await signedOut.text()).replaceAll('\\"', '"');
+    assert.match(publicHtml, /"?acquisitionSource"?:null/);
+    assert.match(publicHtml, /"?askSource"?:true/);
+    assert.doesNotMatch(publicHtml, /source-family@example\.test|synthetic source/);
     assert.equal((await book(baseUrl, '02', {}, cookie)).status, 200);
     assert.equal((await book(baseUrl, '03', { heardFrom: 'google', heardDetail: 'must not stick' }, cookie)).status, 200);
     assert.equal((await book(baseUrl, '04', {}, cookie)).status, 200);
@@ -42,6 +51,24 @@ test('ask once, carry forward, correct current/future only, and never carry othe
     ]);
     assert.equal((await book(baseUrl, '04', { heardFrom: 'school' }, cookie)).status, 409);
     assert.equal(source(db), 'google', 'a failed booking cannot change the default');
+    const other = await book(baseUrl, '05', {
+      name: 'Other family', email: 'other-source@example.test', phone: '0501112456', heardFrom: 'friend',
+    });
+    assert.equal(other.status, 200);
+    const secondCookie = await familySession((await other.json()).portal.link);
+    for (const [Cookie, saved, hidden, ownEmail, otherFamily] of [
+      [cookie, 'google', 'friend', 'source-family@example.test', /Other family|other-source@example\.test/],
+      [secondCookie, 'friend', 'google', 'other-source@example.test', /תלמיד לדוגמה|source-family@example\.test/],
+    ]) {
+      const booking = await fetch(baseUrl + '/booking', { headers: { Cookie } });
+      assert.equal(booking.status, 200);
+      const data = (await booking.text()).replaceAll('\\"', '"');
+      assert.match(data, new RegExp(`"?acquisitionSource"?:"${saved}"`));
+      assert.doesNotMatch(data, new RegExp(`"?acquisitionSource"?:"${hidden}"`));
+      assert.ok(data.includes(ownEmail));
+      assert.doesNotMatch(data, otherFamily);
+      assert.doesNotMatch(data, /synthetic source|must not stick/);
+    }
   } finally { db.close(); await stop(); }
 });
 

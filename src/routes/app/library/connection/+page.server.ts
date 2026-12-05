@@ -19,8 +19,8 @@ export const load=(event:RequestEvent)=>{
  return {configured:true,account:config.workspace.ownerEmail,files:learningFiles(config.workspace).filter(f=>f.id===config.workspace.learningFolderId).map(f=>({id:f.id,name:f.name})),status,sync:centralLearningSync().view(),apiSetupUrl,message};
 };
 
-export const actions:Actions={
- connect:async event=>{
+export const _connectionActions={
+ connect:async (event:RequestEvent)=>{
   requireOwner(event);
   if(event.request.headers.get('origin')!==event.url.origin)error(403,'origin');
   let started:ReturnType<ReturnType<typeof learningService>['start']>;
@@ -29,7 +29,7 @@ export const actions:Actions={
   event.cookies.set(LEARNING_FLOW_COOKIE,started.browser,{path:'/auth/google',httpOnly:true,sameSite:'lax',secure:event.url.protocol==='https:',maxAge:600});
   redirect(303,started.url,{external:['https://accounts.google.com']});
  },
- verify:async event=>{
+ verify:async (event:RequestEvent)=>{
   requireOwner(event);
   if(event.request.headers.get('origin')!==event.url.origin)error(403,'origin');
   try{await learningService().verify();}
@@ -37,3 +37,5 @@ export const actions:Actions={
   redirect(303,'/app/library/connection');
  },
 };
+
+export const actions:Actions=_connectionActions;

@@ -10,6 +10,8 @@ import sqlite3
 from pathlib import Path
 import unicodedata
 
+import ops
+
 MAX_COMMENT = 12000
 MAX_ATTEMPTS = 2
 
@@ -163,6 +165,22 @@ def blocked(queue, release_id):
         if 'no such table: feedback_jobs' in str(exc):
             return False
         raise
+
+
+def scheduled_holds(queue, current=None):
+    """Find future Buffer posts with active owner feedback received since submission began."""
+    current = current or datetime.now(timezone.utc)
+    rows = queue.db.execute('''
+        SELECT DISTINCT j.id FROM jobs j
+        JOIN feedback_jobs f ON f.release_id=j.id OR f.artifact_id=j.artifact
+        WHERE j.status='scheduled' AND f.kind='owner'
+        AND f.status IN ('pending','running','held','resolved')
+        AND f.updated > (SELECT MIN(created) FROM events WHERE job=j.id AND action='submission_intent')
+        ORDER BY j.id
+    ''')
+    jobs = [queue.get(row['id']) for row in rows]
+    return [job for job in jobs if (job['receipt'] or {}).get('provider') == 'buffer'
+            and ops.instant(job['package']['scheduled_at']) > current]
 
 
 def claim(queue, feedback_id):

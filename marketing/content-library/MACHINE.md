@@ -88,6 +88,14 @@ Music is reproducible original procedural instrumental audio. Its source, regene
 
 After exact approval, only approved media becomes available at a stable public HTTPS URL. The worker persists a single submission intent, calls Buffer and verifies/stores the receipt. It can recover a saved create response through a fresh read of the same post. The Sheet is updated with confirmed scheduling status. Buffer performs publication.
 
+## Measured outcomes in ideation and weekly planning
+
+The December 5, 2026 MVP decision defers optimization on measured outcomes.
+Ideation includes `outcome_summary` and weekly planning uses observations only
+when `performance_optimization_enabled` is `true`. The flag defaults to `false`.
+Results verification and storage continue in both modes, and creative preferences
+learned from feedback keep applying to later batches.
+
 ## M1 results trust boundary
 
 `results --file` input is caller-declared evidence. A matching UTM string never
@@ -132,6 +140,14 @@ Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feed
 
 Content review controls are deterministic. Completed historical feedback is mapped without replaying old comments; new comments fan out to all copies and use the existing bounded repair/learning loop. The worker re-reads the content decision before each submission. Unchecking stops remaining deliveries; it does not cancel a post already accepted by Buffer. A missing previously registered review row holds scheduling instead of recreating approval. Posting limits count distinct content, not platform copies.
 
+When new feedback is held for a future post that Buffer has accepted, the worker
+records one `feedback_hold` event per affected post. Health reports
+`feedback_after_scheduling` with the network, scheduled time and Buffer post ID.
+The owner must delete the post in Buffer before its scheduled time to prevent
+publication. Automatic deletion requires a reviewed Buffer delete tool. The
+health message uses the retained receipt until the scheduled time, so it may
+still appear after manual removal. A corrected version requires fresh approval.
+
 ### Venture lead evidence
 
 Run `python3 machine.py status --config /path/to/config.json --venture` from this directory on the worker. This read-only view uses the existing queue, content ledger and verification reports. It returns pending and held feedback, related release decisions, recurring identical feedback across distinct artifacts, concept dispositions, scoped rule revisions and source feedback IDs. Scope reviews with zero rule IDs produced no reusable guidance. The three canonical render/caption preferences have public descriptions. Other free-text rules, comments, reviewer findings and account details stay private. Stable references can be matched by the operator. Each review run lists its ordered attempts, failed or unverified check categories and final disposition. An unavailable report is evidence of a gap.
@@ -142,7 +158,7 @@ Record `metrics.qualified_inquiries` as distinct inquiries confirmed suitable fo
 
 ### Verified local cycle
 
-Run `python3 -m unittest test_improvement_cycle` in this directory. The case freezes a 1080×1920 fixture, supplies owner feedback to remove a redundant brand signature, checks the correction with two fixture reviewer roles, and requires a new approval for the corrected release. The next preparation in the same format drops the signature. The other format and original frozen caption retain it. The test reconciles simulated Buffer receipts on the same release and imports a closed, attributed window with three qualified inquiries and one enrolled student. Both counts reach the next ideation brief under the original concept. These counts are synthetic.
+Run `python3 -m unittest test_improvement_cycle` in this directory. The case freezes a 1080×1920 fixture, supplies owner feedback to remove a redundant brand signature, checks the correction with two fixture reviewer roles, and requires a new approval for the corrected release. The next preparation in the same format drops the signature. The other format and original frozen caption retain it. The test reconciles simulated Buffer receipts on the same release and imports a closed, attributed window with three qualified inquiries and one enrolled student. Both counts reach the next ideation brief under the original concept when `performance_optimization_enabled` is `true`. With the default setting, the brief omits both counts. These counts are synthetic.
 
 A separate run of the actual ideation CLI on that brief proposed a parent-facing hidden-cubes question. Its plan compares qualified inquiries and enrollments over matched windows. Independent inspection confirmed the six base cubes plus three upper cubes give nine. This is evidence of the next hypothesis generated from the brief. Measuring its business result requires an approved publication and an attributed observation window.
 

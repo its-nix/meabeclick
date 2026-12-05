@@ -94,7 +94,11 @@ class ImprovementCycle(unittest.TestCase):
                         'metrics':{'views':120,'qualified_inquiries':3,'converted_students':1}}
             machine.import_results(queue,[observed],analytics_reader=lambda identity:{**identity,'source':'synthetic-provider','source_record_id':'cycle-counts','retrieved_at':'2025-01-11T00:00:00Z','metrics':observed['metrics'],'attribution':{'artifact_id':item['artifact_id'],'event_ids':['cycle-1']}})
             rules = feedback.rules(queue, hypothesis['format'])
-            context = autonomous._idea_context({'creative_preferences':rules}, {'ideas':[]}, 2, store, queue)
+            deferred_context = autonomous._idea_context({'creative_preferences':rules}, {'ideas':[]}, 2, store, queue)
+            deferred = json.loads(idea_generation._prompt(deferred_context, 1).split('BRIEF DATA:\n')[-1])
+            self.assertNotIn('outcome_summary', deferred)
+            self.assertTrue(deferred['active_rules'])
+            context = autonomous._idea_context({'creative_preferences':rules,'performance_optimization_enabled':True}, {'ideas':[]}, 2, store, queue)
             brief = json.loads(idea_generation._prompt(context, 1).split('BRIEF DATA:\n')[-1])
             result, = brief['outcome_summary']
             self.assertEqual(result['concept_id'], concept)

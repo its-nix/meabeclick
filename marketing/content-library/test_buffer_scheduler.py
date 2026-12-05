@@ -1,11 +1,13 @@
 """Real Queue/outbox fixtures; no credentials or external writes."""
 import copy
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
 import engine
+import feedback
 import machine
 from test_creative_fixtures import tiny_video, attest
 import buffer_mcp
@@ -88,6 +90,31 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_schedule()
         self.assertEqual(len(self.client.writes), 1)
+
+    def test_feedback_after_buffer_acceptance_holds_for_manual_removal(self):
+        self.run_schedule()
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'paused': True,
+                                      'feedback_enabled': True, 'daily_calendar_enabled': True}))
+        self.assertNotIn('feedback_after_scheduling', machine.tick(config)['blocker_codes'])
+
+        header = [''] * 14
+        header[0], header[8], header[13] = 'release_id', 'media_sha256', 'feedback'
+        row = [''] * 14
+        row[0], row[8], row[13] = self.key, self.sha, 'Center the title'
+        job, = feedback.scan(self.q, [header, row])
+        self.assertEqual(job['status'], 'held')
+        for _ in range(2):
+            report = machine.tick(config)
+            self.assertIn('feedback_after_scheduling', report['blocker_codes'])
+            message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+            for expected in (POST, 'instagram', self.package['scheduled_at'], 'delete the post in Buffer'):
+                self.assertIn(expected, message)
+        events = self.q.db.execute("SELECT id FROM events WHERE job=? AND action='feedback_hold'", (self.key,)).fetchall()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(self.q.get(self.key)['status'], 'scheduled')
+        self.assertEqual(len(self.client.writes), 1)
+        self.assertEqual(feedback.scheduled_holds(self.q, datetime(2100, 1, 1, tzinfo=timezone.utc)), [])
 
     def test_due_delivery_confirms_sent_post_and_retains_same_buffer_identity(self):
         original = self.run_schedule()

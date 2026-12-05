@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import autonomous
 import content_pipeline
@@ -13,11 +14,12 @@ import machine
 class ResultsTrustTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();root=Path(self.temp.name)
-        self.q=machine.Queue(root/'queue.db');self.store=content_pipeline.Store(root/'content.db')
+        self.q=machine.Queue(root/'queue.sqlite3');self.store=content_pipeline.Store(root/'content.db')
         self.receipt={'provider':'buffer','id':'remote','status':'published','readback_verified':True,
                       'package_sha256':'job','network':'instagram','account':'brand','sent_at':'2026-10-01T12:00:00Z'}
+        package=json.dumps({'scheduled_at':self.receipt['sent_at']})
         self.q.db.execute('INSERT INTO jobs(id,artifact,network,account,package,status,approval_sha,receipt,updated) VALUES(?,?,?,?,?,?,?,?,?)',
-                         ('job','artifact','instagram','brand','{}','published','job',json.dumps(self.receipt),'2026-10-09'))
+                         ('job','artifact','instagram','brand',package,'published','job',json.dumps(self.receipt),'2026-10-09'))
         self.q.event('job','verified_publication',machine.digest(self.receipt))
         self.row={'provider':'buffer','network':'instagram','account':'brand','provider_post_id':'remote',
                   'artifact_id':'artifact','window_start':'2026-10-02T00:00:00Z','window_end':'2026-10-09T00:00:00Z',
@@ -31,8 +33,29 @@ class ResultsTrustTests(unittest.TestCase):
     def reader(self,identity):
         self.assertNotIn('metrics',identity)
         return copy.deepcopy(self.readback)
-    def context(self):
-        return autonomous._idea_context({}, {'ideas':[]},2,self.store,self.q)
+    def context(self,optimize=True):
+        return autonomous._idea_context({'performance_optimization_enabled':optimize}, {'ideas':[]},2,self.store,self.q)
+    def test_deferred_optimization_keeps_outcomes_stored_but_out_of_ideation(self):
+        machine.import_results(self.q,[self.row],analytics_reader=self.reader)
+        self.assertEqual(len(machine.accepted_observations(self.q)),1)
+        self.assertNotIn('outcome_summary',autonomous._idea_context({}, {'ideas':[]},2,self.store,self.q))
+        self.assertNotIn('outcome_summary',self.context(optimize=False))
+    def test_weekly_planning_only_receives_verified_outcomes_when_enabled(self):
+        machine.import_results(self.q,[self.row],analytics_reader=self.reader)
+        root=Path(self.temp.name)
+        config=root/'config.json'
+        settings={'state_dir':str(root),'auto_plan':True,'paused':True,'daily_calendar_enabled':True,
+                  'google_credentials':'fixture','spreadsheet_id':'fixture'}
+        with patch('google_sync.load_credentials'), patch('google_sync.GoogleSync') as google, \
+                patch('planner.weekly_plan', return_value={'batch':'fixture','requests':[],'slots':[]}) as plan:
+            google.return_value.snapshot.return_value={}
+            config.write_text(json.dumps(settings))
+            machine.tick(config)
+            self.assertIsNone(plan.call_args.args[2])
+            config.write_text(json.dumps({**settings,'performance_optimization_enabled':True}))
+            machine.tick(config)
+            self.assertEqual(plan.call_args.args[2],machine.accepted_observations(self.q))
+            self.assertTrue(plan.call_args.kwargs['verified'])
     def test_caller_flags_cannot_replace_analytics_readback(self):
         row={**self.row,'evidence_kind':'verified-analytics','analytics_provenance':{'source':'claimed'},'conversion_attribution':'verified_artifact_events'}
         with self.assertRaises(ValueError):machine.import_results(self.q,[row])
@@ -76,7 +99,6 @@ class ResultsTrustTests(unittest.TestCase):
         self.assertEqual(self.q.db.execute("SELECT count(*) FROM events WHERE action='verified_publication'").fetchone()[0],1)
 
     def test_verified_planner_summary_preserves_trusted_metrics_and_provenance(self):
-        from unittest.mock import patch
         import planner
         machine.import_results(self.q,[self.row],analytics_reader=self.reader)
         trusted=machine.accepted_observations(self.q)

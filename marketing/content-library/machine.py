@@ -17,6 +17,10 @@ from zoneinfo import ZoneInfo
 DOCUMENT_SOURCES={'mea-beclick-kb/content-library.md','mea-beclick-kb/creative-video-machine.md','mea-beclick-kb/gtm-operating-model.md','marketing/content-library/AUDIO-WORKFLOW.md','marketing/content-library/AUTOMATION-ROADMAP.md','marketing/content-library/MACHINE.md','marketing/content-library/GOOGLE-SYNC.md'}
 
 def now():return datetime.now(timezone.utc).isoformat()
+
+def outcome_optimization(cfg):
+    return cfg.get('performance_optimization_enabled') is True
+
 def digest(value):return hashlib.sha256(engine.canonical(value)).hexdigest()
 
 def require_preview_binding(package):
@@ -215,6 +219,9 @@ def tick(config):
         if cfg.get('daily_calendar_enabled'):
             q.expire_unsent(datetime.now(timezone.utc))
         def blocked(code,message):codes.append(code);problems.append(message)
+        def rate_limited(retry_at):
+            blocked('buffer_rate_limited', 'Buffer rate limit reached. The worker retries automatically after '
+                    + retry_at.isoformat() + '. Review and rendering can continue during the cooldown.')
         if cfg.get('paused',False):blocked('paused','Paused by owner')
         if cfg.get('google_credentials'):
             try:
@@ -237,8 +244,7 @@ def tick(config):
                 cfg['prepare_enabled']=False;blocked('fresh_catalog_required','Next weekly batch waits for a fresh native catalog; launch seeds will not be recycled with past dates.')
             else:
                 import planner
-                previous=Queue(root/'queue.sqlite3')
-                observations=accepted_observations(previous);previous.close()
+                observations=accepted_observations(q) if outcome_optimization(cfg) else None
                 weekly=planner.weekly_plan(snapshot,str(today),observations,verified=True)
                 (root/'weekly-proposal.json').write_text(json.dumps(weekly,ensure_ascii=False,indent=2)+'\n')
                 snapshot['batch']=weekly['batch'];path.write_text(json.dumps(snapshot,ensure_ascii=False,indent=2)+'\n')
@@ -267,7 +273,7 @@ def tick(config):
             retry_at = ops.instant(json.loads(pause_file.read_text())['retry_at'])
             if retry_at > datetime.now(timezone.utc):
                 check_buffer = False
-                blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                rate_limited(retry_at)
         if check_buffer:
             try:
                 import buffer_scheduler
@@ -286,7 +292,7 @@ def tick(config):
             except Exception as exc:
                 retry_at = _buffer_cooldown(pause_file, exc)
                 if retry_at:
-                    blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                    rate_limited(retry_at)
                 else:
                     blocked('publisher_unverified','Buffer destination authorization failed ('+type(exc).__name__+'); inspect the configured accounts.')
         expected_destinations={(i['network'],i['account']) for i in publisher_identities}
@@ -303,7 +309,11 @@ def tick(config):
                 cfg['held_work_items']=[engine.verify(j['package']['bundle'])['payload']['job']['post']['id']+'@'+j['package']['scheduled_at'] for j in q.rows() if feedback.blocked(q,j['id']) or feedback.stale_rules(q,j['package'])]
             except Exception as exc:
                 cfg['prepare_enabled']=False
-                blocked('feedback_sync_failed','Feedback workflow requires attention ('+type(exc).__name__+'); retained jobs and write intents are preserved.')
+                message = f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved.'
+                if isinstance(exc, google_sync.UncertainWrite) or isinstance(exc.__cause__, google_sync.UncertainWrite):
+                    message += (' Open Review and check whether the last feedback or status change appears. '
+                                'Then reconcile the retained intent in feedback-intents or google-intents before retrying.')
+                blocked('feedback_sync_failed', message)
         if cfg.get('feedback_enabled'):
             # Local preparation and ideation keep the active policy when Drive is unavailable.
             cfg['creative_preferences'] = [dict(row) for row in q.db.execute(
@@ -381,7 +391,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                         break
         submissions=[]
         if publisher_verified and any(r['status']=='uncertain' for r in q.rows()):blocked('reconciliation_required','A Buffer submission is uncertain; reconcile its retained response before any further write.')
@@ -410,7 +420,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                     blocked('submission_attention','Buffer submission needs attention ('+type(exc).__name__+'); inspect retained state before any retry.')
                     break
         deliveries = []
@@ -430,7 +440,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                         break
                     blocked('buffer_delivery_unverified', 'Buffer delivery readback failed ('+type(exc).__name__+').')
         if google and has_release_tab and (submissions or deliveries or reconciliations):
@@ -441,6 +451,14 @@ def tick(config):
         if publisher_verified:
             if 'reconciliation_required' not in codes and any(r['status']=='uncertain' for r in q.rows()):blocked('reconciliation_required','A Buffer submission is uncertain; reconcile its retained response before any further write.')
             if any(r['status']=='review' for r in q.rows()):blocked('approval_missing','Exact content versions await owner approval; nothing unapproved is scheduled.')
+        if cfg.get('feedback_enabled'):
+            for job in feedback.scheduled_holds(q):
+                if not q.db.execute("SELECT 1 FROM events WHERE job=? AND action='feedback_hold'", (job['id'],)).fetchone():
+                    q.event(job['id'], 'feedback_hold', 'Owner feedback after Buffer submission. Manual removal required.')
+                blocked('feedback_after_scheduling',
+                        f"Feedback is held for the {job['network']} post scheduled at {job['package']['scheduled_at']} "
+                        f"(Buffer post {job['receipt']['id']}). To prevent publication, delete the post in Buffer before "
+                        'its scheduled time. A corrected version requires fresh approval.')
         if autonomous_report and cfg.get('daily_calendar_enabled'):
             import planner
             days = planner.upcoming_days(datetime.now(timezone.utc))
@@ -452,7 +470,10 @@ def tick(config):
                                                gaps, root/'google-intents')
                 except Exception as exc:
                     blocked('calendar_sync_failed', 'Daily Calendar sync failed ('+type(exc).__name__+')')
-            if gaps:blocked('daily_calendar_gaps', 'Missing verified Buffer slots: ' + ', '.join(gaps))
+            if gaps:
+                blocked('daily_calendar_gaps', 'Missing verified Buffer slots for ' + ', '.join(gaps)
+                        + '. Approve any waiting videos for these dates in Review → Content. '
+                        'The worker sends approved videos to Buffer on a later poll when scheduling is ready.')
             for problem in (prepared or {}).get('problems', []):blocked('preparation_attention', problem)
         document_sync=[]
         if google and cfg.get('document_mirrors'):

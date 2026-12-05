@@ -18,25 +18,7 @@ def _now(value=None):
     return current.astimezone(timezone.utc).isoformat()
 
 
-def _idea_context(cfg,snapshot,weekly_target,store,queue):
-    context=dict(cfg.get('ideation_context') or {})
-    context['ready_per_week']=weekly_target
-    recent = [json.loads(row['payload_json']) for row in store.db.execute(
-        "SELECT payload_json FROM concepts WHERE status IN ('production_ready','selected','producing','produced','held') "
-        "ORDER BY created_at DESC,id DESC LIMIT 40")]
-    retained = [concept.get('hook_he') for concept in recent]
-    context['recent_hooks'] = list(dict.fromkeys(
-        hook for hook in [*context.get('recent_hooks', []), *retained] if isinstance(hook, str) and hook
-    ))[-40:]
-    fields = ('audience', 'format', 'hook_he', 'premise', 'payoff')
-    context['recent_concepts'] = [
-        {field: concept[field][:240] for field in fields if isinstance(concept.get(field), str)}
-        for concept in recent[:20]
-    ]
-    rows=snapshot.get('ideas',[])
-    context['historical_ideas']=[{'hook_he':str(row[2])[:100]} for row in rows if isinstance(row,list) and len(row)>2 and row[2]]
-    context['active_rules'] = creative_verification._public_rules(
-        cfg.get('creative_preferences', context.get('active_rules', [])))
+def _outcome_summary(store, queue):
     evidence = dict(store.db.execute('SELECT artifact_id,concept_id FROM content_items WHERE artifact_id IS NOT NULL'))
     observations=[]
     for record in machine.accepted_observations(queue,limit=40):
@@ -58,7 +40,32 @@ def _idea_context(cfg,snapshot,weekly_target,store,queue):
                              'premise':str(concept.get('premise', ''))[:240],
                              'artifact_id':observed['artifact_id'],'window_start':observed['window_start'],'window_end':observed['window_end'],
                              'metrics':observed['metrics'],'conversion_attribution':observed['conversion_attribution'],'analytics_provenance':observed['analytics_provenance'],'gaps':observed['gaps']})
-    context['outcome_summary']=observations
+    return observations
+
+
+def _idea_context(cfg,snapshot,weekly_target,store,queue):
+    context=dict(cfg.get('ideation_context') or {})
+    context['ready_per_week']=weekly_target
+    recent = [json.loads(row['payload_json']) for row in store.db.execute(
+        "SELECT payload_json FROM concepts WHERE status IN ('production_ready','selected','producing','produced','held') "
+        "ORDER BY created_at DESC,id DESC LIMIT 40")]
+    retained = [concept.get('hook_he') for concept in recent]
+    context['recent_hooks'] = list(dict.fromkeys(
+        hook for hook in [*context.get('recent_hooks', []), *retained] if isinstance(hook, str) and hook
+    ))[-40:]
+    fields = ('audience', 'format', 'hook_he', 'premise', 'payoff')
+    context['recent_concepts'] = [
+        {field: concept[field][:240] for field in fields if isinstance(concept.get(field), str)}
+        for concept in recent[:20]
+    ]
+    rows=snapshot.get('ideas',[])
+    context['historical_ideas']=[{'hook_he':str(row[2])[:100]} for row in rows if isinstance(row,list) and len(row)>2 and row[2]]
+    context['active_rules'] = creative_verification._public_rules(
+        cfg.get('creative_preferences', context.get('active_rules', [])))
+    if machine.outcome_optimization(cfg):
+        context['outcome_summary'] = _outcome_summary(store, queue)
+    else:
+        context.pop('outcome_summary', None)
     try:
         rows=queue.db.execute("SELECT scope,format_id,count(*) AS n FROM feedback_rules WHERE state='active' GROUP BY scope,format_id ORDER BY scope,format_id").fetchall()
         context['completed_feedback_summary']=[{'scope':row['scope'],'format':row['format_id'],'active_rule_count':row['n']} for row in rows]

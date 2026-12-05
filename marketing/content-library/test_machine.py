@@ -263,7 +263,27 @@ class QueueTests(unittest.TestCase):
         with patch('buffer_scheduler.verify_connection') as verify:
             health = machine.tick(config)
         verify.assert_not_called()
-        self.assertIn('buffer_rate_limited', health['blocker_codes'])
+        message = health['problems'][health['blocker_codes'].index('buffer_rate_limited')]
+        self.assertIn('retries automatically after 2099-01-01T00:00:00+00:00', message)
+
+    def test_health_gives_owner_actions_for_uncertain_feedback_and_calendar_gaps(self):
+        from google_sync import UncertainWrite
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'autonomous_content_enabled': True,
+                                      'daily_calendar_enabled': True, 'feedback_enabled': True,
+                                      'google_credentials': 'fixture', 'spreadsheet_id': 'sheet'}))
+        report = {'prepared': [], 'problems': [], 'calendar': []}
+        with patch('google_sync.load_credentials'), patch('google_sync.GoogleSync') as google, \
+                patch('feedback_workflow.run', side_effect=UncertainWrite('fixture')), \
+                patch('autonomous.run', return_value=report), \
+                patch('planner.publishing_gaps', return_value=['2026-12-06']):
+            google.return_value.snapshot.return_value = {}
+            health = machine.tick(config)
+        problems = dict(zip(health['blocker_codes'], health['problems']))
+        self.assertIn('check whether the last feedback or status change appears', problems['feedback_sync_failed'])
+        self.assertIn('reconcile the retained intent', problems['feedback_sync_failed'])
+        self.assertIn('2026-12-06', problems['daily_calendar_gaps'])
+        self.assertIn('Approve any waiting videos', problems['daily_calendar_gaps'])
 
     def test_negative_attributed_outcomes_never_enter_verified_evidence(self):
         key = self.q.enqueue(self.package)

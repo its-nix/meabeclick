@@ -109,18 +109,13 @@ test('the document opts into the safe area it relies on', async () => {
   } finally { await stop(); }
 });
 
-test('there is only one effective theme-color per color scheme', async () => {
+test('the student shell emits a single theme color', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const { html } = await studentBoard(baseUrl);
     const tags = withoutComments(html).match(/<meta\b(?=[^>]*\bname="theme-color")[^>]*>/g) ?? [];
-    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-      // An unconditional tag would take precedence over either scheme-specific color.
-      const media = tags.map(tag => tag.match(/\bmedia="([^"]+)"/)?.[1] ?? '').sort();
-      assert.deepEqual(media, ['(prefers-color-scheme: dark)', '(prefers-color-scheme: light)']);
-    } else {
-      assert.equal(tags.length, 1, 'the legacy shell has one global theme-color');
-    }
+    assert.equal(tags.length, 1);
+    if (next) assert.match(tags[0], /content="#ffffff"/);
   } finally { await stop(); }
 });
 

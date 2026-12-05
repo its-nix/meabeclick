@@ -24,14 +24,22 @@ function eventResponse(page, event, target) {
 try {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     const mobile = viewport.width === 390;
-    const context = await browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: mobile });
+    const context = await browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: mobile, colorScheme: 'dark' });
     // Chromium does not expose Blob beacon bodies to Playwright. Exercise
     // the shared client's keepalive fallback so the funnel payload is visible.
-    await context.addInitScript(() => Object.defineProperty(navigator, 'sendBeacon', { value: undefined }));
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'sendBeacon', { value: undefined });
+      if (window === window.top) localStorage.setItem('meabeclick.analytics.v1', `replay:${Date.now() + 60_000}`);
+    });
+    await context.addCookies([{ url: base, name: 'maab_analytics_v1', value: 'replay' }]);
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     const errors = [];
+    const optionalRequests = [];
     page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/product-analytics/')) optionalRequests.push(request.url());
+    });
 
     const visitResponse = eventResponse(page, 'landing_visit');
     await page.goto(`${base}/?utm_source=next-public-check`);
@@ -42,6 +50,7 @@ try {
     assert.match(visitBody.visitorId, /^[\da-f-]{36}$/i);
     assert.equal(await page.locator('html').getAttribute('lang'), 'he');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light', 'new visits use light mode even with a dark OS');
     assert.equal(await page.title(), 'מאה בקליק — שיעורים פרטיים במתמטיקה');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
     assert.ok(await page.locator('#hero img').first().evaluate(image => image.complete && image.naturalWidth > 0));
@@ -51,48 +60,36 @@ try {
       const canvas = page.locator('.notebook-background canvas');
       await canvas.waitFor();
       await page.waitForLoadState('networkidle');
-      const hasInk = surface => surface.getContext('2d')
-        .getImageData(0, 0, surface.width, surface.height).data
-        .some((value, index) => index % 4 === 3 && value > 0);
-      const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const warped = page.locator('.notebook-background[data-warp]');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await canvas.evaluate(surface => {
-        const context = surface.getContext('2d');
-        const points = [{ x: 12, y: 132 }, { x: 300, y: 540 }];
-        window.rippleCheck = { pixels: [false, false], ended: false };
-        window.addEventListener('pointerup', () => {
-          const until = performance.now() + 1000;
-          function observe(now) {
-            for (const [index, { x, y }] of points.entries()) {
-              const alpha = context.getImageData(
-                Math.round(x * surface.width / surface.clientWidth),
-                Math.round(y * surface.height / surface.clientHeight), 1, 1,
-              ).data[3];
-              window.rippleCheck.pixels[index] ||= alpha > 0;
-            }
-            if (now < until) requestAnimationFrame(observe);
-            else window.rippleCheck.ended = true;
-          }
-          requestAnimationFrame(observe);
-        }, { once: true });
-      });
-      await page.touchscreen.tap(12, 132);
-      await page.waitForFunction(() => window.rippleCheck.ended && window.rippleCheck.pixels.every(Boolean));
-      assert.equal(await canvas.evaluate(hasInk), false, 'the grid is still after a ripple completes');
-      await page.mouse.move(12, 132);
-      await page.mouse.down();
-      await page.mouse.move(100, 132, { steps: 4 });
-      await page.mouse.up();
-      await canvas.evaluate(nextFrames);
-      assert.equal(await canvas.evaluate(hasInk), false, 'dragging does not start a ripple');
+      await page.touchscreen.tap(5, 135);
+      await warped.waitFor({ state: 'attached' });
+      await warped.waitFor({ state: 'detached' });
+      await page.evaluate(() => scrollTo(0, 360));
+      await warped.waitFor({ state: 'attached' });
+      const hasInk = await canvas.evaluate(surface => surface.getContext('2d').getImageData(0, 0, 72, 72).data.some(
+        (value, index) => index % 4 === 3 && value > 0,
+      ));
+      assert.ok(hasInk, 'the scrolled grid paints bent lines');
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.touchscreen.tap(12, 132);
-      await canvas.evaluate(nextFrames);
-      assert.equal(await canvas.evaluate(hasInk), false);
+      await warped.waitFor({ state: 'detached' });
       await page.emulateMedia({ forcedColors: 'active' });
       await canvas.waitFor({ state: 'hidden' });
       await page.emulateMedia({ forcedColors: 'none' });
+      await page.evaluate(() => scrollTo(0, 0));
     }
+
+    const theme = page.getByRole('switch', { name: 'מצב כהה' });
+    await theme.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await theme.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#191919');
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    assert.equal(await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(25, 25, 25)');
+    if (evidence) await page.screenshot({ path: join(evidence, `dark-${viewport.width}.png`) });
+    await theme.click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
 
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
     await tutor.focus();
@@ -124,6 +121,13 @@ try {
     }
 
     const booking = page.locator('#signup-button').getByRole('link', { name: 'בדקו מועד לשיעור' });
+    const contact = page.locator('#signup-button').getByRole('link', { name: /וואטסאפ/ });
+    assert.match(await contact.getAttribute('href'), /^https:\/\/wa\.me\//);
+    assert.equal(await contact.innerText(), '');
+    const backToTop = page.getByRole('link', { name: 'חזרה לראש' });
+    await backToTop.waitFor();
+    assert.equal(await page.locator('#signup-button').getByRole('link', { name: 'חזרה לראש' }).count(), 0);
+    assert.ok((await backToTop.boundingBox()).y < (await booking.boundingBox()).y);
     assert.equal(await booking.getAttribute('href'), '/booking');
     // Keep the page alive until Playwright has observed the keepalive request.
     await booking.evaluate(link => link.addEventListener('click', event => event.preventDefault(), { once: true }));
@@ -132,12 +136,23 @@ try {
     assert.equal((await clickResponse).request().postDataJSON().visitorId, visitBody.visitorId);
 
     await page.goto(base);
+    const subjects = page.locator('#subjects');
+    await subjects.scrollIntoViewIfNeeded();
+    const subjectIcons = subjects.locator('img');
+    assert.equal(await subjectIcons.count(), 7);
+    for (const icon of await subjectIcons.all()) {
+      await icon.scrollIntoViewIfNeeded();
+      assert.ok(await icon.evaluate(async image => { await image.decode(); return image.naturalWidth > 0; }));
+    }
+    await page.locator('#features-showcase').scrollIntoViewIfNeeded();
+    if (evidence) await page.screenshot({ path: join(evidence, `learning-${viewport.width}.png`) });
     await page.getByRole('link', { name: 'להתנסות בחידון לדוגמה' }).click();
     assert.equal(new URL(page.url()).pathname, '/sample-game');
     const firstQuestion = page.locator('[data-round="0"]');
     await firstQuestion.locator('[data-choice="0"]').click();
     await firstQuestion.locator('[data-task-action="attempt"]').click();
     await firstQuestion.locator('[data-task-feedback][data-result="correct"]').waitFor();
+    if (evidence) await page.screenshot({ path: join(evidence, `sample-${viewport.width}.png`) });
 
     await page.goto(base);
     for (const [name, slug] of [['תקנון', 'terms'], ['מדיניות פרטיות', 'privacy']]) {
@@ -145,7 +160,7 @@ try {
       assert.equal(new URL(page.url()).pathname, `/${slug}`);
       const migrated = await page.locator('main').innerText();
       assert.ok(migrated.includes('ניקול ניסימוב'));
-      if (process.env.LEGACY_PUBLIC_URL) {
+      if (slug === 'terms' && process.env.LEGACY_PUBLIC_URL) {
         await page.goto(`${process.env.LEGACY_PUBLIC_URL}/${slug}`);
         const legacy = await page.locator('main').innerText();
         const normalize = text => text.replace(/\s+/g, ' ').trim();
@@ -162,6 +177,8 @@ try {
       const [footer, bar] = await Promise.all([page.locator('#footer').boundingBox(), sticky.boundingBox()]);
       assert.ok(footer && bar && footer.y + footer.height <= bar.y, 'the booking bar leaves the footer visible at 320px');
     }
+    assert.equal(await page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
+    assert.deepEqual(optionalRequests, [], 'the previous optional consent no longer activates measurement');
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`Public Next.js journey passed at ${viewport.width}×${viewport.height}`);

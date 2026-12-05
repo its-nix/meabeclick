@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, ChevronLeft, Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { WhatsAppButton } from "@/components/ui/whatsapp-button";
 import { cn } from "@/lib/utils";
 import { initMarketing, track } from "../../../src/lib/marketing";
 import { lockScroll } from "../../../src/lib/scroll-lock";
@@ -28,7 +29,7 @@ export function LandingAnalytics() {
 export function TrackedLink({
   targetName,
   ...props
-}: ComponentPropsWithoutRef<"a"> & { targetName: "booking" | "whatsapp" | "phone" }) {
+}: ComponentPropsWithoutRef<"a"> & { targetName: "booking" | "phone" }) {
   return <a {...props} onClick={() => track("cta_click", { target: targetName })} />;
 }
 
@@ -41,17 +42,14 @@ export function BookingLink({ children = "בדקו מועד לשיעור", track
   );
 }
 
-export function WhatsAppLink() {
+function WhatsAppLink() {
   return (
-    <TrackedLink
-      targetName="whatsapp"
+    <WhatsAppButton
       href={whatsAppHref}
-      target="_blank"
-      rel="noopener"
-      className={cn(buttonVariants({ variant: "outline" }), "px-5")}
-    >
-      וואטסאפ
-    </TrackedLink>
+      label="וואטסאפ"
+      iconOnly
+      onClick={() => track("cta_click", { target: "whatsapp" })}
+    />
   );
 }
 
@@ -195,12 +193,23 @@ export function StickyBooking() {
 
   if (!visible) return null;
   return (
-    <div id="signup-button" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] sm:px-4">
-      <div className="pointer-events-auto mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card p-2 shadow-lg">
-        <BookingLink />
-        <WhatsAppLink />
-        <a href="#hero" className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="חזרה לראש"><ArrowUp aria-hidden="true" /></a>
+    <>
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(.5rem+env(safe-area-inset-bottom))] z-20 px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
+        <div id="signup-button" role="group" aria-label="קביעת שיעור ויצירת קשר" className="pointer-events-auto mx-auto flex w-fit items-center gap-2 rounded-2xl border border-border bg-card p-1 shadow-lg">
+          <BookingLink />
+          <WhatsAppLink />
+        </div>
       </div>
-    </div>
+      <a
+        href="#hero"
+        aria-label="חזרה לראש"
+        className={cn(
+          buttonVariants({ variant: "outline", size: "icon" }),
+          "fixed end-[max(.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 rounded-full text-muted-foreground shadow-paper",
+        )}
+      >
+        <ArrowUp aria-hidden="true" />
+      </a>
+    </>
   );
 }

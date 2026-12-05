@@ -1,0 +1,285 @@
+.cobalt {
+  --accent-ink: light-dark(#2847a7, #a6baff);
+  --accent-mark: light-dark(#5375e3, #7d96f4);
+  --accent-paper: light-dark(#ecf2ff, #242c44);
+}
+
+.mint {
+  --accent-ink: light-dark(#116550, #8be3ca);
+  --accent-mark: light-dark(#2eac8b, #56c1a3);
+  --accent-paper: light-dark(#e7f6ef, #203632);
+}
+
+.plum {
+  --accent-ink: light-dark(#753586, #edb8f4);
+  --accent-mark: light-dark(#ac64be, #ca83d9);
+  --accent-paper: light-dark(#f7edf9, #382941);
+}
+
+.coral {
+  --accent-paper: light-dark(#ffedf0, #422b34);
+}
+
+.amber {
+  --accent-paper: light-dark(#fff1d8, #403326);
+}
+
+.sectionHeading::after {
+  display: block;
+  inline-size: 2.75rem;
+  block-size: 0.25rem;
+  margin-block-start: 0.55rem;
+  border-radius: 100%;
+  background: var(--accent-mark);
+  content: "";
+  rotate: -4deg;
+}
+
+.lessonCard {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border-block-start: 3px solid var(--accent-mark);
+}
+
+.accentText {
+  color: var(--accent-ink);
+}
+
+.art {
+  position: relative;
+  display: grid;
+  min-block-size: 10rem;
+  padding: 1.25rem;
+  overflow: hidden;
+  place-items: center;
+  border-block-end: 1px solid var(--border);
+  background-color: var(--accent-paper);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--accent-mark) 16%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent-mark) 16%, transparent) 1px, transparent 1px);
+  background-position: center;
+  background-size: 1rem 1rem;
+}
+
+.heroArt {
+  min-block-size: clamp(11rem, 19vw, 15rem);
+}
+
+.paper {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  border: 1px solid color-mix(in srgb, var(--accent-mark) 45%, var(--border));
+  border-radius: 0.625rem;
+  background: var(--card);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent-mark) 25%, transparent), var(--notebook-shadow);
+  color: var(--accent-ink);
+}
+
+.fractionPaper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.15rem 1.4rem;
+  rotate: -6deg;
+}
+
+.tape {
+  position: absolute;
+  inset-block-start: -0.6rem;
+  inset-inline-start: 0.85rem;
+  inline-size: 3rem;
+  block-size: 1rem;
+  background: light-dark(#ffdf9c, #7a5a30);
+  clip-path: polygon(2% 0, 96% 4%, 100% 27%, 94% 46%, 100% 64%, 96% 95%, 0 100%, 5% 75%, 0 54%, 6% 24%);
+  rotate: 5deg;
+}
+
+.fractionDiagram {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.2rem;
+  inline-size: 4rem;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.fractionDiagram span {
+  background: var(--accent-mark);
+}
+
+.fractionDiagram span:nth-child(2) { opacity: 0.8; }
+.fractionDiagram span:nth-child(3) { opacity: 0.6; }
+.fractionDiagram span:last-child { background: var(--accent-paper); }
+
+.fraction {
+  display: grid;
+  min-inline-size: 1.4rem;
+  font-family: Georgia, serif;
+  font-size: 1.35rem;
+  font-style: italic;
+  line-height: 1;
+  text-align: center;
+}
+
+.fraction span:first-child {
+  padding-block-end: 0.12rem;
+  border-block-end: 2px solid;
+}
+
+.pencilMarks {
+  position: absolute;
+  inset-block-end: 0.65rem;
+  inset-inline-start: 10%;
+  color: var(--accent-mark);
+  font-family: Georgia, serif;
+  font-size: 1.8rem;
+  font-style: italic;
+  rotate: 11deg;
+}
+
+.quizPaper {
+  inline-size: 11rem;
+  max-inline-size: 100%;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+  rotate: 3deg;
+}
+
+.heroArt .quizPaper {
+  inline-size: 14rem;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem 1rem;
+  rotate: -4deg;
+}
+
+.questionMeter {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.questionMeter span {
+  flex: 1;
+  block-size: 0.25rem;
+  border-radius: 1rem;
+  background: var(--accent-mark);
+}
+
+.questionMeter span:last-child {
+  background: var(--accent-paper);
+}
+
+.equation {
+  font-family: Georgia, serif;
+  font-size: 1.6rem;
+  font-style: italic;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.heroArt .equation {
+  font-size: 2rem;
+}
+
+.answerOptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  font-weight: 750;
+}
+
+.answerOptions span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+}
+
+.answerOptions .correctAnswer {
+  border-color: var(--accent-mark);
+  background: var(--accent-paper);
+}
+
+.hintSticker {
+  position: absolute;
+  inset-block-start: -0.8rem;
+  inset-inline-end: -1rem;
+  display: grid;
+  inline-size: 2.45rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid #df9b32;
+  border-radius: 0.55rem;
+  background: #ffdc85;
+  box-shadow: 0 3px 0 #ce8d3333;
+  color: #714713;
+  rotate: 15deg;
+}
+
+.sparkle {
+  position: absolute;
+  inset-block-end: 0.9rem;
+  inset-inline-end: 12%;
+  color: var(--accent-mark);
+  fill: var(--accent-mark);
+}
+
+.progressPaper {
+  inline-size: 11rem;
+  max-inline-size: 100%;
+  gap: 0.4rem;
+  padding: 0.7rem 0.85rem;
+  rotate: -5deg;
+}
+
+.chart {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.4rem;
+  block-size: 3.35rem;
+  padding-inline: 0.35rem;
+  border-block-end: 1px solid var(--accent-mark);
+  border-inline-start: 1px solid var(--accent-mark);
+  background: repeating-linear-gradient(to top, transparent 0 0.95rem, var(--accent-paper) 0.95rem 1rem);
+}
+
+.chart span {
+  border-radius: 0.2rem 0.2rem 0 0;
+  background: var(--accent-mark);
+}
+
+.chart span:nth-child(1) { opacity: 0.45; }
+.chart span:nth-child(2) { opacity: 0.6; }
+.chart span:nth-child(3) { opacity: 0.8; }
+
+.progressNote {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.subjectCard {
+  border-radius: 0.75rem;
+}
+
+.subjectIcon {
+  display: grid;
+  inline-size: 3.85rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 40% 45% 45% 42%;
+  background: var(--accent-paper);
+}
+
+@media (width >= 40rem) {
+  .subjectIcon {
+    inline-size: 4.35rem;
+  }
+}

@@ -85,11 +85,6 @@ jobs:
           node --test
           --test-name-pattern='needs a tutor session'
           tests/characterization/{plan-page,report-page}.test.mjs
-      - name: Verify the Next analytics consent and booking funnel
-        env:
-          MEABECLICK_TEST_RUNTIME: next
-          PRODUCT_ANALYTICS_FAKE: '1'
-        run: node tests/browser/product-analytics.mjs
       - name: Verify Drive consent and callback on Next
         run: node tests/browser/next-drive-connection.mjs
       - name: Verify owner reconciliation and manual payment details on Next

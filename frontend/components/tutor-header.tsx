@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { LayoutDashboard, Library, TrendingUp, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { BRAND_LOGO_SRC } from "../../src/lib/brand";
 
 const routes = [
@@ -45,9 +46,12 @@ export function TutorHeader({ section }: { section?: typeof routes[number]["id"]
               </a>
             ))}
           </nav>
-          <Button type="button" variant="ghost" size="icon" className="col-start-2 row-start-1 self-center text-muted-foreground md:col-start-3" aria-label="יציאה מהחשבון" disabled={signingOut} onClick={signOut}>
-            <LogOut aria-hidden="true" className="scale-x-[-1]" />
-          </Button>
+          <div className="col-start-2 row-start-1 flex items-center gap-1 md:col-start-3">
+            <ThemeToggle />
+            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label="יציאה מהחשבון" disabled={signingOut} onClick={signOut}>
+              <LogOut aria-hidden="true" className="scale-x-[-1]" />
+            </Button>
+          </div>
         </div>
         {error && <p role="alert" className="pb-2 text-sm text-destructive">{error}</p>}
       </div>

@@ -11,18 +11,15 @@ import { SUBJECT } from '../../../src/lib/subjects';
 import { contactTutor } from '../../../src/lib/tutors';
 import { BookingQuestions } from './booking-questions';
 import { cardClass } from './booking-shell';
-import { canTrackProduct, trackProduct } from '../../../src/lib/product-analytics';
 
 export function BookingSuccess({ reply, slot, plan, name, level, email, mode, isSelf, unconfirmed }: {
   reply: BookingResponse; slot: BookingSlot; plan: Plan; name: string; level: string; email: string;
   mode: LessonMode | null; isSelf: boolean; unconfirmed: boolean;
 }) {
   const [copied, setCopied] = useState(false);
-  const [feedback, setFeedback] = useState<'hidden' | 'available' | 'sent'>('hidden');
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
-    if (canTrackProduct()) setFeedback('available');
   }, []);
 
   const awaiting = !!reply.awaitingConfirmation;
@@ -70,17 +67,6 @@ export function BookingSuccess({ reply, slot, plan, name, level, email, mode, is
         <Button type="button" variant="outline" onClick={() => window.print()} className="mt-3 min-h-11 print:hidden"><Printer aria-hidden="true" className="size-4" /> הדפסה / שמירה כ־PDF</Button>
       </section>
       <div className="grid gap-4 print:hidden">
-        {!awaiting && feedback !== 'hidden' && (
-          <section className={cardClass} data-analytics-block>
-            {feedback === 'sent' ? <p role="status">תודה על המשוב</p> : <>
-              <h2 className="font-semibold">היה לכם קל להזמין?</h2>
-              <div className="mt-2 flex gap-2">
-                <Button type="button" variant="outline" onClick={() => { void trackProduct('feedback_booking_easy'); setFeedback('sent'); }}>כן</Button>
-                <Button type="button" variant="outline" onClick={() => { void trackProduct('feedback_booking_difficult'); setFeedback('sent'); }}>לא</Button>
-              </div>
-            </>}
-          </section>
-        )}
         {booked && typeof reply.questionnaireBookingId === 'number' && Number.isSafeInteger(reply.questionnaireBookingId) && <BookingQuestions bookingId={reply.questionnaireBookingId} />}
         {portal && (
           <section aria-label="הדף האישי" className={`grid gap-3 ${cardClass}`}>

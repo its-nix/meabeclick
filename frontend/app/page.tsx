@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
-import { ArrowLeft, BookOpen, Check, ChevronDown, GraduationCap, PencilLine, Quote } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, GraduationCap, PencilLine, Quote } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
 import { TUTORS } from "../../src/lib/tutors";
 import { PublicBrand, PublicFooter } from "./_public/chrome";
-import { BookingLink, LandingAnalytics, PublicMenu, StickyBooking, TutorProfile, WhatsAppLink } from "./_public/landing-controls";
+import { BookingLink, LandingAnalytics, PublicMenu, StickyBooking, TutorProfile } from "./_public/landing-controls";
+import { FractionSketch, PracticeSketch, ProgressSketch } from "./_public/learning-sketches";
+import styles from "./_public/learning-sketches.module.css";
 
 const title = "מאה בקליק — שיעורים פרטיים במתמטיקה";
 const description = "שיעורים פרטיים במתמטיקה מיסודי ועד בגרות: תכנית אישית, תרגול שמרגיש כמו משחק, ופורטל שבו ההורים רואים את ההתקדמות.";
@@ -18,23 +21,34 @@ export const metadata: Metadata = {
 
 const lessonFeatures = [
   {
-    image: "/images/features/personal-learning.svg",
+    Sketch: FractionSketch,
+    tone: styles.cobalt,
     title: "מצגות ודוגמאות מותאמות",
     description: "לומדים בדיוק את מה שצריך עכשיו, עם מצגות ברורות ודוגמאות פתורות לפי הרמה, הקצב והמטרות שלכם.",
   },
   {
-    image: "/images/features/practice-game.svg",
+    Sketch: PracticeSketch,
+    tone: styles.mint,
     title: "משחקים ותרגול ממוקד",
     description: "מתרגלים בשאלות קצרות, במשחקים ובכרטיסיות. מקבלים משוב ורמזים וממשיכים לתרגילים ברמה שמתאימה לכם.",
   },
   {
-    image: "/images/features/parent-progress.svg",
+    Sketch: ProgressSketch,
+    tone: styles.plum,
     title: "לוח התקדמות להורים",
     description: "כל שיעור מתועד. בדף האישי רואים מה נלמד, מה השתפר ומה הצעד הבא בתכנית הלמידה.",
   },
 ];
 
-const mathAreas = ["יסודות וחיזוק פערים", "הכנה למבחנים", "אלגברה", "גיאומטריה", "פונקציות", "הסתברות", "הכנה לבגרות"];
+const mathAreas = [
+  { label: "יסודות וחיזוק פערים", icon: "abacus", tone: styles.coral },
+  { label: "הכנה למבחנים", icon: "bullseye", tone: styles.plum },
+  { label: "אלגברה", icon: "input-numbers", tone: styles.cobalt },
+  { label: "גיאומטריה", icon: "triangular-ruler", tone: styles.amber },
+  { label: "פונקציות", icon: "chart-increasing", tone: styles.mint },
+  { label: "הסתברות", icon: "game-die", tone: styles.coral },
+  { label: "הכנה לבגרות", icon: "graduation-cap", tone: styles.plum },
+];
 
 const howSteps = [
   { title: "קובעים שיעור", copy: "בוחרים מועד שנוח לכם כאן באתר, או כותבים לנו בוואטסאפ." },
@@ -87,26 +101,26 @@ export default function HomePage() {
             <a href="#pricing" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">מחירים</a>
             <a href="#how-it-works" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">איך זה עובד</a>
           </nav>
-          <div className="flex shrink-0 items-center gap-1">
-            <div className="me-1 hidden xl:block"><BookingLink>הזמנת שיעור</BookingLink></div>
-            <a href="/portal" className={cn(buttonVariants({ variant: "ghost" }), "px-2 sm:px-4")}>כניסה</a>
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+            <a href="/portal" className={cn(buttonVariants({ variant: "ghost" }), "px-1.5 sm:px-4")}>כניסה</a>
+            <ThemeToggle />
             <PublicMenu />
           </div>
         </div>
       </header>
 
       <main id="public-content" tabIndex={-1}>
-        <section id="hero" className="scroll-mt-16">
+        <section id="hero" className="scroll-mt-16" tabIndex={-1}>
           <div className={`${container} grid items-center gap-8 py-9 sm:py-16 lg:grid-cols-[1.16fr_0.84fr] lg:gap-14 lg:py-22`}>
             <div className="min-w-0">
               <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">
                 <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
                 שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
               </p>
-              <h1 className="max-w-[13ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול להתקדם במתמטיקה</h1>
+              <h1 className="max-w-[13ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
               <p className="mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
-              <div id="hero-actions" className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
-                <BookingLink trackRageClick />
+              <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <div id="hero-actions"><BookingLink trackRageClick /></div>
                 <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
               </div>
               <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4">
@@ -117,14 +131,12 @@ export default function HomePage() {
               </div>
             </div>
 
-            <article className={`${surface} overflow-hidden shadow-paper`}>
+            <article className={cn(surface, styles.mint, "overflow-hidden shadow-paper")}>
               <div className="flex items-center gap-2 border-b border-border px-5 py-3 text-sm font-semibold text-primary sm:px-6">
                 <PencilLine aria-hidden="true" className="size-4" />
                 תרגול לדוגמה
               </div>
-              <div className="bg-secondary px-5 py-4 sm:px-8 sm:py-6">
-                <img className="mx-auto aspect-[4/3] w-full max-w-80 rounded-lg object-contain" src="/images/features/practice-game.svg" alt="" width="320" height="240" fetchPriority="high" />
-              </div>
+              <PracticeSketch hero />
               <div className="border-t border-border p-5 sm:p-6">
                 <h2 className="text-2xl font-bold leading-tight">מרגישים את הלמידה</h2>
                 <p className="mt-2 leading-relaxed text-muted-foreground">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
@@ -137,16 +149,14 @@ export default function HomePage() {
         </section>
 
         <section id="features-showcase" className={`${section} border-t border-border`}>
-          <h2 className={heading} tabIndex={-1}>איך נראית הלמידה במאה בקליק?</h2>
+          <h2 className={cn(heading, styles.sectionHeading, styles.cobalt)} tabIndex={-1}>איך נראית הלמידה במאה בקליק?</h2>
           <div className="mt-6 grid gap-3 md:grid-cols-3 md:gap-5">
-            {lessonFeatures.map(feature => (
-              <article key={feature.title} className={`${surface} grid grid-cols-[minmax(5rem,0.43fr)_1fr] items-center gap-3 p-3 md:grid-cols-1 md:items-start md:gap-0 md:p-4`}>
-                <div className="overflow-hidden rounded-lg bg-secondary">
-                  <img className="mx-auto aspect-[4/3] w-full object-contain" src={feature.image} alt="" width="320" height="240" loading="lazy" />
-                </div>
-                <div className="min-w-0 py-2 md:px-2 md:py-4">
-                  <h3 className="text-lg font-bold leading-snug md:text-xl">{feature.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">{feature.description}</p>
+            {lessonFeatures.map(({ Sketch, tone, title, description }) => (
+              <article key={title} className={cn(surface, tone, styles.lessonCard, "overflow-hidden shadow-paper")}>
+                <Sketch />
+                <div className="min-w-0 px-4 pt-4 pb-5 sm:px-5">
+                  <h3 className={cn(styles.accentText, "text-xl font-bold leading-snug")}>{title}</h3>
+                  <p className="mt-2 leading-relaxed text-muted-foreground">{description}</p>
                 </div>
               </article>
             ))}
@@ -154,16 +164,17 @@ export default function HomePage() {
         </section>
 
         <section id="subjects" className={`${container} scroll-mt-24 pb-6 sm:pb-8`}>
-          <div className={`${surface} p-5 sm:p-7`}>
-            <h2 className="text-xl font-bold sm:text-2xl" tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
-            <ul className="mt-4 flex flex-wrap gap-2">
-              {mathAreas.map(area => (
-                <li key={area} className="inline-flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5 text-sm font-medium text-foreground">
-                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />{area}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <h2 className={cn(heading, styles.sectionHeading, styles.plum)} tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
+          <ul className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7 lg:gap-3">
+            {mathAreas.map(({ label, icon, tone }) => (
+              <li key={label} className={cn(surface, tone, styles.subjectCard, "flex min-w-0 flex-col items-center gap-2 px-2 py-3 text-center text-sm leading-snug font-bold sm:px-3")}>
+                <div aria-hidden="true" className={styles.subjectIcon}>
+                  <img src={`/images/subjects/${icon}.svg`} alt="" width="48" height="48" loading="lazy" className="size-10 sm:size-12" />
+                </div>
+                {label}
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section id="pricing" className={section}>
@@ -184,7 +195,6 @@ export default function HomePage() {
               </article>
             ))}
           </div>
-          <div className="mt-5 flex flex-wrap gap-3"><BookingLink /><WhatsAppLink /></div>
         </section>
 
         <section id="testimonials" className={`${section} border-t border-border`}>
@@ -215,7 +225,6 @@ export default function HomePage() {
                   </li>
                 ))}
               </ol>
-              <div className="mt-3"><BookingLink>קובעים שיעור ראשון</BookingLink></div>
             </div>
             <div id="faqs" className={`${surface} self-start p-5 sm:p-7`}>
               <h3 className="flex items-center gap-2 text-xl font-bold">

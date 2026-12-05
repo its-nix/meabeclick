@@ -5,7 +5,6 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import type { BookingResponse, ConfirmationPageData } from '../../../src/lib/booking-frontend';
 import { formatPrice } from '../../../src/lib/plans';
 import { cardClass } from '../booking/booking-shell';
-import { trackProduct } from '../../../src/lib/product-analytics';
 
 export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
   const [sending, setSending] = useState(false);
@@ -26,12 +25,6 @@ export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
       });
       const body: BookingResponse = await response.json().catch(() => ({}));
       if (response.ok) {
-        if (!response.headers.has('X-Booking-Replayed')) {
-          await Promise.race([
-            Promise.all([trackProduct('booking_completed'), body.repeatBooking === true && trackProduct('repeat_booking_completed')]),
-            new Promise<void>(resolve => setTimeout(resolve, 750)),
-          ]);
-        }
         location.assign(typeof body.questionnaireBookingId === 'number' && Number.isSafeInteger(body.questionnaireBookingId)
           ? `/booking/questions/${body.questionnaireBookingId}`
           : '/portal');

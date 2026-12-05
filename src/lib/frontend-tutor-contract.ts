@@ -1,3 +1,10 @@
+export const driveConnectionErrorCodes = [
+  'cancelled', 'expired', 'selection', 'account', 'files', 'register', 'offline', 'scope',
+  'google', 'api_setup', 'client', 'authorization', 'storage', 'superseded', 'busy', 'setup', 'disconnected',
+] as const;
+
+export type DriveConnectionError = typeof driveConnectionErrorCodes[number];
+
 export type ReceiptPageData = {
   confirmation: string;
   payerName: string;
@@ -89,3 +96,6 @@ export type DriveConnectionData = {
   apiSetupUrl: string | null;
   message: string | null;
 };
+
+export type DriveConnectionAction = 'connect' | 'verify';
+export type DriveConnectionActionResult = { destination: string } | { message: string };

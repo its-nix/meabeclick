@@ -45,12 +45,12 @@ test('the report page needs a tutor session', async () => {
   try {
     const { booked, bookingId } = await pastLesson(baseUrl, dbPath);
     const anon = await fetch(`${baseUrl}/app/report/${bookingId}`, { redirect: 'manual' });
-    assert.equal(anon.status, 302);
+    assert.equal(anon.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
     assert.match(anon.headers.get('location'), /^\/login\?next=/);
 
     const family = await familySession(booked.portal.link);
     const asFamily = await fetch(`${baseUrl}/app/report/${bookingId}`, { headers: { Cookie: family }, redirect: 'manual' });
-    assert.equal(asFamily.status, 302);
+    assert.equal(asFamily.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
   } finally { await stop(); }
 });
 

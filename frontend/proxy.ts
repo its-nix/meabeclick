@@ -1,8 +1,21 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { driveConnectionErrorCodes } from "../src/lib/frontend-tutor-contract";
+
+const connectionErrors = new Set<string>(driveConnectionErrorCodes);
 
 export function proxy(request: NextRequest) {
-  if (process.env.NODE_ENV !== "production") return NextResponse.next();
+  const requestHeaders = new Headers(request.headers);
+  const path = request.nextUrl.pathname;
+  const connectionError = request.nextUrl.searchParams.getAll("connectionError");
+  if (path === "/app/library/connection" && connectionError.some(code => !connectionErrors.has(code))) {
+    return NextResponse.redirect(new URL(path, process.env.ORIGIN ?? request.url), {
+      status: 303,
+      headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
+  }
+  requestHeaders.set("x-meabeclick-page-path", path);
+  if (process.env.NODE_ENV !== "production") return NextResponse.next({ request: { headers: requestHeaders } });
 
   const nonce = randomBytes(18).toString("base64");
   const policy = [
@@ -19,11 +32,14 @@ export function proxy(request: NextRequest) {
     "form-action 'self' https://accounts.google.com",
   ].join("; ");
 
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("content-security-policy", policy);
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/).*)"] };
+// Leave API request bodies streaming to the HTTP runtime. Next's proxy
+// clones and may truncate streams before the route can return a 413.
+export const config = {
+  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|sample-game$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
+};

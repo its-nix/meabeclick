@@ -11,7 +11,9 @@ const get=(path,auth=true)=>fetch(server.baseUrl+path,{redirect:'manual',headers
 test('the native workspace is the only teaching page, with authenticated access',async()=>{
  const page=await get('/app/library');assert.equal(page.status,200);const html=await page.text();
  assert.ok(html.includes('data-native-workspace'));assert.ok(html.includes(receipt.workspaceId));assert.ok(!html.includes(`href="https://docs.google.com/spreadsheets/d/${receipt.archiveIndexId}/edit"`));assert.ok(!html.includes('library-catalog'));
- assert.equal((await get('/app/library',false)).status,302);
+ const anonymous=await get('/app/library',false);
+ assert.equal(anonymous.status,process.env.MEABECLICK_TEST_RUNTIME==='next'?307:302);
+ assert.equal(anonymous.headers.get('location'),'/login?next=%2Fapp%2Flibrary');
 });
 test('the removed catalog, review pages and preparation endpoints answer 404, and only the operator can request global retirement',async()=>{
  for(const path of ['/api/library','/api/library?all=1','/api/library/due','/app/learning-review','/app/learning-review?version=v2','/app/learning-pilot','/api/drive-sync','/api/health/generation'])assert.equal((await get(path)).status,404,path);

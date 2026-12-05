@@ -231,6 +231,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: legacy-app
           load: true
           tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
           build-args: |

@@ -82,7 +82,7 @@ export default async function Marketing({ searchParams }: PageProps<"/app/market
         <div className="space-y-2 text-sm text-muted-foreground">
           <p>נתונים מאז 24.9.2026 · אירועים נשמרים 12 חודשים</p>
           <p>הזמנה נספרת לפי מועד יצירתה. שיעור נספר רק אחרי דיווח מורה ועד סוף הטווח.</p>
-          <p>שיעור שני הוא השיעור המדווח השני של התלמיד/ה בכל ההיסטוריה, לפי מועד השיעור.</p>
+          <p>שיעור שני הוא השיעור המדווח השני של התלמיד/ה בכל ההיסטוריה, לפי מועד השיעור. אלו ספירות פעילות, לא אחוזי המרה של קוהורטה.</p>
         </div>
       </details>
       <section className={panel}>

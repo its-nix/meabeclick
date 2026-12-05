@@ -8,6 +8,8 @@ export const googleTestServer = () => startServer({ fakeGoogle: true, env: {
   GOOGLE_TUTOR_EMAILS: 'tutor@gmail.com',
 } });
 const cookieOf = (r, prefix) => r.headers.getSetCookie().find(c => c.startsWith(prefix + '='))?.split(';')[0];
+const usesNext = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+const signupPath = usesNext ? '/onboarding/submit' : '/onboarding';
 export async function beginGoogle(server, fields = {}, cookie = '') {
   const response = await fetch(server.baseUrl + '/auth/google/start', { method: 'POST', redirect: 'manual',
     headers: { Origin: server.baseUrl, Cookie: cookie }, body: new URLSearchParams(fields) });
@@ -78,7 +80,7 @@ test('an independent student or parent can onboard without booking, phone, or a 
       const callback = await finishGoogle(s, await beginGoogle(s, { next: '/booking?resume=1' }));
       assert.equal(callback.headers.get('location'), '/onboarding');
       const cookie = cookieOf(callback, 'maab_google_pending');
-      const response = await fetch(s.baseUrl + '/onboarding', { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: cookie, Accept: 'text/html' },
+      const response = await fetch(s.baseUrl + signupPath, { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: cookie, Accept: 'text/html' },
         body: new URLSearchParams({ role, name: 'נועה לדוגמה', level: 'כיתה ח' }) });
       assert.equal(response.status, 303);
       assert.equal(response.headers.get('location'), '/booking?resume=1');
@@ -90,7 +92,7 @@ test('an independent student or parent can onboard without booking, phone, or a 
       assert.equal(identity.scope_kind, 'account');
       const again = await finishGoogle(s, await beginGoogle(s));
       assert.match(again.headers.get('location'), role === 'learner' ? /^\/app\/student\?s=/ : /^\/app\/parent$/);
-      const replay = await fetch(s.baseUrl + '/onboarding', { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: cookie, Accept: 'text/html' }, body: new URLSearchParams({ role, name: 'Duplicate', level: 'כיתה ח' }) });
+      const replay = await fetch(s.baseUrl + signupPath, { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: cookie, Accept: 'text/html' }, body: new URLSearchParams({ role, name: 'Duplicate', level: 'כיתה ח' }) });
       assert.equal(replay.status, 303);
       assert.equal(dbRead(s, 'SELECT * FROM accounts').length, 1);
     } finally { await s.stop(); }
@@ -103,12 +105,12 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
     try {
       const callback = await finishGoogle(s, await beginGoogle(s, {}));
       const pending = cookieOf(callback, 'maab_google_pending');
-      const done = await fetch(s.baseUrl + '/onboarding', { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: pending, Accept: 'text/html' },
+      const done = await fetch(s.baseUrl + signupPath, { method: 'POST', redirect: 'manual', headers: { Origin: s.baseUrl, Cookie: pending, Accept: 'text/html' },
         body: new URLSearchParams({ role, name: 'נועה לדוגמה', level: 'כיתה ח' }) });
       const session = done.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.startsWith('maab_google_pending')).join('; ');
       const parent = await fetch(s.baseUrl + '/app/parent', { redirect: 'manual', headers: { Cookie: session } });
       if (role === 'learner') {
-        assert.equal(parent.status, 303);
+        assert.equal(parent.status, usesNext ? 307 : 303);
         assert.match(parent.headers.get('location'), /^\/app\/student\?s=/);
         const portal = await fetch(s.baseUrl + '/portal', { redirect: 'manual', headers: { Cookie: session } });
         assert.match(portal.headers.get('location'), /^\/app\/student\?s=/);
@@ -117,10 +119,40 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
       } else {
         assert.equal(parent.status, 200);
       }
-      const booking = await (await fetch(s.baseUrl + '/booking', { headers: { Cookie: session } })).text();
-      assert.match(booking, /askSource:true/, 'a first-time account with no saved source is asked once');
+      const booking = await fetch(s.baseUrl + (usesNext ? '/api/frontend/booking' : '/booking'), { headers: { Cookie: session } });
+      if (usesNext) assert.equal((await booking.json()).askSource, true, 'a first-time account with no saved source is asked once');
+      else assert.match(await booking.text(), /askSource:true/, 'a first-time account with no saved source is asked once');
     } finally { await s.stop(); }
   }
+});
+
+test('the onboarding endpoint rejects invalid details, foreign forms and email conflicts', async t => {
+  const server = await googleTestServer();
+  t.after(server.stop);
+  const email = 'registered-during-signup@gmail.com';
+  const callback = await finishGoogle(server, await beginGoogle(server), { email });
+  const pending = cookieOf(callback, 'maab_google_pending');
+  assert.ok(pending);
+  const submit = (form, origin = server.baseUrl, accept = 'application/json') =>
+    fetch(server.baseUrl + '/onboarding/submit', {
+      method: 'POST', redirect: 'manual',
+      headers: { Origin: origin, Cookie: pending, Accept: accept }, body: new URLSearchParams(form),
+    });
+  const fields = { role: 'parent', name: 'נועה לדוגמה', level: 'כיתה ח' };
+  const denied = await submit(fields, 'https://unrelated.test');
+  assert.equal(denied.status, 403);
+  const invalid = await submit({ role: 'parent' });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /כיתה/);
+  const native = await submit({ role: 'parent' }, server.baseUrl, 'text/html');
+  assert.equal(native.status, 303);
+  assert.equal(native.headers.get('location'), '/onboarding?issue=details');
+  assert.equal(dbRead(server, 'SELECT * FROM accounts').length, 0);
+  await seed(server, email);
+  const conflict = await submit(fields);
+  assert.equal(conflict.status, 409);
+  assert.equal(dbRead(server, 'SELECT * FROM accounts').length, 1);
+  assert.equal(dbRead(server, 'SELECT * FROM google_identities').length, 0);
 });
 
 test('a conflicting Google identity cannot claim a child; the invitation remains available', async () => {

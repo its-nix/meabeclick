@@ -1,5 +1,7 @@
 'use client';
 
+import { trackProduct } from '../../../src/lib/product-analytics';
+
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, MapPin, X } from 'lucide-react';
 import { Dialog, RadioGroup, Tabs } from 'radix-ui';
@@ -259,6 +261,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
   function continueWithPlan() {
     setStep('slots');
     track('booking_started');
+    void trackProduct('booking_started');
     track('plan_selected', { detail: plan.kind });
     void loadSlots(plan, tutor);
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
@@ -273,9 +276,11 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     setErrors({});
     if (!chosen && data.students.length === 1) pickStudent(data.students[0]);
     track('time_selected');
+    void trackProduct('booking_slot_selected');
   }
 
   function changePane(next: number) {
+    if (next < pane) void trackProduct('booking_form_back');
     setPane(next);
     setSubmitError('');
     if (scroller.current) scroller.current.scrollTop = 0;
@@ -342,24 +347,35 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     setIntakeErrors({});
     setSubmitFailed(false);
     track('booking_submitted');
+    void trackProduct('booking_submitted');
     try {
       const response = await fetch('/api/book', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(request) });
       const reply: BookingResponse = await response.json().catch(() => ({}));
       if (response.status === 400 && reply.error) {
+        void trackProduct('booking_failed');
         setSubmitError(reply.error);
         if (reply.intakeErrors) {
           setIntakeErrors(reply.intakeErrors);
           requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
         }
       } else if (response.status === 409 && reply.code === 'TUTOR_BUSY' && typeof reply.tutorId === 'number' && Number.isInteger(reply.tutorId)) {
+        void trackProduct('booking_time_unavailable');
         setTutor(reply.tutorId);
         setSlot(null);
         setNotice(reply.error || 'השעה הזאת לא פנויה אצל המורה שלכם');
         void loadSlots(plan, reply.tutorId);
       } else if (response.status === 409) {
+        void trackProduct('booking_time_unavailable');
         setSubmitError(reply.error || 'השעה הזו כבר נתפסה. בחרו מועד אחר.');
         void loadSlots(plan, tutor);
       } else if (reply.awaitingConfirmation || reply.ok || reply.fallback) {
+        if (reply.awaitingConfirmation) {
+          void trackProduct('booking_awaiting_confirmation');
+        } else {
+          void trackProduct('booking_completed');
+          if (reply.repeatBooking === true) void trackProduct('repeat_booking_completed');
+          if (reply.accountCreated === true) void trackProduct('registration_completed');
+        }
         setOutcome({ reply, slot, unconfirmed: unconfirmed || !!reply.fallback });
         opener.current = null;
         setStep('success');
@@ -368,6 +384,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
         throw new Error();
       }
     } catch {
+      void trackProduct('booking_failed');
       setSubmitError('לא הצלחנו לשמור את ההזמנה. נסו שוב, או שלחו לנו הודעה בוואטסאפ.');
       setSubmitFailed(true);
     } finally {
@@ -451,7 +468,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
             <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
               <div className="min-w-0">
                 <Dialog.Title className="text-xl font-bold">{pane === 1 ? 'פרטי השיעור' : 'איך נשאר בקשר?'}</Dialog.Title>
-                <Dialog.Description className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground"><CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{slot?.dateLabel} · <bdi>{slot?.timeLabel}</bdi> · {plan.name}</Dialog.Description>
+                <Dialog.Description className="sheet-when mt-1 flex items-start gap-1.5 text-sm text-muted-foreground"><CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{slot?.dateLabel} · <bdi>{slot?.timeLabel}</bdi> · {plan.name}</Dialog.Description>
                 {pane === 2 && (
                   <div className="sheet-assignment mt-2 text-sm" role="status">
                     {previewLoading ? 'בודקים מי פנוי ללמד…' : assignment ? (
@@ -601,12 +618,12 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
               <div className="flex gap-2">
                 {pane === 2 && <Button type="button" variant="outline" className="min-h-11" disabled={submitting} onClick={() => changePane(1)}><ArrowRight aria-hidden="true" className="size-4" /> חזרה</Button>}
                 {pane === 1 ? (
-                  <Button type="button" key="details-continue" className="btn-primary min-h-11 flex-1" onClick={event => {
+                  <Button type="button" key="details-continue" data-ux-rage className="btn-primary min-h-11 flex-1" onClick={event => {
                     event.preventDefault();
                     if (validateLearner()) changePane(2);
                   }}>המשך <ArrowLeft aria-hidden="true" className="size-4" /></Button>
                 ) : (
-                  <Button key="booking-confirm" type="submit" form="booking-intake" className="btn-primary min-h-11 flex-1" disabled={submitting}>
+                  <Button key="booking-confirm" type="submit" form="booking-intake" data-ux-rage className="btn-primary min-h-11 flex-1" disabled={submitting}>
                     {submitting ? 'שולחים הזמנה…' : <>אישור הזמנה · <bdi>{formatPrice(plan.shekels)}</bdi></>}
                   </Button>
                 )}

@@ -242,9 +242,10 @@ test('a single lesson hold shows its price and concurrent confirmations book it 
   const confirmation = mail().find(m => m.to === 'learner@example.test' && m.text.includes('/confirm-booking?t='));
   const link = new URL(confirmation.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]);
   const page = await fetch(link);
+  assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /לאשר את השיעור/);
-  assert.match(html, /<dt\b[^>]*>מחיר<\/dt>\s*<dd\b[^>]*>₪120<\/dd>/);
+  assert.match(html, /<dt\b[^>]*>מחיר<\/dt>\s*<dd\b[^>]*>(?:<bdi>)?₪120(?:<\/bdi>)?<\/dd>/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 1);
   const confirm = () => post('book', { confirm: link.searchParams.get('t') });
   const [a, b] = await Promise.all([confirm(), confirm()]);

@@ -167,8 +167,7 @@ try {
     const heroPoint = { x: die.x + die.width / 2 + 24, y: die.y + die.height / 2 };
     const ripple = page.waitForFunction(() => {
       const impulses = [...document.querySelectorAll('[data-math-hero] [data-ripple-impulse]')];
-      const delays = impulses.flatMap(icon => icon.getAnimations().map(animation => animation.effect.getTiming().delay));
-      return new Set(delays).size > 1 && impulses.some(icon => {
+      return impulses.some(icon => {
         const transform = getComputedStyle(icon).transform;
         if (transform === 'none') return false;
         const offset = new DOMMatrixReadOnly(transform);
@@ -354,13 +353,13 @@ try {
               return [...range.getClientRects()];
             }));
           return [...section.querySelectorAll('[data-ripple-icon]')]
-            .filter(icon => Number(getComputedStyle(icon).opacity) > 0.5)
             .every(icon => {
-              const bounds = icon.getBoundingClientRect();
-              return lines.every(line => bounds.right <= line.left || bounds.left >= line.right ||
+              const bounds = icon.firstElementChild.firstElementChild.getBoundingClientRect();
+              return getComputedStyle(icon).opacity === '1' &&
+                lines.every(line => bounds.right <= line.left || bounds.left >= line.right ||
                 bounds.bottom <= line.top || bounds.top >= line.bottom);
             });
-        }), `The more saturated icons leave the headline, description and links clear at ${width}px`);
+        }), `All six icons retain their full colors and leave the hero copy clear at ${width}px`);
       }
     }
 

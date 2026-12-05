@@ -3,8 +3,6 @@
 import { Children, useEffect, useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import Autoplay from "embla-carousel-autoplay";
 import useEmblaCarousel from "embla-carousel-react";
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import styles from "./landing-carousel.module.css";
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
@@ -18,7 +16,7 @@ export function LandingCarousel({
   children: ReactNode[];
   visibleSlides?: 1 | 2 | 3;
 }) {
-  const viewportId = useId();
+  const instructionsId = useId();
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -103,8 +101,7 @@ export function LandingCarousel({
   const slideCount = Children.count(children);
   const position = (snapshot?.index ?? 0) + 1;
   const positions = snapshot?.count ?? slideCount;
-  const controlsVisible = Boolean(snapshot) && positions > 1;
-  const rotationEnabled = controlsVisible && !reducedMotion && !paused;
+  const rotationEnabled = Boolean(snapshot) && positions > 1 && !reducedMotion && !paused;
 
   function pause() {
     autoplay.stop();
@@ -151,46 +148,23 @@ export function LandingCarousel({
       data-carousel=""
       data-carousel-index={position - 1}
       data-carousel-playing={rotationEnabled && inView}
-      onKeyDown={navigate}
       onFocusCapture={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && event.target.matches(":focus-visible")) pause();
       }}
       style={{ "--carousel-columns": visibleSlides } as CSSProperties}
     >
-      {controlsVisible && (
-        <div className="mb-2 flex items-center gap-2 px-4 sm:px-0">
-          {!reducedMotion && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={rotationEnabled ? "השהיית מעבר אוטומטי" : "הפעלת מעבר אוטומטי"}
-              aria-controls={viewportId}
-              onClick={() => { if (paused) setPaused(false); else pause(); }}
-            >
-              {rotationEnabled ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-            </Button>
-          )}
-          <Button type="button" variant="outline" size="icon" aria-label="הכרטיס הקודם" aria-controls={viewportId} onClick={() => move("prev")}>
-            <ChevronLeft className="rtl:-scale-x-100" aria-hidden="true" />
-          </Button>
-          <bdi aria-hidden="true" className="min-w-10 text-center text-sm tabular-nums text-muted-foreground">{position} / {positions}</bdi>
-          <Button type="button" variant="outline" size="icon" aria-label="הכרטיס הבא" aria-controls={viewportId} onClick={() => move("next")}>
-            <ChevronRight className="rtl:-scale-x-100" aria-hidden="true" />
-          </Button>
-          <span className="sr-only" aria-live={rotationEnabled ? "off" : "polite"}>
-            כרטיס {position} מתוך {positions}
-          </span>
-        </div>
-      )}
+      <span id={instructionsId} className="sr-only">השתמשו במקשי החצים כדי לעבור בין הכרטיסים.</span>
+      <span className="sr-only" aria-live={rotationEnabled ? "off" : "polite"}>
+        כרטיס {position} מתוך {positions}
+      </span>
       <div
-        id={viewportId}
         ref={viewportRef}
         className={styles.viewport}
         data-carousel-viewport=""
         data-ready={carousel ? "" : undefined}
         tabIndex={positions > 1 ? 0 : undefined}
-        onPointerEnter={event => { if (event.pointerType === "mouse") pause(); }}
+        aria-describedby={positions > 1 ? instructionsId : undefined}
+        onKeyDown={navigate}
         onPointerDownCapture={pause}
       >
         <div className={styles.track}>

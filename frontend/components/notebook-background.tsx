@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { NOTEBOOK_RIPPLE_EVENT, type NotebookRipple } from "@/lib/notebook-ripple";
 
 export function NotebookBackground() {
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -24,7 +25,7 @@ export function NotebookBackground() {
     let rippleInk = "";
     let fold = 0;
     let press: { id: number; x: number; y: number; scrollY: number } | undefined;
-    let ripple: { x: number; y: number; started: number } | undefined;
+    let ripple: NotebookRipple | undefined;
 
     function draw(now: number) {
       frame = 0;
@@ -58,14 +59,12 @@ export function NotebookBackground() {
       }
 
       if (ripple) {
-        const elapsed = Math.max(0, (now - ripple.started) / 760);
+        const elapsed = Math.max(0, (now - ripple.started) / ripple.duration);
         if (elapsed >= 1) {
           ripple = undefined;
         } else {
-          const { x, y } = ripple;
-          const band = 2.6 * cell;
-          const edge = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-          const radius = elapsed * (edge + band);
+          const { x, y, band } = ripple;
+          const radius = elapsed * ripple.radius;
           const reach = radius + band;
           context.save();
           context.fillStyle = rippleInk;
@@ -115,7 +114,11 @@ export function NotebookBackground() {
       const { x, y, scrollY } = press;
       press = undefined;
       if (Math.hypot(event.clientX - x, event.clientY - y) > 10 || Math.abs(window.scrollY - scrollY) > 8) return;
-      ripple = { x, y, started: performance.now() };
+      if (motion.matches || forcedColors.matches || !width || !height) return;
+      const edge = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+      const band = 2.6 * cell;
+      ripple = { x, y, started: performance.now(), duration: 760, radius: edge + band, band };
+      window.dispatchEvent(new CustomEvent<NotebookRipple>(NOTEBOOK_RIPPLE_EVENT, { detail: ripple }));
       requestDraw();
     }
 

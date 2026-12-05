@@ -1,0 +1,22 @@
+@media (width < 48rem) {
+  :global(html):has(.navigation) {
+    --tutor-navigation-offset: calc(4rem + env(safe-area-inset-bottom));
+    scroll-padding-block-end: var(--tutor-navigation-offset);
+  }
+
+  :global(body):has(.navigation) {
+    padding-block-end: var(--tutor-navigation-offset);
+  }
+
+  .navigation {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 20;
+    min-block-size: var(--tutor-navigation-offset);
+    padding-inline: max(0.5rem, env(safe-area-inset-left), env(safe-area-inset-right));
+    padding-block-end: env(safe-area-inset-bottom);
+    border-block-start: 1px solid var(--border);
+    background: var(--card);
+  }
+}

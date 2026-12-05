@@ -123,19 +123,25 @@ try {
 
     const mathHero = page.locator('#hero [data-math-hero]');
     await mathHero.scrollIntoViewIfNeeded();
-    const heroPlay = mathHero.getByRole('button', { name: 'הפעלת תנועת האיור' });
-    const heroPause = mathHero.getByRole('button', { name: 'השהיית תנועת האיור' });
-    const heroVideo = mathHero.locator('video');
-    assert.equal(await heroPause.count(), 0, 'reduced motion defaults to a still scene');
-    await heroPlay.click();
+    const mathIcons = mathHero.locator('[data-ripple-icon]');
+    assert.ok(await mathIcons.count() >= 5);
+    assert.equal(await mathHero.locator('button, video').count(), 0);
+    assert.equal(await mathHero.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const heroBounds = await mathHero.boundingBox();
+    const heroPoint = { x: heroBounds.x + heroBounds.width * 0.28, y: heroBounds.y + heroBounds.height * 0.25 };
+    if (mobile) await page.touchscreen.tap(heroPoint.x, heroPoint.y);
+    else await page.mouse.click(heroPoint.x, heroPoint.y);
     await page.waitForFunction(() => {
-      const video = document.querySelector('[data-math-hero] video');
-      return video && !video.paused && video.currentTime > 0;
+      const impulses = [...document.querySelectorAll('[data-math-hero] [data-ripple-impulse]')];
+      const delays = impulses.flatMap(icon => icon.getAnimations().map(animation => animation.effect.getTiming().delay));
+      return new Set(delays).size > 1 && impulses.some(icon => {
+        const offset = new DOMMatrixReadOnly(getComputedStyle(icon).transform);
+        return Math.hypot(offset.m41, offset.m42) > 1;
+      });
     });
-    await heroPause.click();
-    await heroPlay.waitFor();
-    assert.ok(await heroVideo.evaluate(video => video.paused));
     if (evidence) await page.screenshot({ path: join(evidence, `math-hero-${viewport.width}.png`) });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => scrollTo(0, 0));
 
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
@@ -196,19 +202,19 @@ try {
         assert.ok(bounds && bounds.x === 0 && bounds.width === viewport.width, `${id} is edge to edge on phones`);
         assert.equal((await slides.first().boundingBox())?.width, viewport.width);
       }
-      const next = carousel.getByRole('button', { name: 'הכרטיס הבא' });
-      await next.focus();
-      await page.keyboard.press('Enter');
+      assert.equal(await carousel.getByRole('button').count(), 0);
+      await tray.focus();
+      await page.keyboard.press('ArrowLeft');
       await page.locator(`#${id} [data-carousel-index="1"]`).waitFor();
-      await carousel.getByRole('button', { name: 'הכרטיס הקודם' }).click();
+      await page.keyboard.press('ArrowRight');
       await page.locator(`#${id} [data-carousel-index="0"]`).waitFor();
     }
+    // Fresh navigation restores autoplay after the keyboard interaction tests.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(base);
     const learningCarousel = page.locator('#features-showcase [data-carousel]');
     const learningTray = learningCarousel.locator('[data-carousel-viewport]');
-    const rotation = learningCarousel.getByRole('button', { name: 'הפעלת מעבר אוטומטי' });
     await learningTray.scrollIntoViewIfNeeded();
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await rotation.click();
     await page.locator('#features-showcase [data-carousel-playing="true"]').waitFor();
     await page.locator('#features-showcase [data-carousel-index="1"]').waitFor();
     if (mobile) {
@@ -228,11 +234,23 @@ try {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await page.locator('#features-showcase [data-carousel-index="2"]').waitFor();
     } else {
-      await learningTray.hover();
+      const box = await learningTray.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.move(1, 1);
     }
-    await rotation.waitFor();
+    await page.locator('#features-showcase [data-carousel-playing="false"]').waitFor();
     assert.equal(await learningCarousel.getAttribute('data-carousel-playing'), 'false');
+    for (const id of carousels.slice(1)) {
+      const carousel = page.locator(`#${id} [data-carousel]`);
+      const tray = carousel.locator('[data-carousel-viewport]');
+      await tray.scrollIntoViewIfNeeded();
+      await page.locator(`#${id} [data-carousel-playing="true"]`).waitFor();
+      const box = await tray.boundingBox();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      if (mobile) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+      await page.locator(`#${id} [data-carousel-playing="false"]`).waitFor();
+    }
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.locator('#hero a[href="/sample-game"]').count(), 0);
     const subjects = page.locator('#subjects');

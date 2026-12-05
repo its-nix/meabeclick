@@ -146,10 +146,10 @@ class Queue:
         gate=ops.submission_gate(paused=self.policy.get('paused',False),credentials_healthy=self.policy.get('credentials_healthy',False),approved=True,reconciliation_clear=not any(r['status']=='uncertain' for r in active),daily_deliveries=sum(d.date()==slot.date() for d in dates),monthly_deliveries=sum((d.year,d.month)==(slot.year,slot.month) for d in dates),daily_limit=self.policy.get('daily_limit',1 if self.policy.get('daily_calendar_enabled') else 2),monthly_limit=self.policy.get('monthly_limit',31 if self.policy.get('daily_calendar_enabled') else 20),cta=job['package']['cta'],capacity=self.policy.get('capacity'))
         if not gate['allowed']:raise ValueError('Submission blocked: '+','.join(gate['reasons']))
         return job['package']
-    def begin_submission(self,key):
+    def begin_submission(self,key,*,provider=''):
         with self.transaction():
             package=self.submission_package(key)
-            self.db.execute('UPDATE jobs SET status=?,updated=? WHERE id=?',('uncertain',now(),key));self.event(key,'submission_intent')
+            self.db.execute('UPDATE jobs SET status=?,updated=? WHERE id=?',('uncertain',now(),key));self.event(key,'submission_intent',provider)
         return package
     def receipt(self,key,receipt,*,publication_readback=False):
         if receipt.get('status') not in ('scheduled','published','failed') or not receipt.get('id') or not receipt.get('provider'):raise ValueError('Verified provider receipt required')
@@ -454,11 +454,12 @@ def tick(config):
             if any(r['status']=='review' for r in q.rows()):blocked('approval_missing','Exact content versions await owner approval; nothing unapproved is scheduled.')
         if cfg.get('feedback_enabled'):
             held_posts = feedback.scheduled_holds(q)
-            for job in held_posts:
+            for job, _ in held_posts:
                 if not q.db.execute("SELECT 1 FROM events WHERE job=? AND action='feedback_hold'", (job['id'],)).fetchone():
                     q.event(job['id'], 'feedback_hold', 'Owner feedback after Buffer submission. Manual removal required.')
             if held_posts:
-                blocked('feedback_after_scheduling', ' '.join(map(feedback.scheduled_hold_message, held_posts)))
+                blocked('feedback_after_scheduling', ' '.join(feedback.scheduled_hold_message(job, post_id)
+                                                               for job, post_id in held_posts))
         if autonomous_report and cfg.get('daily_calendar_enabled'):
             import planner
             days = planner.upcoming_days(datetime.now(timezone.utc))
@@ -473,7 +474,7 @@ def tick(config):
             if gaps:
                 blocked('daily_calendar_gaps', 'Missing verified Buffer slots for ' + ', '.join(gaps)
                         + '. Approve any waiting videos for these dates in Review → Content. '
-                        'The worker sends approved videos to Buffer on a later poll when scheduling is ready.')
+                        'If no video is waiting, check the preparation and feedback blockers in this report.')
             for problem in (prepared or {}).get('problems', []):blocked('preparation_attention', problem)
         document_sync=[]
         if google and cfg.get('document_mirrors'):

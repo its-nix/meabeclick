@@ -79,6 +79,20 @@ class SchedulerTests(unittest.TestCase):
         return (self.root / 'public' / (self.sha + '.mp4')).read_bytes()
     def run_schedule(self):
         return buffer_scheduler.schedule(self.q, self.key, self.cfg, client=self.client, public_fetch=self.fetch)
+
+    def submit_late_feedback(self):
+        header = [''] * 14
+        header[0], header[8], header[13] = 'release_id', 'media_sha256', 'feedback'
+        row = [''] * 14
+        row[0], row[8], row[13] = self.key, self.sha, 'Center the title'
+        job, = feedback.scan(self.q, [header, row])
+        self.assertEqual(job['status'], 'held')
+
+    def health_config(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'paused': True,
+                                      'feedback_enabled': True, 'daily_calendar_enabled': True}))
+        return config
     def test_schedules_exact_approved_reel_once_with_verified_receipt(self):
         receipt = self.run_schedule()
         self.assertEqual(receipt['id'], POST)
@@ -93,17 +107,10 @@ class SchedulerTests(unittest.TestCase):
 
     def test_feedback_after_buffer_acceptance_holds_for_manual_removal(self):
         self.run_schedule()
-        config = self.root / 'config.json'
-        config.write_text(json.dumps({'state_dir': str(self.root), 'paused': True,
-                                      'feedback_enabled': True, 'daily_calendar_enabled': True}))
+        config = self.health_config()
         self.assertNotIn('feedback_after_scheduling', machine.tick(config)['blocker_codes'])
 
-        header = [''] * 14
-        header[0], header[8], header[13] = 'release_id', 'media_sha256', 'feedback'
-        row = [''] * 14
-        row[0], row[8], row[13] = self.key, self.sha, 'Center the title'
-        job, = feedback.scan(self.q, [header, row])
-        self.assertEqual(job['status'], 'held')
+        self.submit_late_feedback()
         for _ in range(2):
             report = machine.tick(config)
             self.assertIn('feedback_after_scheduling', report['blocker_codes'])
@@ -180,6 +187,11 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_schedule()
         self.assertEqual(len(self.client.writes), 1)
         self.assertIsNone(self.q.get(self.key)['receipt'])
+        self.submit_late_feedback()
+        report = machine.tick(self.health_config())
+        message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+        self.assertIn('Check Buffer for the matching channel, time and video', message)
+        self.assertNotIn(POST, message)
 
     def test_successful_create_without_matching_readback_is_uncertain(self):
         self.client.readback_change = {'text': 'Different caption'}
@@ -188,6 +200,14 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.q.get(self.key)['status'], 'uncertain')
         self.assertIsNone(self.q.get(self.key)['receipt'])
         self.assertEqual(self.client.post_reads, [POST])
+        self.assertEqual(len(self.client.writes), 1)
+        self.q.db.execute("UPDATE events SET detail='' WHERE job=? AND action='submission_intent'", (self.key,))
+        self.submit_late_feedback()
+        report = machine.tick(self.health_config())
+        message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+        self.assertIn(f'Buffer post {POST}', message)
+        self.assertIn('delete the post in Buffer', message)
+        self.assertEqual(self.q.get(self.key)['status'], 'uncertain')
         self.assertEqual(len(self.client.writes), 1)
 
     def test_read_only_reconciliation_after_restart_recovers_an_already_published_post(self):

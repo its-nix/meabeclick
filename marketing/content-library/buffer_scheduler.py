@@ -112,11 +112,16 @@ def _metadata_matches(metadata, network, expected):
     return metadata.get('__typename') == typename and all(metadata.get(k) == v for k,v in expected.items())
 
 
-def _receipt(result, package, key, payload, *, allow_terminal=False):
+def _post_data(result):
     data = result_data(result)
-    # An unrecognized response stays uncertain; never synthesize a post record.
     if isinstance(data, dict) and set(data) == {'post'}:
-        data = data['post']
+        return data['post']
+    return data
+
+
+def _receipt(result, package, key, payload, *, allow_terminal=False):
+    # An unrecognized response stays uncertain; never synthesize a post record.
+    data = _post_data(result)
     status = data.get('status') if isinstance(data, dict) else None
     allowed = ('scheduled', 'sending', 'sent', 'error') if allow_terminal else ('scheduled',)
     if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not _ID.fullmatch(data['id'])
@@ -146,6 +151,32 @@ def _payload(package, url):
                                    if network == 'instagram' else {'type': 'reel'})}}
 
 
+def _saved_response(queue, key):
+    return queue.db.execute(
+        "SELECT detail FROM events WHERE job=? AND action='buffer_response' ORDER BY id DESC LIMIT 1",
+        (key,),
+    ).fetchone()
+
+
+def saved_post_id(queue, job):
+    """Identify a candidate for manual review without attesting the receipt."""
+    event = _saved_response(queue, job['id'])
+    if event is None:
+        return None
+    package = job['package']
+    try:
+        data = _post_data(json.loads(event[0]))
+        if (isinstance(data, dict) and isinstance(data.get('id'), str) and _ID.fullmatch(data['id'])
+                and data.get('status') in ('scheduled', 'sending') and data.get('error') is None
+                and data.get('channelId') == job['account'] and data.get('text') == package['caption']
+                and data.get('channelService', job['network']) == job['network']
+                and _instant(data.get('dueAt')) == _instant(package['scheduled_at'])):
+            return data['id']
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
 def reconcile_saved_post(queue, key, cfg, *, client=None):
     """Recover a known create response by reading the same Buffer post."""
     job = queue.validate(key)
@@ -153,10 +184,7 @@ def reconcile_saved_post(queue, key, cfg, *, client=None):
         raise BufferError('A submitted exact approval is required for reconciliation')
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Reconciliation destination mismatch')
-    event = queue.db.execute(
-        "SELECT detail FROM events WHERE job=? AND action='buffer_response' ORDER BY id DESC LIMIT 1",
-        (key,),
-    ).fetchone()
+    event = _saved_response(queue, key)
     if event is None:
         raise BufferError('No saved create response to reconcile')
     package = job['package']
@@ -180,9 +208,7 @@ def verify_delivery(queue, key, cfg, *, client=None):
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Delivery lookup destination mismatch')
     live = _client(cfg, client).get_post(receipt['id'])
-    result = result_data(live)
-    if isinstance(result, dict) and set(result) == {'post'}:
-        result = result['post']
+    result = _post_data(live)
     package = job['package']
     if (not isinstance(result, dict) or result.get('id') != receipt['id']
             or result.get('channelId') != job['account'] or result.get('text') != package['caption']
@@ -227,7 +253,7 @@ def schedule(queue, key, cfg, *, client=None, public_fetch=None):
         raise BufferError('Public asset verification failed') from None
     payload = _payload(package, url)
     client.validate_create(payload)
-    queue.begin_submission(key)
+    queue.begin_submission(key, provider='buffer')
     try:
         result = client._write('create_post', payload)
         # Private durable evidence is preserved even when normalization fails.

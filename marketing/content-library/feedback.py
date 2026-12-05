@@ -11,9 +11,11 @@ from pathlib import Path
 import unicodedata
 
 import ops
+from buffer_scheduler import saved_post_id
 
 MAX_COMMENT = 12000
 MAX_ATTEMPTS = 2
+SCHEDULED_HOLD_STATUS = 'Feedback held'
 
 
 def _now():
@@ -168,25 +170,40 @@ def blocked(queue, release_id):
 
 
 def scheduled_holds(queue, current=None):
-    """Find future Buffer posts with active owner feedback received since submission began."""
+    """Find future Buffer submissions with late feedback and their known post IDs."""
     current = current or datetime.now(timezone.utc)
     rows = queue.db.execute('''
         SELECT DISTINCT j.id FROM jobs j
         JOIN feedback_jobs f ON f.release_id=j.id OR f.artifact_id=j.artifact
-        WHERE j.status='scheduled' AND f.kind='owner'
+        WHERE (j.status='scheduled' OR (j.status='uncertain' AND EXISTS (
+            SELECT 1 FROM events WHERE job=j.id AND (action='buffer_response'
+            OR (action='submission_intent' AND detail='buffer'))
+        ))) AND f.kind='owner'
         AND f.status IN ('pending','running','held','resolved')
         AND f.updated > (SELECT MIN(created) FROM events WHERE job=j.id AND action='submission_intent')
         ORDER BY j.id
     ''')
-    jobs = [queue.get(row['id']) for row in rows]
-    return [job for job in jobs if (job['receipt'] or {}).get('provider') == 'buffer'
-            and ops.instant(job['package']['scheduled_at']) > current]
+    holds = []
+    for row in rows:
+        job = queue.get(row['id'])
+        if ops.instant(job['package']['scheduled_at']) <= current:
+            continue
+        if job['status'] == 'uncertain':
+            holds.append((job, saved_post_id(queue, job)))
+        elif (job['receipt'] or {}).get('provider') == 'buffer':
+            holds.append((job, job['receipt']['id']))
+    return holds
 
 
-def scheduled_hold_message(job):
-    return (f"Feedback is held for the {job['network']} post scheduled at {job['package']['scheduled_at']} "
-            f"(Buffer post {job['receipt']['id']}). To prevent publication, delete the post in Buffer before "
-            'its scheduled time. The worker retains the local receipt and holds feedback for reconciliation.')
+def scheduled_hold_message(job, post_id):
+    slot = f"the {job['network']} slot at {job['package']['scheduled_at']}"
+    if post_id:
+        action = f'Feedback is held for {slot} (Buffer post {post_id}). To prevent publication, delete the post in Buffer before its scheduled time.'
+    else:
+        action = (f'Feedback is held for {slot}, where Buffer may have accepted a post. Check Buffer for the matching '
+                  'channel, time and video. If present, delete that post before its scheduled time.')
+    return (action + ' The worker preserves local evidence and holds feedback for reconciliation. '
+            'To publish a correction, prepare a new item for a new slot and obtain fresh approval.')
 
 
 def claim(queue, feedback_id):
@@ -461,8 +478,8 @@ def status_rows(queue):
     for release in queue.db.execute('SELECT id,artifact FROM jobs').fetchall():
         blocking=queue.db.execute("SELECT j.status,j.summary FROM feedback_jobs j WHERE j.status IN ('pending','running','held','resolved') AND (j.artifact_id=? OR (j.status='resolved' AND EXISTS (SELECT 1 FROM feedback_aliases a WHERE a.feedback_id=j.id AND a.release_id=?))) ORDER BY j.created DESC,j.id DESC LIMIT 1",(release['artifact'],release['id'])).fetchone()
         if blocking:result[release['id']]=[labels[blocking['status']],blocking['summary']]
-    for job in scheduled_holds(queue):
-        result[job['id']]=['Feedback held',scheduled_hold_message(job)]
+    for job, post_id in scheduled_holds(queue):
+        result[job['id']]=[SCHEDULED_HOLD_STATUS,scheduled_hold_message(job, post_id)]
     return result
 
 

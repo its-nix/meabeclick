@@ -147,6 +147,10 @@ When new feedback is held for a future post that Buffer has accepted, the worker
 records one `feedback_hold` event per affected post. Review → Content and private
 health show the network, scheduled time and Buffer post ID. Shared health
 exposes the `feedback_after_scheduling` code.
+If the create succeeds and readback remains uncertain, the warning uses the
+matching ID from the retained create response. If the Buffer submission is
+uncertain and the response cannot identify a post, check Buffer for the matching
+channel, time and video before removing anything.
 The owner must delete the post in Buffer before its scheduled time to prevent
 publication. Automatic deletion requires a reviewed Buffer delete tool. The
 worker relies on the retained receipt after manual deletion and keeps the

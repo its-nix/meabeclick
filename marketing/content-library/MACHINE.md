@@ -152,9 +152,11 @@ publication. Automatic deletion requires a reviewed Buffer delete tool. The
 worker relies on the retained receipt after manual deletion and keeps the
 feedback held for reconciliation. The local calendar can still count the slot
 as covered, and the late-feedback alert can continue until the scheduled time.
+The receipt also continues to count toward delivery limits. After the slot
+passes, polling a deleted post can report `buffer_delivery_unverified`.
 To publish a correction in the meantime, prepare a new content item in a new
-slot and obtain its own approval. Retain the original receipt and feedback for
-reconciliation.
+slot with available capacity and obtain its own approval. Retain the original
+receipt and feedback for reconciliation.
 
 ### Venture lead evidence
 

@@ -20,9 +20,10 @@ test('the home page is about maths lessons, and only maths', async () => {
 
     assert.match(html, /<title>מאה בקליק — שיעורים פרטיים במתמטיקה<\/title>/);
     assert.match(html, /<meta name="description" content="[^"]*שיעורים פרטיים במתמטיקה[^"]*"/);
-    const headline = process.env.MEABECLICK_TEST_RUNTIME === 'next'
-      ? /<h1\b[^>]*>[^<]*מתמטיקה/ : /class="hero-badge[^"]*">[^<]*מתמטיקה/;
-    assert.match(html, headline, 'clear from the first screen');
+    const firstScreen = process.env.MEABECLICK_TEST_RUNTIME === 'next'
+      ? html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1]
+      : html.match(/class="hero-badge[^"]*">([^<]*)/)?.[1];
+    assert.match(firstScreen?.replace(/<[^>]+>/g, '') ?? '', /מתמטיקה/, 'clear from the first screen');
 
     assert.match(html, /באילו תחומים במתמטיקה אנחנו עוזרים\?/);
     for (const a of AREAS) assert.ok(html.includes(a), `area: ${a}`);

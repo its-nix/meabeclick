@@ -258,7 +258,8 @@ test('a report records taught plan skills separately from topics and assessments
 
       const filingId = () => db.prepare('SELECT max(id) AS id FROM lesson_report_notes WHERE report_id = ?').get(body.report.id).id;
       const page = await fetch(`${baseUrl}/app/report/${bookingId}`, { headers: { Cookie: cookie } });
-      assert.match(await page.text(), /<input[^>]*type="checkbox"[^>]*checked[^>]*aria-label="נלמד בשיעור:/,
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /<input\b(?=[^>]*\btype="checkbox")(?=[^>]*\schecked(?:=""|\s|\/?>))(?=[^>]*\baria-label="נלמד בשיעור:)[^>]*>/,
         'the correction form shows the saved taught skill already checked');
 
       const noteEdit = { ...input, expectedFiling: filingId(), coveredSkillIds: undefined, entries: [] };
@@ -301,7 +302,8 @@ test('manual coverage re-filing rejects stale forms and keeps coverage tutor-onl
     const tutor = await fetch(pageUrl, { headers: { Cookie: cookie } });
     assert.match(await tutor.text(), /PRIVATE-COVERAGE-EXAMPLE/);
     const publicPage = await fetch(pageUrl, { redirect: 'manual' });
-    assert.equal(publicPage.status, 302);
+    assert.equal(publicPage.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+    assert.equal(publicPage.headers.get('location'), `/login?next=${encodeURIComponent(`/app/report/${bookingId}`)}`);
     assert.doesNotMatch(await publicPage.text(), /PRIVATE-COVERAGE-EXAMPLE/);
   } finally { await stop(); }
 });
@@ -329,11 +331,11 @@ test('filing a native report rechecks the displayed Drive version and preserves 
   } });
   try {
     const { bookingId, cookie, booked, skill } = await pastLesson(baseUrl, dbPath);
-    const connect = await fetch(baseUrl + '/app/library/connection?/connect', {
-      method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: baseUrl, Accept: 'text/html' },
-      body: new URLSearchParams(),
+    const connect = await fetch(baseUrl + '/api/frontend/library/connection?action=connect', {
+      method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: baseUrl },
     });
-    const state = new URL(connect.headers.get('location')).searchParams.get('state');
+    assert.equal(connect.status, 200);
+    const state = new URL((await connect.json()).destination).searchParams.get('state');
     const browser = connect.headers.getSetCookie()[0].split(';')[0];
     const complete = await fetch(baseUrl + '/auth/google/callback?' + new URLSearchParams({
       state, code: 'learning.synthetic-code', picked_file_ids: workspace.learningFolderId,
@@ -440,9 +442,12 @@ test('a native report opens prepopulated and one confirmation records delivery b
     const { baseUrl, cookie, bookingId, skill, db, jobId } = n;
     const family = await familySession(n.booked.portal.link);
     const html = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
-    assert.match(html, /defaultMode:"current"/, 'the verified deck is the default source');
-    assert.match(html, new RegExp(`coveredSkillIds:\\[${skill.id}\\]`), 'the planned objective’s skill is preselected');
-    assert.match(html, new RegExp(`objectiveSkills:\\{planned:${skill.id},extra:null\\}`));
+    const reportData = await fetch(baseUrl + '/api/frontend/report/' + bookingId, { headers: { Cookie: cookie } });
+    assert.equal(reportData.status, 200);
+    const data = await reportData.json();
+    assert.equal(data.defaultMode, 'current', 'the verified deck is the default source');
+    assert.deepEqual(data.coveredSkillIds, [skill.id], 'the planned objective’s skill is preselected');
+    assert.deepEqual(data.objectiveSkills, { planned: skill.id, extra: null });
     assert.match(html, /יכולת בתכנית/);
     assert.match(html, /מסירה לתלמיד\/ה/);
     assert.match(html, /ממתינה להפעלה על ידי הבעלים/);

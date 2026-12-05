@@ -100,7 +100,7 @@ export default function HomePage() {
               <h1 className="text-balance text-[clamp(2.25rem,6.4vw,4.5rem)] leading-[1.12] font-extrabold">כל תלמיד יכול להתקדם במתמטיקה</h1>
               <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-700 sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
               <div id="hero-actions" className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <BookingLink />
+                <BookingLink trackRageClick />
                 <a href="/portal" className="inline-flex min-h-11 items-center font-medium text-[#1d4ed8] underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
               </div>
               <ul className="mt-6 flex flex-wrap gap-2" aria-label="המורים שלנו">

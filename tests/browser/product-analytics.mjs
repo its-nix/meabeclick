@@ -2,19 +2,33 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { familySession, startServer } from '../characterization/harness.mjs';
+import { startNextBrowserFrontend } from './next-browser-frontend.mjs';
+import { startFakeProductAnalytics } from './fake-product-analytics.mjs';
 
-const website = process.env.PRODUCT_ANALYTICS_TEST_WEBSITE_ID;
-const umami = process.env.PRODUCT_ANALYTICS_TEST_URL;
+const fake = process.env.PRODUCT_ANALYTICS_FAKE === '1' ? await startFakeProductAnalytics() : undefined;
+const website = fake ? '930a77dd-bd9c-4857-b564-f62956a4ef82' : process.env.PRODUCT_ANALYTICS_TEST_WEBSITE_ID;
+const umami = fake?.url ?? process.env.PRODUCT_ANALYTICS_TEST_URL;
 assert.ok(website && umami, 'Set the dedicated test website ID and private Umami URL');
 const app = await startServer({ env: {
   PRODUCT_ANALYTICS_WEBSITE_ID: website, PRODUCT_ANALYTICS_INTERNAL_URL: umami,
 }, fakeGoogle: true, fakeMail: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
+const nextRoutes = new Set(['/', '/booking', '/confirm-booking', '/onboarding', '/app/parent', '/privacy']);
+const isNext = !!process.env.NEXT_PRODUCT_ANALYTICS || process.env.MEABECLICK_TEST_RUNTIME === 'next';
+let frontend;
 const sentinel = 'synthetic-private@example.invalid';
 const payloads = [];
 const responses = [];
 
+function sentinelPaths(value, sentinel, path = []) {
+  if (typeof value === 'string' && value.includes(sentinel)) return [path.join('.')];
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) => sentinelPaths(child, sentinel, [...path, key]));
+}
+
 try {
+  frontend = process.env.NEXT_PRODUCT_ANALYTICS ? await startNextBrowserFrontend(app.baseUrl) : undefined;
+  const nextPages = context => frontend && context.route('**/*', route => frontend.handle(route, path => nextRoutes.has(path)));
   const context = await browser.newContext({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
   });
@@ -32,18 +46,38 @@ try {
     if (!reply.ok()) console.error('Collector rejected request', upstream.pathname, reply.status(), await reply.text());
     await route.fulfill({ response: reply });
   });
+  await nextPages(context);
 
   const page = await context.newPage();
-  page.on('request', request => {
+  context.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/product-analytics/')) payloads.push(request.postDataJSON());
   });
-  page.on('response', response => {
+  context.on('response', response => {
     if (response.request().method() === 'POST' && response.url().includes('/product-analytics/')) {
       responses.push([new URL(response.url()).pathname, response.status()]);
+      if (response.status() >= 400) {
+        const { type, payload } = response.request().postDataJSON() ?? {};
+        const events = payload?.events;
+        console.error('Collector response', response.status(), type, Array.isArray(events) ? events.length : undefined);
+      }
     }
   });
   await page.goto(app.baseUrl);
   assert.equal(responses.length, 0, 'no collector script before opt-in');
+  for (const [property, value] of [['doNotTrack', '1'], ['globalPrivacyControl', true]]) {
+    const optedOut = await browser.newContext();
+    await nextPages(optedOut);
+    await optedOut.addInitScript(({ property, value }) => {
+      Object.defineProperty(navigator, property, { value });
+      localStorage.setItem('meabeclick.analytics.v1', `replay:${Date.now() + 60_000}`);
+    }, { property, value });
+    const protectedPage = await optedOut.newPage();
+    let collected = false;
+    protectedPage.on('request', request => { collected ||= request.url().includes('/product-analytics/'); });
+    await protectedPage.goto(app.baseUrl, { waitUntil: 'networkidle' });
+    assert.equal(collected, false, property + ' overrides saved consent');
+    await optedOut.close();
+  }
   const configure = () => page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).click();
   const save = () => page.getByRole('button', { name: 'שמירה', exact: true }).click();
   const allow = async (choice) => {
@@ -59,6 +93,13 @@ try {
 
   await allow('מדידת פעולות ותקלות');
   assert.equal(responses.some(([path]) => path === '/recorder.js'), false);
+  const hero = page.locator(isNext ? '#hero a[href="/booking"]' : '.hero-book');
+  assert.notEqual(await hero.getAttribute('data-ux-rage'), null);
+  await hero.evaluate(element => element.addEventListener('click', event => event.preventDefault()));
+  const rage = page.waitForRequest(request => request.url().endsWith('/api/send') &&
+    request.postDataJSON()?.payload.name === 'rage_click');
+  for (let click = 0; click < 3; click++) await hero.click();
+  await rage;
   await page.goto(`${app.baseUrl}/booking?privacy_canary=${sentinel}`);
   await page.waitForFunction(() => window.umami?.getSession().cache);
   const capturedError = page.waitForResponse(response => response.url().endsWith('/api/send') &&
@@ -83,24 +124,25 @@ try {
   }, sentinel);
   await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
   await page.locator('#site-menu [href*="private-synthetic-student-slug"]').waitFor();
-  await page.locator('#site-menu').getByRole('button', { name: 'סגירה', exact: true }).click();
+  await page.locator('#site-menu').getByRole('button', { name: isNext ? 'סגירת תפריט' : 'סגירה', exact: true }).click();
   // Let the recorder sample both a click and scrolling on the public page.
   await page.locator('h1').first().click();
+  const heatmap = page.waitForResponse(response => response.request().postDataJSON()?.type === 'heatmap', { timeout: 15_000 });
   await page.mouse.wheel(0, 350);
-  await page.waitForResponse(response => response.request().postDataJSON()?.type === 'heatmap', { timeout: 15_000 });
+  await heatmap;
   const rejected = await page.evaluate(async () => {
     const setting = localStorage.getItem('meabeclick.analytics.v1');
     localStorage.removeItem('meabeclick.analytics.v1');
     const optedOut = await fetch('/product-analytics/api/record', { method: 'POST' });
     localStorage.setItem('meabeclick.analytics.v1', setting);
-    history.replaceState(history.state, '', '/#private');
+    history.replaceState(history.state, '', '/#private-analytics-fragment');
     const urlChanged = await fetch('/product-analytics/api/record', { method: 'POST' });
     history.replaceState(history.state, '', '/');
     return [optedOut.status, urlChanged.status];
   });
   assert.deepEqual(rejected, [204, 204], 'recorder transport rejects withdrawal and changed URL');
   const navigation = page.waitForNavigation({ url: '**/booking' });
-  await page.locator('.hero-book').click();
+  await page.locator(isNext ? '#hero a[href="/booking"]' : '.hero-book').click();
   await navigation;
   assert.equal(await page.locator('script[src*="recorder.js"]').count(), 0);
 
@@ -142,6 +184,7 @@ try {
   const child = await familySession((await share.json()).link);
   const [childName, childCookie] = child.split('=');
   const childContext = await browser.newContext();
+  await nextPages(childContext);
   await childContext.addCookies([{ name: childName, value: childCookie, url: app.baseUrl }]);
   await childContext.addInitScript(() => {
     localStorage.setItem('meabeclick.analytics.v1', `replay:${Date.now() + 60_000}`);
@@ -165,13 +208,62 @@ try {
 
   await page.goto(`${app.baseUrl}/app/parent`);
   await page.waitForFunction(() => window.umami?.getSession().cache);
-  await page.getByRole('button', { name: 'תשלומים', exact: true }).click();
+  await page.getByRole(isNext ? 'link' : 'button', { name: 'תשלומים', exact: true }).click();
+  await page.waitForFunction(() => window.umami?.getSession().cache);
   const claim = page.getByRole('button', { name: 'שילמתי' }).first();
   await claim.click();
   await page.getByText('ממתין לאישור', { exact: true }).first().waitFor();
   for (const name of ['registration_completed', 'booking_submitted', 'booking_completed',
     'repeat_booking_completed', 'feedback_booking_difficult', 'payment_viewed', 'payment_claim_submitted']) {
     assert.ok(payloads.some(data => data.payload.name === name), name);
+  }
+
+  if (isNext) {
+    const seen = name => payloads.filter(data => data.payload.name === name).length;
+    const beforeFallback = seen('booking_completed');
+    const beforeRegistration = seen('registration_completed');
+    starts = '2030-06-07T07:00:00.000Z';
+    await page.goto(app.baseUrl + '/booking');
+    const fallback = await chooseSlot();
+    await fallback.locator('.pick-card', { hasText: 'נועה בדיקה' }).click();
+    await fallback.locator('.who-card', { hasText: 'אונליין' }).click();
+    await fallback.locator('.sheet-foot .btn-primary').click();
+    await page.route('**/api/book', route => route.fulfill({
+      json: { fallback: true, pending: true, accountCreated: true },
+    }), { times: 1 });
+    await book(fallback);
+    await page.getByRole('heading', { name: 'היה לכם קל להזמין?' }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(seen('booking_completed'), beforeFallback + 1);
+    assert.equal(seen('registration_completed'), beforeRegistration + 1);
+
+    const hold = await fetch(app.baseUrl + '/api/book', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'תלמידת אישור בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
+        email: sentinel, durationMin: 90, start: '2030-06-10T07:00:00.000Z', end: '2030-06-10T08:30:00.000Z',
+      }),
+    });
+    assert.equal((await hold.json()).awaitingConfirmation, true);
+    const email = app.mail().find(message => message.to === sentinel && message.text.includes('/confirm-booking?t='));
+    const link = email?.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)?.[0];
+    assert.ok(link, 'the fixture sent the confirmation link');
+    const stale = await context.newPage();
+    for (const tab of [page, stale]) {
+      await tab.goto(link);
+      await tab.waitForFunction(() => window.umami?.getSession().cache);
+    }
+    const beforeConfirmation = seen('booking_completed');
+    for (const [index, tab] of [page, stale].entries()) {
+      const result = tab.waitForResponse(response => response.url().endsWith('/api/book'));
+      await tab.getByRole('button', { name: 'כן, זה אנחנו — לאשר', exact: true }).click();
+      assert.equal(Boolean((await result).headers()['x-booking-replayed']), index === 1);
+      await tab.waitForURL(/\/portal|\/booking\/questions\/|\/app\/(?:parent|student)/);
+    }
+    assert.equal(seen('booking_completed'), beforeConfirmation + 1, 'a stale confirmation does not duplicate completion');
+    await stale.close();
+    await page.goto(app.baseUrl + '/app/parent');
   }
 
   await configure();
@@ -184,11 +276,16 @@ try {
   assert.equal(responses.length, requestsAfterWithdrawal);
 
   assert.ok(responses.every(([, status]) => status === 200 || status === 204), JSON.stringify(responses));
-  for (const value of [sentinel, 'נועה בדיקה', '0501234567', 'privacy_canary', 'private-synthetic-student-slug']) {
-    assert.ok(!JSON.stringify(payloads).includes(value), 'no private query strings, errors or inputs sent');
+  for (const [value, source] of [[sentinel, 'synthetic email'], ['נועה בדיקה', 'student name'],
+    ['0501234567', 'phone'], ['privacy_canary', 'query parameter'], ['private-synthetic-student-slug', 'student link'],
+    ['private-analytics-fragment', 'URL fragment']]) {
+    const matchingTypes = payloads.flatMap(payload => sentinelPaths(payload, value).map(path => `${payload.type}:${path}`));
+    assert.deepEqual(matchingTypes, [], `${source} excluded from collector requests`);
   }
   console.log(JSON.stringify({ requestTypes: [...new Set(payloads.map(data => data.type))], responses: responses.length }));
 } finally {
   await browser.close();
+  await frontend?.stop();
   await app.stop();
+  await fake?.stop();
 }

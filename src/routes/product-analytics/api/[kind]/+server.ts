@@ -1,4 +1,4 @@
-import { analyticsPreferenceCookie, sanitizedPayload, validErrorOccurrence } from '$lib/product-analytics';
+import { analyticsPreferenceCookie, replayEventsStayOnHomepage, sanitizedPayload, validErrorOccurrence } from '$lib/product-analytics';
 import type { RequestHandler } from './$types';
 
 const maxBody = 512_000;
@@ -49,8 +49,7 @@ export const POST: RequestHandler = async ({ request, url, params, cookies, loca
       if (choice !== 'replay' || referrer !== `${url.origin}/`) return new Response(null, { status: 204 });
       if (!Array.isArray(payload.events) || !payload.events.length || payload.events.length > 200 ||
           (type !== 'record' && type !== 'heatmap')) return new Response(null, { status: 400 });
-      if (type === 'heatmap' && payload.events.some((event: { url?: string }) =>
-        !event || (event.url !== '/' && event.url !== `${url.origin}/`))) {
+      if (!replayEventsStayOnHomepage(type, payload.events, url.origin)) {
         return new Response(null, { status: 400 });
       }
       if (limit.replayBytes + bytes > 16_000_000) return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });

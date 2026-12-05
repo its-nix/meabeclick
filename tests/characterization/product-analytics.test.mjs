@@ -25,9 +25,10 @@ test('the analytics collector requires consent and forwards only approved event 
       website, url: '/booking', name: 'booking_submitted', id: 'private-account-id',
       referrer: 'https://example.invalid/private-token', data: { email: 'private@example.invalid' },
     };
-    const submit = (type, fields, consent = '', kind = 'send') => fetch(`${app.baseUrl}/product-analytics/api/${kind}`, {
+    const submit = (type, fields, consent = '', kind = 'send', referrer) => fetch(`${app.baseUrl}/product-analytics/api/${kind}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', Cookie: consent },
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', Cookie: consent,
+        ...(referrer ? { Referer: referrer } : {}) },
       body: JSON.stringify({ type, payload: fields }),
     });
     const choice = 'maab_analytics_v1=events';
@@ -36,6 +37,13 @@ test('the analytics collector requires consent and forwards only approved event 
     assert.equal((await submit('event', { ...payload, url: '/booking?private=1' }, choice)).status, 400);
     assert.equal((await submit('event', { ...payload, website: 'other' }, choice)).status, 400);
     assert.equal((await submit('record', { website, events: [{}] }, choice, 'record')).status, 204);
+    const replay = 'maab_analytics_v1=replay';
+    for (const event of [
+      { type: 4, data: { href: `${app.baseUrl}/?synthetic=private` } },
+      { type: 5, data: { payload: { url: `${app.baseUrl}/#synthetic-private` } } },
+    ]) {
+      assert.equal((await submit('record', { website, events: [event] }, replay, 'record', `${app.baseUrl}/`)).status, 400);
+    }
     assert.equal(forwarded.length, 0);
 
     assert.equal((await submit('event', payload, choice)).status, 200);

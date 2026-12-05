@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { forbidden, notFound, redirect } from "next/navigation";
+import { apiAddress, apiOrigin, getApiRuntime } from "@/lib/api-runtime";
 
 export function localDestination(location: string | null): string | null {
   if (!location?.startsWith("/") || location.startsWith("//") || /[\\\u0000-\u0020]/.test(location)) {
@@ -13,8 +14,30 @@ export async function backendFetch(path: string, options: RequestInit = {}): Pro
   const upstream = new URL(process.env.MEABECLICK_BACKEND_URL ?? "http://127.0.0.1:3000");
   const requestHeaders = new Headers(options.headers);
   requestHeaders.set("accept", "application/json");
-  const cookie = (await headers()).get("cookie");
+  const incoming = await headers();
+  const cookie = incoming.get("cookie");
   if (cookie) requestHeaders.set("cookie", cookie);
+  const api = getApiRuntime();
+  if (api) {
+    const request = new Request(new URL(path, upstream), { ...options, headers: requestHeaders });
+    const header = process.env.ADDRESS_HEADER;
+    const forwarded = header && incoming.get(header);
+    if (header && forwarded) request.headers.set(header, forwarded);
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    const response = api.handleApiRequest(request, apiAddress(request), apiOrigin(request));
+    if (!signal) return response;
+    let onAbort: () => void = () => {};
+    const cancelled = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([response, cancelled]);
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
   return fetch(new URL(path, upstream), { ...options, headers: requestHeaders, cache: "no-store", redirect: "manual" });
 }
 

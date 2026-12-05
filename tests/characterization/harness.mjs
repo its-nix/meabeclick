@@ -84,6 +84,7 @@ const FAKE_GOOGLE = fileURLToPath(new URL('./fake-google.mjs', import.meta.url))
  *  fake-google.mjs, which answers Google's sign-in and calendar writes and
  *  records them; `googleRequests()` returns what it recorded. */
 export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false, fakeMail = false } = {}) {
+  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt++) {
     const port    = ports[attempt - 1] ?? await getFreePort();
     const dataDir = await mkdtemp(join(tmpdir(), 'meabeclick-test-'));
@@ -158,10 +159,20 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
         BOOKING_EMAIL_TO: 'owner@example.test',
       });
     }
+    const standalone = process.env.MEABECLICK_TEST_NEXT_STANDALONE;
+    const entry = !next ? ['build/index.js'] : standalone ? [standalone] : [
+      fileURLToPath(new URL('../../frontend/node_modules/next/dist/bin/next', import.meta.url)),
+      'start', fileURLToPath(new URL('../../frontend', import.meta.url)), '--hostname', '127.0.0.1', '--port', String(port),
+    ];
+    if (next) Object.assign(childEnv, {
+      MEABECLICK_NEXT_API_ENTRY: fileURLToPath(new URL('../../build-next-api/api-runtime.mjs', import.meta.url)),
+      HOSTNAME: '127.0.0.1',
+      NEXT_TELEMETRY_DISABLED: '1',
+    });
     const args = [
       ...(fakeGoogle ? ['--import', FAKE_GOOGLE] : []),
       ...(fakeMail ? ['--import', fileURLToPath(new URL('./fake-booking-mail.mjs', import.meta.url))] : []),
-      'build/index.js',
+      ...entry,
     ];
     const child = spawn('node', args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -175,7 +186,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     child.stdout.on('data', c => {
       if (listening) return;
       stdout += c;
-      listening = /Listening on /.test(stdout);
+      listening = (next ? /Ready in/ : /Listening on /).test(stdout);
     });
 
     const baseUrl = `http://127.0.0.1:${port}`;

@@ -13,6 +13,7 @@ scripts/*
 node_modules
 .svelte-kit
 build
+build-next-api
 learning-video
 static/learning-assets/*
 !static/learning-assets/native-fonts/

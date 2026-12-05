@@ -56,8 +56,8 @@ test('nothing in .env, nothing to take over', () => {
 });
 
 test('boot takes them over once the database is migrated', async () => {
-  const hooks = await readFile(new URL('../../src/hooks.server.ts', import.meta.url), 'utf8');
-  const db = hooks.indexOf("await import('$server/db.ts')");
+  const hooks = await readFile(new URL('../../src/lib/server/startup.ts', import.meta.url), 'utf8');
+  const db = hooks.indexOf("await import('./db.ts')");
   const adopt = hooks.indexOf('adoptEnvCalendar()');
   assert.ok(db > 0 && adopt > db, 'adoptEnvCalendar() runs after the db import');
 });

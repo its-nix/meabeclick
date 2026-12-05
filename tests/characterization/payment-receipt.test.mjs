@@ -47,7 +47,8 @@ test('the payer of record reads a confirmation for a paid charge; an unpaid one 
 
     const r = await get(baseUrl, `/app/receipt/${charge.id}`, cookie);
     assert.equal(r.status, 200);
-    assert.equal(r.headers.get('cache-control'), 'private, no-store');
+    const policy = r.headers.get('cache-control')?.split(/,\s*/) ?? [];
+    assert.ok(policy.includes('private') && policy.includes('no-store'));
     const html = await r.text();
     assert.match(html, new RegExp(`MB-${String(charge.id).padStart(6, '0')}`), 'the confirmation number');
     assert.match(html, /₪215/, 'the amount, from agorot');

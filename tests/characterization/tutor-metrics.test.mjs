@@ -4,8 +4,19 @@ import { startServer, login } from './harness.mjs';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+
 // Synthetic identities, signed only with the harness's public test secret.
 const signedCookie = (name, payload) => `${name}=${payload}.${createHmac('sha256', 'test-secret-not-a-real-one').update(payload).digest('base64url')}`;
+
+test('the metrics route requires a tutor session and preserves the destination', async t => {
+  const { baseUrl, stop } = await startServer();
+  t.after(stop);
+  const res = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual' });
+  assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+  assert.equal(res.headers.get('location'), '/login?next=%2Fapp%2Fmetrics');
+  assert.ok(!(await res.text()).includes('NOT_AVAILABLE'));
+});
 
 test('metrics shell is server-authenticated and renders unknowns without source observations', async () => {
   const { baseUrl, stop, dbPath } = await startServer();
@@ -21,7 +32,7 @@ test('metrics shell is server-authenticated and renders unknowns without source 
       signedCookie('maab_family', `u.s.901.${Date.now() + 60000}`),
       signedCookie('maab_session', String(Date.now() - 60000))]) {
       const r = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual', headers: { Cookie: cookie } });
-      assert.equal(r.status, 302);
+      assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
       assert.equal(r.headers.get('location'), '/login?next=%2Fapp%2Fmetrics');
       assert.doesNotMatch(await r.text(), /רצף יצירות נקיות|תלמידים פעילים|NOT_AVAILABLE/);
     }
@@ -38,10 +49,14 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     assert.match(html, /Asia\/Jerusalem/);
     assert.match(html, /UNKNOWN/);
     assert.doesNotMatch(html, /PRIVATE_SYNTHETIC_|synthetic-901|9876543/);
-    const gate = html.match(/<article aria-labelledby="metric-gate"[\s\S]*?<\/article>/)?.[0];
+    const gate = [...html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].find(([card]) =>
+      next ? card.includes('סף אמינות מחייב כעת') : card.includes('aria-labelledby="metric-gate"'))?.[0] ?? '';
     assert.match(gate, /סף אמינות מחייב כעת/);
     assert.doesNotMatch(html, /<progress|עודכן עכשיו/);
-    const actuals = [...html.matchAll(/<dd class="unknown[^>]*>(.*?)<\/dd>/g)].map(m => m[1]);
+    const actualPattern = next
+      ? /<dt\b[^>]*>בפועל<\/dt><dd\b[^>]*>(.*?)<\/dd>/g
+      : /<dd class="unknown[^>]*>(.*?)<\/dd>/g;
+    const actuals = [...html.matchAll(actualPattern)].map(m => m[1]);
     assert.equal(actuals.length, 14);
     for (const actual of actuals) {
       assert.match(actual, /UNKNOWN \/ NOT_AVAILABLE/);
@@ -50,11 +65,12 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     assert.ok(html.indexOf('id="operations"') < html.indexOf('id="business"'));
     assert.ok(html.indexOf('id="business"') < html.indexOf('id="learning"'));
     assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
-    assert.ok(Buffer.byteLength(html) < 60000, 'bounded definitions-only payload');
+    // Next includes its serialized server component payload in the same document.
+    assert.ok(Buffer.byteLength(html) < (next ? 75000 : 60000), 'bounded definitions-only payload');
     const dashboard = await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: cookie } });
     assert.doesNotMatch(await dashboard.text(), /href="\/app\/metrics"/, 'the metrics/settings navigation entry was removed at Lior’s request');
     await fetch(`${baseUrl}/api/logout`, { method: 'POST', headers: { Cookie: cookie, Origin: baseUrl } });
     const loggedOut = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual' });
-    assert.equal(loggedOut.status, 302);
+    assert.equal(loggedOut.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
   } finally { await stop(); }
 });

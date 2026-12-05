@@ -72,7 +72,7 @@ test('an unauthenticated request is redirected to login, like the dashboard', as
   const { baseUrl, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/app/marketing`, { redirect: 'manual' });
-    assert.equal(r.status, 302);
+    assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
     assert.match(r.headers.get('location'), /^\/login\?next=%2Fapp%2Fmarketing/);
   } finally { await stop(); }
 });
@@ -91,7 +91,7 @@ test('an authenticated request renders the seeded funnel numbers', async () => {
     // The attributed group, one full table row: source, campaign, content,
     // then visitors=2, bookingClicks/whatsappClicks/phoneClicks/
     // bookingsStarted/bookings/reportedLessons = 1 each; secondLessons=0.
-    const td = (v) => `<td[^>]*>${v}<\\/td>`;
+    const td = (v) => `<td[^>]*>(?:<bdi>${v}<\\/bdi>|${v})<\\/td>`;
     const rowRe = new RegExp(
       `<tr[^>]*>\\s*${td('fb')}\\s*${td('spring_promo')}\\s*${td('ad1')}\\s*`
       + `${td(2)}\\s*${td(1)}\\s*${td(1)}\\s*${td(1)}\\s*${td(1)}\\s*${td(1)}\\s*${td(1)}\\s*${td(0)}\\s*<\\/tr>`,
@@ -121,19 +121,18 @@ test('the funnel table sits in its own overflow-x:auto container', async () => {
     await seedFunnel(dbPath);
     const cookie = await login(baseUrl);
     const html = await (await fetch(`${baseUrl}/app/marketing`, { headers: { Cookie: cookie } })).text();
-    assert.match(html, /<div class="table-wrap[^"]*"[^>]*>\s*<table/, 'the table must be wrapped in its own scroll container');
+    assert.match(html, /<div class="(?:table-wrap[^"]*|overflow-x-auto)"[^>]*>\s*<table[^>]*>\s*(?:<caption[^>]*>פעילות לפי מקור|<thead)/,
+      'the table must be wrapped in its own scroll container');
   } finally { await stop(); }
 });
 
-/** The rendered `<a>` for the `?days=N` chip — whatever its scoped-CSS
- *  class hash happens to be — so a test can check whether that one tag
- *  carries the "active" class, without hardcoding Svelte's generated
- *  class name. */
+// Find the rendered selector regardless of the order of its attributes.
 function chipTag(html, days) {
-  const re = new RegExp(`<a class="[^"]*"\\s+href="\\?days=${days}"[^>]*>`);
+  const re = new RegExp(`<a\\b[^>]*\\bhref="\\?days=${days}"[^>]*>`);
   const m = html.match(re);
   return m ? m[0] : null;
 }
+const activeChip = /aria-current="true"|class="[^"]*(?:\s|")active(?:\s|")/;
 
 test('the days toggle defaults to 7 and an unknown value falls back to 7, not an error', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
@@ -146,31 +145,31 @@ test('the days toggle defaults to 7 and an unknown value falls back to 7, not an
     const defaultHtml = await defaultRes.text();
     const sevenChip = chipTag(defaultHtml, 7);
     assert.ok(sevenChip, 'the 7-day chip renders');
-    assert.match(sevenChip, /\bactive\b/, 'the 7-day chip is active by default');
+    assert.match(sevenChip, activeChip, 'the 7-day chip is active by default');
 
     const badRes = await fetch(`${baseUrl}/app/marketing?days=999`, { headers: { Cookie: cookie } });
     assert.equal(badRes.status, 200, 'an unrecognized days value must not error');
     const badHtml = await badRes.text();
     const sevenChipOnBad = chipTag(badHtml, 7);
     assert.ok(sevenChipOnBad);
-    assert.match(sevenChipOnBad, /\bactive\b/, '?days=999 falls back to 7');
+    assert.match(sevenChipOnBad, activeChip, '?days=999 falls back to 7');
 
     const thirtyRes = await fetch(`${baseUrl}/app/marketing?days=30`, { headers: { Cookie: cookie } });
     const thirtyHtml = await thirtyRes.text();
     const thirtyChip = chipTag(thirtyHtml, 30);
     assert.ok(thirtyChip);
-    assert.match(thirtyChip, /\bactive\b/, '?days=30 is honored');
+    assert.match(thirtyChip, activeChip, '?days=30 is honored');
 
     const ninetyRes = await fetch(`${baseUrl}/app/marketing?days=90`, { headers: { Cookie: cookie } });
     assert.equal(ninetyRes.status, 200);
     const ninetyHtml = await ninetyRes.text();
     const ninetyChip = chipTag(ninetyHtml, 90);
     assert.ok(ninetyChip, 'the 90-day chip renders');
-    assert.match(ninetyChip, /\bactive\b/, '?days=90 is honored');
+    assert.match(ninetyChip, activeChip, '?days=90 is honored');
     // ?days=90 must not also leave the default chip marked active.
     const sevenChipOnNinety = chipTag(ninetyHtml, 7);
     assert.ok(sevenChipOnNinety);
-    assert.doesNotMatch(sevenChipOnNinety, /\bactive\b/, 'only one chip is active at a time');
+    assert.doesNotMatch(sevenChipOnNinety, activeChip, 'only one chip is active at a time');
   } finally { await stop(); }
 });
 

@@ -9,7 +9,8 @@ import { startServer, login } from './harness.mjs';
 
 const SECRET_A = 'https://calendar.google.com/calendar/ical/lior/private-DO-NOT-LEAK/basic.ics';
 const SECRET_B = 'https://calendar.google.com/calendar/ical/x/private-ALSO-SECRET/basic.ics';
-const markup = (h) => h.split(/<script nonce=/)[0];
+const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 const patch = (baseUrl, cookie, id, body) => fetch(`${baseUrl}/api/teachers/${id}`, {
   method: 'PATCH', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
 });
@@ -31,8 +32,10 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
   try {
     const cookie = await login(baseUrl);
     const before = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
-    assert.match(before, /לא מקבל\/ת הזמנות עדיין: אין יומן שיעורים · אין כתובת יומן פרטית/, 'Lior, before');
-    assert.match(before, /מקבל\/ת הזמנות ✓/, 'Nikol took over the .env values');
+    assert.match(before, next
+      ? /עדיין לא מקבל\/ת הזמנות: אין יומן שיעורים, אין כתובת יומן פרטית/
+      : /לא מקבל\/ת הזמנות עדיין: אין יומן שיעורים · אין כתובת יומן פרטית/, 'Lior, before');
+    assert.match(before, next ? />מקבל\/ת הזמנות</ : /מקבל\/ת הזמנות ✓/, 'Nikol took over the .env values');
 
     const r = await patch(baseUrl, cookie, 2, {
       calendarId: 'lior-lessons@group.calendar.google.com',
@@ -47,12 +50,20 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
     assert.deepEqual(tutor.missing, []);
     assert.deepEqual(tutor.teachingHours, { 0: ['09:00', '18:00'], 5: ['08:00', '12:00'] });
 
-    for (const path of ['/app/dashboard', '/api/students', '/api/calendar-failures']) {
-      const body = await (await fetch(`${baseUrl}${path}`, { headers: { cookie } })).text();
+    for (const path of ['/app/dashboard', '/api/frontend/dashboard', '/api/students', '/api/calendar-failures']) {
+      const response = await fetch(`${baseUrl}${path}`, { headers: { cookie } });
+      assert.equal(response.status, 200, path);
+      const body = await response.text();
       assert.doesNotMatch(body, /DO-NOT-LEAK|ALSO-SECRET/, path);
+      if (path === '/api/frontend/dashboard') {
+        const saved = JSON.parse(body).tutors.find(tutor => tutor.id === 2);
+        assert.equal(saved.busyCount, 2);
+        assert.deepEqual(saved.missing, []);
+      }
     }
     const after = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
-    assert.match(after, /2 כתובות שמורות/);
+    if (next) assert.equal([...after.matchAll(/>מקבל\/ת הזמנות</g)].length, 2);
+    else assert.match(after, /2 כתובות שמורות/);
     assert.doesNotMatch(after, /לא מקבל\/ת הזמנות/);
   } finally { await stop(); }
 });

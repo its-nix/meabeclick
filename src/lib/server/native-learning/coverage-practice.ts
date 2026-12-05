@@ -67,12 +67,14 @@ const samePolicies=(a:PracticePolicies|undefined,b:PracticePolicies)=>!!a&&
 function folderMatches(policy:PracticePolicy,folderHash:string|undefined,ids:number[]|undefined){
  return folderHash===teachingGuidanceHash(policy.context,policy.rules)&&Array.isArray(ids)&&hash(ids)===hash(policy.rules.map(rule=>rule.id));
 }
-export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:NativeBundleReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
+/** homeworkFolderId: the actual Drive parent of a retained original Doc when it differs from reviewFolderId. */
+export type PracticeReceipt = NativeBundleReceipt & {homeworkFolderId?:string};
+export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:PracticeReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
 export interface CoveragePracticeDeps {
  generate?:typeof generateVisualLesson;
  render?:(bundle:VisualLesson,directory:string)=>Promise<ReviewImage[]>;
  review?:typeof reviewNativeCandidate;
- publish?:(bundle:VisualLesson,key:string)=>Promise<{receipt:NativeBundleReceipt;games:GamesFileReceipt|null}>;
+ publish?:(bundle:VisualLesson,key:string)=>Promise<{receipt:PracticeReceipt;games:GamesFileReceipt|null}>;
  readDoc?:typeof readHomeworkApproval;
  nativeSnapshot?:(docId:string)=>Promise<FeedbackSnapshot>;
  nativeEvidence?:(snapshot:FeedbackSnapshot,directory:string)=>Promise<ReviewImage[]>;
@@ -139,12 +141,18 @@ export function practiceActivitySource(bookingId:number,releaseId:string,version
   ?state.candidate:archivedPractice(bookingId,releaseId).find(candidate=>candidate.version===version);
  return candidate?{bundle:candidate.bundle,version}:null;
 }
-export function practiceHomework(bookingId:number,docId:string):CoveragePractice|null{
- for(const row of handle().prepare("SELECT candidate FROM native_practice_candidates WHERE booking_id=? AND state='approved'").all(bookingId)){
-  const c=JSON.parse(String(row.candidate)) as CoveragePractice;
-  if(c.replaceHomework&&c.receipt.homework.id===docId)return c;
+/** The approved practice receipt for this booking's Doc. With sourceHash, only that exact receipt matches. Coverage releases may
+ * retain one Doc ID, so the booking's active release wins, then its archived assignments, then earlier releases (newest first). */
+export function practiceHomework(bookingId:number,docId:string,sourceHash?:string):CoveragePractice|null{
+ const db=handle(),active=db.prepare('SELECT release_id FROM lesson_deliveries WHERE booking_id=?').get(bookingId)?.release_id;
+ let rank=3,found:CoveragePractice|null=null;
+ for(const row of db.prepare("SELECT release_id,candidate FROM native_practice_candidates WHERE booking_id=? AND state='approved' ORDER BY rowid DESC").all(bookingId)){
+  const c=JSON.parse(String(row.candidate)) as CoveragePractice,release=String(row.release_id);
+  if(!c.replaceHomework||c.receipt.homework.id!==docId||(sourceHash!==undefined&&c.receipt.sourceHash!==sourceHash))continue;
+  const r=active==null?2:release===active?0:release.startsWith(`${active}~`)?1:2;
+  if(r<rank){rank=r;found=c;}
  }
- return null;
+ return found;
 }
 const suitable=(tasks:Array<{objectiveId:string}>,covered:Set<string>)=>tasks.length>0&&tasks.every(t=>covered.has(t.objectiveId));
 /** Keep suitable task/round IDs. Only the missing work comes from the normal structured generator. */
@@ -188,7 +196,7 @@ export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,pr
  return result;
 }
 const running=new Map<string,Promise<CoveragePractice>>();
-export function prepareCoveragePractice(input:{bookingId:number;releaseId:string;parent:VisualLesson;covered:string[];diagnosticObjectiveIds?:string[];subject:string;level:string;originalReceipt?:NativeBundleReceipt;reviewExistingHomework?:boolean;assertCurrent:()=>void},deps:CoveragePracticeDeps={}):Promise<CoveragePractice>{
+export function prepareCoveragePractice(input:{bookingId:number;releaseId:string;parent:VisualLesson;covered:string[];diagnosticObjectiveIds?:string[];subject:string;level:string;originalReceipt?:PracticeReceipt;reviewExistingHomework?:boolean;assertCurrent:()=>void},deps:CoveragePracticeDeps={}):Promise<CoveragePractice>{
  const existing=running.get(input.releaseId);if(existing)return existing;
  const run=(async()=>{
   input.assertCurrent();
@@ -257,9 +265,11 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
     assertCurrent();await api.prepare();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
    });
    const replaceHomework=diagnostic.size>0||!suitable(input.parent.homework,covered),replaceGames=diagnostic.size>0||!input.parent.games.every(g=>suitable(g.rounds,covered));
-   const published=!replaceHomework&&!replaceGames&&input.originalReceipt?{receipt:structuredClone(input.originalReceipt),games:null}:await publish(bundle,input.releaseId);assertCurrent();
+   const published:{receipt:PracticeReceipt;games:GamesFileReceipt|null}=!replaceHomework&&!replaceGames&&input.originalReceipt?{receipt:structuredClone(input.originalReceipt),games:null}:await publish(bundle,input.releaseId);assertCurrent();
    // Suitable homework keeps its actual file and tutor history even when games need replacement.
-   if(!replaceHomework&&input.originalReceipt)published.receipt={...published.receipt,homework:input.originalReceipt.homework};
+   // Pin the retained Doc to the folder that actually holds it; the replacement folder holds only the new files.
+   if(!replaceHomework&&input.originalReceipt)published.receipt={...published.receipt,homework:input.originalReceipt.homework,
+    homeworkFolderId:input.originalReceipt.homeworkFolderId??input.originalReceipt.reviewFolderId};
    const homeworkApproval=await(deps.readDoc??readHomeworkApproval)(published.receipt.homework.id);assertCurrent();
    const candidate:CoveragePractice={coverage:{taughtObjectives:input.parent.objectives.filter(o=>covered.has(o.id)),diagnosticObjectives:input.parent.objectives.filter(o=>diagnostic.has(o.id)),provenance:'tutor-confirmed actual coverage; diagnostic choice is unassessed, not taught or confirmed gap'},bundle,version,model,contextHash,rulesHash:hash({base:visualAuthoringRules(context),acceptedFeedback:policies.generator.hash}),generation,policies,review,...published,homeworkApproval,
     replaceHomework:replaceHomework||!!input.reviewExistingHomework,replaceGames,token:''};

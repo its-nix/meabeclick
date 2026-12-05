@@ -112,27 +112,26 @@ export default function HomePage() {
 
       <main id="public-content" tabIndex={-1}>
         <section id="hero" className="scroll-mt-16" tabIndex={-1}>
-          <div className={`${container} grid items-center gap-8 py-9 sm:py-16 lg:grid-cols-[1.16fr_0.84fr] lg:gap-14 lg:py-22`}>
-            <div className="min-w-0">
+          <div className={`${container} relative isolate pt-9 pb-24 sm:pt-16 sm:pb-28 lg:py-22`}>
+            <MathHero />
+            <div className="relative z-10 mx-auto max-w-2xl text-center">
               <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">
                 <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
                 שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
               </p>
-              <h1 className="max-w-[13ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
-              <p className="mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית אישית ותרגול מותאם. <strong className="font-semibold whitespace-nowrap text-foreground">בפורטל ההורים</strong> רואים מה נלמד, מה השתפר ומה הלאה.</p>
-              <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
+              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית אישית ותרגול מותאם. <strong className="font-semibold whitespace-nowrap text-foreground">בפורטל ההורים</strong> רואים מה נלמד, מה השתפר ומה הלאה.</p>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>
                 <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לפורטל הורים ותלמידים</a>
               </div>
-              <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4">
+              <div className="mx-auto mt-7 flex max-w-[33rem] flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border pt-4">
                 <span id="public-tutors-label" className="text-sm font-semibold text-muted-foreground">המורים שלנו</span>
                 <ul className="flex flex-wrap gap-2" aria-labelledby="public-tutors-label">
                   {TUTORS.map(tutor => <TutorProfile key={tutor.id} tutor={tutor} />)}
                 </ul>
               </div>
             </div>
-
-            <MathHero />
           </div>
         </section>
 

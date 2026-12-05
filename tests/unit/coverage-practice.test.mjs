@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {D, G, H, J, Store, confirmedCoverage, fileConfirmed, handle, lesson, sha, visible} from './lesson-delivery-fixture.mjs';
+import {D, FOLDER, G, H, J, Store, confirmedCoverage, fileConfirmed, handle, lesson, sha, visible} from './lesson-delivery-fixture.mjs';
 import * as P from '../../src/lib/server/native-learning/coverage-practice.ts';
 import {nativeReviewRules} from '../../src/lib/learning/deck/review-rules.ts';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
@@ -414,4 +414,107 @@ test('a games-only approval cannot release homework added after a Doc edit', asy
  assert.equal(await approve(),true);
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
  assert.equal(visible(f).homework,1);
+});
+
+/** Drive refuses to move a Doc out of a folder that is not its actual parent. */
+function placementDouble(f,parents){
+ const placed=[];
+ f.hw.place=async target=>{
+  placed.push({docId:target.docId,from:target.reviewFolderId});
+  if(parents.get(target.docId)==='studentFolderAAA')return 'studentFolderAAA';
+  if(parents.get(target.docId)!==target.reviewFolderId)throw Error('privacy');
+  parents.set(target.docId,'studentFolderAAA');return 'studentFolderAAA';
+ };
+ return placed;
+}
+async function gamesOnlyReplacement(suffix,{beforeDelivery,deliver=true}={}){
+ const f=lesson(suffix,{editBundle:bundle=>{
+  bundle.objectives.push({id:'omitted',title:'Omitted objective'});
+  bundle.games[0].rounds[0].objectiveId='omitted';
+ }});
+ const reportId=fileNative(f,['area']);
+ const homework=f.prefix+'-homework',games=f.prefix+'-games-file';
+ const proof={...f.hw.approval,revision:'doc-rev-2',contentHash:sha('tutor edited original'),token:sha('edited token')};
+ f.hw.approval={...proof};
+ const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
+ const intent=recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[homework,games],homeworkApproval:proof});
+ assert.equal(intent.materials.find(m=>m.kind==='homework').nativeReviewRequired,true);
+ const practice=nativePracticeDouble(f,proof);
+ practice.generate=async()=>visualDeckFixture();
+ const publish=practice.publish;
+ practice.publish=async bundle=>{const out=await publish(bundle);return {...out,receipt:{...out.receipt,reviewFolderId:'replacementFolderAAA',sourceHash:sha('replacement receipt')}};};
+ const placed=placementDouble(f,new Map([[f.receipt.homework.id,FOLDER]]));
+ const held=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ assert.equal(held.lastError,'practice_review_required');
+ const candidate=P.coveragePractice(held.releaseId).candidate;
+ assert.equal(candidate.replaceGames,true);
+ assert.equal(candidate.replaceHomework,true,'the edited original Doc needs its own fresh review');
+ assert.equal(candidate.receipt.homework.id,f.receipt.homework.id,'the original Doc ID is retained');
+ assert.equal(candidate.receipt.reviewFolderId,'replacementFolderAAA','the replacement games live in the new folder');
+ assert.equal(candidate.docReviews.at(-1).review.status,'pass');
+ assert.equal(await P.approveCoveragePractice(held.releaseId,candidate.token,()=>D.assertDeliveryCurrent(f.bookingId,held.releaseId),practice.readDoc,proof.token,practice),true);
+ beforeDelivery?.(held.releaseId);
+ if(!deliver)return {f,reportId,proof,practice,placed,releaseId:held.releaseId,homework,games};
+ const out=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ assert.deepEqual(placed.map(p=>p.from),[FOLDER],'placement moves the Doc from its actual parent, never the replacement folder');
+ assert.equal(out.status,'applied',out.lastError);
+ assert.deepEqual(visible(f),{games:2,homework:1});
+ assert.ok(H.studentHomeworkLinks({identity:{kind:'student',id:f.student.id},students:[f.student],isSelf:false},f.student.id)[0].url.includes(f.receipt.homework.id));
+ return {f,reportId,proof,practice,placed,releaseId:held.releaseId,homework,games};
+}
+test('games-only replacement keeps the re-reviewed original Doc pinned to its actual Drive folder',async()=>{
+ const {f,releaseId}=await gamesOnlyReplacement('-games-folder');
+ assert.equal(P.coveragePractice(releaseId).candidate.receipt.homeworkFolderId,FOLDER,'the candidate pins the actual parent');
+ assert.equal(J.getNativeLessonJob(f.bookingId).bundle.homework.id,f.receipt.homework.id);
+});
+test('an approved games-only candidate stored before the folder pin still places the original Doc from its actual folder',async()=>{
+ await gamesOnlyReplacement('-games-unpinned',{beforeDelivery:releaseId=>{
+  const row=handle().prepare('SELECT candidate FROM native_practice_candidates WHERE release_id=?').get(releaseId);
+  const c=JSON.parse(row.candidate);assert.equal(c.receipt.homeworkFolderId,FOLDER);delete c.receipt.homeworkFolderId;
+  handle().prepare('UPDATE native_practice_candidates SET candidate=? WHERE release_id=?').run(JSON.stringify(c),releaseId);
+ }});
+});
+/** R1 retains the original Doc beside replacement games; R2 (corrected coverage) retains the same Doc ID with its own receipt. */
+async function secondRelease(first){
+ const {f,reportId,homework,games}=first;
+ const r1=P.coveragePractice(first.releaseId).candidate;
+ fileNative(f,['area','omitted'],Store.lastReportFiling(reportId));
+ const proof={...f.hw.approval,revision:'doc-rev-3',contentHash:sha('second tutor edit'),token:sha('second edit token')};
+ f.hw.approval={...proof};
+ const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
+ recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[homework,games],homeworkApproval:proof});
+ const practice=nativePracticeDouble(f,proof);
+ const held=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ assert.notEqual(held.releaseId,first.releaseId);
+ assert.equal(held.lastError,'practice_review_required',held.lastError);
+ const r2=P.coveragePractice(held.releaseId).candidate;
+ assert.equal(r2.receipt.homework.id,r1.receipt.homework.id,'both releases retain the one original Doc');
+ assert.notEqual(r2.receipt.sourceHash,r1.receipt.sourceHash);
+ assert.equal(P.coveragePractice(first.releaseId).state,'approved','the earlier release stays an approved candidate');
+ assert.equal(await P.approveCoveragePractice(held.releaseId,r2.token,()=>D.assertDeliveryCurrent(f.bookingId,held.releaseId),practice.readDoc,proof.token,practice),true);
+ const out=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ return {r1,r2,out,docId:r1.receipt.homework.id};
+}
+test('an approved but undelivered earlier release cannot shadow the current receipt for the same Doc ID',async()=>{
+ const first=await gamesOnlyReplacement('-shadowed',{deliver:false});
+ const {f}=first;
+ const {r1,r2,out,docId}=await secondRelease(first);
+ assert.equal(out.status,'applied',out.lastError);
+ assert.equal(visible(f).homework,1);
+ assert.equal(P.practiceHomework(f.bookingId,docId,r2.receipt.sourceHash).token,r2.token,'the exact current receipt resolves');
+ assert.equal(P.practiceHomework(f.bookingId,docId,r1.receipt.sourceHash).token,r1.token,'an exact earlier receipt still resolves to its own release');
+ assert.equal(P.practiceHomework(f.bookingId,docId).token,r2.token,'without a receipt the active release ranks first');
+ assert.equal(P.practiceHomework(f.bookingId,docId,sha('unknown receipt')),null);
+ const other=lesson('-shadowed-other');
+ assert.equal(P.practiceHomework(other.bookingId,docId,r2.receipt.sourceHash),null,'another booking never borrows this candidate');
+});
+test('a Doc delivered under an earlier release stays delivered when a later release retains the same Doc ID',async()=>{
+ const first=await gamesOnlyReplacement('-two-releases');
+ const {f}=first;
+ const {r1,out,docId}=await secondRelease(first);
+ assert.equal(out.status,'applied',out.lastError);
+ assert.equal(P.practiceHomework(f.bookingId,docId,r1.receipt.sourceHash).token,r1.token,'the delivered row keeps its exact receipt');
+ assert.equal(visible(f).homework,1,'the delivered Doc stays delivered');
+ assert.ok(handle().prepare('SELECT count(*) n FROM native_homework_grants WHERE doc_id=?').get(docId).n>0);
+ assert.ok(first.placed.length&&first.placed.every(p=>p.from===FOLDER),'every pass names the original folder, never a replacement folder');
 });

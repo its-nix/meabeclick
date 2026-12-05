@@ -224,14 +224,17 @@ Todoist: label `@Infra`
      teaching rules. Run one generator and one independent reviewer, with at
      most one automatic repair per candidate. Keep Google Slides, Docs and
      candidate games private until the tutor approves the exact version.
+     For games, tutor approval verifies the exact Drive revision, including
+     revisions the tutor edited after independent review.
   3. *Adaptive practice.* Use confirmed lesson coverage to reuse suitable
      homework and games and generate only what is missing. Verify changed
      materials, approve them and deliver them. Target untaught objectives only
      when diagnostic practice is explicitly requested.
   4. *Educational content improvement.* Turn tutor feedback into a correction
      proposal, independently verify it, and apply the verified correction after
-     approval. Extract reusable teaching rules when justified, replay-test them
-     and require separate owner approval before activation.
+     acceptance by any tutor with edit access to the review Sheet. Extract
+     reusable teaching rules when justified, replay-test them, and require
+     Lior's separate owner approval before activation.
   5. *Marketing production.* Fill calendar gaps by selecting concepts and
      producing video, audio and captions. Independently verify each batch,
      obtain weekly owner approval of the exact version, schedule it in Buffer

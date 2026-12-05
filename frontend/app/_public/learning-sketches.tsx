@@ -1,5 +1,6 @@
 import { Check, Lightbulb, Sparkle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LearningOrbit } from "./learning-orbit";
 import styles from "./learning-sketches.module.css";
 
 export function FractionSketch() {
@@ -25,8 +26,9 @@ export function FractionSketch() {
 
 export function PracticeSketch({ hero = false }: { hero?: boolean }) {
   return (
-    <div className={cn(styles.art, hero && styles.heroArt)} aria-hidden="true">
-      <div className={cn(styles.paper, styles.quizPaper)} dir="ltr">
+    <div className={cn(styles.art, hero && styles.heroArt)}>
+      {hero && <LearningOrbit />}
+      <div className={cn(styles.paper, styles.quizPaper)} dir="ltr" aria-hidden="true">
         <div className={styles.questionMeter}><span /><span /><span /></div>
         <div className={styles.equation}>{hero ? "24 ÷ 6 = ?" : "3x = 12"}</div>
         <div className={styles.answerOptions}>
@@ -36,7 +38,7 @@ export function PracticeSketch({ hero = false }: { hero?: boolean }) {
         </div>
         {hero && <span className={styles.hintSticker}><Lightbulb size={23} /></span>}
       </div>
-      <Sparkle className={styles.sparkle} />
+      {!hero && <Sparkle className={styles.sparkle} aria-hidden="true" />}
     </div>
   );
 }

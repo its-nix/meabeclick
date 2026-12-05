@@ -22,50 +22,65 @@ export function NotebookBackground() {
     let minor = "";
     let major = "";
     let fold = 0;
-    let pressure = 0;
-    let touch: { id: number; x: number; y: number; down: boolean } | undefined;
+    let press: { id: number; x: number; y: number; scrollY: number } | undefined;
+    let ripple: { x: number; y: number; started: number } | undefined;
 
-    function draw() {
+    function draw(now: number) {
       frame = 0;
       if (!surface || !context || !width || !height || motion.matches || forcedColors.matches) return;
 
       const nextFold = 18 * Math.sin(window.scrollY / 260);
-      const nextPressure = touch?.down ? 20 : 0;
       fold += (nextFold - fold) * 0.23;
-      pressure += (nextPressure - pressure) * 0.26;
       context.clearRect(0, 0, width, height);
 
-      if (Math.abs(fold) < 0.15 && pressure < 0.15) {
+      if (Math.abs(fold) < 0.15) {
         delete surface.dataset.warp;
       } else {
         surface.dataset.warp = "";
-        const touchX = touch?.x ?? width / 2;
-        const touchY = touch?.y ?? height / 2;
-        const reach = Math.min(200, width * 0.55);
-        const pull = (at: number, center: number) => Math.max(0, 1 - Math.abs(at - center) / reach);
-
-        // Draw both axes as continuous curves, as if the sheet bends under a hand.
+        // Draw both axes as the sheet bends during scrolling.
         for (let i = 0; i * cell <= width + cell; i++) {
           const x = i * cell + 0.5;
-          const grip = pressure * pull(x, touchX);
           context.strokeStyle = i % 5 === 0 ? major : minor;
           context.beginPath();
           context.moveTo(x, 0);
-          context.bezierCurveTo(x + fold - grip, height / 3, x - fold - grip, height * 2 / 3, x, height);
+          context.bezierCurveTo(x + fold, height / 3, x - fold, height * 2 / 3, x, height);
           context.stroke();
         }
         for (let i = 0; i * cell <= height + cell; i++) {
           const y = i * cell + 0.5;
-          const grip = pressure * pull(y, touchY);
           context.strokeStyle = i % 5 === 0 ? major : minor;
           context.beginPath();
           context.moveTo(0, y);
-          context.bezierCurveTo(width / 3, y + fold + grip, width * 2 / 3, y + fold + grip, width, y);
+          context.bezierCurveTo(width / 3, y + fold, width * 2 / 3, y + fold, width, y);
           context.stroke();
         }
       }
 
-      if (Math.abs(nextFold - fold) > 0.12 || Math.abs(nextPressure - pressure) > 0.12) requestDraw();
+      if (ripple) {
+        const elapsed = Math.max(0, (now - ripple.started) / 720);
+        if (elapsed >= 1) {
+          ripple = undefined;
+        } else {
+          const { x, y } = ripple;
+          const radius = 4.5 * cell * (1 - (1 - elapsed) ** 2);
+          const band = 1.45 * cell;
+          const reach = radius + band;
+          context.save();
+          context.fillStyle = minor;
+          for (let row = Math.max(0, Math.floor((y - reach) / cell)); row * cell < Math.min(height, y + reach); row++) {
+            for (let column = Math.max(0, Math.floor((x - reach) / cell)); column * cell < Math.min(width, x + reach); column++) {
+              const distance = Math.hypot((column + 0.5) * cell - x, (row + 0.5) * cell - y);
+              const strength = 1 - Math.abs(distance - radius) / band;
+              if (strength <= 0) continue;
+              context.globalAlpha = 0.76 * strength ** 2 * (1 - elapsed);
+              context.fillRect(column * cell + 1, row * cell + 1, cell - 1, cell - 1);
+            }
+          }
+          context.restore();
+        }
+      }
+
+      if (ripple || Math.abs(nextFold - fold) > 0.12) requestDraw();
     }
 
     function requestDraw() {
@@ -89,15 +104,26 @@ export function NotebookBackground() {
 
     function touchSheet(event: PointerEvent) {
       if (!event.isPrimary || event.button !== 0 || motion.matches || forcedColors.matches) return;
-      touch = { id: event.pointerId, x: event.clientX, y: event.clientY, down: true };
-      pressure = Math.max(pressure, 4);
-      requestDraw();
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY, scrollY: window.scrollY };
     }
 
     function releaseSheet(event: PointerEvent) {
-      if (touch?.id !== event.pointerId) return;
-      touch.down = false;
+      if (press?.id !== event.pointerId) return;
+      const { x, y, scrollY } = press;
+      press = undefined;
+      if (Math.hypot(event.clientX - x, event.clientY - y) > 10 || Math.abs(window.scrollY - scrollY) > 8) return;
+      ripple = { x, y, started: performance.now() };
       requestDraw();
+    }
+
+    function cancelPress(event: PointerEvent) {
+      if (press?.id === event.pointerId) press = undefined;
+    }
+
+    function movePress(event: PointerEvent) {
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+        cancelPress(event);
+      }
     }
 
     function applyMotionPreference() {
@@ -108,8 +134,8 @@ export function NotebookBackground() {
       cancelAnimationFrame(frame);
       frame = 0;
       fold = 0;
-      pressure = 0;
-      touch = undefined;
+      press = undefined;
+      ripple = undefined;
       context?.clearRect(0, 0, width, height);
       if (surface) delete surface.dataset.warp;
     }
@@ -119,8 +145,9 @@ export function NotebookBackground() {
     window.addEventListener("scroll", requestDraw, { passive: true });
     window.addEventListener("resize", measure);
     window.addEventListener("pointerdown", touchSheet, { passive: true });
+    window.addEventListener("pointermove", movePress, { passive: true });
     window.addEventListener("pointerup", releaseSheet, { passive: true });
-    window.addEventListener("pointercancel", releaseSheet, { passive: true });
+    window.addEventListener("pointercancel", cancelPress, { passive: true });
     motion.addEventListener("change", applyMotionPreference);
     forcedColors.addEventListener("change", applyMotionPreference);
     applyMotionPreference();
@@ -131,8 +158,9 @@ export function NotebookBackground() {
       window.removeEventListener("scroll", requestDraw);
       window.removeEventListener("resize", measure);
       window.removeEventListener("pointerdown", touchSheet);
+      window.removeEventListener("pointermove", movePress);
       window.removeEventListener("pointerup", releaseSheet);
-      window.removeEventListener("pointercancel", releaseSheet);
+      window.removeEventListener("pointercancel", cancelPress);
       motion.removeEventListener("change", applyMotionPreference);
       forcedColors.removeEventListener("change", applyMotionPreference);
     };

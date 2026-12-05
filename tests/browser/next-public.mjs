@@ -63,8 +63,26 @@ try {
       const warped = page.locator('.notebook-background[data-warp]');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.touchscreen.tap(5, 135);
-      await warped.waitFor({ state: 'attached' });
-      await warped.waitFor({ state: 'detached' });
+      const inkAt = x => page.waitForFunction((x) => {
+        const surface = document.querySelector('.notebook-background canvas');
+        const scale = surface.width / surface.clientWidth;
+        const ctx = surface.getContext('2d');
+        const alpha = col => ctx.getImageData(Math.round(col * scale), Math.round(132 * scale), 1, 1).data[3];
+        return alpha(x) ? [alpha(x), alpha(220)] : false;
+      }, x);
+      await inkAt(12);
+      const [near, far] = await (await inkAt(84)).jsonValue();
+      assert.ok(near <= 32 && far === 0, 'the ripple stays faint and local');
+      const noInk = surface => !surface.getContext('2d').getImageData(0, 115, 150, 35).data.some(
+        (value, index) => index % 4 === 3 && value > 0,
+      );
+      await page.waitForFunction(noInk, await canvas.elementHandle());
+      await page.mouse.move(5, 135);
+      await page.mouse.down();
+      await page.mouse.move(70, 135);
+      await page.mouse.up();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await canvas.evaluate(noInk), 'a drag leaves the grid still');
       await page.evaluate(() => scrollTo(0, 360));
       await warped.waitFor({ state: 'attached' });
       const hasInk = await canvas.evaluate(surface => surface.getContext('2d').getImageData(0, 0, 72, 72).data.some(
@@ -73,13 +91,21 @@ try {
       assert.ok(hasInk, 'the scrolled grid paints bent lines');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await warped.waitFor({ state: 'detached' });
+      await page.touchscreen.tap(5, 135);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await canvas.evaluate(noInk), 'reduced motion suppresses tap ripples');
       await page.emulateMedia({ forcedColors: 'active' });
       await canvas.waitFor({ state: 'hidden' });
       await page.emulateMedia({ forcedColors: 'none' });
       await page.evaluate(() => scrollTo(0, 0));
     }
 
-    const theme = page.getByRole('switch', { name: 'מצב כהה' });
+    const menuButton = page.getByRole('button', { name: 'פתיחת תפריט' });
+    const menu = page.getByRole('dialog', { name: 'תפריט', exact: true });
+    assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, 'the switch is inside the closed menu');
+    await menuButton.focus();
+    await page.keyboard.press('Enter');
+    const theme = menu.getByRole('switch', { name: 'מצב כהה' });
     await theme.focus();
     await page.keyboard.press('Space');
     assert.equal(await theme.getAttribute('aria-checked'), 'true');
@@ -88,8 +114,40 @@ try {
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     assert.equal(await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(25, 25, 25)');
     if (evidence) await page.screenshot({ path: join(evidence, `dark-${viewport.width}.png`) });
+    await menuButton.click();
+    assert.equal(await theme.getAttribute('aria-checked'), 'true');
     await theme.click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await menuButton.evaluate(button => button === document.activeElement));
+
+    const orbit = page.locator('#hero [data-orbit]');
+    await orbit.scrollIntoViewIfNeeded();
+    const orbitIcons = await orbit.locator('img').all();
+    assert.equal(orbitIcons.length, 3);
+    for (const icon of orbitIcons) {
+      assert.ok(await icon.evaluate(async image => {
+        await image.decode();
+        return image.naturalWidth > 0 && getComputedStyle(image).animationName === 'none';
+      }), 'reduced motion keeps the 3D artwork still');
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const pause = page.getByRole('button', { name: 'השהיית תנועת האיורים' });
+    await pause.focus();
+    await page.keyboard.press('Space');
+    const resume = page.getByRole('button', { name: 'הפעלת תנועת האיורים' });
+    await resume.waitFor();
+    await orbitIcons[0].evaluate(async image => { await image.getAnimations()[0].ready; });
+    const offset = () => orbitIcons[0].evaluate(image => getComputedStyle(image).offsetDistance);
+    const pausedPosition = await offset();
+    await orbitIcons[0].evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await offset(), pausedPosition);
+    await resume.click();
+    await page.waitForFunction(previous => getComputedStyle(document.querySelector('[data-orbit] img')).offsetDistance !== previous, pausedPosition);
+    if (evidence) await page.screenshot({ path: join(evidence, `orbit-${viewport.width}.png`) });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => scrollTo(0, 0));
 
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
     await tutor.focus();

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { ArrowLeft, BookOpen, ChevronDown, GraduationCap, PencilLine, Quote } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
@@ -103,7 +102,6 @@ export default function HomePage() {
           </nav>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <a href="/portal" className={cn(buttonVariants({ variant: "ghost" }), "px-1.5 sm:px-4")}>כניסה</a>
-            <ThemeToggle />
             <PublicMenu />
           </div>
         </div>

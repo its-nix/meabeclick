@@ -6,7 +6,7 @@ process.env.LEARNING_GOOGLE_WORKSPACE_FILE = join(process.env.DATA_DIR, 'workspa
 const author = new URL('./lesson-author-fixture.mjs', import.meta.url).href;
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './preparation-review.js' && context.parentURL?.includes('/build/server/chunks/')) {
+    if (/^\.\/preparation-review(?:[.-][\w-]+)?\.js$/.test(specifier) && context.parentURL?.includes('/build/server/chunks/')) {
       return { url: author, shortCircuit: true };
     }
     return next(specifier, context);

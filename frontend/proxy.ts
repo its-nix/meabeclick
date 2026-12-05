@@ -14,7 +14,6 @@ export function proxy(request: NextRequest) {
       headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
     });
   }
-  requestHeaders.set("x-meabeclick-page-path", path);
   if (process.env.NODE_ENV !== "production") return NextResponse.next({ request: { headers: requestHeaders } });
 
   const nonce = randomBytes(18).toString("base64");
@@ -41,5 +40,5 @@ export function proxy(request: NextRequest) {
 // Leave API request bodies streaming to the HTTP runtime. Next's proxy
 // clones and may truncate streams before the route can return a 413.
 export const config = {
-  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|sample-game$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
+  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
 };

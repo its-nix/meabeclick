@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { ArrowUpLeft, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, Gamepad2, House, Wallet } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { BRAND_LOGO_SRC } from "../../src/lib/brand"
 import { formatDateHe, progressWords, type Audience, type Balance } from "../../src/lib/family-format"
@@ -30,6 +31,7 @@ export function FamilyHeader({ parent = false, children }: { parent?: boolean; c
         </a>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {children}
+          <ThemeToggle />
         </div>
       </div>
     </header>

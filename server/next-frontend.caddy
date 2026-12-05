@@ -7,7 +7,7 @@ handle @next_assets {
 
 @next_pages {
 	method GET HEAD
-	path / /privacy /terms /login /portal /enter /onboarding /booking /confirm-booking /app/parent /app/student /app/student/games /app/dashboard /app/library /app/library/connection /app/metrics /app/marketing /app/tutor-setup/done
+	path / /privacy /terms /login /portal /enter /onboarding /booking /confirm-booking /sample-game /app/parent /app/student /app/student/games /app/dashboard /app/library /app/library/connection /app/metrics /app/marketing /app/tutor-setup/done
 	not query legacy=1
 }
 handle @next_pages {

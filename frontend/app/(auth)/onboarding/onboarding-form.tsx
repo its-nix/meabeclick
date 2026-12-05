@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "../auth-card";
-import { trackProduct } from "../../../../src/lib/product-analytics";
 import type { OnboardingSubmission } from "../../../../src/lib/frontend-auth-contract";
 
 const draftKey = "maab-booking-google-draft";
@@ -45,7 +44,6 @@ export function OnboardingForm({ googleName }: { googleName: string }) {
       }
       setBusy(true);
       setError("");
-      void trackProduct("registration_submitted");
       try {
         const response = await fetch("/onboarding/submit", {
           method: "POST", body: new FormData(event.currentTarget), headers: { Accept: "application/json" },
@@ -59,10 +57,6 @@ export function OnboardingForm({ googleName }: { googleName: string }) {
         if (!response.ok) throw new Error();
         const destination = new URL(result.destination, location.origin);
         if (destination.origin !== location.origin) throw new Error();
-        if (result.completed) await Promise.race([
-          trackProduct("registration_completed"),
-          new Promise<void>(resolve => setTimeout(resolve, 750)),
-        ]);
         location.assign(destination.href);
       } catch {
         setError("לא הצלחנו לפתוח את הדף. נסו שוב.");

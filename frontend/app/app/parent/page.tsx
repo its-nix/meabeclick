@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
-import { ArrowLeft, BookOpen, CalendarDays, MessageCircle, Wallet } from "lucide-react"
+import { ArrowLeft, BookOpen, CalendarDays, Wallet } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
+import { WhatsAppButton } from "@/components/ui/whatsapp-button"
 import { backendPage } from "@/lib/backend"
 import { UpcomingLessons } from "@/lib/family-bookings"
 import { Payments, SignOut, StudentInvitation, StudentSwitcher } from "@/lib/family-client"
@@ -23,7 +24,7 @@ const contactHref = `https://wa.me/${TUTOR_PHONE}`
 function BookAndContact() {
   return <div className="flex flex-wrap gap-2">
     <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
-    <a className={buttonVariants({ variant: "outline" })} href={contactHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" />למורה בוואטסאפ</a>
+    <WhatsAppButton href={contactHref} label="למורה בוואטסאפ" iconOnly />
   </div>
 }
 

@@ -1,7 +1,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ArrowLeft, BookOpen, CalendarDays, ChartNoAxesCombined, Gamepad2, MessageCircle, Wallet } from "lucide-react"
+import { ArrowLeft, BookOpen, CalendarDays, ChartNoAxesCombined, Gamepad2, Wallet } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
+import { WhatsAppButton } from "@/components/ui/whatsapp-button"
 import { backendPage } from "@/lib/backend"
 import { UpcomingLessons } from "@/lib/family-bookings"
 import { StudentChat } from "@/lib/family-chat"
@@ -45,8 +46,8 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
     </div>}
     {canBook && <div className="flex flex-wrap gap-2">
       <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
-      <a className={buttonVariants({ variant: "outline" })} target="_blank" rel="noopener noreferrer"
-        href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}><MessageCircle aria-hidden="true" />למורה בוואטסאפ</a>
+      <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
+        label="למורה בוואטסאפ" iconOnly />
     </div>}
     <UpcomingLessons initial={upcoming} studentId={board.studentId} />
     {!!portal.progress?.total && (board.isSelf

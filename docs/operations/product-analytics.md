@@ -1,5 +1,7 @@
 # Product analytics and the weekly UX review
 
+The current Next.js release keeps first-party landing and booking attribution through `/api/events`. It omits the optional measurement controls and does not start Umami events, error capture, replay or heatmaps, even if a browser has a saved preference from an earlier release. The following describes the retained Umami infrastructure, the previous opt-in client and the available historical data.
+
 ## Selection
 
 | Tool | Self-hosted UX and agent access | Infrastructure |

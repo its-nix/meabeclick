@@ -111,13 +111,18 @@ test('Permissions-Policy denies the capabilities the site never uses', async () 
   }
 });
 
-test('a stand-alone activity document gets its own inline-allowing policy, still same-origin only', async () => {
+test('the sample quiz uses its renderer’s same-origin policy', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const res = await fetch(`${baseUrl}/sample-game`);
     assert.equal(res.status, 200);
     const d = directives(res.headers.get('content-security-policy') ?? '');
-    assert.ok(d['script-src']?.includes("'unsafe-inline'"), 'the document allows its own inline script');
+    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      assert.ok(d['script-src']?.some(value => value.startsWith("'nonce-")), 'the Next quiz uses the app nonce');
+      assert.ok(!d['script-src'].includes("'unsafe-inline'"));
+    } else {
+      assert.ok(d['script-src']?.includes("'unsafe-inline'"), 'the standalone document allows its own inline script');
+    }
     assert.ok(!d['script-src'].some(v => v.startsWith('http')), 'but no remote scripts');
     assert.deepEqual(d['default-src'], ["'self'"]);
     assert.deepEqual(d['frame-ancestors'], ["'self'"]);

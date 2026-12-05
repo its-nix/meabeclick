@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { BRAND_LOGO_SRC } from '../../../src/lib/brand';
 
 export function BookingShell({ children }: { children: ReactNode }) {
@@ -12,9 +13,12 @@ export function BookingShell({ children }: { children: ReactNode }) {
             <img src={BRAND_LOGO_SRC} alt="" width={40} height={30} />
             מאה בקליק
           </a>
-          <Button asChild variant="ghost">
-            <a href="/"><ArrowRight aria-hidden="true" /> חזרה לאתר</a>
-          </Button>
+          <div className="flex items-center gap-1 sm:gap-3">
+            <ThemeToggle />
+            <Button asChild variant="ghost" className="min-w-11 px-2 sm:px-3">
+              <a href="/" aria-label="חזרה לאתר"><ArrowRight aria-hidden="true" /><span className="hidden sm:inline">חזרה לאתר</span></a>
+            </Button>
+          </div>
         </nav>
       </header>
       <main id="main-content" className="mx-auto max-w-4xl px-4 pt-4 pb-5 sm:px-6 sm:pt-12 sm:pb-16">

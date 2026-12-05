@@ -19,7 +19,10 @@ async function openPort() {
 
 const caddyPort = await openPort();
 const ingress = `http://127.0.0.1:${caddyPort}`;
-const backend = await startServer({ env: { ORIGIN: ingress, SITE_URL: ingress } });
+const backend = await startServer({ env: {
+  ORIGIN: ingress, SITE_URL: ingress,
+  PRODUCT_ANALYTICS_WEBSITE_ID: '930a77dd-bd9c-4857-b564-f62956a4ef82',
+} });
 const work = await mkdtemp(join(tmpdir(), 'meabeclick-next-ingress-'));
 const children = [];
 let browser;
@@ -150,12 +153,16 @@ ${routes}
   invitation.setDefaultTimeout(10_000);
   const invite = new URL(portal.link);
   await invitation.goto(ingress + invite.pathname + invite.hash);
+  assert.equal(await invitation.locator('html').getAttribute('data-theme'), 'light');
+  await invitation.getByRole('switch', { name: 'מצב כהה' }).click();
   await invitation.getByRole('button', { name: 'כניסה במכשיר הזה בלי Google' }).click();
   await invitation.waitForURL(ingress + '/app/parent');
   await invitation.getByRole('main').waitFor();
   assert.equal(await invitation.locator('html').getAttribute('dir'), 'rtl');
   assert.ok(await invitation.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal(await invitation.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
+  assert.equal(await invitation.getByRole('switch', { name: 'מצב כהה' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await invitation.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
   await family.close();
   const tutorJourney = launch(process.execPath, ['tests/browser/next-tutor.mjs'], { NEXT_PREVIEW_URL: ingress });
   const [tutorCode] = await once(tutorJourney.child, 'exit');

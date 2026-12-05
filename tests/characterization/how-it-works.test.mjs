@@ -22,7 +22,13 @@ test('the home page explains how it works, in five steps, then answers three que
     const at = STEPS.map(s => ol.indexOf(s));
     assert.ok(at.every(i => i >= 0), `every step, in the list: ${at}`);
     assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
-    assert.match(how, /href="\/booking"/, 'it ends where the reader can act on it');
+    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      assert.doesNotMatch(how, /href="\/booking"/, 'the sticky dock provides booking as readers scroll');
+      const heroActions = html.match(/<div id="hero-actions"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+      assert.match(heroActions, /href="\/booking"/, 'visitors can book from the hero before scrolling');
+    } else {
+      assert.match(how, /href="\/booking"/, 'it ends where the reader can act on it');
+    }
 
     const questions = [...html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
     assert.deepEqual(questions.map(q => q.replace(/\s*\+$/, '')), ['מה משך השיעור?', 'איך מתבצע התשלום?', 'השיעורים פנים מול פנים או אונליין?']);

@@ -10,6 +10,8 @@ import { israelDay } from '../../src/lib/dates.ts';
 assert.equal(process.env.MEABECLICK_TEST_RUNTIME, 'next');
 const app = await startServer();
 const db = new DatabaseSync(app.dbPath);
+// The app commits payments in another process while these assertions read them.
+db.exec('PRAGMA busy_timeout=5000');
 let browser;
 try {
   const { baseUrl } = app;

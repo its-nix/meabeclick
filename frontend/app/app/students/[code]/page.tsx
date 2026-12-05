@@ -17,7 +17,7 @@ export default async function StudentRecordPage({ params, searchParams }: PagePr
   return (
     <>
       <TutorHeader section="dashboard" />
-      <StudentRecord dashboard={dashboard} detail={detail} student={students[0]} tab={tab} />
+      <StudentRecord dashboard={dashboard} detail={detail} student={students[0]} tab={tab} showLegacyLink={!process.env.MEABECLICK_NEXT_API_ENTRY} />
     </>
   );
 }

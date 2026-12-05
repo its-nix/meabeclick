@@ -11,6 +11,7 @@ import type { FamilyHomework } from "../../src/lib/family-homework"
 import type { FamilyPortal, HomeworkSubmission, ParentBoard, StudentBoard } from "../../src/lib/family-frontend"
 import { homeworkProblems } from "../../src/lib/homework-display"
 import { formatAgorot } from "../../src/lib/plans"
+import { trackProduct } from "../../src/lib/product-analytics"
 
 export function jsonRequest(method: string, data: object): RequestInit {
   return {
@@ -108,11 +109,14 @@ export function Payments({ balance, charges = [], audience, studentName }: { bal
   async function claim(id: number) {
     setBusy(id)
     setError("")
+    void trackProduct("payment_claim_started")
     try {
       const response = await fetch("/api/payments/claim", jsonRequest("POST", { id }))
       if (!response.ok) throw new Error("Could not claim payment")
+      if ((await response.json()).result === "claimed") void trackProduct("payment_claim_submitted")
       setClaimed(ids => [...ids, id])
     } catch {
+      void trackProduct("payment_claim_failed")
       setError("לא הצלחנו לשמור. נסו שוב.")
     } finally {
       setBusy(null)
@@ -134,7 +138,7 @@ export function Payments({ balance, charges = [], audience, studentName }: { bal
         <div className="grid justify-items-end gap-1">
           <strong className={charge.status === "void" ? "text-muted-foreground line-through" : ""}><bdi>{formatAgorot(charge.amount_agorot)}</bdi></strong>
           <span className={muted}>{charge.status === "paid" ? paidLabelHe(charge.paid_at) : STATUS_LABEL[charge.status] ?? charge.status}</span>
-          {charge.status === "paid" && <a className={familyLink} href={`/app/receipt/${charge.id}`}>אישור תשלום</a>}
+          {charge.status === "paid" && <a className={familyLink} href={`/app/receipt/${charge.id}`} onClick={() => void trackProduct("payment_receipt_opened")}>אישור תשלום</a>}
           {charge.status === "owed" && (charge.claimed_at || claimed.includes(charge.id)
             ? <span className={muted} role="status">ממתין לאישור</span>
             : <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={busy !== null} onClick={() => claim(charge.id)}>{busy === charge.id ? "שומרים…" : "שילמתי"}</Button>)}

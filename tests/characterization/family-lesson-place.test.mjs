@@ -69,11 +69,18 @@ test('an online lesson whose tutor has no room never invents a link', async () =
       name: 'דן ישראלי', mode: 'in_person',
       start: '2028-01-11T10:00:00+02:00', end: '2028-01-11T10:45:00+02:00',
     }, cookie);
-    const html = await (await fetch(`${baseUrl}/app/parent`, { headers: { Cookie: cookie } })).text();
-    assert.match(html, /nextLesson:\{date:"2028-01-10",time:"10:00",place:\{mode:"online",label:[^}]*where:null,href:null\}\}/,
-      'the overview carries the roomless online lesson with no link');
-    assert.match(html, /nextLesson:\{date:"2028-01-11",time:"10:00",place:\{mode:"in_person"/,
-      'and the office lesson of the sibling');
+    const headers = { Cookie: cookie };
+    const summary = await fetch(`${baseUrl}/api/frontend/parent`, { headers });
+    assert.equal(summary.status, 200);
+    const { overview } = await summary.json();
+    const lessons = overview.children.map(child => child.nextLesson);
+    assert.deepEqual(lessons.find(lesson => lesson?.date === '2028-01-10')?.place, nextLesson.place);
+    assert.equal(lessons.find(lesson => lesson?.date === '2028-01-11')?.place.mode, 'in_person');
+    const page = await fetch(`${baseUrl}/app/parent`, { headers });
+    assert.equal(page.status, 200);
+    const rendered = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    assert.doesNotMatch(rendered, /href="https:\/\/meet\.google\.com/);
+    assert.ok(rendered.includes(OFFICE_ADDRESS));
   } finally { db.close(); await stop(); }
 });
 

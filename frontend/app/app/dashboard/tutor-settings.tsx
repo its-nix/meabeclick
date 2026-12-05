@@ -135,6 +135,7 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
           {tutor.meetUrl ? (
             <a href={tutor.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">פתיחת חדר Meet</a>
           ) : <p className="text-sm text-muted-foreground">אין חדר Meet</p>}
+          {tutor.account && <p className="text-sm text-muted-foreground">חשבון Google מחובר <bdi dir="ltr">{tutor.account}</bdi></p>}
         </div>
         {owner && (
           <div className="flex flex-wrap gap-2">

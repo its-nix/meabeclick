@@ -1,8 +1,7 @@
 /** Business-wide payment totals for the owner. */
 import { json } from '@sveltejs/kit';
 import { ownerDenied } from '$server/auth.ts';
-import { israelDay } from '$lib/dates.ts';
-import { balanceAllAccounts, financeSummary, todayInIsrael } from '$server/payments.ts';
+import { balanceAllAccounts, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = (event) => {
@@ -11,9 +10,7 @@ export const GET: RequestHandler = (event) => {
   const today = todayInIsrael();
   const to = event.url.searchParams.get('to') ?? today;
   if (!isDate(to)) return json({ error: 'Use YYYY-MM-DD for the end date' }, { status: 400 });
-  const firstMonth = new Date(`${to.slice(0, 7)}-01T00:00:00Z`);
-  firstMonth.setUTCMonth(firstMonth.getUTCMonth() - 5);
-  const from = event.url.searchParams.get('from') ?? israelDay(firstMonth.toISOString());
+  const from = event.url.searchParams.get('from') ?? financeDefaultFrom(to);
   if (!isDate(from) || from > to) return json({ error: 'Use a start date on or before the end date' }, { status: 400 });
   return json({
     balance: balanceAllAccounts(today),

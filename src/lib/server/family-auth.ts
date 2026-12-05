@@ -170,6 +170,6 @@ export function clearFamilySession(cookies: Cookies): void {
   cookies.delete(FAMILY_COOKIE, { path: '/' });
 }
 
-export function readFamilySession(cookies: Cookies): FamilyIdentity | null {
+export function readFamilySession(cookies: Pick<Cookies, 'get'>): FamilyIdentity | null {
   return verifyFamilyToken(cookies.get(FAMILY_COOKIE) ?? null);
 }

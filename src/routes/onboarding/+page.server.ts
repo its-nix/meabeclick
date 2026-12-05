@@ -15,8 +15,7 @@ export const load = ({ cookies, setHeaders }: Pick<Parameters<PageServerLoad>[0]
   if (!pending) redirect(303, '/portal?authError=expired');
   return { name: pending.profile.name, email: pending.profile.email };
 };
-export const actions: Actions = {
-  default: async ({ request, cookies }) => {
+export async function _submitOnboarding({ request, cookies }: Pick<Parameters<PageServerLoad>[0], 'request' | 'cookies'>) {
     const pending = pendingGoogleProfile(cookies.get(GOOGLE_PENDING_COOKIE));
     if (!pending) redirect(303, '/portal?authError=expired');
     const form = await request.formData();
@@ -47,5 +46,5 @@ export const actions: Actions = {
     cookies.delete(GOOGLE_PENDING_COOKIE, { path: '/onboarding' });
     setFamilySession(cookies, identity, { persistent: true });
     redirect(303, familyDestination(identity, pending.flow.next_path));
-  },
-};
+}
+export const actions: Actions = { default: _submitOnboarding };

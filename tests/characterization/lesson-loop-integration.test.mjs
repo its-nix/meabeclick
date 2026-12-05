@@ -68,8 +68,12 @@ test('intake to next lesson: the tutor confirmation releases the drafted lesson 
     const prefix = `native-${job.id}`;
 
     const reportPage = await (await get('/app/report/' + bookingId, tutor)).text();
-    const token = /nativeSource:\{token:"([a-f0-9]{64})"/.exec(reportPage)?.[1];
-    assert.ok(token, 'the current native source is verified before confirmation: ' + reportPage.match(/nativeSource[^<]{0,180}/)?.[0]);
+    const reportData = await get('/api/frontend/report/' + bookingId, tutor);
+    assert.equal(reportData.status, 200);
+    const { nativeSource } = await reportData.json();
+    const token = nativeSource?.token ?? '';
+    assert.match(token, /^[a-f0-9]{64}$/, 'the current native source is verified before confirmation');
+    assert.ok(reportPage.includes(token), 'the normal report page carries the same token');
     const objectives = JSON.parse(String(agedJob.snapshot)).authored.bundle.objectives;
 
     const filed = await post(`${baseUrl}/api/reports`, {

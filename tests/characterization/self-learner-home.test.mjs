@@ -56,7 +56,7 @@ test('the self-learner has no parent board: /app/parent sends them home, keeping
     const home = `/app/student?s=${portal.code}`;
 
     let r = await get(baseUrl, '/app/parent', cookie);
-    assert.equal(r.status, 303);
+    assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
     assert.equal(r.headers.get('location'), home);
     r = await get(baseUrl, `/app/parent?s=${portal.code}&v=payments`, cookie);
     assert.equal(r.headers.get('location'), `${home}&v=payments`, 'an old payments link lands on payments');
@@ -98,7 +98,7 @@ test('a child in a family account never receives money, and a parent keeps the p
     assert.equal((await get(baseUrl, `/api/portal/${code}?kind=parent`, child)).status, 401);
     assert.equal((await claim(baseUrl, child, asParent.charges[0].id)).status, 401);
     const r = await get(baseUrl, '/app/parent', child);
-    assert.equal(r.status, 303);
+    assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
     assert.equal(r.headers.get('location'), `/app/student?s=${code}`);
   } finally { await stop(); }
 });

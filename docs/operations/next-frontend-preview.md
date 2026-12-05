@@ -59,6 +59,16 @@ Svelte view. Remove the overlay and recreate Caddy to restore the original
 routing. The frontend does not change data schemas or require any restoration
 on rollback.
 
+### Unified release image
+
+`docker build --target next-app .` builds the site, API, SQLite and workers on
+port 3000. It sets `MEABECLICK_NEXT_API_ENTRY`. Reuse the existing data mounts,
+absolute runtime paths, `ADDRESS_HEADER=x-forwarded-for`, and `XFF_DEPTH=1`.
+Roll back with the prior pinned image and Caddy config together. The default
+target remains SvelteKit. The renderer hash changes in both images. Check
+stored validations on lessons awaiting approval against the target renderer
+hash before promotion or rollback.
+
 ## Frontend conventions
 
 - Use Hebrew at the document root, CSS logical properties and `bdi` or
@@ -88,3 +98,18 @@ provider callbacks, Playwright journeys on the staging hostname, and the
 production-size Docker build before changing production routing. Tests
 against disposable fixtures exercise the application contracts and mutations.
 The staging run covers provider credentials and the deployed environment.
+
+CI rejects incomplete reports and unexpected [parity failures](../../tests/next-parity-known-failures.json).
+Chromium sent events, errors, replay and heatmaps to the dedicated Umami test
+site with synthetic families. Queued private URL fragments stayed out.
+
+### Production cutover checklist
+
+- [ ] Verify the exact image through Hostinger and Caddy with live Google sign-in, Calendar, Drive, configured payment or invoice callbacks, and Umami consent, withdrawal, student exclusion and funnel events.
+- [ ] Before merging, check pending lesson validations against the renderer hash change. For cutover, publish the `next-app` build target and require staging and production smoke checks on the same digest.
+- [ ] Reuse the coordinated two-lesson staging run. Verify booking, artifact review, human approval, student practice and delivery, and the evidence carried into the next lesson. Create no overlapping bookings.
+- [ ] Carry forward [owner finance reconciliation from #237](https://github.com/its-nix/meabeclick/pull/237) in Next.js. Verify owner-only access, Israel-date collection totals and approximate historical amounts, debt-age buckets, pending claims, stale claims, and paid cancellations. Check that exception links open the correct student ledger and that loading, empty, and failure states are usable.
+- [ ] Carry forward manual payment method and internal note from #237 for both a lesson added as paid and an existing charge marked paid. Verify optional cash, Bit, bank transfer, PayBox, or other methods, the 200-character note limit, retry and undo behavior, and exclusion of internal details from family pages and receipts.
+- [ ] Record explicit founder authorization after live checks pass. Confirm the existing Caddy rollback and release image are available before switching production routing.
+- [ ] Classify all failures in a complete Next report. Resolve functional gaps and require the verified suites, including tutor and student views, report and learning delivery, accounts, and booking. Verify existing lesson evidence remains usable.
+- [ ] Retire the SvelteKit service, build, and compatibility routing after establishing Next parity and validating the cutover. Retain the pinned rollback image through the agreed rollback window.

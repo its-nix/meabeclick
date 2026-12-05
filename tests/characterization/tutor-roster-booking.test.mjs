@@ -23,18 +23,37 @@ test('only the owner can delete a student shared by two tutors', async t => {
 
 test('library connection controls follow the role before and after workspace setup', async t => {
   const f = await fixture(t);
+  const path = '/app/library/connection';
+  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   const connectionLink = /href="\/app\/library\/connection"/;
+  const version = f.db.prepare('PRAGMA data_version');
   for (const ready of [false, true]) {
     if (ready) seedRetired(f.db);
     for (const [cookie, isOwner] of [[f.tutor, false], [f.owner, true]]) {
       const page = await f.request(cookie, 'GET', '/app/library');
       assert.equal(page.status, 200);
-      const html = await page.text();
-      assert.equal(html.includes('data-native-workspace'), ready);
+      const html = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
       assert.equal(connectionLink.test(html), isOwner);
+      assert.equal(/<main\b[^>]*\bdata-native-workspace\b/.test(html), ready);
+      assert.equal((await f.request(cookie, 'GET', path)).status, isOwner ? 200 : 403);
+    }
+    for (const action of ['connect', 'verify']) {
+      const actionPath = next ? '/api/frontend/library/connection?action=' + action : path + '?/' + action;
+      const post = cookie => f.request(cookie, 'POST', actionPath, undefined, {
+        headers: { Accept: next ? 'application/json' : 'text/html' },
+        init: { body: new URLSearchParams() },
+      });
+      const before = version.get().data_version;
+      const blocked = await post(f.tutor);
+      assert.equal(blocked.status, 403, action);
+      assert.deepEqual(blocked.headers.getSetCookie(), []);
+      assert.equal(version.get().data_version, before);
+      assert.equal((await post(f.owner)).status, 503, 'owner reaches the unconfigured provider');
     }
   }
-  assert.equal((await f.request(tutorCookie(1, ''), 'GET', '/app/library/connection')).status, 302);
+  const stale = await f.request(tutorCookie(1, ''), 'GET', path);
+  assert.equal(stale.status, next ? 307 : 302);
+  assert.equal(stale.headers.get('location'), '/login?next=' + encodeURIComponent(path));
 });
 
 test('a student deletion refused by SQLite keeps the enrollment intact', async t => {
@@ -97,7 +116,7 @@ test('a tutor can create a student whose enrollment is assigned to them', async 
   assert.equal((await sibling.json()).student.account_id, f.students['scope-a'].account_id);
 });
 
-test('business-wide endpoints and connection actions require an owner', async t => {
+test('business-wide endpoints require an owner', async t => {
   const f = await fixture(t);
   const routes = [
     ['GET', '/api/payments/all'], ['PATCH', '/api/enrollments/1', { teacherId: 3 }],
@@ -114,11 +133,6 @@ test('business-wide endpoints and connection actions require an owner', async t 
       assert.equal((await f.request(f.tutor, method, path, body)).status, 403);
       assert.equal(f.db.prepare('PRAGMA data_version').get().data_version, before);
     });
-  }
-  for (const action of ['connect', 'verify']) {
-    const response = await f.request(f.tutor, 'POST', '/app/library/connection?/' + action, undefined,
-      { init: { body: new URLSearchParams() } });
-    assert.equal(response.status, 403);
   }
 });
 

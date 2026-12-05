@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { TutorHeader } from "@/components/tutor-header";
 import { backendPage } from "@/lib/backend";
 import type { DriveConnectionData } from "../../../../../src/lib/frontend-tutor-contract";
+import { ConnectionActions } from "./connection-actions";
 import { DriveSync } from "./drive-sync";
 
 export const metadata: Metadata = { title: "חיבור Google ללמידה", robots: { index: false, follow: false }, referrer: "same-origin" };
@@ -32,10 +33,7 @@ export default async function Connection({ searchParams }: PageProps<"/app/libra
           <p><bdi dir="ltr">{data.account}</bdi></p>
           {checkedAt ? <p>הבדיקה האחרונה <bdi>{new Date(checkedAt).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "medium", timeStyle: "short" })}</bdi>. {verified ? "החשבון, הבעלות והגישה לתיקייה אומתו." : "בדקו שוב או התחברו מחדש."}</p> :
             <p>בחלון Google פתחו את <bdi>MeaBeclick → הוראה</bdi> ובחרו בתיקייה ״הוראה״. החיבור מסנכרן פרופילים, רישום וחומרי למידה.</p>}
-          <div className="flex flex-wrap gap-2">
-            <form method="POST" action="/app/library/connection?/connect"><Button type="submit">{checkedAt ? "חיבור מחדש עם Google" : "חיבור עם Google"}</Button></form>
-            {checkedAt && <form method="POST" action="/app/library/connection?/verify"><Button variant="outline" type="submit">בדיקת החיבור עכשיו</Button></form>}
-          </div>
+          <ConnectionActions canVerify={Boolean(checkedAt)} />
           <details>
             <summary className="min-h-11 cursor-pointer py-2 font-semibold">מה מחברים?</summary>
             <p>הגישה מוגבלת לתיקייה שנבחרה ולקבצים שהאתר יוצר.</p>

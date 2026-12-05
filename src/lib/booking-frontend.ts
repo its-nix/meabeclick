@@ -72,6 +72,8 @@ export interface BookingRequest {
 
 export interface BookingResponse {
   ok?: boolean;
+  repeatBooking?: boolean;
+  accountCreated?: boolean;
   fallback?: boolean;
   awaitingConfirmation?: boolean;
   pending?: boolean;

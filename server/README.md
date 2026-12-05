@@ -569,24 +569,57 @@ parent access, and the tutor's filed Slides version.
 
 ## Deploy
 
-CI (`.github/workflows/deploy.yml`) runs code checks (`verify-code`) and
-impact-selected Playwright browser suites (`verify-ui`) in parallel, cancelling
-superseded PR runs automatically. Once both pass, the required `build` job
-builds and boots the release image in an isolated container. The image smoke
+CI (`.github/workflows/deploy.yml`) runs code checks (`verify-code`),
+impact-selected Playwright suites (`verify-ui`) and Next runtime parity
+(`verify-next`) in parallel. CI cancels superseded PR runs. Once all three pass,
+the required `build` job builds and boots the `next-app` image in an isolated
+container. The image smoke
 check signs in as a synthetic tutor, books a synthetic lesson and verifies that
 the native preparation job stays private. The container uses scratch data, a
 loopback calendar feed and no external network.
 
 Only a successful `main` run publishes that same image to GHCR, tagged with
 the commit SHA and `latest`, then deploys and verifies that exact digest in the
-`staging` environment (`https://staging.meabeclick.com`). Production (`deploy`)
-is gated on `staging` passing and verifies `https://meabeclick.com` after SSH
-rollout. Manual `workflow_dispatch` runs on `main` can set
-`deploy_production=false` to re-verify staging without promoting to production.
+`staging` environment (`https://staging.meabeclick.com`). The staging job
+records the commit and digest in its run summary and uploads a staging receipt.
+After live acceptance and authorization, promote the accepted digest using
+the staging workflow run ID and the digest from that run:
+
+```bash
+gh workflow run deploy.yml --ref main \
+  -f staging_run_id=<run-id> -f staging_digest=<sha256-digest>
+```
+
+The promotion run verifies the receipt against current `main`, deploys the
+recorded image by digest, and checks `https://meabeclick.com` after rollout.
+If `main` moves before promotion, accept its staged release first.
+
+### Unified Next cutover on Hostinger
+
+Before dispatching the authorized promotion, record the active application
+digest and the mounted Caddy preview snippet. The old preview matcher in
+`/srv/meabeclick-frontend/next-frontend.caddy` intercepts `/_next/*` and
+selected application pages. After live staging approval, move the snippet to
+a filename outside the `*.caddy` include and retain it for rollback. Validate
+and reload Caddy before dispatching promotion:
+
+```bash
+docker exec mea-beclick-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker exec mea-beclick-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Check the active Caddy HTTP routes for `meabeclick.com` and confirm the
+`frontend:3001` upstream is absent before dispatching. The existing app
+serves those routes during the switch. After promotion, CI checks public
+booking and fetches Next JavaScript and CSS from the booking response through
+Caddy. For rollback, restore the recorded app digest and preview snippet and
+validate and reload Caddy again. Keep the preview app available during the
+rollback window if the recorded configuration uses it.
+
 To run the image check locally, use `bash scripts/smoke-release-image.sh IMAGE`
 with an image already built or loaded in Docker.
 
-Pushing to `main` then triggers the SSH step, which connects to the VPS as
+The production promotion triggers the SSH step, which connects to the VPS as
 `meabeclick`. That SSH key is forced (via `command=` in `meabeclick`'s
 `~/.ssh/authorized_keys`) to run exactly one command server-side and
 nothing else, so a leaked key can only trigger a redeploy of this repo — it

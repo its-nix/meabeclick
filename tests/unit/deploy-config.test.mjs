@@ -26,8 +26,10 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const compose = readFileSync(join(root, 'docker-compose.yml'), 'utf8');
 const workflow = readFileSync(join(root, '.github/workflows/deploy.yml'), 'utf8');
+const nextWorkflow = readFileSync(join(root, '.github/workflows/next-frontend.yml'), 'utf8');
 const productionJob = workflow.slice(workflow.indexOf('\n  deploy:'));
-const stagingJob = workflow.slice(workflow.indexOf('\n  staging:'), workflow.indexOf('\n  deploy:'));
+const stagingJob = workflow.slice(workflow.indexOf('\n  staging:'), workflow.indexOf('\n  resolve-release:'));
+const releaseJob = workflow.slice(workflow.indexOf('\n  resolve-release:'), workflow.indexOf('\n  deploy:'));
 const runbook = readFileSync(join(root, 'server', 'README.md'), 'utf8');
 const restoreScript = readFileSync(join(root, 'server', 'restore-db.sh'), 'utf8');
 
@@ -63,14 +65,14 @@ test('pull requests run the gates', () => {
   assert.match(workflow, /npm run check/, 'the type-check must run');
 });
 
-test('only main publishes and deploys the image', () => {
-  const publish = step('Publish verified image');
-  const deployJob = workflow.slice(workflow.indexOf('\n  deploy:'));
-  for (const gated of [publish, deployJob]) {
-    assert.match(gated, /if: github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/);
+test('only main pushes publish and stage, and only manual main runs promote', () => {
+  for (const gated of [step('Publish verified image'), stagingJob]) {
+    assert.match(gated, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   }
-  assert.match(deployJob, /needs:\s*\[build,\s*staging\]/);
-  assert.match(deployJob, /needs\.staging\.outputs\.deployed == 'true'/);
+  for (const gated of [releaseJob, productionJob]) {
+    assert.match(gated, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
+  }
+  assert.match(productionJob, /needs: resolve-release/);
 });
 
 function step(name) {
@@ -84,6 +86,7 @@ test('the required build boots the same image that it publishes', () => {
   const smoke = step('Verify release image');
   const publish = step('Publish verified image');
   assert.match(build, /load: true/);
+  assert.match(build, /target: next-app/);
   assert.doesNotMatch(build, /if:|push:|continue-on-error:/);
   assert.doesNotMatch(smoke, /if:|continue-on-error:/);
   const tag = '${{ steps.image.outputs.name }}:${{ github.sha }}';
@@ -154,8 +157,7 @@ test('a superseded run skips rather than deploying a commit it is not for', () =
     'the deploy must learn what main actually points at before shipping');
   assert.match(deployJob, /!=\s*"\$\{\{\s*github\.sha\s*\}\}"/,
     'compare that tip against this run\'s own commit');
-  // Skip, not fail: the newer commit's run is queued behind this one and
-  // deploys both. Failing would redden a run that did nothing wrong.
+  // A superseded release requires a fresh staging acceptance.
   assert.match(deployJob, /Superseded[\s\S]{0,300}?exit 0/,
     'a superseded deploy should exit 0, not fail the run');
 });
@@ -304,15 +306,17 @@ test('the production browser smoke script is included in the Docker build contex
  assert.match(docker,/USER node[\s\S]*RUN node scripts\/check-native-browser\.mjs/);
 });
 
-test('code and UI verification run in parallel and both gate the required build job without skipping it', () => {
+test('code, UI and Next verification gate the required build and manual promotion does not rebuild', () => {
   const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  staging:'));
   assert.match(workflow, /^\s{2}verify-code:/m);
   assert.match(workflow, /^\s{2}verify-ui:/m);
-  assert.match(buildJob, /needs:\s*\[verify-code,\s*verify-ui\]/);
-  assert.match(buildJob, /if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/,
+  assert.match(workflow, /^  verify-next:\n[\s\S]*?\n    uses: \.\/\.github\/workflows\/next-frontend\.yml$/m);
+  assert.match(nextWorkflow, /^  workflow_call:$/m);
+  assert.match(buildJob, /needs:\s*\[verify-code,\s*verify-ui,\s*verify-next\]/);
+  assert.match(buildJob, /if:\s*\$\{\{\s*!cancelled\(\) && github\.event_name != 'workflow_dispatch'\s*\}\}/,
     'required build must not be skipped when a verification dependency fails');
   const gateStep = step('Require code and UI verification');
-  assert.match(gateStep, /needs\.verify-code\.result != 'success' \|\| needs\.verify-ui\.result != 'success'/);
+  assert.match(gateStep, /needs\.verify-code\.result != 'success' \|\| needs\.verify-ui\.result != 'success' \|\| needs\.verify-next\.result != 'success'/);
   assert.match(gateStep, /exit 1/);
 });
 
@@ -324,7 +328,7 @@ test('PR runs cancel superseded runs without cancelling or queuing main runs', (
 });
 
 test('production deploy pins the VPS to the staging-verified SHA and digest and fails closed with a dedicated key', () => {
-  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.build\.outputs\.digest \}\}/);
+  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.resolve-release\.outputs\.digest \}\}/);
   assert.match(productionJob, /PRODUCTION_DEPLOY_SSH_KEY: \$\{\{ secrets\.PRODUCTION_DEPLOY_SSH_KEY \}\}/);
   assert.doesNotMatch(productionJob, /secrets\.DEPLOY_SSH_KEY/,
     'production deploy must not reuse the legacy DEPLOY_SSH_KEY that could trigger an unpinned forced command');
@@ -357,6 +361,10 @@ test('production deploy verifies the live site after SSH rollout succeeds', () =
   assert.match(verify, /https:\/\/meabeclick\.com\/api\/me/);
   assert.match(verify, /https:\/\/meabeclick\.com\/booking/);
   assert.match(verify, /הזמנת שיעור/);
+  assert.match(verify, /\/_next\/static\//);
+  assert.match(verify, /next_asset_healthy js && next_asset_healthy css/);
+  assert.match(verify, /"https:\/\/meabeclick\.com\$asset"/);
+  assert.match(verify, /\[\[ "\$asset_code" == 200 \]\]/);
 });
 
 test('staging requires exact HTTPS ingress verification for the digest before authorizing promotion', () => {
@@ -371,4 +379,16 @@ test('staging requires exact HTTPS ingress verification for the digest before au
   const containerOnly = `Verified staging startup, booking page, and tutor session for ${sampleDigest}`;
   assert.notEqual(containerOnly, expected,
     'container-only staging output must never authorize production promotion');
+  assert.match(stagingJob, /grep -Fqx "\$expected_confirm" "\$out_file"; then\n +printf '%s\\n' "\$GITHUB_SHA \$IMAGE_DIGEST" > "\$RUNNER_TEMP\/staging-release\.txt"/);
+  assert.match(step('Retain the exact staging release'), /if: steps\.deploy_staging\.outputs\.deployed == 'true'[\s\S]*name: staging-release-\$\{\{ github\.run_attempt \}\}/);
+});
+
+test('promotion only accepts a receipt from the latest successful main staging attempt for the same SHA and digest', () => {
+  const validate = step('Validate the accepted staging release');
+  assert.match(validate, /\.path == "\.github\/workflows\/deploy\.yml" and \.event == "push"/);
+  assert.match(validate, /\.head_branch == "main" and \.head_sha == \$sha/);
+  assert.match(validate, /\.head_repository\.full_name == \$repo/);
+  assert.match(validate, /\.status == "completed" and \.conclusion == "success"/);
+  assert.match(validate, /\.run_attempt[\s\S]*--name "staging-release-\$attempt"/);
+  assert.match(validate, /if \[\[ "\$receipt" != "\$GITHUB_SHA \$STAGING_DIGEST" \]\]; then[\s\S]*exit 1\n +fi\n +echo "digest=\$STAGING_DIGEST"/);
 });

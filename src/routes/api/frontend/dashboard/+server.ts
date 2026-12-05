@@ -4,7 +4,8 @@ import { requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
-import { balanceAllAccounts, chargesForStudent, todayInIsrael } from '$server/payments.ts';
+import { chargesForStudent, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
+import { inTransaction } from '$server/db.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
 import type { RequestHandler } from './$types';
@@ -30,22 +31,33 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
   const today = todayInIsrael();
 
   const names = new Map(view.tutors.map(t => [t.id, t.name]));
-  const students = view.roster.map(student => {
-    const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId);
-    const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
-    return {
-      id: student.id,
-      code: student.code,
-      name: student.name,
-      subjects: student.subjects,
-      tutorNames: [...new Set(student.enrollments.flatMap(enrollment => {
-        const name = enrollment.teacherId == null ? undefined : names.get(enrollment.teacherId);
-        return name ? [name] : [];
-      }))],
-      nextLesson: booking ? { start: booking.start, tutor: nextTutor } : null,
-      pendingHomework: homeworkForStudent(student.id, teacherId).filter(task => task.submitted && !task.graded).length,
-      dueAgorot: view.role === 'owner' ? dueAgorot(chargesForStudent(student.id), today) : null,
-    };
+  const { students, finance } = inTransaction(() => {
+    let finance: TutorDashboard['finance'] = null;
+    if (!selected && view.role === 'owner') {
+      try {
+        finance = financeSummary({ from: financeDefaultFrom(today), to: today });
+      } catch (error) {
+        console.error('Could not load owner reconciliation', error instanceof Error ? error.name : 'UnknownError');
+      }
+    }
+    const students = view.roster.map(student => {
+      const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId);
+      const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
+      return {
+        id: student.id,
+        code: student.code,
+        name: student.name,
+        subjects: student.subjects,
+        tutorNames: [...new Set(student.enrollments.flatMap(enrollment => {
+          const name = enrollment.teacherId == null ? undefined : names.get(enrollment.teacherId);
+          return name ? [name] : [];
+        }))],
+        nextLesson: booking ? { start: booking.start, tutor: nextTutor } : null,
+        pendingHomework: homeworkForStudent(student.id, teacherId).filter(task => task.submitted && !task.graded).length,
+        dueAgorot: view.role === 'owner' ? dueAgorot(chargesForStudent(student.id), today) : null,
+      };
+    });
+    return { students, finance };
   });
 
   const student = selected ? view.roster[0] : null;
@@ -89,6 +101,7 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
       feedbackIndexId: view.learningFeedbackEnabled ? view.nativeWorkspace.indexId : null,
     },
     engineAlert: view.nativeWorkspace ? null : view.engineAlert,
-    balanceDueAgorot: !selected && view.role === 'owner' ? balanceAllAccounts(today).dueAgorot : null,
+    balanceDueAgorot: finance?.dueAgorot ?? null,
+    finance,
   };
 });

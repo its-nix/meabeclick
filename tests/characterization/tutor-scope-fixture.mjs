@@ -83,9 +83,15 @@ async function assertHidden(f, method, path, body, missingPath, missingBody = bo
   if (missingPath) {
     const missing = await f.request(f.tutor, method, missingPath, missingBody);
     assert.equal(missing.status, 404, `${method} ${missingPath}`);
-    // The rendered 404 includes a per-response CSP nonce.
-    const stableBody = response => response.text().then(body => body.replaceAll(/nonce="[^"]+"/g, 'nonce=""'));
-    assert.equal(await stableBody(denied), await stableBody(missing));
+    // Next includes request-specific hydration scripts even on a 404. Check
+    // those scripts for fixture data, then compare the rendered documents.
+    const stableBody = async (response, requestedPath) => {
+      const html = (await response.text()).replaceAll(/nonce="[^"]+"/g, 'nonce=""');
+      if (process.env.MEABECLICK_TEST_RUNTIME !== 'next' || !requestedPath.startsWith('/app/')) return html;
+      assert.doesNotMatch(html, /(?:shared|unassigned|deletable)@example\.test|Scope homework/);
+      return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    };
+    assert.equal(await stableBody(denied, path), await stableBody(missing, missingPath));
   }
   assert.equal(version.get().data_version, before, `${method} ${path} wrote to the database`);
 }

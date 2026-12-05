@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
 import { TUTORS } from "../../src/lib/tutors";
@@ -100,7 +101,7 @@ export default function HomePage() {
               <h1 className="text-balance text-[clamp(2.25rem,6.4vw,4.5rem)] leading-[1.12] font-extrabold">כל תלמיד יכול להתקדם במתמטיקה</h1>
               <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-700 sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
               <div id="hero-actions" className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <BookingLink />
+                <BookingLink trackRageClick />
                 <a href="/portal" className="inline-flex min-h-11 items-center font-medium text-[#1d4ed8] underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
               </div>
               <ul className="mt-6 flex flex-wrap gap-2" aria-label="המורים שלנו">
@@ -145,7 +146,9 @@ export default function HomePage() {
             <h2 className="text-xl font-bold sm:text-2xl" tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
             <ul className="mt-4 flex flex-wrap gap-2">
               {mathAreas.map(area => (
-                <li key={area} className="rounded-full bg-muted px-3 py-2 text-sm font-medium text-foreground">{area}</li>
+                <li key={area} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-2 text-sm font-medium text-foreground">
+                  <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />{area}
+                </li>
               ))}
             </ul>
           </div>
@@ -156,7 +159,7 @@ export default function HomePage() {
           <p className="mt-2 leading-relaxed text-muted-foreground">תשלום בסוף כל שיעור, ב-<bdi>PayBox</bdi>, בביט או במזומן</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:gap-5">
             {PLANS.map(plan => (
-              <article key={plan.minutes} className={`rounded-2xl border p-5 ${plan.recommended ? "border-blue-300 bg-[#eff6ff] text-slate-900" : "border-border bg-card text-card-foreground"}`}>
+              <article key={plan.minutes} className={`pricing-card rounded-2xl border p-5 ${plan.recommended ? "border-blue-300 bg-[#eff6ff] text-slate-900" : "border-border bg-card text-card-foreground"}`}>
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <h3 className="text-lg font-bold">{plan.name}</h3>
                   {plan.recommended && <span className="rounded-full bg-white px-2 py-1 text-sm font-semibold text-[#1d4ed8]">{RECOMMENDED_BADGE}</span>}

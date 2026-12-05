@@ -49,7 +49,8 @@ test('a tutor plans only the subjects she teaches, and a foreign subject looks l
   assert.equal((await create(substitute, 'מתמטיקה')).status, 400, 'a substitute cannot plan math she does not teach');
 
   const stable = text => text.replaceAll(/nonce="[^"]+"/g, 'nonce=""');
-  const page = async (cookie, query) => stable(await (await f.request(cookie, 'GET', `/app/plan/scope-a${query}`)).text());
+  const pagePath = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '/api/frontend/plan' : '/app/plan';
+  const page = async (cookie, query) => stable(await (await f.request(cookie, 'GET', `${pagePath}/scope-a${query}`)).text());
   const foreignPage = await page(f.tutor, '?subject=English');
   assert.equal(foreignPage, await page(f.tutor, '?subject=Chemistry'));
   assert.match(foreignPage, /Math goal/, 'the default subject is her own');

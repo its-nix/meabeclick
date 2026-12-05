@@ -69,11 +69,11 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
   } });
   const { baseUrl, dbPath } = server;
   const lesson = await pastLesson(baseUrl, dbPath);
-  const connect = await fetch(baseUrl + '/app/library/connection?/connect', {
-    method: 'POST', redirect: 'manual', headers: { Cookie: lesson.cookie, Origin: baseUrl, Accept: 'text/html' },
-    body: new URLSearchParams(),
+  const connect = await fetch(baseUrl + '/api/frontend/library/connection?action=connect', {
+    method: 'POST', redirect: 'manual', headers: { Cookie: lesson.cookie, Origin: baseUrl },
   });
-  const state = new URL(connect.headers.get('location')).searchParams.get('state');
+  if (!connect.ok) throw new Error(`Drive test fixture could not start consent (${connect.status})`);
+  const state = new URL((await connect.json()).destination).searchParams.get('state');
   const browser = connect.headers.getSetCookie()[0].split(';')[0];
   await fetch(baseUrl + '/auth/google/callback?' + new URLSearchParams({
     state, code: 'learning.synthetic-code', picked_file_ids: workspace.learningFolderId,

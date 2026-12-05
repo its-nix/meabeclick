@@ -27,6 +27,7 @@ async function family(baseUrl, email, name = 'נוגה', day = '01') {
 }
 
 const familyCookie = (res) => res.headers.getSetCookie().find(c => c.startsWith('maab_family='));
+const parentRedirect = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303;
 
 test("a student link replaces a parent's session and removes parent, sibling, and payment scope", async () => {
   const { baseUrl, stop } = await startServer();
@@ -48,7 +49,8 @@ test("a student link replaces a parent's session and removes parent, sibling, an
     assert.ok(child, 'the account cookie is replaced by a student-scoped cookie');
 
     const parentBoard = await fetch(`${baseUrl}/app/parent`, { headers: { Cookie: child }, redirect: 'manual' });
-    assert.equal(parentBoard.status, 303, 'parent route is inaccessible');
+    assert.equal(parentBoard.status, parentRedirect, 'parent route is inaccessible');
+    assert.equal(parentBoard.headers.get('location'), `/app/student?s=${f.code}`);
     assert.equal((await fetch(`${baseUrl}/api/portal/${sibling.portal.code}`, { headers: { Cookie: child } })).status, 401,
       'sibling route is inaccessible');
     assert.equal((await fetch(`${baseUrl}/api/portal/${f.code}?kind=parent`, { headers: { Cookie: child } })).status, 401,
@@ -64,7 +66,7 @@ test("the child's own phone still gets the child's session, and only that", asyn
     const child = familyCookie(res)?.split(';')[0];
     assert.ok(child, 'a session is set');
     const parentBoard = await fetch(`${baseUrl}/app/parent`, { headers: { Cookie: child }, redirect: 'manual' });
-    assert.equal(parentBoard.status, 303, 'a child session does not reach the parent board');
+    assert.equal(parentBoard.status, parentRedirect, 'a child session does not reach the parent board');
   } finally { await stop(); }
 });
 

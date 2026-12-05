@@ -6,8 +6,8 @@ name: Deploy to VPS
 # can only ever trigger a redeploy of this repo, nothing else.
 #
 # CI verifies code and UI in parallel, builds and smokes the release image,
-# publishes the verified digest to GHCR on main, deploys and verifies that
-# exact digest in staging, and only then promotes the release to production.
+# publishes the verified digest to GHCR on main and verifies that exact digest
+# in staging. A separate manual run promotes that digest after live acceptance.
 on:
   push:
     branches: [main]
@@ -17,10 +17,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      deploy_production:
-        description: Promote to production after staging verification passes (main branch only)
-        type: boolean
-        default: true
+      staging_run_id:
+        description: Successful main push run that verified the accepted release in staging
+        type: string
+        required: true
+      staging_digest:
+        description: Exact sha256 digest accepted on staging
+        type: string
+        required: true
 
 # Cancel superseded PR runs immediately to speed up iteration, while never
 # cancelling or queuing main runs against each other (staging serializes on
@@ -37,6 +41,7 @@ env:
 
 jobs:
   verify-code:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,6 +76,7 @@ jobs:
         run: node scripts/check-warnings.mjs
 
   verify-ui:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -202,9 +208,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  verify-next:
+    if: github.event_name != 'workflow_dispatch'
+    uses: ./.github/workflows/next-frontend.yml
+    permissions:
+      contents: read
+
   build:
-    needs: [verify-code, verify-ui]
-    if: ${{ !cancelled() }}
+    needs: [verify-code, verify-ui, verify-next]
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -214,9 +226,9 @@ jobs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
       - name: Require code and UI verification
-        if: needs.verify-code.result != 'success' || needs.verify-ui.result != 'success'
+        if: needs.verify-code.result != 'success' || needs.verify-ui.result != 'success' || needs.verify-next.result != 'success'
         run: |
-          echo "::error::Verification did not succeed (verify-code=${{ needs.verify-code.result }}, verify-ui=${{ needs.verify-ui.result }})." >&2
+          echo "::error::Verification did not succeed (verify-code=${{ needs.verify-code.result }}, verify-ui=${{ needs.verify-ui.result }}, verify-next=${{ needs.verify-next.result }})." >&2
           exit 1
 
       - uses: actions/checkout@v4
@@ -231,6 +243,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: next-app
           load: true
           tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
           build-args: |
@@ -251,7 +264,7 @@ jobs:
         run: bash scripts/test-staging-lesson.sh "$IMAGE"
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -260,7 +273,7 @@ jobs:
 
       - name: Publish verified image
         id: publish
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
           LATEST: ${{ steps.image.outputs.name }}:latest
@@ -275,13 +288,11 @@ jobs:
 
   staging:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: staging
       url: https://staging.meabeclick.com
-    outputs:
-      deployed: ${{ steps.deploy_staging.outputs.deployed }}
     # The VPS serializes staging and checks main under the deployment lock.
     # A shared Actions queue can drop the current run when an older build finishes late.
     permissions:
@@ -312,6 +323,7 @@ jobs:
                 meabeclick-stage@76.13.59.4 >"$out_file" 2>&1; then
               cat "$out_file"
               if grep -Fqx "$expected_confirm" "$out_file"; then
+                printf '%s\n' "$GITHUB_SHA $IMAGE_DIGEST" > "$RUNNER_TEMP/staging-release.txt"
                 echo "deployed=true" >> "$GITHUB_OUTPUT"
                 {
                   echo "### Staging verified"
@@ -335,10 +347,58 @@ jobs:
             fi
           done
 
+      - name: Retain the exact staging release
+        if: steps.deploy_staging.outputs.deployed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-release.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  resolve-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      digest: ${{ steps.receipt.outputs.digest }}
+    steps:
+      - name: Validate the accepted staging release
+        id: receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+          STAGING_DIGEST: ${{ inputs.staging_digest }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$STAGING_RUN_ID" =~ ^[1-9][0-9]*$ && "$STAGING_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Expected a staging workflow run ID and a sha256 digest." >&2
+            exit 1
+          fi
+
+          if ! attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN_ID" |
+            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              select(.path == ".github/workflows/deploy.yml" and .event == "push"
+                and .head_branch == "main" and .head_sha == $sha
+                and .head_repository.full_name == $repo
+                and .status == "completed" and .conclusion == "success")
+              | .run_attempt') || ! [[ "$attempt" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::The staging run must be a successful deploy.yml push for the current main commit." >&2
+            exit 1
+          fi
+          gh run download "$STAGING_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "staging-release-$attempt" --dir "$RUNNER_TEMP/staging-release"
+          receipt=$(cat "$RUNNER_TEMP/staging-release/staging-release.txt")
+          if [[ "$receipt" != "$GITHUB_SHA $STAGING_DIGEST" ]]; then
+            echo "::error::The requested commit and digest do not match the verified staging release." >&2
+            exit 1
+          fi
+          echo "digest=$STAGING_DIGEST" >> "$GITHUB_OUTPUT"
+
   deploy:
-    needs: [build, staging]
-    # Never on a pull request, and never before staging verifies the same commit.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.staging.outputs.deployed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.deploy_production)
+    needs: resolve-release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -370,7 +430,7 @@ jobs:
         id: ssh_deploy
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.resolve-release.outputs.digest }}
           PRODUCTION_DEPLOY_SSH_KEY: ${{ secrets.PRODUCTION_DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
@@ -392,7 +452,7 @@ jobs:
           tip=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha 2>/dev/null || true)
           if [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "${{ github.sha }}" ]; then
             echo "::notice::Superseded — main is now $tip, this run is for ${{ github.sha }}."
-            echo "::notice::Skipping; the run for $tip deploys both."
+            echo "::notice::Skipping; accept the staged release for $tip before promoting it."
             echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -430,7 +490,7 @@ jobs:
             # retrying cannot conjure it.
             if printf '%s' "$out" | grep -q 'failed to resolve reference'; then
               echo "::error::The box resolved APP_TAG to a commit whose image is not in GHCR yet." >&2
-              echo "::error::main moved ahead mid-deploy; the run for that newer commit will deploy it." >&2
+              echo "::error::Check the staged release for the current main commit before promoting it." >&2
               exit 1
             fi
 
@@ -475,16 +535,28 @@ jobs:
       - name: Verify production after deploy
         if: steps.ssh_deploy.outputs.deployed == 'true'
         timeout-minutes: 3
+        env:
+          IMAGE_DIGEST: ${{ needs.resolve-release.outputs.digest }}
         run: |
           set -euo pipefail
           body_file="$RUNNER_TEMP/prod-booking.html"
           trap 'rm -f "$body_file"' EXIT
 
+          next_asset_healthy() {
+            local suffix=$1 asset asset_code
+            asset=$(grep -oE "/_next/static/[[:alnum:]_./~%-]+\\.$suffix" "$body_file" | sed -n '1p') || return 1
+            [[ -n "$asset" ]] || return 1
+            asset_code=$(curl --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' "https://meabeclick.com$asset") || return 1
+            [[ "$asset_code" == 200 ]]
+          }
+
           ok=false
           for attempt in 1 2 3 4 5 6; do
             me=$(curl --silent --show-error --max-time 10 https://meabeclick.com/api/me || true)
             code=$(curl --silent --show-error --max-time 10 --output "$body_file" --write-out '%{http_code}' https://meabeclick.com/booking || true)
-            if [[ "$me" == '{"authenticated":false}' && "$code" == 200 ]] && grep -qE '<h1([[:space:]][^>]*)?>הזמנת שיעור</h1>' "$body_file"; then
+            if [[ "$me" == '{"authenticated":false}' && "$code" == 200 ]] &&
+              grep -qE '<h1([[:space:]][^>]*)?>הזמנת שיעור</h1>' "$body_file" &&
+              next_asset_healthy js && next_asset_healthy css; then
               ok=true
               break
             fi
@@ -493,13 +565,13 @@ jobs:
           done
 
           if [[ "$ok" != true ]]; then
-            echo "::error::Production post-deploy verification failed for https://meabeclick.com" >&2
+            echo "::error::Production booking or its Next assets did not verify through Caddy at https://meabeclick.com" >&2
             exit 1
           fi
 
           {
             echo "### Production deployed and verified"
             echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- Image digest: \`${{ needs.build.outputs.digest }}\`"
+            echo "- Image digest: \`$IMAGE_DIGEST\`"
             echo "- URL: https://meabeclick.com"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -62,6 +62,9 @@ try {
   mkdirSync(process.env.CODEX_HOME, { recursive: true });
   assert.match(execFileSync('codex', ['--version'], { encoding: 'utf8', timeout: 10_000 }), /codex/);
   assert.equal((await request('/booking')).status, 200, 'the public booking page renders');
+  const verification = await request('/googlee4e7a66298594aeb.html');
+  assert.equal(verification.status, 200, 'the Google domain ownership proof remains public');
+  assert.equal((await verification.text()).trim(), 'google-site-verification: googlee4e7a66298594aeb.html');
 
   const login = await post('/api/login', { password: 'ci-synthetic-tutor' });
   assert.equal(login.status, 200, 'the tutor can sign in');

@@ -154,6 +154,33 @@ const observe = (github, todoist, runId, attempt = '1', notify, at = now) => rec
   request: todoist.request, sync: todoist.sync, notify, now: at,
 });
 
+test('a backend incident failure still lets the public incident open and deliver its wake', async t => {
+  const backend = `monitor:${repository}:isolated-backend`;
+  const valid = `${backend}\nLatest failure: 10/1`;
+  for (const [name, descriptions, faults, expected] of [
+    ['duplicate', [valid, valid], new Map(), /Duplicate incident tasks/],
+    ['edited', [backend], new Map(), /Missing latest failure/],
+    ['provider error', [], new Map([[0, 'unavailable']]), /HTTP 503/],
+  ]) {
+    await t.test(name, async () => {
+      const gh = syntheticGitHub();
+      const todoist = syntheticTodoist(faults);
+      const notified = [];
+      todoist.tasks.push(...descriptions.map((description, index) => ({ id: `backend-${index}`, description })));
+      gh.addRun(10, [[gh.job(10, 101, 'isolated-backend', 'failure'), gh.job(10, 102, 'public', 'failure')]]);
+      await assert.rejects(observe(gh.github, todoist, 10, 1, async event => {
+        notified.push(event.monitor);
+        return 'public-admission';
+      }), expected);
+      assert.deepEqual(notified, ['public']);
+      const publicTasks = todoist.tasks.filter(task => task.description.startsWith(`monitor:${repository}:public\n`));
+      assert.equal(publicTasks.length, 1);
+      assert.match(publicTasks[0].description, /Lead notification admitted: public-admission/);
+      assert.deepEqual(todoist.tasks.filter(task => task.id.startsWith('backend-')).map(task => task.description), descriptions);
+    });
+  }
+});
+
 test('a truncated workflow-run listing cannot close an incident with stale evidence', async () => {
   const gh = syntheticGitHub();
   const todoist = syntheticTodoist();

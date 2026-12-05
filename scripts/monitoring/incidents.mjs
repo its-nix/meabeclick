@@ -253,8 +253,8 @@ export async function reconcileIncidents({
     throw Error('Incident evidence requires a GitHub Actions repository, run ID and attempt');
   }
   if (!project) throw Error('An incident project is required');
-  // Check current GitHub evidence before reading Todoist. Resolve any previously saved failures before
-  // the first mutation, so a GitHub error or an exceeded history bound leaves no incident side effects.
+  // Establish the complete shared GitHub history before any Todoist access. Resolve each monitor's
+  // saved failure before the first mutation so a corrupt incident blocks writes for its own monitor.
   const observations = await collectObservations({ github, repository, runId, attempt, now });
   if (!observations.length) return;
 
@@ -265,17 +265,19 @@ export async function reconcileIncidents({
     return matches[0];
   };
 
-  const matched = await Promise.all(observations.map(async observation => {
+  const matched = await Promise.allSettled(observations.map(async observation => {
     const key = `monitor:${repository}:${observation.monitor}`;
     const task = incidentTasks(tasks, key);
     const latest = task?.description.match(/\nLatest failure: (\d+)\/(\d+)(?:\n|$)/);
+    if (task && !latest) throw Error(`Missing latest failure in incident ${key}`);
     const latestRunNumber = !latest || latest[1] === runId
       ? observation.runNumber
       : await recordedRunNumber(github, repository, latest[1]);
     return { observation, key, task, latest, latestRunNumber };
   }));
   const pendingNotifications = [];
-  for (const match of matched) {
+  const failures = [];
+  const reconcile = async match => {
     const { key, latest, latestRunNumber, observation } = match;
     const { monitor: id, outcome, jobId, attempt: jobAttempt, url, runNumber } = observation;
     let { task } = match;
@@ -284,8 +286,8 @@ export async function reconcileIncidents({
     // incident evidence they record, which can remain stable when a later workflow run takes over.
     const requestId = operation => deliveryId(`${key}:job:${jobId}:${operation}`);
     const sameFailure = latest?.[1] === runId && latest?.[2] === String(jobAttempt);
-    if (task && (!latest || latestRunNumber > runNumber ||
-        (latest[1] === runId && Number(latest[2]) > jobAttempt))) continue;
+    if (task && (latestRunNumber > runNumber ||
+        (latest[1] === runId && Number(latest[2]) > jobAttempt))) return;
     if (outcome === 'failure' && !task) {
       const tempId = requestId('create-temp-id');
       const result = await runCommand(sync, {
@@ -335,6 +337,14 @@ export async function reconcileIncidents({
         pendingNotifications.push({ id, task, url });
       }
     }
+  };
+  for (const [index, match] of matched.entries()) {
+    try {
+      if (match.status === 'rejected') throw match.reason;
+      await reconcile(match.value);
+    } catch (error) {
+      failures.push(`${observations[index].monitor}: ${error.message}`);
+    }
   }
   const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, task, url }) => {
     const identity = `${repository}:${id}:${task.id}`;
@@ -350,8 +360,9 @@ export async function reconcileIncidents({
     });
   }));
   if (notifications.some(result => result.status === 'rejected')) {
-    throw Error('One or more Hermes incident notifications did not complete');
+    failures.push('One or more Hermes incident notifications did not complete');
   }
+  if (failures.length) throw Error(`Incident reconciliation incomplete\n${failures.join('\n')}`);
 }
 
 // Delivery stays off unless explicitly activated. An activated receiver must durably admit the wake

@@ -42,7 +42,7 @@ def _row(queue,key,*,checked=None):
     version=title if isinstance(title,str) and title.strip() else package['artifact_id'].split('-')[0]
     worker=feedback.status_rows(queue).get(key,['',''])
     delivery={'approved':('Approved','Waiting for Buffer scheduling.'),'uncertain':('Needs reconciliation','Buffer outcome is uncertain; automatic retry is blocked.'),'scheduled':('Scheduled','Buffer confirmed this channel schedule.'),'published':('Published','Provider confirmed publication.'),'failed':('Failed','Provider reported failure; inspect the retained receipt.')}
-    if job['status'] in delivery:
+    if job['status'] in delivery and worker[0]!='Feedback held':
         state,message=delivery[job['status']]
         if job['status']=='failed' and not job.get('receipt'):
             message='The slot elapsed before any Buffer submission.'

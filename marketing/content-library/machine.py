@@ -311,8 +311,9 @@ def tick(config):
                 cfg['prepare_enabled']=False
                 message = f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved.'
                 if isinstance(exc, google_sync.UncertainWrite) or isinstance(exc.__cause__, google_sync.UncertainWrite):
-                    message += (' Open Review and check whether the last feedback or status change appears. '
-                                'Then reconcile the retained intent in feedback-intents or google-intents before retrying.')
+                    message += (' For a Sheet write, open Review and check whether the last feedback or status change appears. '
+                                'For a Drive write, check the exact file revision. Then reconcile the retained intent '
+                                'in feedback-intents, google-intents or asset-intents before retrying.')
                 blocked('feedback_sync_failed', message)
         if cfg.get('feedback_enabled'):
             # Local preparation and ideation keep the active policy when Drive is unavailable.
@@ -452,13 +453,12 @@ def tick(config):
             if 'reconciliation_required' not in codes and any(r['status']=='uncertain' for r in q.rows()):blocked('reconciliation_required','A Buffer submission is uncertain; reconcile its retained response before any further write.')
             if any(r['status']=='review' for r in q.rows()):blocked('approval_missing','Exact content versions await owner approval; nothing unapproved is scheduled.')
         if cfg.get('feedback_enabled'):
-            for job in feedback.scheduled_holds(q):
+            held_posts = feedback.scheduled_holds(q)
+            for job in held_posts:
                 if not q.db.execute("SELECT 1 FROM events WHERE job=? AND action='feedback_hold'", (job['id'],)).fetchone():
                     q.event(job['id'], 'feedback_hold', 'Owner feedback after Buffer submission. Manual removal required.')
-                blocked('feedback_after_scheduling',
-                        f"Feedback is held for the {job['network']} post scheduled at {job['package']['scheduled_at']} "
-                        f"(Buffer post {job['receipt']['id']}). To prevent publication, delete the post in Buffer before "
-                        'its scheduled time. A corrected version requires fresh approval.')
+            if held_posts:
+                blocked('feedback_after_scheduling', ' '.join(map(feedback.scheduled_hold_message, held_posts)))
         if autonomous_report and cfg.get('daily_calendar_enabled'):
             import planner
             days = planner.upcoming_days(datetime.now(timezone.utc))

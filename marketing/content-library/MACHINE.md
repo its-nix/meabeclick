@@ -95,6 +95,9 @@ Ideation includes `outcome_summary` and weekly planning uses observations only
 when `performance_optimization_enabled` is `true`. The flag defaults to `false`.
 Results verification and storage continue in both modes, and creative preferences
 learned from feedback keep applying to later batches.
+For this MVP, retaining measured inputs means keeping them in the verified
+outcome ledger for reporting and later use. The default weekly proposal reports
+that it withheld measured outcomes.
 
 ## M1 results trust boundary
 
@@ -141,12 +144,17 @@ Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feed
 Content review controls are deterministic. Completed historical feedback is mapped without replaying old comments; new comments fan out to all copies and use the existing bounded repair/learning loop. The worker re-reads the content decision before each submission. Unchecking stops remaining deliveries; it does not cancel a post already accepted by Buffer. A missing previously registered review row holds scheduling instead of recreating approval. Posting limits count distinct content, not platform copies.
 
 When new feedback is held for a future post that Buffer has accepted, the worker
-records one `feedback_hold` event per affected post. Health reports
-`feedback_after_scheduling` with the network, scheduled time and Buffer post ID.
+records one `feedback_hold` event per affected post. Review → Content and private
+health show the network, scheduled time and Buffer post ID. Shared health
+exposes the `feedback_after_scheduling` code.
 The owner must delete the post in Buffer before its scheduled time to prevent
 publication. Automatic deletion requires a reviewed Buffer delete tool. The
-health message uses the retained receipt until the scheduled time, so it may
-still appear after manual removal. A corrected version requires fresh approval.
+worker relies on the retained receipt after manual deletion and keeps the
+feedback held for reconciliation. The local calendar can still count the slot
+as covered, and the late-feedback alert can continue until the scheduled time.
+To publish a correction in the meantime, prepare a new content item in a new
+slot and obtain its own approval. Retain the original receipt and feedback for
+reconciliation.
 
 ### Venture lead evidence
 

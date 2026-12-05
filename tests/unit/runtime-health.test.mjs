@@ -156,12 +156,16 @@ test('reader follows atomic directory updates and never falls back to private st
 import importlib.util, pathlib, sys
 spec=importlib.util.spec_from_file_location('worker', 'marketing/content-library/vps/run-worker.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-m.heartbeat(pathlib.Path(sys.argv[1]),status=sys.argv[2],ready=False,blocker_codes=['feedback_sync_failed'])
+m.heartbeat(pathlib.Path(sys.argv[1]),status=sys.argv[2],ready=False,
+            blocker_codes=['feedback_after_scheduling', 'feedback_sync_failed'],
+            problems=['private Buffer post ID'])
 `, privateDir, status], {env: process.env, encoding: 'utf8'});
     assert.equal(result.status, 0, result.stderr);
     const h = RH.readMarketingWorkerHealth();
     assert.equal(h.status, status);
     assert.equal(h.ready, status === 'ok' ? false : null);
+    assert.deepEqual(h.blockerCodes, ['feedback_after_scheduling', 'feedback_sync_failed']);
+    assert.ok(!JSON.stringify(h).includes('private Buffer post ID'));
   }
   unlinkSync(join(shared, 'worker-health.json'));
   symlinkSync(join(privateDir, 'worker-health.json'), join(shared, 'worker-health.json'));

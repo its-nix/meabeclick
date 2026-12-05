@@ -183,6 +183,12 @@ def scheduled_holds(queue, current=None):
             and ops.instant(job['package']['scheduled_at']) > current]
 
 
+def scheduled_hold_message(job):
+    return (f"Feedback is held for the {job['network']} post scheduled at {job['package']['scheduled_at']} "
+            f"(Buffer post {job['receipt']['id']}). To prevent publication, delete the post in Buffer before "
+            'its scheduled time. The worker retains the local receipt and holds feedback for reconciliation.')
+
+
 def claim(queue, feedback_id):
     db = _db(queue)
     with queue.transaction():
@@ -455,6 +461,8 @@ def status_rows(queue):
     for release in queue.db.execute('SELECT id,artifact FROM jobs').fetchall():
         blocking=queue.db.execute("SELECT j.status,j.summary FROM feedback_jobs j WHERE j.status IN ('pending','running','held','resolved') AND (j.artifact_id=? OR (j.status='resolved' AND EXISTS (SELECT 1 FROM feedback_aliases a WHERE a.feedback_id=j.id AND a.release_id=?))) ORDER BY j.created DESC,j.id DESC LIMIT 1",(release['artifact'],release['id'])).fetchone()
         if blocking:result[release['id']]=[labels[blocking['status']],blocking['summary']]
+    for job in scheduled_holds(queue):
+        result[job['id']]=['Feedback held',scheduled_hold_message(job)]
     return result
 
 

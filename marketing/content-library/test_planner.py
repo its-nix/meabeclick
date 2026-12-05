@@ -15,6 +15,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(factory.plan_batch(self.snapshot,result['requests'])),2)
         self.assertEqual(result['status'],'proposal');self.assertEqual(result['approval'],'required')
         self.assertEqual(result['slots'],['2026-11-22T19:30:00+02:00','2026-11-25T19:30:00+02:00'])
+        self.assertIn('Measured outcomes were withheld from this proposal.',result['notes'])
     def test_weekly_determinism_variation_and_day_normalization(self):
         before=copy.deepcopy(self.snapshot)
         first=planner.weekly_plan(self.snapshot,'2026-11-22')

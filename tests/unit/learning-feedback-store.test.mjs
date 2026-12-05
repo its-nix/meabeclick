@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'learning-feedback-')),'db.sqlite');
 const S=await import('../../src/lib/server/learning-feedback/store.ts');
+const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
 const {handle}=await import('../../src/lib/server/db.ts');
 const E=await import('../../src/lib/server/entities.ts');
 let serial=0;
@@ -17,9 +18,9 @@ test('registration and Ready are replay safe, and ordinary acceptance never acti
  const id=file();const a=S.getFeedbackArtifact(id);S.registerFeedbackArtifact({...a});assert.equal(S.listFeedbackArtifacts().filter(a=>a.fileId===id).length,1);
  const q=ready(id);assert.equal(ready(id).id,q.id);assert.equal(S.listFeedbackReviews(id).length,1);
  const c=S.claimFeedbackReview({id:q.id});assert.equal(c.state,'working');assert.equal(S.claimFeedbackReview({id:q.id}),null);
- const r=S.completeFeedbackReview({id:c.id,attempt:c.attempts,proposal,validation:{status:'pass'}});assert.equal(r.state,'awaiting-review');assert.throws(()=>S.approveFeedbackPolicy(r.id),/policy_state/);
+ const r=S.completeFeedbackReview({id:c.id,attempt:c.attempts,proposal,validation:{status:'pass'}});assert.equal(r.state,'awaiting-review');assert.throws(()=>approveReplayedRule(r.id),/policy_state/);
  assert.equal(accept(r).state,'accepted');assert.equal(S.acceptedFeedbackRules().guidance.length,0);assert.equal(ready(id).id,q.id);assert.equal(S.getFeedbackReview(q.id).state,'accepted');
- const policy=S.approveFeedbackPolicy(q.id);assert.deepEqual(policy.guidance,[proposal.policySuggestion]);assert.equal(S.approveFeedbackPolicy(q.id).hash,policy.hash);
+ const policy=approveReplayedRule(q.id);assert.deepEqual(policy.guidance,[proposal.policySuggestion]);assert.equal(approveReplayedRule(q.id).hash,policy.hash);
 });
 test('edited, deleted and new human replies reopen feedback but preserve accepted audits',()=>{
  const id=file();const original=reviewed(id);accept(original);
@@ -89,10 +90,10 @@ test('explicit policy revocation preserves the approval audit and does not silen
  const id=file(),q=ready(id),c=S.claimFeedbackReview({id:q.id}),suggestion='Keep percentage labels visible beside every group-count step.';
  const saved=S.completeFeedbackReview({id:q.id,attempt:c.attempts,proposal:{...proposal,policySuggestion:suggestion,sourceSnapshot:{revision:'revision1',targets:[{id:'slide1:text1',text:'Old sentence'}]},reviewBundle:{version:'synthetic'}},validation:{status:'pass'}});
  assert.equal(saved.proposal.sourceSnapshot.revision,'revision1');assert.equal(saved.proposal.reviewBundle.version,'synthetic');accept(saved);
- const before=S.acceptedFeedbackRules(),approved=S.approveFeedbackPolicy(q.id);assert.ok(approved.guidance.includes(suggestion));assert.notEqual(approved.hash,before.hash);
+ const before=S.acceptedFeedbackRules(),approved=approveReplayedRule(q.id);assert.ok(approved.guidance.includes(suggestion));assert.notEqual(approved.hash,before.hash);
  const revoked=S.revokeFeedbackPolicy(q.id);assert.equal(revoked.hash,before.hash);assert.ok(!revoked.guidance.includes(suggestion));assert.equal(S.revokeFeedbackPolicy(q.id).hash,revoked.hash);
  assert.ok(handle().prepare('SELECT revoked_at FROM learning_feedback_policies WHERE run_id=?').get(q.id).revoked_at);
- assert.equal(S.approveFeedbackPolicy(q.id).hash,revoked.hash);
+ assert.equal(approveReplayedRule(q.id).hash,revoked.hash);
 });
 
 test('resolving accepted feedback preserves its accepted state; new open feedback still reopens it',()=>{
@@ -133,7 +134,7 @@ test('late verification evidence is auditable after staling but cannot overwrite
 });
 
 test('pending notification scan includes historical phases and policy list retains revoked approvals',()=>{
- const id=file(),r=reviewed(id);accept(r);S.approveFeedbackPolicy(r.id);
+ const id=file(),r=reviewed(id);accept(r);approveReplayedRule(r.id);
  const first=S.claimFeedbackNotification(r.id,'policy');assert.ok(first);
  assert.ok(!S.listPendingFeedbackNotifications().some(n=>n.runId===r.id&&n.phase==='policy'));
  handle().prepare("UPDATE learning_feedback_notifications SET lease_until='2000-01-01T00:00:00.000Z' WHERE run_id=? AND phase='policy'").run(r.id);
@@ -173,7 +174,7 @@ test('shareable evidence retains rejected retries, records current rule provenan
  const accepted=S.completeFeedbackReview({id:q.id,attempt:next.attempts,proposal:version,validation});
  const apply=S.beginFeedbackApply({id:q.id,sourceRevision:accepted.sourceRevision,contentHash:accepted.contentHash});
  S.finishFeedbackApply({id:q.id,attempt:apply.attempts,result:{validation}});
- S.approveFeedbackPolicy(q.id);
+ approveReplayedRule(q.id);
  const evidence=S.learningFeedbackEvidence(),past=evidence.previousAttempts.find(r=>r.review===q.id);
  assert.equal(past.state,'rejected');assert.equal(past.attempt,c.attempts);
  const current=evidence.reviews.find(r=>r.review===q.id),rule=evidence.rules.find(r=>r.review===q.id);
@@ -221,12 +222,12 @@ test('approval rejects Hebrew guidance that would overflow the compiled run fold
  try{
   for(let i=0;i<17;i++){
    const item=accept(reviewed(file(),{...proposal,policySuggestion:'א'.repeat(897)+i}));
-   S.approveFeedbackPolicy(item.id);
+   approveReplayedRule(item.id);
    approved.push(item.id);
   }
   const extra=accept(reviewed(file(),{...proposal,policySuggestion:'ב'.repeat(900)}));
   const before=S.acceptedFeedbackRules();
-  assert.throws(()=>S.approveFeedbackPolicy(extra.id),/native_feedback_policy_limit/);
+  assert.throws(()=>approveReplayedRule(extra.id),/native_feedback_policy_limit/);
   assert.deepEqual(S.acceptedFeedbackRules(),before);
  }finally{for(const id of approved)S.revokeFeedbackPolicy(id);}
 });
@@ -256,8 +257,8 @@ test('review-only approval cannot keep revoked legacy generator guidance active'
  const guidance='Same text approved separately for each role';
  const generator=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'generator'}));
  const reviewer=accept(reviewed(file(),{...proposal,policySuggestion:guidance,target:'reviewer'}));
- S.approveFeedbackPolicy(generator.id);
- S.approveFeedbackPolicy(reviewer.id);
+ approveReplayedRule(generator.id);
+ approveReplayedRule(reviewer.id);
  try{
   assert.equal(S.hasRevokedFeedbackGuidance([guidance]),false);
   S.revokeFeedbackPolicy(generator.id);
@@ -266,4 +267,17 @@ test('review-only approval cannot keep revoked legacy generator guidance active'
   S.revokeFeedbackPolicy(generator.id);
   S.revokeFeedbackPolicy(reviewer.id);
  }
+});
+test('a review whose worker keeps dying is blocked after the attempt cap and only a human Ready requeues it',()=>{
+ const id=file(),q=ready(id),expire=()=>handle().prepare("UPDATE learning_feedback_runs SET lease_until='2000-01-01T00:00:00.000Z' WHERE id=?").run(q.id);
+ for(let attempt=1;attempt<=S.MAX_FEEDBACK_REVIEW_ATTEMPTS;attempt++){const c=S.claimFeedbackReview({id:q.id});assert.equal(c.attempts,attempt);expire();}
+ assert.equal(S.claimFeedbackReview({id:q.id}),null);
+ const blocked=S.getFeedbackReview(q.id);
+ assert.equal(blocked.state,'blocked');assert.equal(blocked.errorCode,'feedback_attempts_exhausted');assert.equal(blocked.leaseUntil,null);
+ assert.equal(S.getFeedbackArtifact(id).state,'blocked');
+ assert.equal(S.claimFeedbackReview({id:q.id}),null,'stays terminal without a human action');
+ S.queueFeedbackReview(id,'revision1','content-hash1',{retry:true});
+ assert.equal(S.claimFeedbackReview({id:q.id}).attempts,S.MAX_FEEDBACK_REVIEW_ATTEMPTS+1);
+ expire();
+ assert.equal(S.claimFeedbackReview({id:q.id}).attempts,S.MAX_FEEDBACK_REVIEW_ATTEMPTS+2,'Ready grants a fresh budget without reusing an approval token');
 });

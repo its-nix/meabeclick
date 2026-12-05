@@ -37,6 +37,20 @@ student history and continue sending teaching feedback on lesson files.
 Rule replay uses candidates whose original verdict and replay use the same
 factual memory inputs. Verdicts based on hypotheses remain in the audit history.
 
+## Replay rollout and manual restore
+
+Owner check, 2026-12-06. Production feedback and authoring are on. Staging
+feedback is unset. Replay is unset and off in both. The runtime keeps reusable
+rules pending while replay is off. With feedback enabled, runtime health reports
+`feedback_policy_replay_disabled` when a rule is pending. Artifact corrections
+can proceed with replay off. Enabling replay is a separate owner decision.
+Activating a reusable rule still requires a passing replay and owner approval.
+
+`feedback_restore_failed` — open the draft from **Learning Reviews**. Compare
+the proposal and Google version history. Restore only the old wording and
+preserve later edits. Use a replacement for delivered homework. Choose
+**מוכן לסוכן** and keep delivery held until verification passes.
+
 The collector runs every five minutes when LEARNING_FEEDBACK_ENABLED=true. It
 polls at most 50 artefacts per cycle in rotation, processes a bounded serial batch,
 and pauses new proposals after shared authentication/quota failure. Google API

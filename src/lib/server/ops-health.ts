@@ -62,7 +62,8 @@ export const CERT_MIN_DAYS = 14;
 const TIMEOUT_MS = 15_000;
 const LIST_MAX = 5;
 
-export type CheckName = 'uptime' | 'backups' | 'mail' | 'calendar';
+type ProbeName = 'uptime' | 'backups' | 'mail' | 'calendar';
+export type CheckName = ProbeName | 'learning-feedback';
 export interface CheckResult {
   name: CheckName;
   ok: boolean;
@@ -241,8 +242,8 @@ export async function checkCalendar({
 
 /* ── the report and the one message ───────────────────────────────── */
 
-type Checks = Record<CheckName, () => Promise<CheckResult>>;
-const ORDER: CheckName[] = ['uptime', 'backups', 'mail', 'calendar'];
+type Checks = Record<ProbeName, () => Promise<CheckResult>>;
+const ORDER: ProbeName[] = ['uptime', 'backups', 'mail', 'calendar'];
 
 export const defaultChecks = (now: Date): Checks => ({
   uptime: () => checkUptime({ now }),
@@ -260,6 +261,19 @@ export async function opsHealth(now: Date = new Date(), checks: Checks = default
       return result(name, [`the check itself failed: ${oneLine((err as Error)?.message)}`]);
     }
   }));
+  const learningProblems: string[] = [];
+  try {
+    const { practice, feedback } = handle().prepare(`SELECT
+     (SELECT count(*) FROM native_practice_candidates p JOIN lesson_deliveries d
+      ON d.release_id=p.release_id AND d.booking_id=p.booking_id WHERE p.state='failed'
+      AND p.error IN ('practice_attempts_exhausted','practice_resume_failed') AND d.status IN ('pending','failed')) practice,
+     (SELECT count(*) FROM learning_feedback_artifacts a JOIN learning_feedback_runs r
+      ON r.id=(SELECT max(id) FROM learning_feedback_runs WHERE file_id=a.file_id)
+      WHERE a.state=r.state AND r.error_code IN ('feedback_restore_failed','feedback_source_unavailable',
+        'feedback_apply_paused_too_long','feedback_attempts_exhausted','feedback_apply_attempts_exhausted')) feedback`).get()!;
+    if(practice||feedback)learningProblems.push(`נדרש טיפול: הכנות תרגול ${practice}, תיקוני משוב ${feedback}.`);
+  } catch { learningProblems.push('לא ניתן לקרוא את מצב הכנת התרגול והתיקונים.'); }
+  if(learningProblems.length)results.push(result('learning-feedback',learningProblems));
   return { ok: results.every(r => r.ok), at: now.toISOString(), checks: results };
 }
 
@@ -268,6 +282,7 @@ const TITLE: Record<CheckName, string> = {
   backups: 'גיבוי',
   mail: 'מייל',
   calendar: 'יומן',
+  'learning-feedback': 'משוב הוראה',
 };
 
 /** The ONE summary for a day with failures. Null when all is well. */

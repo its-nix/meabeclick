@@ -15,6 +15,7 @@ delete process.env.NATIVE_PREP_HORIZON_HOURS; // Exercise the production default
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
 import*as F from'../../src/lib/server/learning-feedback/store.ts';
+const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let serial=0;
 function booking({request='להבין את השטח והאחוזים',priorKnowledge='מבין ממוצע ומתקשה באחוזים'}={}) {
@@ -136,7 +137,7 @@ test('generation approvals stay outside review and cached candidates keep their 
  },info);
  const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'source-revision',contentHash:hash('content')});
  F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
- F.approveFeedbackPolicy(applying.id);
+ approveReplayedRule(applying.id);
 
  const nextJob=booking();
  const next=await authorNativeLesson(nextJob,async input=>{
@@ -528,7 +529,7 @@ test('booking context selects track and plan focus for each role and stores comp
   F.completeFeedbackReview({id:claimed.id,attempt:claimed.attempts,proposal:{patches:[],summary:label,policySuggestion:label,...metadata},validation:{status:'pass'}});
   const applying=F.beginFeedbackApply({id:claimed.id,sourceRevision:'revision',contentHash:hash(label)});
   F.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
-  F.approveFeedbackPolicy(applying.id);
+  approveReplayedRule(applying.id);
   t.after(()=>F.revokeFeedbackPolicy(applying.id));
   return F.listFeedbackPolicies().find(rule=>rule.runId===applying.id).id;
  }
@@ -631,7 +632,7 @@ test('changed general guidance invalidates both saved unpublished verdicts',asyn
 test('revocation re-pins the affected unpublished candidate on its next attempt and preserves repair history',async()=>{
  const job=booking(),d=dependencies(),rule='PINNED_BRIDGE_TO_REVOKE';
  const id=acceptedPolicyProposal(rule);
- F.approveFeedbackPolicy(id);
+ approveReplayedRule(id);
  let reviews=0;
  d.deps.review=async input=>report(input,reviews++===0?'revise':'pass');
  await prepareReviewedNativeLesson(job,d.deps);
@@ -656,7 +657,7 @@ test('revocation re-pins the affected unpublished candidate on its next attempt 
 
 function approveFixture(t,rule,metadata){
  const runId=acceptedPolicyProposal(rule,metadata);
- F.approveFeedbackPolicy(runId);
+ approveReplayedRule(runId);
  t.after(()=>F.revokeFeedbackPolicy(runId));
  return {runId,policyId:F.listFeedbackPolicies().find(entry=>entry.runId===runId).id};
 }

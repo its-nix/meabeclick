@@ -77,6 +77,8 @@ test('a signed-in owner reads administrative data and resolves a calendar failur
     '/app/metrics', '/app/marketing', '/app/library/connection']) {
     assert.equal((await request(path)).status, 200, path);
   }
+  const feedback = await (await request('/api/learning-feedback?view=evidence')).json();
+  assert.ok(Object.hasOwn(feedback.collector, 'lastCycle'));
   const failures = await (await request('/api/calendar-failures')).json();
   assert.ok(failures.failures.some(f => f.id === Number(id) && f.message === 'Owner-only fixture'));
   const resolved = await request('/api/calendar-failures/' + id + '/resolve', 'POST');

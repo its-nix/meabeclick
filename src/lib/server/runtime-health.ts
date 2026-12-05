@@ -6,6 +6,8 @@
  */
 import { openSync, closeSync, readSync, fstatSync, constants } from 'node:fs';
 import { handle } from './db.ts';
+import { replayEnabled } from './learning-feedback/replay.ts';
+import { checkedPolicyScope } from './learning-feedback/rules.ts';
 
 export interface SanitizedMarketingWorkerHealth {
   available: boolean;
@@ -25,7 +27,7 @@ export interface SanitizedRuntimeHealth {
   siteUrl: string | null;
   workers: {
     nativeLesson: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
-    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
+    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null; ruleActivationBlockedReason: ReturnType<typeof ruleActivationBlockedReason> };
   };
   marketingWorker: SanitizedMarketingWorkerHealth;
   nativeLessonJobs: { available: boolean; byState: Record<string, number> | null; total: number | null };
@@ -35,6 +37,20 @@ export interface SanitizedRuntimeHealth {
 // These do not establish work started, completed, or made progress.
 let nativeLessonLastQueueRequestedAt: string | null = null;
 let learningFeedbackLastQueueRequestedAt: string | null = null;
+export function ruleActivationBlockedReason() {
+  if (process.env.LEARNING_FEEDBACK_ENABLED !== 'true' || replayEnabled()) return null;
+  try {
+    const rows = handle().prepare(`SELECT r.proposal FROM learning_feedback_artifacts a JOIN learning_feedback_runs r
+    ON r.id=(SELECT MAX(id) FROM learning_feedback_runs WHERE file_id=a.file_id)
+    WHERE r.source_version=a.source_version AND a.state<>'cancelled'
+      AND r.state='accepted' AND json_type(r.proposal,'$.policySuggestion')='text'
+      AND NOT EXISTS(SELECT 1 FROM learning_feedback_policies WHERE run_id=r.id)`).iterate();
+    for(const row of rows)if(checkedPolicyScope(JSON.parse(String(row.proposal))))return 'feedback_policy_replay_disabled';
+    return null;
+  } catch {
+    return 'feedback_status_unavailable';
+  }
+}
 
 function safeStamp(at: string): string | null {
   const time = at.length <= 40 ? Date.parse(at) : NaN;
@@ -152,6 +168,7 @@ export function sanitizedRuntimeHealth(now: Date = new Date()): SanitizedRuntime
         enabled: process.env.LEARNING_FEEDBACK_ENABLED === 'true',
         intervalSeconds: 300,
         lastQueueRequestedAt: learningFeedbackLastQueueRequestedAt,
+        ruleActivationBlockedReason: ruleActivationBlockedReason(),
       },
     },
     marketingWorker: readMarketingWorkerHealth(now),

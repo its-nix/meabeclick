@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { backendPage } from "@/lib/backend";
 import { TutorHeader } from "@/components/tutor-header";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { formatAgorot } from "../../../../src/lib/plans";
 import { HEARD_FROM_LABELS } from "../../../../src/lib/marketing-labels";
 import type { MarketingPageData, MarketingRow } from "../../../../src/lib/frontend-tutor-contract";
+import { StaffPageHeading, staffContent, staffPanel } from "../dashboard/staff-ui";
 import { MarketingChart } from "./chart";
 
 export const metadata: Metadata = { title: "שיווק", robots: { index: false, follow: false } };
@@ -16,7 +18,7 @@ const columns: [keyof MarketingRow, string][] = [
   ["reportedLessons", "שיעורים עם דיווח"], ["secondLessons", "שיעור שני מדווח"],
 ];
 
-const panel = "min-w-0 space-y-3 rounded-2xl border border-border bg-card p-4";
+const panel = staffPanel + " space-y-3";
 const tableCell = "border-b border-border px-3 py-2 text-start whitespace-nowrap";
 
 export default async function Marketing({ searchParams }: PageProps<"/app/marketing">) {
@@ -37,27 +39,26 @@ export default async function Marketing({ searchParams }: PageProps<"/app/market
   return (
     <>
       <TutorHeader section="marketing" />
-    <main className="mx-auto grid max-w-6xl gap-5 p-4 sm:p-8">
+    <main className={staffContent} id="workspace-content">
       <Button variant="outline" asChild className="justify-self-start"><a href="/app/dashboard">חזרה ללוח הבקרה</a></Button>
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-bold sm:text-4xl">שיווק</h1>
-        <nav aria-label="טווח זמן" className="flex gap-2">
-          {[7, 30, 90].map(days => <Button key={days} variant={data.days === days ? "default" : "outline"} asChild><a href={`?days=${days}`} aria-current={data.days === days ? "true" : undefined}>{days} ימים</a></Button>)}
+      <StaffPageHeading title="שיווק" actions={
+        <nav aria-label="טווח זמן" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+          {[7, 30, 90].map(days => <Button key={days} variant={data.days === days ? "default" : "ghost"} asChild><a href={`?days=${days}`} aria-current={data.days === days ? "true" : undefined}>{days} ימים</a></Button>)}
         </nav>
-      </header>
-      <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {totals.map(([label, value]) => <div key={label} className={panel}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-3xl font-semibold tabular-nums">{value}</dd></div>)}
+      } />
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {totals.map(([label, value]) => <Card key={label} className="gap-2 rounded-xl p-4 sm:p-6"><dt className="text-sm leading-tight font-medium text-muted-foreground">{label}</dt><dd className="text-3xl leading-none font-bold tabular-nums">{value}</dd></Card>)}
       </dl>
       <div className="grid gap-3 lg:grid-cols-2">
         <section className={panel}>
-          <h2 className="font-bold">מבקרים והזמנות לאורך זמן</h2>
+          <h2 className="text-lg font-bold">מבקרים והזמנות לאורך זמן</h2>
           {hasActivity ? <>
             <MarketingChart data={data.trends} mode="activity" />
             <p className="text-sm text-muted-foreground">קו רציף כחול למבקרים יומיים וקו כתום מקווקו להזמנות. מבקר חוזר יכול להיספר בכמה ימים.</p>
           </> : <p className="text-muted-foreground">אין ביקורים או הזמנות בטווח הזה.</p>}
         </section>
         <section className={panel}>
-          <h2 className="font-bold">תשלומים לפי תאריך החיוב</h2>
+          <h2 className="text-lg font-bold">תשלומים לפי תאריך החיוב</h2>
           <p className="text-sm">שולם {formatAgorot(paid)} · לתשלום {formatAgorot(owed)}</p>
           {paid || owed ? <>
             <MarketingChart data={data.trends} mode="payment" />
@@ -86,7 +87,7 @@ export default async function Marketing({ searchParams }: PageProps<"/app/market
         </div>
       </details>
       <section className={panel}>
-        <h2 className="font-bold" id="marketing-sources">מקורות התנועה</h2>
+        <h2 className="text-lg font-bold" id="marketing-sources">מקורות התנועה</h2>
         {data.rows.length ? <div className="overflow-x-auto" tabIndex={0} role="region" aria-labelledby="marketing-sources">
           <table className="w-full text-sm">
             <caption className="sr-only">פעילות לפי מקור, קמפיין ותוכן בטווח הנבחר</caption>
@@ -98,7 +99,7 @@ export default async function Marketing({ searchParams }: PageProps<"/app/market
         </div> : <p className="text-muted-foreground">אין נתוני תנועה בטווח הזה.</p>}
       </section>
       <section className={panel}>
-        <h2 className="font-bold">איך שמעתם עלינו?</h2>
+        <h2 className="text-lg font-bold">איך שמעתם עלינו?</h2>
         {heardFrom.length ? <ul className="divide-y divide-border">{heardFrom.map(([key, value]) => <li key={key} className="flex justify-between gap-4 py-2"><bdi>{HEARD_FROM_LABELS[key] ?? key}</bdi><strong>{value}</strong></li>)}</ul> : <p className="text-muted-foreground">אין עדיין תשובות בטווח הזה.</p>}
       </section>
     </main>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { TutorHeader } from "@/components/tutor-header"
 import { backendPage } from "@/lib/backend"
 import { safeTutorReturn } from "../../../../../src/lib/tutor-return"
 import type { PlanPageData } from "../../../../../src/lib/plan-contracts"
@@ -15,5 +16,8 @@ export default async function PlanPage({ params, searchParams }: PageProps<"/app
   }
   const data = await backendPage<PlanPageData>(`/api/frontend/plan/${safeCode}?${search}`)
   const returnTo = safeTutorReturn(search.get("returnTo"), "https://meabeclick.com", `/app/students/${safeCode}`)
-  return <PlanEditor key={`${code}:${data.current?.id ?? ""}`} data={data} returnTo={returnTo} />
+  return <>
+    <TutorHeader section="dashboard" />
+    <PlanEditor key={`${code}:${data.current?.id ?? ""}`} data={data} returnTo={returnTo} />
+  </>
 }

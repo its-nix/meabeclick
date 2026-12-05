@@ -7,6 +7,7 @@ import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../..
 import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
+import { staffPanel } from "./staff-ui";
 
 function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close: () => void }) {
   const router = useRouter();
@@ -158,7 +159,7 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
 
 export function TutorSettings({ tutors, owner, googleReady }: { tutors: TutorBookingSettings[]; owner: boolean; googleReady: boolean }) {
   return (
-    <details className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <details className={staffPanel}>
       <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">מורים ויומנים</summary>
       {owner && !googleReady && <p className="text-sm text-muted-foreground">החיבור ל-Google עדיין לא הוגדר בשרת. תוכלו לשלוח קישור הגדרה לאחר החיבור.</p>}
       <ul className="divide-y divide-border">

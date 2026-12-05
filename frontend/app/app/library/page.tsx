@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { TutorHeader } from "@/components/tutor-header";
 import { backendPage } from "@/lib/backend";
 import type { TeachingWorkspaceData } from "../../../../src/lib/frontend-tutor-contract";
+import { StaffPageHeading, staffContent, staffPanel } from "../dashboard/staff-ui";
 
 export const metadata: Metadata = { title: "מרחב ההוראה", robots: { index: false, follow: false } };
 
@@ -28,23 +29,22 @@ export default async function LibraryPage() {
 
   return <>
     <TutorHeader section="library" />
-    <main className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8" id="workspace-content" data-native-workspace={workspace ? "" : undefined}>
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold sm:text-4xl">מרחב ההוראה</h1>
-        <div className="flex flex-wrap gap-2">
+    <main className={staffContent} id="workspace-content" data-native-workspace={workspace ? "" : undefined}>
+      <StaffPageHeading title="מרחב ההוראה" actions={<div className="flex flex-wrap gap-2">
           {isOwner && <Button asChild variant="outline"><a href="/app/library/connection">{workspace ? "ניהול החיבור" : "מרחב Google"}</a></Button>}
           {workspace && <Button asChild><a href={folder(workspace.workspaceId)} target="_blank" rel="noopener noreferrer">פתיחת המרחב ב־Drive <ExternalLink aria-hidden="true" /></a></Button>}
-        </div>
-      </header>
-      {!workspace && <p className="rounded-xl border border-border bg-card p-4" role="status">מרחב ההוראה עדיין לא הוקם.</p>}
+        </div>} />
+      {!workspace && <p className={staffPanel} role="status">מרחב ההוראה עדיין לא הוקם.</p>}
       {groups.map(([title, items]) => <section className="grid gap-3" key={title} aria-label={title}>
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <h2 className="text-xl font-bold">{title}</h2>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {items.map(([label, href, Icon]) => <li key={label}>
-            <a className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 font-semibold hover:bg-secondary" href={href} target="_blank" rel="noopener noreferrer">
-              <Icon className="size-5 text-primary" aria-hidden="true" />
-              {label}
-              <ExternalLink className="ms-auto size-4 text-muted-foreground" aria-hidden="true" />
+            <a className="group flex h-full min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 leading-snug font-semibold transition-colors hover:border-primary/50 md:p-4" href={href} target="_blank" rel="noopener noreferrer">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-primary">
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">{label}</span>
+              <ExternalLink className="ms-auto size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
             </a>
           </li>)}
         </ul>

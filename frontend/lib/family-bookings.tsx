@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import { CalendarDays } from "lucide-react"
 import { Dialog } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Section, Location, muted } from "./family-ui"
@@ -77,27 +78,34 @@ export function UpcomingLessons({ initial, studentId, childrenByStudent }: {
     {bookings === null ? <div role="alert"><p>לא הצלחנו לטעון את השיעורים הקרובים.</p><Button variant="outline" type="button" className="mt-2" onClick={reload}>לנסות שוב</Button></div> :
       <div className="grid gap-4">
         {groups.map(group => <section key={group.id} aria-label={group.name ? `השיעורים של ${group.name}` : undefined}>
-          {group.name && <h3 className="mb-2 font-bold">{group.name}</h3>}
-          {!group.rows.length ? <p className={muted}>אין שיעורים קרובים{group.name ? ` ל${group.name}` : ""}.</p> : <ul className="grid gap-2">
+          {group.name && <h3 className="mb-2 font-extrabold">{group.name}</h3>}
+          {!group.rows.length ? <p className={muted}>אין שיעורים קרובים{group.name ? ` ל${group.name}` : ""}.</p> : <ul className="divide-y divide-border border-t border-border">
             {group.rows.map(booking => {
               const { date, time } = lessonWhen(booking.start)
               const place = lessonPlace(booking.mode === "in-person" ? "in_person" : booking.mode, null)
-              return <li key={booking.bookingId} data-booking={booking.bookingId} className="rounded-2xl bg-muted px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2 font-bold">
-                  <time dateTime={booking.start}>{formatDateHe(date)} · <bdi>{time}</bdi></time>
-                  {booking.status === "cancelled" && <span className="rounded-full border px-2 text-xs">בוטל</span>}
+              return <li key={booking.bookingId} data-booking={booking.bookingId} className="min-w-0 py-3">
+                <div className="flex flex-wrap items-start gap-3 sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-primary"><CalendarDays size={17} aria-hidden="true" /></span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 font-bold">
+                        <time dateTime={booking.start}>{formatDateHe(date)} · <bdi>{time}</bdi></time>
+                        {booking.status === "cancelled" && <span className="rounded-md bg-muted px-2 text-xs text-muted-foreground">בוטל</span>}
+                      </div>
+                      <p className={muted}>
+                        {!group.name && <>{booking.studentName} · </>}
+                        {booking.teacherName ? `עם ${booking.teacherName}` : "מורה יוצמד בקרוב"} · {booking.durationMin} דק׳
+                      </p>
+                      {booking.status === "confirmed" && <Location place={place} />}
+                    </div>
+                  </div>
+                  {(booking.canMove || booking.canCancel) && <div className="flex flex-wrap items-center gap-2">
+                    {booking.canMove && (movableMinutes.includes(booking.durationMin)
+                      ? <Button type="button" variant="outline" disabled={busy} aria-expanded={moving === booking.bookingId} onClick={() => setMoving(current => current === booking.bookingId ? null : booking.bookingId)}>שינוי מועד</Button>
+                      : <span className={muted}>להזזת השיעור הזה כתבו לנו בוואטסאפ.</span>)}
+                    {booking.canCancel && <CancelLesson booking={booking} busy={busy} setBusy={setBusy} onResult={refresh} />}
+                  </div>}
                 </div>
-                <p className={muted}>
-                  {!group.name && <>{booking.studentName} · </>}
-                  {booking.teacherName ? `עם ${booking.teacherName}` : "מורה יוצמד בקרוב"} · {booking.durationMin} דק׳
-                </p>
-                {booking.status === "confirmed" && <Location place={place} />}
-                {(booking.canMove || booking.canCancel) && <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {booking.canMove && (movableMinutes.includes(booking.durationMin)
-                    ? <Button type="button" variant="outline" disabled={busy} aria-expanded={moving === booking.bookingId} onClick={() => setMoving(current => current === booking.bookingId ? null : booking.bookingId)}>שינוי מועד</Button>
-                    : <span className={muted}>להזזת השיעור הזה כתבו לנו בוואטסאפ.</span>)}
-                  {booking.canCancel && <CancelLesson booking={booking} busy={busy} setBusy={setBusy} onResult={refresh} />}
-                </div>}
                 {moving === booking.bookingId && <MoveLesson booking={booking} busy={busy} setBusy={setBusy}
                   onClose={() => setMoving(null)} onReload={reload} onMoved={async start => {
                     setMoving(null)
@@ -146,7 +154,7 @@ function CancelLesson({ booking, busy, setBusy, onResult }: {
     <Dialog.Trigger asChild><Button type="button" variant="outline" disabled={busy} className="text-destructive">ביטול</Button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-      <Dialog.Content dir="rtl" className="fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-3xl border bg-background p-6 shadow-xl"
+      <Dialog.Content dir="rtl" className="fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-2xl border border-border bg-card p-6 shadow-xl"
         onEscapeKeyDown={event => { if (busy) event.preventDefault() }}
         onInteractOutside={event => { if (busy) event.preventDefault() }}>
         <Dialog.Title className="text-xl font-bold">לבטל את השיעור?</Dialog.Title>
@@ -225,14 +233,14 @@ function MoveLesson({ booking, busy, setBusy, onClose, onReload, onMoved }: {
   }
 
   const days = [...new Set((slots ?? []).map(slot => slot.dateLabel))]
-  return <div className="mt-4 grid gap-3 border-t pt-4" role="group" aria-label="בחירת מועד חדש">
+  return <div className="mt-3 grid gap-3 rounded-xl border border-border bg-muted/40 p-3 sm:p-4" role="group" aria-label="בחירת מועד חדש">
     {error && <p className="rounded-lg bg-destructive/10 p-2 text-destructive" role="alert">{error}</p>}
     {loadFailed && <div><p>לא הצלחנו לבדוק מועדים פנויים כרגע.</p><Button type="button" variant="outline" onClick={() => setRefreshCount(value => value + 1)}>לנסות שוב</Button></div>}
     {!slots && !loadFailed && <p className={muted} role="status">בודקים מועדים פנויים…</p>}
     {slots?.length === 0 && <p className={muted}>אין כרגע מועדים פנויים בשבוע הקרוב. אפשר לכתוב לנו בוואטסאפ.</p>}
     {!!slots?.length && <>
       <label className="grid gap-1 font-semibold">יום השיעור
-        <select value={day} disabled={busy} onChange={event => { setDay(event.currentTarget.value); setPicked(undefined) }} className="min-h-11 w-full rounded-lg border bg-background px-2 text-base sm:w-fit">
+        <select value={day} disabled={busy} onChange={event => { setDay(event.currentTarget.value); setPicked(undefined) }} className="min-h-11 w-full rounded-lg border border-input bg-card px-2 text-base sm:w-fit">
           {days.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
       </label>

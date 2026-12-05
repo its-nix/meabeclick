@@ -6,8 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import type { TutorBookingSettings, TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";
-
-const panel = "rounded-2xl border border-border bg-card p-4 sm:p-6";
+import { staffPanel as panel } from "../../dashboard/staff-ui";
 
 type AccessScope = "account" | "student";
 

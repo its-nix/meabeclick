@@ -1,3 +1,4 @@
+import { observeOperation } from '../telemetry.ts';
 import {googleApprovalSheet} from '../native-learning/approval-google.ts';
 import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
 import {decodeWorkspaceRows,type WorkspaceCell} from '../../learning/workspace.ts';
@@ -424,7 +425,7 @@ export function feedbackWorkflow(services:Services){
   for(const code of errors.values())recordError(code);
   lastCycle={finishedAt:stamp(),status:Object.keys(categories).length?'partial':'ok',errors:categories};
  }
- return{status(){return {running:active!==null,lastCycle};},queue(){if(active)return;active=cycle().catch(e=>{lastCycle={finishedAt:stamp(),status:'failed',errors:{[S.feedbackFailureCategory(safeCode(e))!]:1}};}).finally(()=>{active=null;});},async settled(){while(active)await active;}};
+ return{status(){return {running:active!==null,lastCycle};},queue(){if(active)return;active=observeOperation('feedback.collect', cycle, () => lastCycle?.status !== 'partial').catch(e=>{lastCycle={finishedAt:stamp(),status:'failed',errors:{[S.feedbackFailureCategory(safeCode(e))!]:1}};}).finally(()=>{active=null;});},async settled(){while(active)await active;}};
 }
 
 interface SampleRegistration {version:1;receipt:{version?:number;state?:string;notesLocation?:string;reviewFolderId:string;slides:{id:string};homework:{id:string}};source:{bundle:VisualLesson;version:string;model?:string}}

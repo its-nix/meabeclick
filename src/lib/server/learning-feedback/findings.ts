@@ -110,6 +110,15 @@ export function isPrivateDeck(source:FindingSource){
 }
 export function assertPrivateDeck(source:FindingSource){if(!isPrivateDeck(source))throw Error('privacy');}
 
+const staffOnlyEmail = `NOT EXISTS(SELECT 1 FROM accounts a WHERE lower(trim(a.email))=lower(trim(t.email)))
+ AND NOT EXISTS(SELECT 1 FROM google_identities g WHERE lower(trim(g.email))=lower(trim(t.email)))`;
+
+export function activeTutorEmails(): string[] {
+ return handle().prepare(`SELECT DISTINCT lower(trim(t.email)) AS email FROM teachers t
+  WHERE t.active=1 AND trim(t.email)<>'' AND ${staffOnlyEmail} ORDER BY email`)
+  .all().map(row=>String(row.email));
+}
+
 export function assignedTutorEmails(bookingId:number|null):Set<string>{
  if(bookingId===null)return new Set();
  if(!handle().prepare("SELECT 1 FROM bookings_v2 WHERE id=? AND status='confirmed'").get(bookingId))throw Error('privacy');
@@ -117,8 +126,7 @@ export function assignedTutorEmails(bookingId:number|null):Set<string>{
   FROM bookings_v2 b JOIN enrollments e ON e.student_id=b.student_id
   JOIN teachers t ON t.id=e.teacher_id AND t.active=1
   WHERE b.id=? AND b.status='confirmed' AND trim(t.email)<>''
-   AND NOT EXISTS(SELECT 1 FROM accounts a WHERE lower(trim(a.email))=lower(trim(t.email)))
-   AND NOT EXISTS(SELECT 1 FROM google_identities g WHERE lower(trim(g.email))=lower(trim(t.email)))`).all(bookingId);
+   AND ${staffOnlyEmail}`).all(bookingId);
  return new Set(rows.map(row=>String(row.email)));
 }
 

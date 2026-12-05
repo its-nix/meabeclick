@@ -456,11 +456,12 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   if (id === null) return json(expiredHold.body, { status: expiredHold.status });
 
   let pending = confirming.get(id);
+  const joined = pending !== undefined;
   if (!pending) {
     const saved = confirmedOutcome(id);
     if (saved) {
       if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId);
-      return json(saved.outcome.body, { status: saved.outcome.status });
+      return json(saved.outcome.body, { status: saved.outcome.status, headers: { 'X-Booking-Replayed': '1' } });
     }
     const held = pendingById(id);
     if (!held || (held.body.weeks !== undefined && held.body.weeks !== 1)) {
@@ -483,7 +484,7 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   const outcome = await pending;
   const saved = confirmedOutcome(id);
   if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId);
-  return json(outcome.body, { status: outcome.status });
+  return json(outcome.body, { status: outcome.status, headers: joined ? { 'X-Booking-Replayed': '1' } : undefined });
 }
 
 function signInConfirmed(cookies: Cookies, accountId: number) {
@@ -527,8 +528,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   const portalWrites: (() => void)[] = [];
   let prepared: ReturnType<typeof prepareDelivery>;
   let reservation: Reservation;
+  let repeatBooking: boolean;
   try {
-    ({ prepared, reservation } = inTransaction(() => {
+    ({ prepared, reservation, repeatBooking } = inTransaction(() => {
       // Calendar I/O can outlive the assignment. Resolve the current subject
       // and teacher again inside the reservation transaction, before any write.
       const target = bookingTarget(body);
@@ -566,6 +568,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
         teacherId: tutor.id,
       };
       const enrolled = enrollFromBooking(body, tutor, write => { portalWrites.push(write); });
+      const repeatBooking = !!handle().prepare(`
+        SELECT 1 FROM bookings_v2 WHERE student_id = ? AND status = 'confirmed' LIMIT 1
+      `).get(enrolled.student.id);
       const { start, end } = body;
       const id = reserveBooking({ ...common, start, end, studentId: enrolled.student.id, enrollmentId: enrolled.enrollment?.id });
       if (id === null) throw new BookingRejected(slotTaken);
@@ -573,8 +578,8 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       const booking = { enrolled, tutor, occurrence };
       writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
       const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
-      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, ...questionnaireHandoff(booking, ctx.sessionAccountId) } });
-      return { prepared: delivery, reservation: booking };
+      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, repeatBooking, ...questionnaireHandoff(booking, ctx.sessionAccountId) } });
+      return { prepared: delivery, reservation: booking, repeatBooking };
     }));
   } catch (err) {
     let outcome: ConfirmationOutcome;
@@ -606,7 +611,12 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     console.error('[book] delivery failed:', err);
     return prepared.fallback;
   });
-  const responseBody = { ...response, ...questionnaireHandoff(reservation, ctx.sessionAccountId) };
+  const responseBody = {
+    ...response,
+    repeatBooking,
+    accountCreated: reservation.enrolled?.accountCreated === true,
+    ...questionnaireHandoff(reservation, ctx.sessionAccountId),
+  };
   if (hold) {
     saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });
   } else if (reservation.enrolled?.accountCreated) {

@@ -48,3 +48,21 @@ test('GET reports all four checks; missing mail and Drive logins are failures; P
     assert.deepEqual(body.sent, []);
   } finally { await stop(); }
 });
+
+test('observer key reads sanitized runtime only and cannot POST or authorize other cron routes', async () => {
+  const observer = 'test-observer-only-key';
+  const { baseUrl, stop } = await startServer({ env: { CRON_KEY, OPS_OBSERVER_KEY: observer } });
+  try {
+    const response = await fetch(`${baseUrl}/api/health/ops`, {headers: {'X-Ops-Observer-Key': observer}});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const report = await response.json();
+    assert.deepEqual(Object.keys(report), ['runtime']);
+    for (const headers of [{'X-Ops-Observer-Key': observer}, {'X-Cron-Key': observer}]) {
+      assert.equal((await fetch(`${baseUrl}/api/health/ops`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);
+      assert.equal((await fetch(`${baseUrl}/api/reports/prompt`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);
+    }
+    assert.equal((await call(baseUrl, 'GET', observer)).status, 401);
+    assert.equal((await call(baseUrl, 'GET', CRON_KEY)).status, 200);
+  } finally { await stop(); }
+});

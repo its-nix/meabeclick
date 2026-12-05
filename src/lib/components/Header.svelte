@@ -40,7 +40,7 @@
   });
 </script>
 
-<dialog class="sidebar" id="site-menu" bind:this={sidebar} aria-labelledby="site-menu-title"
+<dialog class="sidebar" id="site-menu" data-analytics-block bind:this={sidebar} aria-labelledby="site-menu-title"
   onclose={() => { sidebarOpen = false; menuButton?.focus(); }}
   onclick={(event) => { if (event.target === sidebar) closeSidebar(); }}>
 

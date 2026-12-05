@@ -1,23 +1,33 @@
 <script lang="ts">
+  import { invalidateAll } from '$app/navigation';
   import type { PageData } from './$types';
   import { fmtDate, fmtTime } from './report-time.ts';
 
   type Delivery = NonNullable<Extract<PageData, { reportable: true }>['delivery']>;
-  let { offer, bookingId, saving, nativeCoverage, coveredObjectives, deliverySelection = $bindable(), retrying = $bindable(), formError = $bindable() }: {
+  let { offer, bookingId, saving, nativeCoverage, coveredObjectives, diagnosticOptions, diagnosticObjectiveIds, diagnosticSelection = $bindable(), deliverySelection = $bindable(), retrying = $bindable(), formError = $bindable() }: {
     offer: Delivery;
     bookingId: number;
     saving: boolean;
     nativeCoverage: boolean;
     coveredObjectives: string[];
+    diagnosticOptions: {id: string; title: string}[];
+    diagnosticObjectiveIds: string[];
+    diagnosticSelection: string[];
     deliverySelection: string[];
     retrying: boolean;
     formError: string | null;
   } = $props();
   let delivery = $derived(offer);
 
-  const coverageAvailable = $derived(nativeCoverage && coveredObjectives.length > 0);
-  const coverageMismatch = $derived(delivery.materials.some(m => deliverySelection.includes(m.materialId) &&
-    (!m.objectiveIds || m.objectiveIds.some(id => !coveredObjectives.includes(id)))));
+  const coverageAvailable = $derived(nativeCoverage && (coveredObjectives.length > 0 || diagnosticObjectiveIds.length > 0));
+  const needsReplacement = $derived(delivery.materials.some(m => deliverySelection.includes(m.materialId) &&
+    (diagnosticObjectiveIds.length || !m.objectiveIds || m.objectiveIds.some(id => !coveredObjectives.includes(id)))));
+  function toggleDiagnostic(id: string) {
+    diagnosticSelection = diagnosticSelection.includes(id)
+      ? diagnosticSelection.filter(selected => selected !== id)
+      : [...diagnosticSelection, id];
+  }
+
   function toggleDelivery(id: string) {
     deliverySelection = deliverySelection.includes(id)
       ? deliverySelection.filter(selected => selected !== id)
@@ -29,6 +39,7 @@
   const deliverySelectionChanged = $derived(!!delivery?.intent && (
     !coverageAvailable ||
     JSON.stringify([...coveredObjectives].sort()) !== JSON.stringify(delivery.coveredObjectiveIds) ||
+    JSON.stringify([...diagnosticObjectiveIds].sort()) !== JSON.stringify(delivery.diagnosticObjectiveIds) ||
     deliverySelection.length !== delivery.intent.materialIds.length ||
     deliverySelection.some(id => !delivery?.intent?.materialIds.includes(id))
   ));
@@ -47,7 +58,8 @@
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'הניסיון החוזר נכשל');
       if (offer !== loaded) return;
-      delivery = { ...delivery, intent: json.delivery };
+      if (json.delivery?.lastError === 'practice_review_required') await invalidateAll();
+      else delivery = { ...delivery, intent: json.delivery };
     } catch (err) {
       if (offer !== loaded) return;
       formError = (err as Error).message;
@@ -56,6 +68,27 @@
     }
   }
 
+  async function approvePractice() {
+    const review = delivery.practiceReview;
+    if (!review || !delivery.intent || saving || retrying || deliverySelectionChanged) return;
+    retrying = true;
+    formError = null;
+    try {
+      const {releaseId, token, homeworkToken} = review;
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId, approvePractice: {releaseId, token, homeworkToken, revision:delivery.intent.revision} }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'לא ניתן לאשר את התרגול');
+      await invalidateAll();
+    } catch (err) {
+      formError = (err as Error).message;
+    } finally {
+      retrying = false;
+    }
+  }
 </script>
 
 <fieldset class="coverage delivery">
@@ -65,10 +98,17 @@
   {:else}
     <p class="empty">שליחת הדיווח מאשרת את התרגול הקיים שמתאים לכיסוי שסומן.</p>
   {/if}
+  {#each diagnosticOptions as topic (topic.id)}
+    <label class="skill-check">
+      <input type="checkbox" checked={diagnosticObjectiveIds.includes(topic.id)} disabled={saving || retrying}
+        onchange={() => toggleDiagnostic(topic.id)} />
+      <span>תרגול אבחוני: {topic.title}</span>
+    </label>
+  {/each}
   {#if !coverageAvailable}
-    <p class="empty">כדי לבחור תרגול, סמנו נושא שנלמד.</p>
-  {:else if coverageMismatch}
-    <p class="empty">תרגול הכולל נושאים שלא נלמדו יישאר פרטי.</p>
+    <p class="empty">כדי לבחור תרגול, סמנו נושא שנלמד או בחרו תרגול אבחוני.</p>
+  {:else if needsReplacement}
+    <p class="empty">תרגול חלופי יוכן לפי הכיסוי שסומן ויישאר פרטי עד לאישור.</p>
   {/if}
   {#if delivery.homeworkApproval && coverageAvailable}
     <p class="empty"><a href={delivery.homeworkApproval.url} target="_blank" rel="noreferrer">בדיקת דף העבודה הנוכחי</a> · השליחה מאשרת את הגרסה הזו ואת התאמתה לנושאים שסומנו.</p>
@@ -85,6 +125,20 @@
   {:else}
     <p class="empty">אין לשיעור הזה חומרים מוכנים לתלמיד/ה.</p>
   {/each}
+  {#if delivery.practiceReview}
+    {@const review = delivery.practiceReview}
+    <p class="notice">תרגול חלופי מוכן לבדיקה.
+      <a href={review.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a> ·
+      <a href={review.slidesUrl} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
+      {#if review.gameUrl} · <a href={review.gameUrl} target="_blank" rel="noreferrer">בדיקת המשחקים</a>{/if}
+    </p>
+    {#each review.reviewFindings as finding}
+      <p class="empty">{finding.issue} — {finding.requestedChange}</p>
+    {/each}
+    <button type="button" class="retry-btn" disabled={saving || retrying || deliverySelectionChanged} onclick={approvePractice}>
+      {review.homeworkEditedAfterReview || review.reviewError ? 'בדיקה עצמאית מחדש של הדף' : 'אישור ומסירת התרגול החלופי'}
+    </button>
+  {/if}
   {#if delivery.intent && delivery.intent.materialIds.length}
     {@const intent = delivery.intent}
     {#if intent.status === 'applied'}
@@ -95,13 +149,13 @@
       <p class="delivery-status">{delivery.enabled
         ? 'הבחירה נרשמה לפני שהמסירה הופעלה. אפשר למסור עכשיו.'
         : 'הבחירה נרשמה. המסירה ממתינה להפעלה על ידי הבעלים.'}</p>
-    {:else}
+    {:else if !delivery.practiceReview}
       <p class="banner error" role="alert">המסירה לתלמיד/ה נכשלה{intent.lastError ? ` (${intent.lastError})` : ''}. הדיווח עצמו נשמר.</p>
     {/if}
     <!-- A failure, a run cut short by a restart (stuck pending), or a choice
          recorded before the owner enabled delivery can all be run again;
          a retry joins a run in flight and never re-files the report. -->
-    {#if intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery.enabled)}
+    {#if !delivery.practiceReview && (intent.status === 'failed' || intent.status === 'pending' || (intent.status === 'disabled' && delivery.enabled))}
       {#if deliverySelectionChanged}
         <p class="empty">כדי למסור את הבחירה המעודכנת, שמרו את השינויים בדיווח.</p>
       {/if}

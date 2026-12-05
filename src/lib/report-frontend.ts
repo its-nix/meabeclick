@@ -24,7 +24,19 @@ export interface DeliveryOffer {
   binding: string;
   enabled: boolean;
   coveredObjectiveIds: string[];
+  diagnosticObjectiveIds: string[];
   homeworkApproval: { token: string; revision: string; url: string } | null;
+  practiceReview: {
+    releaseId: string;
+    token: string;
+    homeworkToken: string;
+    homeworkEditedAfterReview: boolean;
+    reviewError: string | null;
+    reviewFindings: { issue: string; requestedChange: string }[];
+    homeworkUrl: string;
+    slidesUrl: string;
+    gameUrl: string | null;
+  } | null;
   materials: { materialId: string; kind: 'homework' | 'games'; title: string; objectiveIds: string[] | null }[];
   intent: DeliveryIntent | null;
 }

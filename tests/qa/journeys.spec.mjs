@@ -69,6 +69,23 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
   }
 });
 
+test('public-booking: anonymous visits send no product analytics', async ({ qa }) => {
+  const page = await qa.page('anonymous');
+  const collectorRequests = [];
+  page.on('request', request => {
+    if (request.url().includes('/product-analytics/')) collectorRequests.push(request.url());
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  expect(collectorRequests).toEqual([]);
+  const status = await page.evaluate(async () => {
+    const response = await fetch('/product-analytics/api/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    return response.status;
+  });
+  expect(status).toBe(404);
+});
+
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');
@@ -125,7 +142,10 @@ test('tutor-create: failed create preserves draft and retry persists one student
 
 test('tutor-profile: failed save retains draft then retry survives reload', async ({ qa }) => {
   const page = await qa.page('tutor');
+  // The dashboard renders the textarea before its client handlers are attached.
+  const hydrated = page.waitForResponse(response => new URL(response.url()).pathname === `/api/students/${qa.learner.code}/activity` && response.ok());
   await page.goto(profilePath(qa) + '?tab=profile');
+  await hydrated;
   const goals = page.locator(`[id="pf-goals-${qa.learner.code}"]`);
   await expect(goals).toBeVisible();
   let failed = false;
@@ -136,7 +156,7 @@ test('tutor-profile: failed save retains draft then retry survives reload', asyn
     return route.continue();
   });
   await goals.fill('שליטה בפרבולות');
-  await goals.press('Tab');
+  await page.getByRole('textbox', { name: 'הערות כלליות', exact: true }).click();
   await expect(page.getByRole('button', { name: 'ניסיון שמירה נוסף', exact: true })).toBeVisible();
   await expect(goals).toHaveValue('שליטה בפרבולות');
   const saved = page.waitForResponse(response => response.url().endsWith(`/api/students/${qa.learner.code}`) && response.request().method() === 'PATCH');

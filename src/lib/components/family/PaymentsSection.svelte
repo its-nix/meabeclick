@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trackProduct } from '$lib/product-analytics';
   /**
    * What is owed, what was paid, how to pay, and "I paid" — for whoever pays.
    * Shared by the parent view and the self-learner's home. The caller only
@@ -26,18 +27,20 @@
   async function claimPaid(c: Charge) {
     if (claimBusy !== null) return;
     claimBusy = c.id; claimError = '';
+    trackProduct('payment_claim_started');
     try {
       const r = await fetch('/api/payments/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id }) });
       if (!r.ok) throw new Error(String(r.status));
+      if ((await r.json()).result === 'claimed') trackProduct('payment_claim_submitted');
       claimedHere = [...claimedHere, c.id];
-    } catch { claimError = 'לא הצלחנו לשמור. נסו שוב.'; }
+    } catch { trackProduct('payment_claim_failed'); claimError = 'לא הצלחנו לשמור. נסו שוב.'; }
     finally { claimBusy = null; }
   }
 </script>
 
 {#snippet claimAction(c: Charge)}{#if c.status === 'owed'}{#if isClaimed(c)}<span class="claim-pending"><Icon name="calendar" size={14} /> ממתין לאישור</span>{:else}<button type="button" class="claim-btn" disabled={claimBusy !== null} onclick={() => claimPaid(c)}><Icon name="check" size={16} /> שילמתי</button>{/if}{/if}{/snippet}
 
-{#snippet statusCell(c: Charge)}<span class="pay-badge {c.status}">{c.status === 'paid' ? paidLabelHe(c.paid_at) : (STATUS_LABEL[c.status] ?? c.status)}</span>{#if c.status === 'paid'}<a class="receipt-link" href="/app/receipt/{c.id}">אישור תשלום</a>{/if}{@render claimAction(c)}{/snippet}
+{#snippet statusCell(c: Charge)}<span class="pay-badge {c.status}">{c.status === 'paid' ? paidLabelHe(c.paid_at) : (STATUS_LABEL[c.status] ?? c.status)}</span>{#if c.status === 'paid'}<a class="receipt-link" href="/app/receipt/{c.id}" onclick={() => trackProduct('payment_receipt_opened')}>אישור תשלום</a>{/if}{@render claimAction(c)}{/snippet}
 
 <SectionCard icon="payments" title={audience === 'learner' ? 'התשלומים שלי' : 'תשלומים'} {hidden} {headless} class="family-payments">
   {#if balance}

@@ -104,7 +104,7 @@ export const STORAGE: Record<string, TableFact> = {
   homework_portal_authority: { status: 'live', note: 'Learners whose written homework table already superseded the portal file at upgrade.' },
   deleted_written_homework: { status: 'live', note: 'Deleted written tasks whose legacy portal copies must stay hidden.' },
   native_homework_delivery: { status: 'live', note: 'Approved homework Docs, the access mode confirmed by the Drive reconciliation worker, and the homework row made for each delivered Doc (homework_id).' },
-  native_practice_candidates: { status: 'unadopted', note: 'Coverage-bound practice preparation schema; production readers and writers arrive with the separate delivery integration.' },
+  native_practice_candidates: { status: 'live', note: 'Private practice candidates, independent reviews and version-bound approvals for report delivery.' },
   report_material_authorizations: { status: 'live', note: 'Report-confirmed material and assignment identities, bound to a workspace, receipt and the tutor decision at confirmation.' },
   lesson_deliveries: { status: 'live', note: 'One delivery intent per reported lesson: which student materials the report confirmation releases, and whether that applied (native-learning/delivery.ts).' },
   native_homework_grants: { status: 'live', note: 'Homework grants managed by the site, including writes whose Google response may have been lost.' },

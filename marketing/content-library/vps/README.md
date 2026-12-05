@@ -1,6 +1,6 @@
 # Content machine Linux runtime
 
-The image packages only the explicitly listed worker modules, three accepted source templates, and seven workflow documents. Build from the generated context, never from the repository root. The builder never traverses student, pricing, website, output or credential trees, and rejects selected symlinks before writing any context. Optional Buffer/outbox modules are copied only when present. New source assets require a deliberate allowlist change.
+The image packages the explicitly listed worker modules, including the Buffer and media outbox modules, along with three accepted source templates and seven workflow documents. Build from the generated context, never from the repository root. The builder never traverses student, pricing, website, output or credential trees, and rejects selected symlinks before writing any context. New source assets require a deliberate allowlist change.
 
 ```sh
 python3 marketing/content-library/vps/build-context.py --output /tmp/content-machine-context

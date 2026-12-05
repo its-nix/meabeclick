@@ -111,6 +111,16 @@ jobs:
         if: steps.pr_qa_select.outputs.run_ui == 'true'
         run: npm run build
 
+      # Production serves the unified Next.js runtime, so the journey gate runs there.
+      - name: Build the production Next.js runtime
+        if: steps.pr_qa_select.outputs.run_ui == 'true'
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          npm run build:next-api
+
       - name: Resolve Playwright version
         id: playwright_version
         if: steps.pr_qa_select.outputs.run_ui == 'true'
@@ -133,6 +143,8 @@ jobs:
         id: pr_qa_run
         if: steps.pr_qa_select.outputs.run_ui == 'true'
         run: npm run test:qa
+        env:
+          MEABECLICK_TEST_RUNTIME: next
 
       - name: Check visual calibration pilot in Chromium
         id: qa_pilot

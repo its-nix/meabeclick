@@ -73,7 +73,7 @@ export function UpcomingLessons({ initial, studentId, childrenByStudent }: {
     rows: list.filter(booking => booking.studentId === student.id),
   })) ?? [{ id: 0, name: "", rows: list }]
 
-  return <Section title="השיעורים הקרובים">
+  return <Section title="השיעורים הקרובים" titleId="upcoming-lessons-title">
     {notice && <p className={`mb-4 rounded-xl p-3 ${notice.error ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary"}`} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     {bookings === null ? <div role="alert"><p>לא הצלחנו לטעון את השיעורים הקרובים.</p><Button variant="outline" type="button" className="mt-2" onClick={reload}>לנסות שוב</Button></div> :
       <div className="grid gap-4">

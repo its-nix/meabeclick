@@ -20,13 +20,14 @@ export const familyPanel = "min-w-0 rounded-2xl border border-border bg-card p-4
 export const muted = "text-sm leading-6 text-muted-foreground"
 export const familyLink = "inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline-offset-4 hover:underline"
 
-export function FamilyHeader({ parent = false, children }: { parent?: boolean; children: ReactNode }) {
+/** `compactBrand` keeps a crowded phone header (the parent's student switcher) on one row: the wordmark stays the link's name but only the mark shows. */
+export function FamilyHeader({ parent = false, compactBrand = false, children }: { parent?: boolean; compactBrand?: boolean; children: ReactNode }) {
   return (
-    <header className="border-b border-border bg-card">
-      <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:px-8">
+    <header className="border-b border-border bg-card [padding-block-start:env(safe-area-inset-top)]">
+      <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 sm:gap-x-4 sm:px-8">
         <a href={parent ? "/app/parent" : "/app/student"} className="inline-flex min-h-11 items-center gap-2 text-lg font-extrabold">
           <img src={BRAND_LOGO_SRC} alt="" width={36} height={28} className="shrink-0" />
-          <span>מאה בקליק</span>
+          <span className={compactBrand ? "max-sm:sr-only" : undefined}>מאה בקליק</span>
           {parent && <span className="ms-2 hidden border-s border-border ps-3 text-sm font-medium text-muted-foreground sm:inline">פורטל הורים</span>}
         </a>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -77,27 +78,30 @@ export function FamilyNav({ code, active, parent = false, isSelf = false }: { co
 }
 
 export function FamilyMain({ children, student = false }: { children: ReactNode; student?: boolean }) {
-  return <main id={student ? "student-content" : "parent-content"} className="mx-auto grid w-full max-w-6xl flex-1 content-start gap-4 px-4 pb-8 pt-6 sm:gap-6 sm:px-8 sm:py-10">{children}</main>
+  // Student pages float the learning-assistant launcher above the bottom
+  // navigation; reserve room so it never covers the last row or its action.
+  return <main id={student ? "student-content" : "parent-content"} className={`mx-auto grid w-full max-w-6xl flex-1 content-start gap-3 px-4 pt-4 sm:gap-6 sm:px-8 sm:pt-8 ${student ? "pb-24" : "pb-4 sm:pb-8"}`}>{children}</main>
 }
 
 export function FamilyTitle({ children, identity, description, actions }: {
   children: ReactNode; identity?: ReactNode; description?: ReactNode; actions?: ReactNode
 }) {
-  return <header className="flex min-w-0 flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-border pb-4 sm:pb-6">
+  return <header className="flex min-w-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-border pb-3 sm:gap-y-4 sm:pb-6">
     <div className="min-w-0">
       {identity && <p className="mb-1 font-semibold text-primary [overflow-wrap:anywhere]">{identity}</p>}
-      <h1 className="min-w-0 text-4xl font-extrabold leading-[1.1] [overflow-wrap:anywhere] sm:text-5xl">{children}</h1>
-      {description && <p className={`mt-2 max-w-2xl ${muted}`}>{description}</p>}
+      <h1 className="min-w-0 text-3xl font-extrabold leading-[1.1] [overflow-wrap:anywhere] sm:text-5xl">{children}</h1>
+      {description && <p className={`mt-1 max-w-2xl sm:mt-2 ${muted}`}>{description}</p>}
     </div>
     {actions}
   </header>
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="min-w-0">
+export function Section({ title, titleId, action, children }: { title: string; titleId?: string; action?: ReactNode; children: ReactNode }) {
+  return <section className="min-w-0" aria-labelledby={titleId}>
     <Card className="gap-3 py-4 sm:gap-4 sm:py-6">
-      <CardHeader className="gap-0 px-4 sm:px-6">
-        <h2 className="text-xl font-extrabold leading-snug [overflow-wrap:anywhere]">{title}</h2>
+      <CardHeader className={action ? "flex items-center justify-between gap-3 px-4 sm:px-6" : "gap-0 px-4 sm:px-6"}>
+        <h2 id={titleId} className="min-w-0 flex-1 text-xl font-extrabold leading-snug [overflow-wrap:anywhere]">{title}</h2>
+        {action}
       </CardHeader>
       <CardContent className="px-4 sm:px-6">{children}</CardContent>
     </Card>
@@ -107,7 +111,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
 export function ConnectGoogle({ enabled, linked, next }: { enabled: FamilyGoogleStatus["googleEnabled"]; linked: boolean; next: string }) {
   if (!enabled || linked) return null
   return (
-    <aside className="rounded-xl border border-border bg-card px-4 py-2 sm:px-6" aria-label="כניסה קלה בפעם הבאה">
+    <aside className="rounded-xl border border-border bg-card px-4 py-0.5 sm:px-6 sm:py-2" aria-label="כניסה קלה בפעם הבאה">
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold">חיבור חשבון Google <ChevronDown size={17} aria-hidden="true" className="text-primary motion-safe:transition-transform group-open:rotate-180" /></summary>
         <p className={muted}>חיבור חד־פעמי לדף הקיים. בלי לבקש קישור חדש.</p>

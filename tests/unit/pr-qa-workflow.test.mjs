@@ -42,3 +42,15 @@ test('Playwright discovery does not open the application database', () => {
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('PR and scheduled journey gates exercise the Next.js runtime production serves', () => {
+  const gate = workflow.match(/- name: Verify affected user journeys[\s\S]*?(?=\n      - name:)/)?.[0] ?? '';
+  assert.match(gate, /MEABECLICK_TEST_RUNTIME: next/);
+  assert.match(workflow, /npm run build --prefix frontend\n\s+npm run build:next-api/);
+  const reliability = readFileSync('.github/workflows/reliability.yml', 'utf8');
+  const scheduled = reliability.match(/\n  isolated-browser:[\s\S]*?(?=\n  [a-z-]+:\n)/)?.[0] ?? '';
+  assert.match(scheduled, /npm run build --prefix frontend/);
+  assert.match(scheduled, /npm run build:next-api/);
+  assert.match(scheduled, /npm run test:qa[^\n]*\n\s+env:\n\s+MEABECLICK_TEST_RUNTIME: next/);
+  assert.match(reliability, /- 'frontend\/app\/\*\*'/);
+});

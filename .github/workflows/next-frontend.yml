@@ -59,6 +59,11 @@ jobs:
       - run: npm run test:report:browser
         env:
           NEXT_REPORT: '1'
+      # U7: withdrawn homework and games leave the Next student and parent boards.
+      - name: Verify practice withdrawal on Next
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: node --test tests/characterization/student-games.test.mjs
       - name: Verify APIs on the unified Next runtime
         env:
           MEABECLICK_TEST_RUNTIME: next

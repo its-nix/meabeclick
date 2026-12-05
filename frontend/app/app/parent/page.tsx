@@ -29,7 +29,7 @@ function BookAndContact() {
 }
 
 function PageHeader({ board, view = "home" }: { board: ParentBoard; view?: "home" | "progress" | "payments" }) {
-  return <FamilyHeader parent><StudentSwitcher selected={board.selected} students={board.students} view={view} /><SignOut /></FamilyHeader>
+  return <FamilyHeader parent compactBrand={board.students.length > 1 && !!board.selected}><StudentSwitcher selected={board.selected} students={board.students} view={view} /><SignOut /></FamilyHeader>
 }
 
 function FamilyOverview({ board, upcoming }: { board: ParentBoard; upcoming: Awaited<ReturnType<typeof familyBookings>> }) {
@@ -113,7 +113,7 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
         description={portal && [portal.subject, portal.level, portal.tutor && `מורה · ${portal.tutor}`].filter(Boolean).join(" · ")}
         actions={active === "home" && portal && <BookAndContact />}>
         <span className="student-header flex min-w-0 items-center gap-3">
-          <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-2xl sm:size-14">{current.emoji}</span>
+          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-2xl sm:size-14">{current.emoji}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{portal?.name ?? current.name}</span>
         </span>
       </FamilyTitle>
@@ -127,10 +127,10 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
             {!!portal.balance?.dueAgorot && <a href={boardHref(current.code, "payments", true)} className={`${familyPanel} flex items-center gap-3 hover:border-primary/50`}><Wallet size={19} className="shrink-0 text-primary" aria-hidden="true" />לתשלום · כל המשפחה<strong className="ms-auto text-xl"><bdi>{formatAgorot(portal.balance.dueAgorot)}</bdi></strong></a>}
           </div>}
           <UpcomingLessons initial={upcoming} studentId={current.id} />
-          {!portal.lessons?.some(lesson => !lesson.upcoming) && !portal.homework?.length && <div className={familyPanel}>
-            <p className="font-bold">הכל מוכן, {portal.name} רשום/ה</p>
-            <p className={muted}>סיכומים ושיעורי בית יופיעו אחרי השיעור הראשון.</p>
-          </div>}
+          {!portal.lessons?.some(lesson => !lesson.upcoming) && !portal.homework?.length && <p className="px-1 text-sm leading-6">
+            <strong>הכל מוכן, {portal.name} רשום/ה</strong><br />
+            <span className={muted}>סיכומים ושיעורי בית יופיעו אחרי השיעור הראשון.</span>
+          </p>}
           <StudentInvitation key={current.code} code={current.code} name={portal.name} googleEnabled={board.googleEnabled} />
           <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next={boardHref(current.code, "home", true)} />
         </>}

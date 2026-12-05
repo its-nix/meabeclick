@@ -61,7 +61,8 @@ test('public-booking: transient questionnaire generation failures preserve input
  await page.getByText('עדכון פרטי למידה (לא חובה)',{exact:true}).click();
  const input=page.locator('textarea').first();await input.fill('נשמר גם לאחר תקלה');
  await page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true}).click();
- await expect(page.getByRole('alert')).toHaveText('אין חיבור כרגע. נסו שוב.');
+ // Next.js keeps an empty role="alert" route announcer on every page.
+ await expect(page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)'))).toHaveText('אין חיבור כרגע. נסו שוב.');
  await expect(input).toHaveValue('נשמר גם לאחר תקלה');
  await expect(page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true}).click();

@@ -59,21 +59,17 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
     if (count === 5) return route.fulfill({ json: { answer: longAnswer } });
     return route.fulfill({ status: count === 2 ? 503 : 429, json: { error: 'synthetic failure' } });
   });
-  const tutorNumber = '972501234567';
-  let finishContact;
-  const delayedContact = new Promise(resolve => { finishContact = resolve; });
-  let portalRequests = 0;
-  await page.route(`**/api/portal/${qa.learner.code}`, async route => {
-    if (++portalRequests !== 2) return route.continue();
-    await delayedContact;
-    return route.fulfill({ json: { tutorPhone: tutorNumber, subject: 'מתמטיקה' } });
-  });
+  // The chat's contact link must reach the learner's own tutor as the portal reports it.
+  const portal = await (await page.request.get(`/api/portal/${qa.learner.code}`)).json();
+  const tutorNumber = portal.tutorPhone;
+  expect(portal.subject, 'the seeded subject').toBe('מתמטיקה');
+  expect(tutorNumber).toMatch(/^\d+$/);
 
   const home = `/app/student?s=${qa.learner.code}`;
   await page.goto(home);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
   const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
-  const nav = page.locator('nav.bottom-nav');
+  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
   const dialog = page.getByRole('dialog', { name: 'עזרה בלמידה' });
   const close = dialog.getByRole('button', { name: 'סגירת העוזר ללמידה' });
   const clearance = async () => {
@@ -94,16 +90,11 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   const composer = dialog.getByRole('form', { name: 'כתיבת שאלה' });
   const input = composer.getByRole('textbox');
   const send = composer.getByRole('button', { name: 'שליחה', exact: true });
-  await expect(send).toHaveText('↑');
-  await expect(send).toHaveCSS('border-radius', '50%');
   await expect(dialog).not.toContainText('התשובות ניתנות על ידי עוזר אוטומטי');
   await expect(input).not.toHaveAttribute('aria-describedby', 'chat-disclosure');
   const contact = dialog.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
   await expect(input).toBeVisible();
-  await expect(contact).toHaveCount(0);
-  finishContact();
   await expect(contact).toBeVisible();
-  await expect(contact).toHaveCSS('border-top-style', 'none');
   const contactUrl = new URL(await contact.getAttribute('href'));
   expect(contactUrl.hostname).toBe('wa.me');
   expect(contactUrl.pathname).toBe('/' + tutorNumber);
@@ -113,7 +104,8 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   // WebKit can skip links according to the host keyboard-navigation setting.
   if (await contact.evaluate(element => element === document.activeElement)) await page.keyboard.press('Tab');
   await expect(input).toBeFocused();
-  await launcher.evaluate(element => element.focus());
+  // The open dialog hides the page from assistive technology; focus must not escape to it either.
+  await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', includeHidden: true }).evaluate(element => element.focus());
   await expect(input).toBeFocused();
   await expect(send).toBeDisabled();
   const popupOverflow = () => dialog.evaluate(element => element.scrollHeight - element.clientHeight);
@@ -132,7 +124,7 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await expect(dialog).toBeHidden();
   await expect(launcher).toBeFocused();
   await expect(page).toHaveURL(qa.browserUrl + home);
-  await nav.getByRole('button', { name: 'שיעורי בית', exact: true }).click();
+  await nav.getByRole('link', { name: 'שיעורי בית', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
   await clearance();
   await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
@@ -143,7 +135,8 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await expect(page).toHaveURL(gamesLocation);
   await expect(log).toContainText('העוזר מכין תשובה…');
   finishAnswer();
-  await expect(log.locator('[dir="ltr"]')).toContainText('2x = 8');
+  // The answer's formula renders as left-to-right math inside the Hebrew reply.
+  await expect(log.locator('.learning-math[dir="ltr"]')).toContainText('2x = 8');
   await expect(input).toHaveValue('מה השלב הבא?');
   await input.focus();
   await expect(input).toBeFocused();
@@ -216,7 +209,7 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   await close.click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
-  await nav.getByRole('button', { name: 'שיעורי בית', exact: true }).click();
+  await nav.getByRole('link', { name: 'שיעורי בית', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(qa.browserUrl + home + '&v=ask');

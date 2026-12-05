@@ -1,6 +1,8 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
+import { useHydrated } from '@/lib/use-hydrated';
+import { HydrationNotice } from '@/components/hydration-notice';
 import { Button } from '@/components/ui/button';
 import { STATUS_LABEL, STATUSES, type SkillStatus } from '../../../../../src/lib/plan-status';
 import type { DeliveryIntent, ReportableLesson, ReportResponse, ReportSkill } from '../../../../../src/lib/report-frontend';
@@ -92,7 +94,9 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
   const [retrying, setRetrying] = useState(false);
   const skillTitle = new Map([...data.suggested, ...data.rest].map(skill => [skill.id, skill.title]));
   const objectiveSkills = mode === 'saved' ? data.savedObjectiveSkills : data.objectiveSkills;
-  const busy = saving || retrying;
+  // The server-rendered form stays locked until hydration so nothing typed early is erased or submitted natively.
+  const hydrated = useHydrated();
+  const busy = saving || retrying || !hydrated;
   const canSubmit = !busy &&
     (!data.requiresCoverage || !!mode) &&
     (!data.legacySkillChecklist || checklistConfirmed) &&
@@ -232,6 +236,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
 
   return (
     <form className="grid gap-5" onSubmit={submit}>
+      <HydrationNotice locked={!hydrated} />
       {error && <p className="rounded-xl border border-destructive p-4 font-semibold text-destructive" role="alert">{error}</p>}
 
       <fieldset className={`grid min-w-0 gap-3 ${cardClass}`}>

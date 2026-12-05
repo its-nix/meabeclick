@@ -15,8 +15,10 @@ test('tutor-profile: a pending foundation save prevents overlapping plan edits',
   expect(status.status).toBe(200);
   const page = await qa.page('tutor');
   await page.goto(`/app/plan/${qa.sibling}?filter=needs_review`);
-  const picker = page.getByRole('button', { name: 'הוספת יכולת קדם לחיזוק עבור ' + target.title });
   const edit = page.getByRole('button', { name: 'עדכון סטטוס עבור ' + target.title });
+  const dialog = page.getByRole('dialog', { name: target.title });
+  const foundations = dialog.getByRole('group', { name: 'יכולות קדם עבור ' + target.title });
+  const saveStatus = dialog.getByRole('button', { name: /^(שמירת סטטוס|שומרים…)$/ });
   const pending = Promise.withResolvers();
   const received = Promise.withResolvers();
   let requests = 0;
@@ -28,21 +30,34 @@ test('tutor-profile: a pending foundation save prevents overlapping plan edits',
     }
     await route.continue();
   });
-  await picker.click();
-  await page.getByRole('group', { name: 'יכולות קדם עבור ' + target.title }).getByRole('button').first().click();
+  await edit.click();
+  await expect(dialog).toBeVisible();
+  const picker = foundations.getByRole('button').first();
+  const pickerName = await picker.getAttribute('aria-label');
+  expect(pickerName).toMatch(/^הוספה לתכנית: ./);
+  const chosen = foundations.getByRole('button', { name: pickerName, exact: true });
+  await chosen.click();
   await received.promise;
   try {
-    await expect(picker).toBeDisabled();
-    await expect(edit).toBeDisabled();
-    await picker.evaluate(button => button.click());
-    await edit.evaluate(button => button.click());
+    // Every other plan edit in the open skill waits for the pending foundation save.
+    await expect(chosen).toBeDisabled();
+    await expect(saveStatus).toBeDisabled();
+    const controls = dialog.locator('button:not([aria-label="סגירה"]), select, textarea');
+    expect(await controls.count()).toBeGreaterThan(3);
+    for (const control of await controls.all()) await expect(control).toBeDisabled();
+    await chosen.evaluate(button => button.click());
+    await saveStatus.evaluate(button => button.click());
     expect(requests).toBe(1);
   } finally {
     pending.resolve();
   }
-  await expect(picker).toHaveCount(0);
-  await expect(edit).toBeEnabled();
+  await expect(dialog.getByRole('status')).toHaveText('השינויים נשמרו.');
+  await expect(chosen).toHaveCount(0);
+  await expect(saveStatus).toBeEnabled();
+  expect(requests).toBe(1);
   await page.reload();
-  await expect(edit).toBeVisible();
-  await expect(picker).toHaveCount(0);
+  await edit.click();
+  await expect(dialog).toBeVisible();
+  await expect(saveStatus).toBeEnabled();
+  await expect(chosen).toHaveCount(0);
 });

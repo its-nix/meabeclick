@@ -2,10 +2,12 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useHydrated } from "@/lib/use-hydrated";
+import { HydrationNotice } from "@/components/hydration-notice";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "../../../../src/lib/dates";
 import type { TutorDashboardPreparation } from "../../../../src/lib/tutor-dashboard-frontend";
-import { dashboardRequest } from "./dashboard-api";
+import { DashboardRequestError, dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
 import { staffPanel } from "./staff-ui";
 
@@ -25,12 +27,16 @@ function PreparationForm({ preparation }: { preparation: TutorDashboardPreparati
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [expired, setExpired] = useState(false);
+  // Until hydration the fields cannot update the form state, so they stay locked.
+  const locked = !useHydrated();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3) return;
     setBusy(true);
     setMessage("");
+    setExpired(false);
     try {
       await dashboardRequest(`/api/native-lessons/${preparation.bookingId}`, "POST", {
         studentId: preparation.studentId,
@@ -41,6 +47,7 @@ function PreparationForm({ preparation }: { preparation: TutorDashboardPreparati
       router.refresh();
     } catch (problem) {
       setMessage(problem instanceof Error ? problem.message : "לא ניתן לשמור כרגע. אפשר לנסות שוב.");
+      setExpired(problem instanceof DashboardRequestError && problem.status === 401);
     } finally {
       setBusy(false);
     }
@@ -50,25 +57,27 @@ function PreparationForm({ preparation }: { preparation: TutorDashboardPreparati
     <details className="mt-2 rounded-lg border border-border px-3">
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold">הכנת שיעור מותאם לבדיקה</summary>
       <form className="grid gap-3 pb-4" onSubmit={submit}>
+        <HydrationNotice locked={locked} />
         <p className="text-sm text-muted-foreground">
           נכין טיוטת מצגת, שיעורי בית ומשחקים לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה. הטיוטה נשארת פרטית עד שתבדקו ותאשרו אותה.
         </p>
         <label className="grid gap-1">
           מה מטרת השיעור?
-          <textarea readOnly={preparation.hasGenerated} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
+          <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
         </label>
         <label className="grid gap-1">
           מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?
-          <textarea readOnly={preparation.hasGenerated} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
+          <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
         </label>
         <label className="flex min-h-11 items-start gap-2 py-2">
-          <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
           <span>בדקתי שהמקצוע, הרמה והמשך מתאימים לשיעור. תיארתי את הידע הקודם לפי מה שידוע לי. אני מבקש/ת טיוטה פרטית לבדיקה.</span>
         </label>
         <div><Button type="submit" disabled={!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3}>
           {busy ? "שומרים…" : preparation.hasGenerated ? "ניסיון נוסף לשמירת הטיוטה" : "הכנת טיוטה לבדיקה"}
         </Button></div>
         {message && <p role="status">{message}</p>}
+        {expired && <a className="inline-flex min-h-11 items-center text-primary underline" href="/login?next=/app/dashboard">להתחברות</a>}
       </form>
     </details>
   );

@@ -1,0 +1,45 @@
+.viewport {
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  padding-block: 0.25rem 0.375rem;
+}
+
+.viewport[data-ready] {
+  overflow: clip;
+  scroll-snap-type: none;
+  touch-action: pan-y pinch-zoom;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.track {
+  --slide-gap: 0rem;
+  --columns: 1;
+  display: flex;
+  margin-inline-start: calc(-1 * var(--slide-gap));
+}
+
+.slide {
+  display: grid;
+  flex: 0 0 calc(100% / var(--columns));
+  min-inline-size: 0;
+  padding-inline-start: var(--slide-gap);
+  scroll-snap-align: start;
+}
+
+@media (min-width: 40rem) {
+  .track {
+    --slide-gap: 1rem;
+    --columns: min(2, var(--carousel-columns));
+  }
+}
+
+@media (min-width: 64rem) {
+  .track {
+    --columns: var(--carousel-columns);
+  }
+}

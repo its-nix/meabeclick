@@ -21,6 +21,7 @@ export function NotebookBackground() {
     let cell = 24;
     let minor = "";
     let major = "";
+    let rippleInk = "";
     let fold = 0;
     let press: { id: number; x: number; y: number; scrollY: number } | undefined;
     let ripple: { x: number; y: number; started: number } | undefined;
@@ -57,22 +58,23 @@ export function NotebookBackground() {
       }
 
       if (ripple) {
-        const elapsed = Math.max(0, (now - ripple.started) / 720);
+        const elapsed = Math.max(0, (now - ripple.started) / 760);
         if (elapsed >= 1) {
           ripple = undefined;
         } else {
           const { x, y } = ripple;
-          const radius = 4.5 * cell * (1 - (1 - elapsed) ** 2);
-          const band = 1.45 * cell;
+          const band = 2.6 * cell;
+          const edge = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+          const radius = elapsed * (edge + band);
           const reach = radius + band;
           context.save();
-          context.fillStyle = minor;
+          context.fillStyle = rippleInk;
           for (let row = Math.max(0, Math.floor((y - reach) / cell)); row * cell < Math.min(height, y + reach); row++) {
             for (let column = Math.max(0, Math.floor((x - reach) / cell)); column * cell < Math.min(width, x + reach); column++) {
               const distance = Math.hypot((column + 0.5) * cell - x, (row + 0.5) * cell - y);
               const strength = 1 - Math.abs(distance - radius) / band;
               if (strength <= 0) continue;
-              context.globalAlpha = 0.76 * strength ** 2 * (1 - elapsed);
+              context.globalAlpha = 0.5 * strength * (1 - elapsed);
               context.fillRect(column * cell + 1, row * cell + 1, cell - 1, cell - 1);
             }
           }
@@ -92,6 +94,7 @@ export function NotebookBackground() {
       const styles = getComputedStyle(surface);
       minor = styles.getPropertyValue("--notebook-rule").trim();
       major = styles.getPropertyValue("--notebook-major-rule").trim();
+      rippleInk = styles.getPropertyValue("--notebook-ripple").trim();
       cell = Number.parseFloat(styles.getPropertyValue("--notebook-cell-size")) || 24;
       width = surface.clientWidth;
       height = surface.clientHeight;

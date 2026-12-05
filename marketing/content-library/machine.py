@@ -310,12 +310,14 @@ def tick(config):
                 cfg['held_work_items']=[engine.verify(j['package']['bundle'])['payload']['job']['post']['id']+'@'+j['package']['scheduled_at'] for j in q.rows() if feedback.blocked(q,j['id']) or feedback.stale_rules(q,j['package'])]
             except Exception as exc:
                 cfg['prepare_enabled']=False
-                message = (f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved. '
-                           'For an interrupted media replacement, inspect the retained feedback-replacements journal.')
-                if isinstance(exc, google_sync.UncertainWrite) or isinstance(exc.__cause__, google_sync.UncertainWrite):
+                message = f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved.'
+                interrupted = isinstance(exc, feedback_workflow.InterruptedReplacement)
+                if interrupted or isinstance(exc, google_sync.UncertainWrite):
                     message += (' For a Sheet write, open Review and check whether the last feedback or status change appears. '
                                 'For a Drive write, check the exact file revision. Then reconcile the retained intent '
                                 'in feedback-intents, google-intents or asset-intents before retrying.')
+                if interrupted:
+                    message += ' Reconcile the feedback-replacements journal as part of that check.'
                 blocked('feedback_sync_failed', message)
         if cfg.get('feedback_enabled'):
             # Local preparation and ideation keep the active policy when Drive is unavailable.

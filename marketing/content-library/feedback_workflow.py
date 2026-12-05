@@ -12,6 +12,10 @@ import feedback
 from google_sync import _atomic
 
 
+class InterruptedReplacement(ValueError):
+    """A retained replacement journal requires reconciliation before retry."""
+
+
 def _format(package):
     job=engine.verify(package['bundle'])['payload']['job']
     return feedback._job_format(job)
@@ -180,7 +184,8 @@ def reconcile(google,cfg,queue,root):
     """Finish only a proven native replacement; never repeat a media write."""
     for path in sorted((Path(root)/'feedback-replacements').glob('*.json')):
         saved=json.loads(path.read_text())
-        if saved['status']=='started':raise ValueError('Interrupted media replacement requires reconciliation; preparation and publishing held')
+        if saved['status']=='started':
+            raise InterruptedReplacement('Interrupted media replacement requires reconciliation; preparation and publishing held')
         if saved['status'] not in ('review_written','resolved'):continue
         rows=google._release_values(cfg['spreadsheet_id'],cfg['releases_sheet_id']);lookup={r[0]:r for r in rows[1:]}
         for key in saved['replacement_ids']:
@@ -246,7 +251,8 @@ def run(google,cfg,queue,root,*,processor=None):
             for j in related:feedback.hold(queue,j['id'],str(exc)[:800] if isinstance(exc,ValueError) else type(exc).__name__+'; inspect private worker state')
             held.append(job['id'])
             journal=Path(root)/'feedback-replacements'/f"{job['id']}.json"
-            if journal.exists() and json.loads(journal.read_text())['status']!='completed':raise ValueError('Partial feedback replacement requires reconciliation; publishing held') from exc
+            if journal.exists() and json.loads(journal.read_text())['status']!='completed':
+                raise InterruptedReplacement('Partial feedback replacement requires reconciliation; publishing held') from exc
     import feedback_learning
     learning=feedback_learning.review(queue,root)
     feedback.ensure_rule_jobs(queue)

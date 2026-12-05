@@ -285,6 +285,22 @@ class QueueTests(unittest.TestCase):
         self.assertIn('2026-12-06', problems['daily_calendar_gaps'])
         self.assertIn('Approve any waiting videos', problems['daily_calendar_gaps'])
 
+    def test_interrupted_feedback_replacement_keeps_reconciliation_steps_on_later_ticks(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'daily_calendar_enabled': True,
+                                      'feedback_enabled': True, 'google_credentials': 'fixture', 'spreadsheet_id': 'sheet'}))
+        journal = self.root / 'feedback-replacements' / 'fixture.json'
+        journal.parent.mkdir()
+        journal.write_text('{"status":"started"}')
+        with patch('google_sync.load_credentials'), patch('google_sync.GoogleSync') as google:
+            google.return_value.snapshot.return_value = {}
+            for _ in range(2):
+                health = machine.tick(config)
+                message = health['problems'][health['blocker_codes'].index('feedback_sync_failed')]
+                for step in ('open Review', 'check the exact file revision', 'reconcile the retained intent', 'feedback-replacements journal'):
+                    self.assertIn(step, message)
+        self.assertEqual(json.loads(journal.read_text())['status'], 'started')
+
     def test_negative_attributed_outcomes_never_enter_verified_evidence(self):
         key = self.q.enqueue(self.package)
         self.q.approve(key, 'owner')

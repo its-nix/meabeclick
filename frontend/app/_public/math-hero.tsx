@@ -48,7 +48,9 @@ export function MathHero() {
         const strength = rect.width * (0.23 - 0.15 * distance / radius);
         const directionX = distance < 1 ? 0 : dx / distance;
         const directionY = distance < 1 ? -1 : dy / distance;
-        const move = (scale: number) => `translate(${directionX * strength * scale}px, ${directionY * strength * scale}px)`;
+        const tilt = (dx < 0 ? -1 : 1) * (5 - 3 * distance / radius);
+        const move = (scale: number) =>
+          `translate(${directionX * strength * scale}px, ${directionY * strength * scale}px) rotate(${tilt * scale}deg)`;
 
         // The impulse peaks as the same expanding wave crosses this anchor.
         impulse.animate([

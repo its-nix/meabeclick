@@ -119,10 +119,10 @@ export default function HomePage() {
                 שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
               </p>
               <h1 className="max-w-[13ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
-              <p className="mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
+              <p className="mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית אישית ותרגול מותאם. <strong className="font-semibold whitespace-nowrap text-foreground">בפורטל ההורים</strong> רואים מה נלמד, מה השתפר ומה הלאה.</p>
               <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>
-                <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
+                <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לפורטל הורים ותלמידים</a>
               </div>
               <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4">
                 <span id="public-tutors-label" className="text-sm font-semibold text-muted-foreground">המורים שלנו</span>

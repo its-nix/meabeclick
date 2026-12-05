@@ -118,13 +118,16 @@
 @keyframes float-in {
   from, to {
     translate: 0 0;
+    rotate: var(--tilt);
   }
 
   26% {
     translate: 0 var(--drift);
+    rotate: calc(var(--tilt) * 1.32);
   }
 
   66% {
     translate: 0 calc(var(--drift) * -0.5);
+    rotate: calc(var(--tilt) * 0.76);
   }
 }

@@ -63,8 +63,26 @@ try {
       const warped = page.locator('.notebook-background[data-warp]');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.touchscreen.tap(5, 135);
-      await warped.waitFor({ state: 'attached' });
-      await warped.waitFor({ state: 'detached' });
+      const inkAt = x => page.waitForFunction((x) => {
+        const surface = document.querySelector('.notebook-background canvas');
+        const scale = surface.width / surface.clientWidth;
+        const ctx = surface.getContext('2d');
+        const alpha = col => ctx.getImageData(Math.round(col * scale), Math.round(132 * scale), 1, 1).data[3];
+        return alpha(x) ? [alpha(x), alpha(220)] : false;
+      }, x);
+      await inkAt(12);
+      const [near, far] = await (await inkAt(84)).jsonValue();
+      assert.ok(near <= 32 && far === 0, 'the ripple stays faint and local');
+      const noInk = surface => !surface.getContext('2d').getImageData(0, 115, 150, 35).data.some(
+        (value, index) => index % 4 === 3 && value > 0,
+      );
+      await page.waitForFunction(noInk, await canvas.elementHandle());
+      await page.mouse.move(5, 135);
+      await page.mouse.down();
+      await page.mouse.move(70, 135);
+      await page.mouse.up();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await canvas.evaluate(noInk), 'a drag leaves the grid still');
       await page.evaluate(() => scrollTo(0, 360));
       await warped.waitFor({ state: 'attached' });
       const hasInk = await canvas.evaluate(surface => surface.getContext('2d').getImageData(0, 0, 72, 72).data.some(
@@ -73,6 +91,9 @@ try {
       assert.ok(hasInk, 'the scrolled grid paints bent lines');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await warped.waitFor({ state: 'detached' });
+      await page.touchscreen.tap(5, 135);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await canvas.evaluate(noInk), 'reduced motion suppresses tap ripples');
       await page.emulateMedia({ forcedColors: 'active' });
       await canvas.waitFor({ state: 'hidden' });
       await page.emulateMedia({ forcedColors: 'none' });

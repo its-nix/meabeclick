@@ -1,6 +1,5 @@
-import { Check, Lightbulb, Sparkle } from "lucide-react";
+import { Check, Sparkle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LearningOrbit } from "./learning-orbit";
 import styles from "./learning-sketches.module.css";
 
 export function FractionSketch() {
@@ -24,21 +23,19 @@ export function FractionSketch() {
   );
 }
 
-export function PracticeSketch({ hero = false }: { hero?: boolean }) {
+export function PracticeSketch() {
   return (
-    <div className={cn(styles.art, hero && styles.heroArt)}>
-      {hero && <LearningOrbit />}
-      <div className={cn(styles.paper, styles.quizPaper)} dir="ltr" aria-hidden="true">
+    <div className={styles.art} aria-hidden="true">
+      <div className={cn(styles.paper, styles.quizPaper)} dir="ltr">
         <div className={styles.questionMeter}><span /><span /><span /></div>
-        <div className={styles.equation}>{hero ? "24 ÷ 6 = ?" : "3x = 12"}</div>
+        <div className={styles.equation}>3x = 12</div>
         <div className={styles.answerOptions}>
-          <span>{hero ? "3" : "2"}</span>
+          <span>2</span>
           <span className={styles.correctAnswer}>4<Check size={14} strokeWidth={3} /></span>
-          <span>{hero ? "6" : "9"}</span>
+          <span>9</span>
         </div>
-        {hero && <span className={styles.hintSticker}><Lightbulb size={23} /></span>}
       </div>
-      {!hero && <Sparkle className={styles.sparkle} aria-hidden="true" />}
+      <Sparkle className={styles.sparkle} />
     </div>
   );
 }

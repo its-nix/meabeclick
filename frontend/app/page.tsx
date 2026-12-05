@@ -6,8 +6,10 @@ import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
 import { TUTORS } from "../../src/lib/tutors";
 import { PublicBrand, PublicFooter } from "./_public/chrome";
 import { BookingLink, LandingAnalytics, PublicMenu, StickyBooking, TutorProfile } from "./_public/landing-controls";
+import { LandingCarousel } from "./_public/landing-carousel";
 import { FractionSketch, PracticeSketch, ProgressSketch } from "./_public/learning-sketches";
 import styles from "./_public/learning-sketches.module.css";
+import { MathHero } from "./_public/math-hero";
 
 const title = "מאה בקליק — שיעורים פרטיים במתמטיקה";
 const description = "שיעורים פרטיים במתמטיקה מיסודי ועד בגרות: תכנית אישית, תרגול שמרגיש כמו משחק, ופורטל שבו ההורים רואים את ההתקדמות.";
@@ -86,6 +88,7 @@ const container = "mx-auto w-full max-w-7xl px-4 sm:px-8 lg:px-10";
 const section = `${container} scroll-mt-24 py-12 sm:py-18`;
 const heading = "text-balance text-3xl font-extrabold leading-[1.17] sm:text-4xl";
 const surface = "rounded-2xl border border-border bg-card text-card-foreground";
+const carouselCard = "h-full rounded-none border-x-0 sm:rounded-2xl sm:border-x";
 
 export default function HomePage() {
   return (
@@ -129,50 +132,52 @@ export default function HomePage() {
               </div>
             </div>
 
-            <article className={cn(surface, styles.mint, "overflow-hidden shadow-paper")}>
-              <div className="flex items-center gap-2 border-b border-border px-5 py-3 text-sm font-semibold text-primary sm:px-6">
-                <PencilLine aria-hidden="true" className="size-4" />
-                תרגול לדוגמה
-              </div>
-              <PracticeSketch hero />
-              <div className="border-t border-border p-5 sm:p-6">
-                <h2 className="text-2xl font-bold leading-tight">מרגישים את הלמידה</h2>
-                <p className="mt-2 leading-relaxed text-muted-foreground">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
-                <a href="/sample-game" className={buttonVariants({ variant: "secondary", className: "mt-4" })}>
-                  להתנסות בחידון לדוגמה <ArrowLeft aria-hidden="true" />
-                </a>
-              </div>
-            </article>
+            <MathHero />
           </div>
         </section>
 
         <section id="features-showcase" className={`${section} border-t border-border`}>
           <h2 className={cn(heading, styles.sectionHeading, styles.cobalt)} tabIndex={-1}>איך נראית הלמידה במאה בקליק?</h2>
-          <div className="mt-6 grid gap-3 md:grid-cols-3 md:gap-5">
-            {lessonFeatures.map(({ Sketch, tone, title, description }) => (
-              <article key={title} className={cn(surface, tone, styles.lessonCard, "overflow-hidden shadow-paper")}>
-                <Sketch />
-                <div className="min-w-0 px-4 pt-4 pb-5 sm:px-5">
-                  <h3 className={cn(styles.accentText, "text-xl font-bold leading-snug")}>{title}</h3>
-                  <p className="mt-2 leading-relaxed text-muted-foreground">{description}</p>
-                </div>
-              </article>
-            ))}
+          <div className="-mx-4 mt-6 sm:mx-0">
+            <LandingCarousel label="איך נראית הלמידה במאה בקליק?" visibleSlides={2}>
+              {lessonFeatures.map(({ Sketch, tone, title, description }) => (
+                <article key={title} className={cn(surface, carouselCard, tone, styles.lessonCard, "overflow-hidden")}>
+                  <Sketch />
+                  <div className="min-w-0 px-4 pt-4 pb-5 sm:px-5">
+                    <h3 className={cn(styles.accentText, "text-xl font-bold leading-snug")}>{title}</h3>
+                    <p className="mt-2 leading-relaxed text-muted-foreground">{description}</p>
+                  </div>
+                </article>
+              ))}
+            </LandingCarousel>
           </div>
+          <article className={cn(surface, "mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4 sm:p-6")}>
+            <div>
+              <h3 className="flex items-center gap-2 text-xl font-bold leading-tight">
+                <PencilLine aria-hidden="true" className="size-5 shrink-0 text-primary" /> מרגישים את הלמידה
+              </h3>
+              <p className="mt-2 leading-relaxed text-muted-foreground">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
+            </div>
+            <a href="/sample-game" className={buttonVariants({ variant: "secondary" })}>
+              להתנסות בחידון לדוגמה <ArrowLeft aria-hidden="true" />
+            </a>
+          </article>
         </section>
 
         <section id="subjects" className={`${container} scroll-mt-24 pb-6 sm:pb-8`}>
           <h2 className={cn(heading, styles.sectionHeading, styles.plum)} tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
-          <ul className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7 lg:gap-3">
-            {mathAreas.map(({ label, icon, tone }) => (
-              <li key={label} className={cn(surface, tone, styles.subjectCard, "flex min-w-0 flex-col items-center gap-2 px-2 py-3 text-center text-sm leading-snug font-bold sm:px-3")}>
-                <div aria-hidden="true" className={styles.subjectIcon}>
-                  <img src={`/images/subjects/${icon}.svg`} alt="" width="48" height="48" loading="lazy" className="size-10 sm:size-12" />
-                </div>
-                {label}
-              </li>
-            ))}
-          </ul>
+          <div className="-mx-4 mt-6 sm:mx-0">
+            <LandingCarousel label="באילו תחומים במתמטיקה אנחנו עוזרים?">
+              {mathAreas.map(({ label, icon, tone }) => (
+                <article key={label} className={cn(surface, carouselCard, tone, "flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-5 text-center text-lg leading-snug font-bold")}>
+                  <div aria-hidden="true" className={styles.subjectIcon}>
+                    <img src={`/images/subjects/${icon}.svg`} alt="" width="48" height="48" loading="lazy" className="size-12" />
+                  </div>
+                  <h3>{label}</h3>
+                </article>
+              ))}
+            </LandingCarousel>
+          </div>
         </section>
 
         <section id="pricing" className={section}>
@@ -197,14 +202,16 @@ export default function HomePage() {
 
         <section id="testimonials" className={`${section} border-t border-border`}>
           <h2 className={heading} tabIndex={-1}>מה הלקוחות אומרים עלינו</h2>
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
-            {testimonials.map(({ quote, name }, index) => (
-              <figure key={name} className={cn(surface, "flex flex-col gap-3 p-5", index === 0 && "border-primary/35 bg-secondary sm:col-span-2 lg:col-span-1 lg:row-span-2 lg:justify-center lg:p-8")}>
-                {index === 0 && <Quote aria-hidden="true" className="size-7 text-primary" />}
-                <blockquote className={index === 0 ? "text-xl leading-relaxed font-bold" : "leading-relaxed"}>״{quote}״</blockquote>
-                <figcaption className="mt-auto text-sm font-semibold text-muted-foreground">{name}</figcaption>
-              </figure>
-            ))}
+          <div className="-mx-4 mt-6 sm:mx-0">
+            <LandingCarousel label="מה הלקוחות אומרים עלינו">
+              {testimonials.map(({ quote, name }) => (
+                <figure key={name} className={cn(surface, carouselCard, "flex min-h-40 flex-col gap-3 p-5")}>
+                  <Quote aria-hidden="true" className="size-6 shrink-0 text-primary" />
+                  <blockquote className="leading-relaxed">״{quote}״</blockquote>
+                  <figcaption className="mt-auto text-sm font-semibold text-muted-foreground">{name}</figcaption>
+                </figure>
+              ))}
+            </LandingCarousel>
           </div>
         </section>
 

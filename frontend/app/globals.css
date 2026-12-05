@@ -43,6 +43,7 @@
   --notebook-cell-size: 24px;
   --notebook-rule: #48679520;
   --notebook-major-rule: #48679538;
+  --notebook-ripple: #416ce0;
   --notebook-shadow: 0 1px 2px #19294010, 0 8px 24px -18px #19294040;
 }
 
@@ -64,6 +65,7 @@
     --chart-positive: #65d6a8;
     --notebook-rule: #cccccc18;
     --notebook-major-rule: #cccccc2a;
+    --notebook-ripple: #9bb5ff;
     --notebook-shadow: 0 1px 2px #00000040, 0 12px 26px -18px #000000a0;
 }
 

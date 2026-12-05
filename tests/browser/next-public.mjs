@@ -68,15 +68,14 @@ try {
         const scale = surface.width / surface.clientWidth;
         const ctx = surface.getContext('2d');
         const alpha = col => ctx.getImageData(Math.round(col * scale), Math.round(132 * scale), 1, 1).data[3];
-        return alpha(x) ? [alpha(x), alpha(220)] : false;
+        return alpha(x) > 10;
       }, x);
       await inkAt(12);
-      const [near, far] = await (await inkAt(84)).jsonValue();
-      assert.ok(near <= 32 && far === 0, 'the ripple stays faint and local');
-      const noInk = surface => !surface.getContext('2d').getImageData(0, 115, 150, 35).data.some(
+      await inkAt(300);
+      const noInk = surface => !surface.getContext('2d').getImageData(0, 0, surface.width, surface.height).data.some(
         (value, index) => index % 4 === 3 && value > 0,
       );
-      await page.waitForFunction(noInk, await canvas.elementHandle());
+      await page.waitForFunction(noInk, await canvas.elementHandle(), { polling: 80 });
       await page.mouse.move(5, 135);
       await page.mouse.down();
       await page.mouse.move(70, 135);
@@ -122,31 +121,21 @@ try {
     await menu.waitFor({ state: 'hidden' });
     assert.ok(await menuButton.evaluate(button => button === document.activeElement));
 
-    const orbit = page.locator('#hero [data-orbit]');
-    await orbit.scrollIntoViewIfNeeded();
-    const orbitIcons = await orbit.locator('img').all();
-    assert.equal(orbitIcons.length, 3);
-    for (const icon of orbitIcons) {
-      assert.ok(await icon.evaluate(async image => {
-        await image.decode();
-        return image.naturalWidth > 0 && getComputedStyle(image).animationName === 'none';
-      }), 'reduced motion keeps the 3D artwork still');
-    }
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const pause = page.getByRole('button', { name: 'השהיית תנועת האיורים' });
-    await pause.focus();
-    await page.keyboard.press('Space');
-    const resume = page.getByRole('button', { name: 'הפעלת תנועת האיורים' });
-    await resume.waitFor();
-    await orbitIcons[0].evaluate(async image => { await image.getAnimations()[0].ready; });
-    const offset = () => orbitIcons[0].evaluate(image => getComputedStyle(image).offsetDistance);
-    const pausedPosition = await offset();
-    await orbitIcons[0].evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(await offset(), pausedPosition);
-    await resume.click();
-    await page.waitForFunction(previous => getComputedStyle(document.querySelector('[data-orbit] img')).offsetDistance !== previous, pausedPosition);
-    if (evidence) await page.screenshot({ path: join(evidence, `orbit-${viewport.width}.png`) });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const mathHero = page.locator('#hero [data-math-hero]');
+    await mathHero.scrollIntoViewIfNeeded();
+    const heroPlay = mathHero.getByRole('button', { name: 'הפעלת תנועת האיור' });
+    const heroPause = mathHero.getByRole('button', { name: 'השהיית תנועת האיור' });
+    const heroVideo = mathHero.locator('video');
+    assert.equal(await heroPause.count(), 0, 'reduced motion defaults to a still scene');
+    await heroPlay.click();
+    await page.waitForFunction(() => {
+      const video = document.querySelector('[data-math-hero] video');
+      return video && !video.paused && video.currentTime > 0;
+    });
+    await heroPause.click();
+    await heroPlay.waitFor();
+    assert.ok(await heroVideo.evaluate(video => video.paused));
+    if (evidence) await page.screenshot({ path: join(evidence, `math-hero-${viewport.width}.png`) });
     await page.evaluate(() => scrollTo(0, 0));
 
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
@@ -194,17 +183,72 @@ try {
     assert.equal((await clickResponse).request().postDataJSON().visitorId, visitBody.visitorId);
 
     await page.goto(base);
+    const carousels = ['features-showcase', 'subjects', 'testimonials'];
+    for (const [i, id] of carousels.entries()) {
+      const section = page.locator(`#${id}`);
+      const carousel = section.locator('[data-carousel]');
+      const tray = carousel.locator('[data-carousel-viewport]');
+      const slides = carousel.locator('[data-carousel-slide]');
+      assert.equal(await slides.count(), [3, 7, 5][i]);
+      await tray.scrollIntoViewIfNeeded();
+      if (mobile) {
+        const bounds = await tray.boundingBox();
+        assert.ok(bounds && bounds.x === 0 && bounds.width === viewport.width, `${id} is edge to edge on phones`);
+        assert.equal((await slides.first().boundingBox())?.width, viewport.width);
+      }
+      const next = carousel.getByRole('button', { name: 'הכרטיס הבא' });
+      await next.focus();
+      await page.keyboard.press('Enter');
+      await page.locator(`#${id} [data-carousel-index="1"]`).waitFor();
+      await carousel.getByRole('button', { name: 'הכרטיס הקודם' }).click();
+      await page.locator(`#${id} [data-carousel-index="0"]`).waitFor();
+    }
+    const learningCarousel = page.locator('#features-showcase [data-carousel]');
+    const learningTray = learningCarousel.locator('[data-carousel-viewport]');
+    const rotation = learningCarousel.getByRole('button', { name: 'הפעלת מעבר אוטומטי' });
+    await learningTray.scrollIntoViewIfNeeded();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await rotation.click();
+    await page.locator('#features-showcase [data-carousel-playing="true"]').waitFor();
+    await page.locator('#features-showcase [data-carousel-index="1"]').waitFor();
+    if (mobile) {
+      await page.waitForFunction(() => {
+        const viewport = document.querySelector('#features-showcase [data-carousel-viewport]');
+        const slide = viewport.querySelectorAll('[data-carousel-slide]')[1];
+        return Math.abs(viewport.getBoundingClientRect().right - slide.getBoundingClientRect().right) < 1;
+      });
+      const box = await learningTray.boundingBox();
+      const touch = await context.newCDPSession(page);
+      const y = Math.round(box.y + box.height / 2);
+      const startX = Math.round(box.x + box.width * 0.28);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y }] });
+      for (const offset of [25, 65, 110, 165]) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: startX + offset, y }] });
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.locator('#features-showcase [data-carousel-index="2"]').waitFor();
+    } else {
+      await learningTray.hover();
+      await page.mouse.move(1, 1);
+    }
+    await rotation.waitFor();
+    assert.equal(await learningCarousel.getAttribute('data-carousel-playing'), 'false');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await page.locator('#hero a[href="/sample-game"]').count(), 0);
     const subjects = page.locator('#subjects');
     await subjects.scrollIntoViewIfNeeded();
     const subjectIcons = subjects.locator('img');
     assert.equal(await subjectIcons.count(), 7);
     for (const icon of await subjectIcons.all()) {
-      await icon.scrollIntoViewIfNeeded();
-      assert.ok(await icon.evaluate(async image => { await image.decode(); return image.naturalWidth > 0; }));
+      assert.ok(await icon.evaluate(async image => {
+        image.loading = 'eager';
+        await image.decode();
+        return image.naturalWidth > 0;
+      }));
     }
     await page.locator('#features-showcase').scrollIntoViewIfNeeded();
     if (evidence) await page.screenshot({ path: join(evidence, `learning-${viewport.width}.png`) });
-    await page.getByRole('link', { name: 'להתנסות בחידון לדוגמה' }).click();
+    await page.locator('#features-showcase').getByRole('link', { name: 'להתנסות בחידון לדוגמה' }).click();
     assert.equal(new URL(page.url()).pathname, '/sample-game');
     const firstQuestion = page.locator('[data-round="0"]');
     await firstQuestion.locator('[data-choice="0"]').click();

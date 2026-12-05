@@ -13,7 +13,7 @@ const LINK='*';
 const idPattern=/^[\w-]{10,200}$/;
 type Role='reader'|'writer';
 export type HomeworkGrant={role:Role|null;permissionId:string|null};
-type Target={materialId:string;studentId:number;bookingId:number;title:string;docId:string;reviewFolderId:string;releaseId:string};
+type Target={materialId:string;studentId:number;bookingId:number;title:string;docId:string;reviewFolderId:string;releaseId:string;sourceHash:string};
 export interface HomeworkShareApi {
  place(target:Target):Promise<string>;
  restrictSharing(docId:string,parentId:string,grants:ReadonlyMap<string,Role>,prior:ReadonlyMap<string,HomeworkGrant>):Promise<void>;
@@ -56,14 +56,17 @@ function eligibleHomework(grids:Awaited<ReturnType<ApprovalSheet['read']>>['grid
   if(!jobId||!docId||typeof m.release_id!=='string'||!m.release_id.trim())continue;
   const job=currentJob(Number(jobId));
   if(job?.state!=='review'||m.student_id!==`student-${job.student_id}`||!job.bundle)continue;
-  const receipt=practiceHomework(Number(job.booking_id),docId)?.receipt??JSON.parse(String(job.bundle));
-  if(receipt.homework?.id!==docId||receipt.sourceHash!==m.content_sha256||!idPattern.test(receipt.reviewFolderId??''))continue;
+  const original=JSON.parse(String(job.bundle)),sourceHash=String(m.content_sha256??'');
+  const receipt=practiceHomework(Number(job.booking_id),docId,sourceHash)?.receipt??original;
+  // A retained original Doc stays in the folder the original draft put it in, even beside replacement games.
+  const folder=receipt.homeworkFolderId??(receipt.homework?.id===original.homework?.id?original.reviewFolderId:receipt.reviewFolderId);
+  if(receipt.homework?.id!==docId||receipt.sourceHash!==sourceHash||!idPattern.test(folder??''))continue;
   const live=assignments.rows.some(a=>a.assignment_id===`${materialId}-assignment`&&a.material_id===materialId&&a.student_id===m.student_id&&
     a.lesson_id===`booking-${job.booking_id}`&&a.is_demo===false&&['assigned','submitted','reviewed'].includes(String(a.status)));
   if(!live)continue;
   if(seen.has(docId)){for(const [key,t] of targets)if(t.docId===docId)targets.delete(key);continue;}
   seen.add(docId);
-  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),bookingId:Number(job.booking_id),title:String(m.title??'').trim().slice(0,200)||'שיעורי בית',reviewFolderId:receipt.reviewFolderId,releaseId:m.release_id});
+  targets.set(materialId,{materialId,docId,studentId:Number(job.student_id),bookingId:Number(job.booking_id),title:String(m.title??'').trim().slice(0,200)||'שיעורי בית',reviewFolderId:folder,releaseId:m.release_id,sourceHash});
  }
  return {targets,problems:[...materials.problems,...assignments.problems]};
 }
@@ -82,7 +85,7 @@ function bookingEnrollment(target:Target):number|null {
 function homeworkSkillNode(target:Target):number|null {
  const row=handle().prepare("SELECT json_extract(snapshot,'$.authored.bundle') AS bundle FROM native_lesson_jobs WHERE booking_id=? AND student_id=?").get(target.bookingId,target.studentId);
  try{
-  const bundle=(practiceHomework(target.bookingId,target.docId)?.bundle??JSON.parse(String(row?.bundle))) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
+  const bundle=(practiceHomework(target.bookingId,target.docId,target.sourceHash)?.bundle??JSON.parse(String(row?.bundle))) as {homework?:Array<{objectiveId?:unknown}>;objectives?:Array<{id?:unknown;title?:unknown}>};
   const ids=new Set((bundle.homework??[]).map(t=>String(t?.objectiveId??'')));
   if(ids.size!==1)return null;
   const [objectiveId]=ids;

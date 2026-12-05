@@ -220,8 +220,9 @@ def tick(config):
             q.expire_unsent(datetime.now(timezone.utc))
         def blocked(code,message):codes.append(code);problems.append(message)
         def rate_limited(retry_at):
-            blocked('buffer_rate_limited', 'Buffer rate limit reached. The worker retries automatically after '
-                    + retry_at.isoformat() + '. Review and rendering can continue during the cooldown.')
+            blocked('buffer_rate_limited', 'Buffer rate limit reached. Buffer checks resume after '
+                    + retry_at.isoformat() + '. Review and rendering can continue during the cooldown. '
+                    'Reconcile any uncertain submission before scheduling resumes.')
         if cfg.get('paused',False):blocked('paused','Paused by owner')
         if cfg.get('google_credentials'):
             try:
@@ -309,7 +310,8 @@ def tick(config):
                 cfg['held_work_items']=[engine.verify(j['package']['bundle'])['payload']['job']['post']['id']+'@'+j['package']['scheduled_at'] for j in q.rows() if feedback.blocked(q,j['id']) or feedback.stale_rules(q,j['package'])]
             except Exception as exc:
                 cfg['prepare_enabled']=False
-                message = f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved.'
+                message = (f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved. '
+                           'For an interrupted media replacement, inspect the retained feedback-replacements journal.')
                 if isinstance(exc, google_sync.UncertainWrite) or isinstance(exc.__cause__, google_sync.UncertainWrite):
                     message += (' For a Sheet write, open Review and check whether the last feedback or status change appears. '
                                 'For a Drive write, check the exact file revision. Then reconcile the retained intent '

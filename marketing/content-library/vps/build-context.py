@@ -7,6 +7,7 @@ import shutil
 PREFIX = 'marketing/content-library/'
 MODULES = ('engine.py', 'factory.py', 'machine.py', 'autonomous.py', 'ops.py', 'preparation.py', 'content_pipeline.py', 'idea_generation.py', 'idea-prompt.md', 'idea-schema.json', 'creative_projects.py', 'creative-project-prompt.md', 'creative-project-schema.json', 'render_sandbox.py',
            'planner.py', 'publisher.py', 'google_sync.py', 'review_queue.py', 'content_review.py',
+           'buffer_mcp.py', 'buffer_scheduler.py', 'media_outbox.py',
            'audio_qa.py', 'director.py', 'director-review.schema.json', 'director-prompt.md',
            'creative_verification.py','verification-policy.md','verification-prompt.md',
            'verification-schema.json','verification-repair-prompt.md','verification-repair-schema.json',
@@ -31,7 +32,6 @@ REQUIRED_FILES = tuple(PREFIX + name for name in MODULES) + DOCUMENTS + tuple(
     for template, files in TEMPLATES.items() for file in files
 ) + tuple(PREFIX + 'vps/' + name for name in ('Dockerfile', 'compose.yaml', 'package.json',
                                             'package-lock.json', 'run-worker.py', 'README.md', 'build-context.py')) + RENDERER_FILES
-OPTIONAL_FILES = tuple(PREFIX + name for name in ('buffer_mcp.py', 'buffer_scheduler.py', 'media_outbox.py'))
 
 
 def checked_file(root, relative):
@@ -54,11 +54,7 @@ def build(root, destination):
     if destination.exists(): raise ValueError('Build destination must not exist')
     if destination == root or root in destination.parents:
         raise ValueError('Build destination must be outside the repository')
-    paths = list(REQUIRED_FILES)
-    for relative in OPTIONAL_FILES:
-        candidate=root/relative
-        if candidate.exists() or candidate.is_symlink(): paths.append(relative)
-    sources = [(relative, checked_file(root, relative)) for relative in paths]
+    sources = [(relative, checked_file(root, relative)) for relative in REQUIRED_FILES]
     destination.mkdir(parents=True)
     try:
         for relative, source in sources:

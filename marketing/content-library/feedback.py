@@ -202,8 +202,11 @@ def scheduled_hold_message(job, post_id):
     else:
         action = (f'Feedback is held for {slot}, where Buffer may have accepted a post. Check Buffer for the matching '
                   'channel, time and video. If present, delete that post before its scheduled time.')
-    return (action + ' The worker preserves local evidence and holds feedback for reconciliation. '
-            'To publish a correction, prepare a new item for a new slot and obtain fresh approval.')
+    action += ' The worker preserves local evidence and holds feedback for reconciliation.'
+    if job['status'] == 'uncertain':
+        return (action + ' Record the Buffer post ID and status before removing it. '
+                'All Buffer submissions remain blocked until this submission is reconciled.')
+    return action + ' To publish a correction, prepare a new item for a new slot and obtain fresh approval.'
 
 
 def claim(queue, feedback_id):

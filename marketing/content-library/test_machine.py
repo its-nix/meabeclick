@@ -264,7 +264,7 @@ class QueueTests(unittest.TestCase):
             health = machine.tick(config)
         verify.assert_not_called()
         message = health['problems'][health['blocker_codes'].index('buffer_rate_limited')]
-        self.assertIn('retries automatically after 2099-01-01T00:00:00+00:00', message)
+        self.assertIn('Buffer checks resume after 2099-01-01T00:00:00+00:00', message)
 
     def test_health_gives_owner_actions_for_uncertain_feedback_and_calendar_gaps(self):
         from google_sync import UncertainWrite

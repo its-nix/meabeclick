@@ -191,6 +191,7 @@ class SchedulerTests(unittest.TestCase):
         report = machine.tick(self.health_config())
         message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
         self.assertIn('Check Buffer for the matching channel, time and video', message)
+        self.assertIn('All Buffer submissions remain blocked until this submission is reconciled', message)
         self.assertNotIn(POST, message)
 
     def test_successful_create_without_matching_readback_is_uncertain(self):
@@ -207,6 +208,8 @@ class SchedulerTests(unittest.TestCase):
         message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
         self.assertIn(f'Buffer post {POST}', message)
         self.assertIn('delete the post in Buffer', message)
+        self.assertIn('All Buffer submissions remain blocked until this submission is reconciled', message)
+        self.assertNotIn('prepare a new item', message)
         self.assertEqual(self.q.get(self.key)['status'], 'uncertain')
         self.assertEqual(len(self.client.writes), 1)
 

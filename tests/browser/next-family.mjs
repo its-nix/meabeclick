@@ -35,7 +35,8 @@ try {
     assert.equal(response.status, 200);
     return response.json();
   };
-  const first = await book('נועה לדוגמה', '10');
+  const firstName = 'נועה אלכסנדרה מאיה לביא פרידמן לדוגמה';
+  const first = await book(firstName, '10');
   const parent = await familySession(first.portal.link);
   const second = await book('איתי לדוגמה', '11', parent);
   const invitation = await api(server.baseUrl, 'student-link', { code: first.portal.code }, parent);
@@ -89,11 +90,18 @@ try {
     const parentPage = parentRole.page;
     await parentPage.goto(`${base}/app/parent`);
     await parentPage.getByRole('heading', { level: 1, name: 'התלמידים שלי' }).waitFor();
-    await parentPage.getByRole('link', { name: 'לפורטל של נועה לדוגמה' }).click();
-    await parentPage.getByRole('heading', { level: 1, name: 'נועה לדוגמה' }).waitFor();
+    await parentPage.getByRole('link', { name: `לפורטל של ${firstName}` }).click();
+    await parentPage.getByRole('heading', { level: 1, name: firstName }).waitFor();
     assert.equal(await parentPage.locator('html').getAttribute('dir'), 'rtl');
     assert.equal(await parentPage.evaluate(() => document.documentElement.scrollWidth), width);
     if (evidence) await parentPage.screenshot({ path: join(evidence, `parent-${width}.png`) });
+    if (width === 390) {
+      await parentPage.setViewportSize({ width: 320, height: 568 });
+      const invitation = parentPage.getByRole('link', { name: `לפתיחת הלוח של ${firstName}` });
+      assert.equal(await invitation.evaluate(link => getComputedStyle(link).whiteSpace), 'normal');
+      assert.equal(await parentPage.evaluate(() => document.documentElement.scrollWidth), 320);
+      await parentPage.setViewportSize({ width, height });
+    }
     await parentPage.getByRole('link', { name: 'התקדמות', exact: true }).click();
     await parentPage.getByRole('heading', { name: 'יומן שיעורים' }).waitFor();
     await parentPage.getByRole('link', { name: 'תשלומים', exact: true }).click();
@@ -182,7 +190,7 @@ try {
   const tutorRole = await withRole(await login(server.baseUrl), { width: 390, height: 844 });
   const tutor = tutorRole.page;
   await tutor.goto(`${base}/app/plan/${first.portal.code}`);
-  await tutor.getByRole('heading', { level: 1, name: 'נועה לדוגמה' }).waitFor();
+  await tutor.getByRole('heading', { level: 1, name: firstName }).waitFor();
   const chooser = tutor.getByRole('combobox', { name: 'תבנית' });
   await chooser.selectOption('math-5u');
   await tutor.getByLabel('מטרה', { exact: true }).fill('לפתור משוואות');

@@ -1,16 +1,19 @@
 import { BRAND_LOGO_SRC } from "../../../src/lib/brand";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
 export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,var(--secondary),transparent_60%)] p-4">
-      <section className="w-full max-w-md space-y-5 rounded-3xl border border-border bg-card p-6 shadow-xl shadow-slate-900/5 sm:p-8">
-        <a className="inline-flex min-h-11 items-center gap-2 rounded-lg font-bold" href="/">
-          <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
-          מאה בקליק
-        </a>
-        <h1 className="text-2xl leading-tight font-extrabold sm:text-3xl">{title}</h1>
-        {children}
-      </section>
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-4 px-4 py-12 sm:px-6">
+      <a className="inline-flex min-h-11 items-center gap-2 self-start rounded-lg px-2 font-bold text-foreground" href="/">
+        <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
+        מאה בקליק
+      </a>
+      <Card className="gap-5 border-t-2 border-t-primary py-6 sm:py-8">
+        <CardHeader className="sm:px-8">
+          <h1 className="text-3xl leading-tight font-extrabold sm:text-4xl">{title}</h1>
+        </CardHeader>
+        <CardContent className="space-y-5 sm:px-8">{children}</CardContent>
+      </Card>
     </main>
   );
 }

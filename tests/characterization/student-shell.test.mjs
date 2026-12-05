@@ -109,14 +109,18 @@ test('the document opts into the safe area it relies on', async () => {
   } finally { await stop(); }
 });
 
-test('exactly one theme-color, because only the first counts', async () => {
-  // The spec uses the FIRST theme-color in tree order, and %sveltekit.head%
-  // renders after app.html — so a second, per-page tag is silently dead.
+test('there is only one effective theme-color per color scheme', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const { html } = await studentBoard(baseUrl);
-    const tags = withoutComments(html).match(/<meta name="theme-color"/g) ?? [];
-    assert.equal(tags.length, 1, `found ${tags.length} theme-color tags; any after the first do nothing`);
+    const tags = withoutComments(html).match(/<meta\b(?=[^>]*\bname="theme-color")[^>]*>/g) ?? [];
+    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      // An unconditional tag would take precedence over either scheme-specific color.
+      const media = tags.map(tag => tag.match(/\bmedia="([^"]+)"/)?.[1] ?? '').sort();
+      assert.deepEqual(media, ['(prefers-color-scheme: dark)', '(prefers-color-scheme: light)']);
+    } else {
+      assert.equal(tags.length, 1, 'the legacy shell has one global theme-color');
+    }
   } finally { await stop(); }
 });
 

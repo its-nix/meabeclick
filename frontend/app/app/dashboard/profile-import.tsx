@@ -6,6 +6,7 @@ import {
   buildImportPayload, computeImportCandidates, type ImportCandidate, type LocalStudentProfile, type RosterEntry,
 } from "../../../../src/lib/import-candidates";
 import { dashboardRequest } from "./dashboard-api";
+import { staffPanel } from "./staff-ui";
 
 const storageKey = "tutor_dashboard_v2";
 type StoredProfiles = { students?: LocalStudentProfile[]; importedProfilesAt?: string };
@@ -59,7 +60,7 @@ export function ProfileImport({ roster }: { roster: RosterEntry[] }) {
 
   if (!rows.length) return null;
   return (
-    <details className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <details className={staffPanel}>
       <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">מידע שמור בדפדפן</summary>
       <p className="text-sm text-muted-foreground">בדקו את ההתאמה לפני בחירה והעברה. רק מידע שתבחרו לשלוח יישמר בתיקי התלמידים.</p>
       {alreadyImported && <p className="mt-2 text-sm text-muted-foreground">כבר בוצעה העברה מהדפדפן הזה. העברה נוספת עשויה להחליף עדכונים שנשמרו מאז.</p>}

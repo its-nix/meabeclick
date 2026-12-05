@@ -22,7 +22,7 @@ const LEVELS = ['כיתה א–ב', 'כיתה ג–ד', 'כיתה ה–ו', 'כ�
 const STEPS = ['סוג שיעור', 'בחירת זמן', 'פרטי הזמנה'];
 const DRAFT_KEY = 'maab-booking-google-draft';
 const INITIAL_PLAN = PLANS.find(plan => plan.recommended) ?? PLANS[0];
-const SELECTION = 'grid min-h-16 content-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-start hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-muted aria-pressed:border-primary aria-pressed:bg-muted';
+const SELECTION = 'grid min-h-16 content-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-start transition-colors hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary';
 const WA = `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent('היי, אני רוצה לתאם שיעור')}`;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -411,11 +411,11 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
 
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold outline-none sm:text-4xl">הזמנת שיעור</h1>
-      <ol aria-label="שלבי ההזמנה" className="my-4 grid grid-cols-3 gap-2 border-b border-border pb-3 sm:my-6">
+      <h1 ref={heading} tabIndex={-1} className="text-3xl leading-tight font-extrabold outline-none sm:text-5xl">הזמנת שיעור</h1>
+      <ol aria-label="שלבי ההזמנה" className="my-3 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card p-1 shadow-paper sm:my-7 sm:gap-2 sm:p-1.5">
         {STEPS.map((label, index) => (
           <li key={label} aria-current={index + 1 === activeStep ? 'step' : undefined}
-            className="flex min-h-9 items-center gap-1.5 text-xs font-semibold text-muted-foreground aria-[current=step]:text-foreground sm:gap-2 sm:text-sm">
+            className="flex min-h-9 items-center gap-1.5 rounded-xl px-1.5 text-xs font-bold text-muted-foreground aria-[current=step]:bg-secondary aria-[current=step]:text-primary sm:min-h-10 sm:gap-2 sm:px-2.5 sm:text-sm">
             <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full ${index + 1 <= activeStep ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
               {index + 1 < activeStep ? <Check className="size-3.5" /> : index + 1}
             </span>
@@ -425,14 +425,14 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
       </ol>
 
       {step === 'duration' ? (
-        <section className="grid gap-3 leading-normal sm:gap-5" aria-labelledby="duration-heading">
-          <h2 id="duration-heading" className="text-lg font-bold sm:text-xl">כמה זמן תרצו ללמוד?</h2>
+        <section className={cardClass + ' grid gap-3 leading-normal max-sm:p-3 sm:gap-5'} aria-labelledby="duration-heading">
+          <h2 id="duration-heading" className="text-lg font-extrabold sm:text-2xl">כמה זמן תרצו ללמוד?</h2>
           <RadioGroup.Root aria-label="סוג שיעור" dir="rtl" value={String(plan.minutes)}
             onValueChange={value => { const nextPlan = planFor(value); if (nextPlan) setPlan(nextPlan); }}
             className="grid gap-2 sm:grid-cols-3 sm:gap-3">
             {PLANS.map(item => (
               <RadioGroup.Item key={item.minutes} value={String(item.minutes)}
-                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 sm:min-h-32 sm:grid-cols-1 sm:gap-2 sm:p-4`}>
+                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 max-sm:min-h-14 max-sm:py-1.5 sm:min-h-36 sm:grid-cols-1 sm:gap-2 sm:p-4`}>
                 <span className="font-bold sm:text-lg">{item.name} <span className="ms-1 text-sm font-medium text-muted-foreground">{item.minutes} דקות</span></span>
                 <bdi className="font-bold text-primary">{formatPrice(item.shekels)}</bdi>
                 <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1 sm:text-sm">{item.description}</span>
@@ -445,7 +445,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
           </Button>
         </section>
       ) : (
-        <section className="grid gap-3 sm:gap-4" aria-labelledby="slots-heading">
+        <section className="grid gap-4" aria-labelledby="slots-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="slots-heading" className="text-xl font-bold">מתי נוח לכם?</h2>
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => { availability.current?.abort(); setStep('duration'); }}>

@@ -4,6 +4,8 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ClipboardList, X } from "lucide-react"
 import { Dialog } from "radix-ui"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { StaffPageHeading, staffContent, staffPanel as panel } from "../../dashboard/staff-ui"
 import {
   EVIDENCES, EVIDENCE_LABEL, STATUSES, STATUS_LABEL, VISIBILITIES, VISIBILITY_LABEL, matchesPlanFilter,
   type Evidence, type FilterKind, type SkillStatus, type Visibility,
@@ -16,7 +18,6 @@ const filters: { id: FilterKind; label: string }[] = [
   { id: "changed", label: "שונה מאז השיעור" },
 ]
 
-const panel = "min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-6"
 const field = "grid gap-1 text-sm font-semibold"
 const control = "min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-base"
 const primaryLink = "inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline-offset-4 hover:underline"
@@ -228,12 +229,12 @@ export function PlanEditor({ data, returnTo }: { data: PlanPageData; returnTo: s
     history.replaceState(null, "", url)
   }
 
-  return <main className="mx-auto grid max-w-5xl gap-4 px-4 py-6 sm:gap-6 sm:px-8">
+  return <main className={cn(staffContent, "max-w-5xl")} id="workspace-content">
     <nav aria-label="חזרה לסביבת העבודה" className="flex flex-wrap gap-4">
       <a href={returnTo} className={primaryLink}><ArrowRight size={18} aria-hidden="true" />חזרה לסביבת העבודה</a>
       <a href="/app/dashboard" className={primaryLink}>סקירה תפעולית</a>
     </nav>
-    <header><p className="text-sm font-bold text-primary">תכנית לימוד</p><h1 className="text-3xl font-extrabold sm:text-4xl">{data.student.name}</h1></header>
+    <StaffPageHeading title={<bdi>{data.student.name}</bdi>} eyebrow="תכנית לימוד" />
     {!!data.subjects.length && <nav aria-label="מקצועות" className="flex flex-wrap gap-2">
       {data.subjects.map(subject => <a key={subject.id} className={buttonVariants({ variant: data.current?.id === subject.id ? "default" : "outline" })}
         href={`?subject=${encodeURIComponent(subject.subject)}&returnTo=${encodeURIComponent(returnTo)}`}

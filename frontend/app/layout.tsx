@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import { Direction } from "radix-ui";
 import "@fontsource-variable/heebo";
 import "./globals.css";
 import { StyleNonce } from "@/components/style-nonce";
 import { ProductAnalytics } from "@/components/product-analytics";
+import { NotebookBackground } from "@/components/notebook-background";
 import { backendFetch } from "@/lib/backend";
 import { analyticsPath } from "../../src/lib/product-analytics";
 import type { AnalyticsAccess } from "../../src/lib/frontend-auth-contract";
@@ -16,7 +18,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   viewportFit: "cover",
-  themeColor: "#f8fafc",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f5ed" },
+    { media: "(prefers-color-scheme: dark)", color: "#141b29" },
+  ],
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -30,5 +35,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       // Analytics must not prevent the application from rendering.
     }
   }
-  return <html lang="he" dir="rtl"><body><StyleNonce />{children}{websiteId && <ProductAnalytics websiteId={websiteId} />}</body></html>;
+  return (
+    <html lang="he" dir="rtl">
+      <body>
+        <StyleNonce />
+        <NotebookBackground />
+        <Direction.Provider dir="rtl">
+          {children}
+          {websiteId && <ProductAnalytics websiteId={websiteId} />}
+        </Direction.Provider>
+      </body>
+    </html>
+  );
 }

@@ -8,8 +8,7 @@ import { STATUSES, STATUS_LABEL, type SkillStatus } from "../../../../../src/lib
 import type { TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";
-
-const card = "rounded-2xl border border-border bg-card p-4 sm:p-6";
+import { staffPanel as card } from "../../dashboard/staff-ui";
 
 export function RecordPlan({ profile }: { profile: TutorStudentProfile }) {
   const router = useRouter();

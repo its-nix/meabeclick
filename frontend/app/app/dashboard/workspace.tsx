@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { CalendarDays, ChevronDown, ClipboardList, Search, UsersRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { formatDateTime } from "../../../../src/lib/dates";
 import { formatAgorot } from "../../../../src/lib/plans";
 import type { TutorDashboard, TutorDashboardReport } from "../../../../src/lib/tutor-dashboard-frontend";
@@ -11,9 +12,9 @@ import { CalendarNotices, DriveStatus } from "./operations";
 import { Preparations } from "./preparations";
 import { ProfileImport } from "./profile-import";
 import { OwnerFinance } from "./owner-finance";
+import { StaffPageHeading, staffContent, staffPanel } from "./staff-ui";
 import { TutorSettings } from "./tutor-settings";
 
-const card = "rounded-2xl border border-border bg-card p-4 sm:p-6";
 const link = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline";
 
 function studentHref(code: string, tab?: string) {
@@ -23,7 +24,7 @@ function studentHref(code: string, tab?: string) {
 export function ReportList({ title, action, items }: { title: string; action: string; items: TutorDashboardReport[] }) {
   if (!items.length) return null;
   return (
-    <section className={card}>
+    <section className={staffPanel}>
       <h3 className="text-lg font-bold">{title}</h3>
       <ul className="mt-2 divide-y divide-border">
         {items.map(report => (
@@ -48,37 +49,46 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
     .flatMap(student => student.nextLesson ? [{ ...student.nextLesson, code: student.code, name: student.name }] : [])
     .sort((first, second) => first.start.localeCompare(second.start));
   const homework = dashboard.students.filter(student => student.pendingHomework > 0);
+  const stackedPanels = homework.length > 0 && dashboard.role === "owner";
   const balances = dashboard.students.flatMap(student => student.dueAgorot ? [{ ...student, due: student.dueAgorot }] : []);
+  const pending = dashboard.pendingReports.length + dashboard.pendingDeliveries.length;
+  const overview = [
+    { label: "תלמידים", value: dashboard.students.length, href: "#student-roster", Icon: UsersRound },
+    { label: "תלמידים עם שיעור קרוב", value: upcoming.length, href: "#tutor-upcoming", Icon: CalendarDays },
+    { label: "דיווחים ומסירות לטיפול", value: pending, href: pending ? "#tutor-today" : undefined, Icon: ClipboardList },
+  ];
 
   return (
-    <main id="workspace-content" className="mx-auto grid max-w-6xl gap-5 px-4 py-6 sm:px-8 sm:py-9">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-muted-foreground">{dashboard.dateLabel}</p>
-          <h1 className="text-3xl font-bold">לוח בקרה</h1>
-        </div>
-        <NewStudent role={dashboard.role} />
-      </div>
-      {dashboard.role === "owner" && (
-        <>
-          <CalendarNotices engine={dashboard.engineAlert} />
-          <ProfileImport roster={dashboard.students} />
-        </>
-      )}
+    <main id="workspace-content" className={staffContent}>
+      <StaffPageHeading title="לוח בקרה" eyebrow={dashboard.dateLabel}
+        actions={<NewStudent role={dashboard.role} />} />
+      {dashboard.role === "owner" && <CalendarNotices engine={dashboard.engineAlert} />}
 
-      {(dashboard.pendingReports.length > 0 || dashboard.pendingDeliveries.length > 0) && (
+      <dl className="grid grid-cols-3 gap-2 sm:gap-4">
+        {overview.map(({ label, value, href, Icon }) => (
+          <Card key={label} className="min-w-0 justify-between gap-1.5 rounded-xl p-3 sm:p-4">
+            <dt className="flex items-center gap-2 text-xs leading-snug font-medium text-muted-foreground sm:text-sm">
+              <Icon className="hidden size-4 shrink-0 text-primary sm:block" aria-hidden="true" />
+              {href ? <a href={href} className="underline-offset-4 hover:text-primary hover:underline">{label}</a> : label}
+            </dt>
+            <dd className="text-2xl leading-none font-bold tabular-nums sm:text-3xl">{value}</dd>
+          </Card>
+        ))}
+      </dl>
+
+      {pending > 0 && (
         <section aria-labelledby="tutor-today" className="grid gap-3">
-          <h2 id="tutor-today" className="text-xl font-bold">לטיפול היום</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <h2 id="tutor-today" className="scroll-mt-4 text-xl font-bold">לטיפול היום</h2>
+          <div className={dashboard.pendingReports.length && dashboard.pendingDeliveries.length ? "grid gap-3 lg:grid-cols-2" : "grid gap-3"}>
             <ReportList title={dashboard.pendingReports.length === 1 ? "שיעור אחד מחכה לדיווח" : "שיעורים שמחכים לדיווח"} action="דיווח" items={dashboard.pendingReports} />
             <ReportList title="מסירת תרגול שטרם הושלמה" action="בדיקת המסירה" items={dashboard.pendingDeliveries} />
           </div>
         </section>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <section className={card}>
-          <h2 className="text-lg font-bold">השיעורים הקרובים</h2>
+      <div className={`grid items-start gap-3 lg:grid-cols-2 ${stackedPanels ? "lg:grid-rows-[auto_1fr]" : ""}`}>
+        <section className={staffPanel + (stackedPanels ? " lg:row-span-2" : "")} aria-labelledby="tutor-upcoming">
+          <h2 id="tutor-upcoming" className="scroll-mt-4 text-lg font-bold">השיעורים הקרובים</h2>
           {upcoming.length ? (
             <ul className="mt-2 divide-y divide-border">
               {upcoming.map(lesson => (
@@ -91,7 +101,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
           ) : <p className="pt-2 text-muted-foreground">אין שיעורים קרובים שנקבעו</p>}
         </section>
         {homework.length > 0 && (
-          <section className={card}>
+          <section className={staffPanel}>
             <h2 className="text-lg font-bold">שיעורי בית שמחכים לבדיקה</h2>
             <ul className="mt-2 divide-y divide-border">
               {homework.map(student => (
@@ -104,12 +114,12 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
           </section>
         )}
         {dashboard.role === "owner" && (
-          <details className={card}>
-            <summary className="group flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+          <details className={staffPanel + " group"}>
+            <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <h2 className="text-lg font-bold">מעקב תשלומים</h2>
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 {dashboard.balanceDueAgorot !== null && <><bdi>{formatAgorot(dashboard.balanceDueAgorot)}</bdi> לגבייה</>}
-                <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
+                <ChevronDown size={17} aria-hidden="true" className="group-open:rotate-180" />
               </span>
             </summary>
             <OwnerFinance finance={dashboard.finance} />
@@ -127,10 +137,10 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         )}
       </div>
 
-      <section id="student-roster" className={card} aria-labelledby="student-roster-title">
+      <section id="student-roster" className={staffPanel + " scroll-mt-4"} aria-labelledby="student-roster-title">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="student-roster-title" className="text-xl font-bold">תלמידים <span className="ms-1 text-sm font-medium text-muted-foreground">{dashboard.students.length}</span></h2>
-          <label className="flex w-full items-center gap-2 rounded-lg border border-input bg-background px-3 sm:w-auto">
+          <label className="flex w-full items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring sm:w-auto">
             <Search size={18} aria-hidden="true" className="shrink-0 text-muted-foreground" />
             <input className="min-h-11 min-w-0 flex-1 bg-transparent text-base sm:min-w-56" type="search" aria-label="חיפוש תלמידים" placeholder="חיפוש לפי שם, מורה או תחום" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
@@ -138,14 +148,14 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         {students.length > 0 ? (
           <table className="roster-table mt-3 w-full table-fixed text-start text-sm">
             <caption className="sr-only">תלמידים ופרטי השיעור הבא</caption>
-            <thead className="border-b border-border text-muted-foreground">
+            <thead className="border-y border-border text-muted-foreground">
               <tr><th scope="col" className="w-[42%] py-2 text-start">תלמיד/ה</th><th scope="col" className="w-[22%] py-2 text-start">מורה</th><th scope="col" className="py-2 text-start">השיעור הבא</th></tr>
             </thead>
             <tbody className="divide-y divide-border">
               {students.map(student => {
                 const material = dashboard.nativePreparations.filter(preparation => preparation.studentId === student.id && (preparation.links?.slides || preparation.links?.homework));
                 return (
-                  <tr className="align-top" key={student.code}>
+                  <tr className="align-top focus-within:bg-muted/60 hover:bg-muted/60" key={student.code}>
                     <td className="py-2 pe-2 [overflow-wrap:anywhere]">
                       <a className={link} href={studentHref(student.code)}>{student.name}</a>
                       {student.subjects && <p className="text-muted-foreground">{student.subjects}</p>}
@@ -181,7 +191,11 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         <a className={link} href={`https://docs.google.com/spreadsheets/d/${encodeURIComponent(dashboard.nativeWorkspace.feedbackIndexId)}/edit`} target="_blank" rel="noopener noreferrer">משוב ובדיקת חומרים</a>
       )}
       {dashboard.centralDrive && <DriveStatus initial={dashboard.centralDrive} />}
-      <TutorSettings tutors={dashboard.tutors} owner={dashboard.role === "owner"} googleReady={dashboard.googleReady} />
+      <section className="grid gap-3" aria-labelledby="tutor-management">
+        <h2 className="text-xl font-bold" id="tutor-management">ניהול סביבת העבודה</h2>
+        {dashboard.role === "owner" && <ProfileImport roster={dashboard.students} />}
+        <TutorSettings tutors={dashboard.tutors} owner={dashboard.role === "owner"} googleReady={dashboard.googleReady} />
+      </section>
       {showLegacyLink && <a className={link} href="/app/dashboard?legacy=1">לוח הבקרה הקודם</a>}
     </main>
   );

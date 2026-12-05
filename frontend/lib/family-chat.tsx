@@ -135,7 +135,7 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
 
   return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Trigger asChild>
-      <Button type="button" size="icon-lg" className="fixed end-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 rounded-full shadow-lg sm:end-8" aria-label="פתיחת העוזר ללמידה">
+      <Button type="button" size="icon-lg" className="fixed end-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 rounded-xl shadow-md sm:end-8" aria-label="פתיחת העוזר ללמידה">
         <MessageCircle aria-hidden="true" />
       </Button>
     </Dialog.Trigger>
@@ -143,14 +143,16 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
       <Dialog.Content id="student-chat" dir="rtl" aria-describedby={undefined}
         style={viewport && { bottom: `max(calc(${viewport.bottom}px + 0.75rem), env(safe-area-inset-bottom))`, maxHeight: `calc(${viewport.maxHeight}px - 1.5rem)` }}
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto flex max-h-[calc(100dvh-1.5rem)] max-w-xl flex-col gap-3 rounded-3xl border bg-background p-4 shadow-xl sm:p-6">
-        <header className="flex justify-between gap-2">
-          <Dialog.Title className="self-center text-xl font-extrabold">עזרה בלמידה</Dialog.Title>
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto flex max-h-[calc(100dvh-1.5rem)] max-w-xl flex-col gap-3 overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-xl sm:p-6">
+        <header className="flex shrink-0 items-start justify-between gap-2 border-b border-border pb-2">
+          <div className="min-w-0">
+            <Dialog.Title className="text-xl font-extrabold leading-tight">עזרה בלמידה</Dialog.Title>
+            <a className={`min-h-11 text-sm ${familyLink}`} href={whatsapp("היי! יש לי שאלה על החומר:")} target="_blank" rel="noopener noreferrer">למורה בוואטסאפ</a>
+          </div>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="icon" aria-label="סגירת העוזר ללמידה"><X aria-hidden="true" /></Button></Dialog.Close>
         </header>
-        <a className={muted + " inline-flex min-h-11 items-center font-semibold underline"} href={whatsapp("היי! יש לי שאלה על החומר:")} target="_blank" rel="noopener noreferrer">למורה בוואטסאפ</a>
         <AssistantRuntimeProvider runtime={runtime}>
-          <div ref={transcript} className="grid min-h-36 flex-1 content-start gap-3 overflow-y-auto overscroll-contain rounded-2xl bg-muted p-3"
+          <div ref={transcript} className="grid min-h-24 max-h-[45dvh] flex-1 content-start gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border bg-muted/55 p-3"
             role="log" aria-label="שיחה עם העוזר" aria-relevant="additions text" tabIndex={messages.length ? 0 : undefined}
             onScroll={event => {
               const log = event.currentTarget
@@ -160,7 +162,7 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
             <ThreadPrimitiveMessages>{({ message }) => {
               const current = messages.find(item => item.id === message.id)
               if (!current) return null
-              return <div className={`min-w-0 max-w-[95%] rounded-xl px-3 py-2 ${current.role === "user" ? "justify-self-end bg-primary/10" : "justify-self-start bg-background"}`}>
+              return <div className={`min-w-0 max-w-[95%] rounded-xl border px-3 py-2 ${current.role === "user" ? "justify-self-end border-transparent bg-secondary" : "justify-self-start border-border bg-card"}`}>
                 {current.role !== "system" && <p className="mb-1 text-xs font-bold text-muted-foreground">{current.role === "user" ? "השאלה שלכם" : "עוזר למידה אוטומטי"}</p>}
                 {current.content
                   ? <p dir={current.role === "user" ? "auto" : undefined} aria-atomic="true"><FormulaText text={current.content} /></p>
@@ -172,9 +174,9 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
               </div>
             }}</ThreadPrimitiveMessages>
           </div>
-          <form aria-label="כתיבת שאלה" className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
+          <form aria-label="כתיבת שאלה" className="flex shrink-0 items-end gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
             <textarea aria-label="השאלה שלכם לעוזר" placeholder="השאלה שלכם" enterKeyHint="send" rows={2} dir="auto"
-              maxLength={500} className="min-h-11 min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-base"
+              maxLength={500} className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-input bg-card px-3 py-2 text-base"
               value={draft} onChange={event => setDraft(event.currentTarget.value)}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return

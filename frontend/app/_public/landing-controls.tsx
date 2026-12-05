@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { ArrowLeft, ArrowUp, ChevronLeft, Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { initMarketing, track } from "../../../src/lib/marketing";
 import { lockScroll } from "../../../src/lib/scroll-lock";
 import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from "../../../src/lib/contact";
@@ -32,9 +34,9 @@ export function TrackedLink({
 
 export function BookingLink({ children = "בדקו מועד לשיעור", trackRageClick }: { children?: ReactNode; trackRageClick?: boolean }) {
   return (
-    <TrackedLink targetName="booking" href="/booking" data-ux-rage={trackRageClick ? "" : undefined} className={buttonVariants({ className: "min-h-11 px-5" })}>
+    <TrackedLink targetName="booking" href="/booking" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
       {children}
-      <span aria-hidden="true">←</span>
+      <ArrowLeft aria-hidden="true" />
     </TrackedLink>
   );
 }
@@ -46,7 +48,7 @@ export function WhatsAppLink() {
       href={whatsAppHref}
       target="_blank"
       rel="noopener"
-      className={buttonVariants({ variant: "outline", className: "min-h-11 border-[#11763a] px-5 text-[#11763a]" })}
+      className={cn(buttonVariants({ variant: "outline" }), "px-5")}
     >
       וואטסאפ
     </TrackedLink>
@@ -77,8 +79,9 @@ function useModal() {
   return { dialog, trigger, open, show, closed, close: () => dialog.current?.close() };
 }
 
-const closeClass = buttonVariants({ variant: "ghost", className: "min-h-11 min-w-11 text-xl" });
+const closeClass = buttonVariants({ variant: "ghost", size: "icon" });
 const modalClass = "m-auto max-h-[calc(100dvh-2rem)] w-[min(29rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-slate-950/45 sm:p-7";
+const menuLink = "flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 font-medium hover:bg-secondary hover:text-primary";
 
 export function PublicMenu() {
   const modal = useModal();
@@ -109,22 +112,22 @@ export function PublicMenu() {
       <button
         ref={modal.trigger}
         type="button"
-        className={buttonVariants({ variant: "ghost", className: "min-h-11 px-2" })}
+        className={cn(buttonVariants({ variant: "outline" }), "min-w-11 px-2 sm:px-3")}
         aria-label="פתיחת תפריט"
         aria-controls="site-menu"
         aria-expanded={modal.open}
         onClick={modal.show}
       >
-        <span aria-hidden="true" className="text-lg">☰</span>
+        <Menu aria-hidden="true" />
         <span className="hidden sm:inline">תפריט</span>
       </button>
       <dialog id="site-menu" data-analytics-block ref={modal.dialog} className={modalClass} aria-labelledby="site-menu-title" onClose={modal.closed}>
         <div className="flex items-center justify-between">
           <h2 id="site-menu-title" className="text-xl font-bold">תפריט</h2>
-          <button type="button" className={closeClass} aria-label="סגירת תפריט" onClick={modal.close}>×</button>
+          <button type="button" className={closeClass} aria-label="סגירת תפריט" onClick={modal.close}><X aria-hidden="true" /></button>
         </div>
-        <nav aria-label="ניווט באתר" className="mt-3 grid divide-y divide-border">
-          {personalHref && <a href={personalHref} className="inline-flex min-h-11 items-center">הדף שלי</a>}
+        <nav aria-label="ניווט באתר" className="mt-3 grid gap-1 border-y border-border py-2">
+          {personalHref && <a href={personalHref} className={menuLink}>הדף שלי <ChevronLeft aria-hidden="true" className="size-4" /></a>}
           {[
             ["#subjects", "תחומים"],
             ["#features-showcase", "מה תקבלו"],
@@ -132,10 +135,10 @@ export function PublicMenu() {
             ["#pricing", "תעריף"],
             ["#how-it-works", "איך זה עובד"],
           ].map(([href, label]) => (
-            <a key={href} href={href} onClick={sectionLink} className="inline-flex min-h-11 items-center hover:underline">{label}</a>
+            <a key={href} href={href} onClick={sectionLink} className={menuLink}>{label}<ChevronLeft aria-hidden="true" className="size-4" /></a>
           ))}
-          <a href="/portal" className="inline-flex min-h-11 items-center hover:underline">פורטל הורה ותלמיד/ה</a>
-          <a href="/app/dashboard" className="inline-flex min-h-11 items-center hover:underline">לוח בקרה מורה</a>
+          <a href="/portal" className={menuLink}>פורטל הורה ותלמיד/ה <ChevronLeft aria-hidden="true" className="size-4" /></a>
+          <a href="/app/dashboard" className={menuLink}>לוח בקרה מורה <ChevronLeft aria-hidden="true" className="size-4" /></a>
         </nav>
         <p className="mt-4 text-sm text-muted-foreground">לפרטים נוספים, {contactTutor().name}</p>
         <TrackedLink href={`tel:+${TUTOR_PHONE}`} targetName="phone" dir="ltr" className="inline-flex min-h-11 items-center underline">
@@ -157,15 +160,15 @@ export function TutorProfile({ tutor }: { tutor: Tutor }) {
         aria-label={`הכירו את ${tutor.name}`}
         aria-haspopup="dialog"
         onClick={modal.show}
-        className="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-white/85 bg-white px-1 pe-3 text-sm font-semibold text-slate-900 shadow-sm hover:bg-blue-50"
+        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-1 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
       >
-        <img src={tutor.photo} alt="" width="38" height="38" className="size-[38px] shrink-0 rounded-full bg-blue-50 object-cover" />
+        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-lg bg-secondary object-cover" />
         {tutor.name}
       </button>
       <dialog ref={modal.dialog} className={modalClass} aria-labelledby={headingId} onClose={modal.closed}>
         <div className="flex items-center justify-between">
           <h3 id={headingId} className="text-xl font-bold">{tutor.heading}</h3>
-          <button type="button" className={closeClass} aria-label="סגירת פרטי המורה" onClick={modal.close}>×</button>
+          <button type="button" className={closeClass} aria-label="סגירת פרטי המורה" onClick={modal.close}><X aria-hidden="true" /></button>
         </div>
         <ul className="mt-3 grid gap-2 leading-relaxed">
           {tutor.bio.map(line => <li key={line}>{line}</li>)}
@@ -192,11 +195,11 @@ export function StickyBooking() {
 
   if (!visible) return null;
   return (
-    <div id="signup-button" className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background px-4 pt-2 pb-[calc(.5rem+env(safe-area-inset-bottom))]">
-      <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-2">
+    <div id="signup-button" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] sm:px-4">
+      <div className="pointer-events-auto mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card p-2 shadow-lg">
         <BookingLink />
         <WhatsAppLink />
-        <a href="#hero" className={buttonVariants({ variant: "ghost", className: "min-h-11 min-w-11" })} aria-label="חזרה לראש">↑</a>
+        <a href="#hero" className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="חזרה לראש"><ArrowUp aria-hidden="true" /></a>
       </div>
     </div>
   );

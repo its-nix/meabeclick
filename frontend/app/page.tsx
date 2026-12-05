@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Check } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, ChevronDown, GraduationCap, PencilLine, Quote } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
 import { TUTORS } from "../../src/lib/tutors";
 import { PublicBrand, PublicFooter } from "./_public/chrome";
@@ -68,85 +69,96 @@ const faq = [
   },
 ];
 
-const container = "mx-auto max-w-6xl px-5 sm:px-8";
-const section = `${container} scroll-mt-20 py-10 sm:py-14`;
-const heading = "text-2xl font-bold leading-snug sm:text-4xl";
+const container = "mx-auto w-full max-w-7xl px-4 sm:px-8 lg:px-10";
+const section = `${container} scroll-mt-24 py-12 sm:py-18`;
+const heading = "text-balance text-3xl font-extrabold leading-[1.17] sm:text-4xl";
+const surface = "rounded-2xl border border-border bg-card text-card-foreground";
 
 export default function HomePage() {
   return (
-    <div className="pb-28">
+    <div className="public-landing">
       <LandingAnalytics />
-      <a href="#public-content" className="sr-only focus:not-sr-only">דילוג לתוכן</a>
-      <header id="header" className="sticky top-0 z-30 border-b border-border bg-background">
+      <a href="#public-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2">דילוג לתוכן</a>
+      <header id="header" className="sticky top-0 z-30 border-b border-border bg-card">
         <div className={`${container} flex min-h-16 items-center justify-between gap-2`}>
           <PublicBrand />
-          <nav aria-label="ניווט מהיר" className="hidden items-center gap-6 text-sm lg:flex">
-            <a href="#features-showcase" className="hover:underline">מה תקבלו</a>
-            <a href="#pricing" className="hover:underline">מחירים</a>
-            <a href="#how-it-works" className="hover:underline">איך זה עובד</a>
+          <nav aria-label="ניווט מהיר" className="hidden items-center gap-1 rounded-xl border border-border bg-muted p-1 text-sm font-semibold lg:flex">
+            <a href="#features-showcase" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">מה תקבלו</a>
+            <a href="#pricing" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">מחירים</a>
+            <a href="#how-it-works" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">איך זה עובד</a>
           </nav>
           <div className="flex shrink-0 items-center gap-1">
             <div className="me-1 hidden xl:block"><BookingLink>הזמנת שיעור</BookingLink></div>
-            <a href="/portal" className={buttonVariants({ variant: "ghost", className: "min-h-11 px-2 sm:px-4" })}>כניסה</a>
+            <a href="/portal" className={cn(buttonVariants({ variant: "ghost" }), "px-2 sm:px-4")}>כניסה</a>
             <PublicMenu />
           </div>
         </div>
       </header>
 
       <main id="public-content" tabIndex={-1}>
-        <section id="hero" className="scroll-mt-16 border-b border-blue-100 bg-[#f1f6ff] text-slate-900">
-          <div className={`${container} grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[1.08fr_1fr] lg:gap-14 lg:py-18`}>
-            <div>
-              <p className="mb-3 text-sm font-semibold text-[#1d4ed8] sm:text-base">שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות</p>
-              <h1 className="text-balance text-[clamp(2.25rem,6.4vw,4.5rem)] leading-[1.12] font-extrabold">כל תלמיד יכול להתקדם במתמטיקה</h1>
-              <p className="mt-4 max-w-md text-lg leading-relaxed text-slate-700 sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
-              <div id="hero-actions" className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <section id="hero" className="scroll-mt-16">
+          <div className={`${container} grid items-center gap-8 py-9 sm:py-16 lg:grid-cols-[1.16fr_0.84fr] lg:gap-14 lg:py-22`}>
+            <div className="min-w-0">
+              <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">
+                <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
+                שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
+              </p>
+              <h1 className="max-w-[13ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול להתקדם במתמטיקה</h1>
+              <p className="mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית ברורה, תרגול מדויק וליווי אישי. רואים את ההתקדמות ויודעים מה הצעד הבא.</p>
+              <div id="hero-actions" className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <BookingLink trackRageClick />
-                <a href="/portal" className="inline-flex min-h-11 items-center font-medium text-[#1d4ed8] underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
+                <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כבר לומדים איתנו? לדף האישי</a>
               </div>
-              <ul className="mt-6 flex flex-wrap gap-2" aria-label="המורים שלנו">
-                {TUTORS.map(tutor => <TutorProfile key={tutor.id} tutor={tutor} />)}
-              </ul>
+              <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4">
+                <span id="public-tutors-label" className="text-sm font-semibold text-muted-foreground">המורים שלנו</span>
+                <ul className="flex flex-wrap gap-2" aria-labelledby="public-tutors-label">
+                  {TUTORS.map(tutor => <TutorProfile key={tutor.id} tutor={tutor} />)}
+                </ul>
+              </div>
             </div>
 
-            <article className="overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-sm">
-              <div className="border-b border-blue-100 bg-[#e4eeff] px-6 py-3">
-                <img className="mx-auto aspect-[4/3] w-full max-w-[19rem] object-contain" src="/images/features/practice-game.svg" alt="" width="320" height="240" fetchPriority="high" />
+            <article className={`${surface} overflow-hidden shadow-paper`}>
+              <div className="flex items-center gap-2 border-b border-border px-5 py-3 text-sm font-semibold text-primary sm:px-6">
+                <PencilLine aria-hidden="true" className="size-4" />
+                תרגול לדוגמה
               </div>
-              <div className="p-5 sm:p-6">
-                <h2 className="text-xl font-bold">מרגישים את הלמידה</h2>
-                <p className="mt-1 leading-relaxed text-slate-700">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
-                <a href="/sample-game" className="mt-2 inline-flex min-h-11 items-center gap-2 font-semibold text-[#1d4ed8] underline-offset-4 hover:underline">
-                  להתנסות בחידון לדוגמה <span aria-hidden="true">←</span>
+              <div className="bg-secondary px-5 py-4 sm:px-8 sm:py-6">
+                <img className="mx-auto aspect-[4/3] w-full max-w-80 rounded-lg object-contain" src="/images/features/practice-game.svg" alt="" width="320" height="240" fetchPriority="high" />
+              </div>
+              <div className="border-t border-border p-5 sm:p-6">
+                <h2 className="text-2xl font-bold leading-tight">מרגישים את הלמידה</h2>
+                <p className="mt-2 leading-relaxed text-muted-foreground">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
+                <a href="/sample-game" className={buttonVariants({ variant: "secondary", className: "mt-4" })}>
+                  להתנסות בחידון לדוגמה <ArrowLeft aria-hidden="true" />
                 </a>
               </div>
             </article>
           </div>
         </section>
 
-        <section id="features-showcase" className={section}>
+        <section id="features-showcase" className={`${section} border-t border-border`}>
           <h2 className={heading} tabIndex={-1}>איך נראית הלמידה במאה בקליק?</h2>
-          <div className="mt-5 grid gap-4 sm:grid-cols-3 sm:gap-6">
+          <div className="mt-6 grid gap-3 md:grid-cols-3 md:gap-5">
             {lessonFeatures.map(feature => (
-              <article key={feature.title} className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground">
-                <div className="bg-[#edf4ff] p-2 sm:p-4">
-                  <img className="mx-auto aspect-[4/3] w-full max-w-[18rem] object-contain" src={feature.image} alt="" width="320" height="240" loading="lazy" />
+              <article key={feature.title} className={`${surface} grid grid-cols-[minmax(5rem,0.43fr)_1fr] items-center gap-3 p-3 md:grid-cols-1 md:items-start md:gap-0 md:p-4`}>
+                <div className="overflow-hidden rounded-lg bg-secondary">
+                  <img className="mx-auto aspect-[4/3] w-full object-contain" src={feature.image} alt="" width="320" height="240" loading="lazy" />
                 </div>
-                <div className="p-5">
-                  <h3 className="text-lg font-bold">{feature.title}</h3>
-                  <p className="mt-2 leading-relaxed text-muted-foreground">{feature.description}</p>
+                <div className="min-w-0 py-2 md:px-2 md:py-4">
+                  <h3 className="text-lg font-bold leading-snug md:text-xl">{feature.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">{feature.description}</p>
                 </div>
               </article>
             ))}
           </div>
         </section>
 
-        <section id="subjects" className={`${container} scroll-mt-20 pb-10 sm:pb-14`}>
-          <div className="border-y border-border py-6">
+        <section id="subjects" className={`${container} scroll-mt-24 pb-6 sm:pb-8`}>
+          <div className={`${surface} p-5 sm:p-7`}>
             <h2 className="text-xl font-bold sm:text-2xl" tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
             <ul className="mt-4 flex flex-wrap gap-2">
               {mathAreas.map(area => (
-                <li key={area} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-2 text-sm font-medium text-foreground">
+                <li key={area} className="inline-flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5 text-sm font-medium text-foreground">
                   <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />{area}
                 </li>
               ))}
@@ -154,49 +166,48 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section id="pricing" className={`${container} scroll-mt-20 pb-10 sm:pb-14`}>
+        <section id="pricing" className={section}>
           <h2 className={heading} tabIndex={-1}>מחירים לשיעור</h2>
           <p className="mt-2 leading-relaxed text-muted-foreground">תשלום בסוף כל שיעור, ב-<bdi>PayBox</bdi>, בביט או במזומן</p>
-          <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:gap-5">
+          <div className="mt-6 grid gap-3 sm:grid-cols-3 sm:gap-5">
             {PLANS.map(plan => (
-              <article key={plan.minutes} className={`pricing-card rounded-2xl border p-5 ${plan.recommended ? "border-blue-300 bg-[#eff6ff] text-slate-900" : "border-border bg-card text-card-foreground"}`}>
+              <article key={plan.minutes} className={cn("pricing-card", surface, "p-5 sm:p-6", plan.recommended && "border-primary/65 bg-secondary")}>
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <h3 className="text-lg font-bold">{plan.name}</h3>
-                  {plan.recommended && <span className="rounded-full bg-white px-2 py-1 text-sm font-semibold text-[#1d4ed8]">{RECOMMENDED_BADGE}</span>}
+                  <h3 className="text-lg font-bold sm:text-xl">{plan.name}</h3>
+                  {plan.recommended && <span className="rounded-md border border-primary/25 bg-card px-2 py-0.5 text-sm font-semibold text-primary">{RECOMMENDED_BADGE}</span>}
                 </div>
-                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <bdi dir="ltr" className="text-3xl font-bold tabular-nums">{formatPrice(plan.shekels)}</bdi>
-                  <span className="text-sm">{plan.duration}</span>
+                <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <bdi dir="ltr" className="text-4xl font-extrabold leading-none tabular-nums">{formatPrice(plan.shekels)}</bdi>
+                  <span className="text-sm font-medium text-muted-foreground">{plan.duration}</span>
                 </div>
-                <p className={`mt-2 leading-relaxed ${plan.recommended ? "text-slate-700" : "text-muted-foreground"}`}>{plan.description}</p>
+                <p className="mt-4 border-t border-border pt-3 leading-relaxed text-muted-foreground">{plan.description}</p>
               </article>
             ))}
           </div>
           <div className="mt-5 flex flex-wrap gap-3"><BookingLink /><WhatsAppLink /></div>
         </section>
 
-        <section id="testimonials" className="scroll-mt-20 border-y border-blue-100 bg-[#f1f6ff] text-slate-900">
-          <div className={`${container} py-10 sm:py-14`}>
-            <h2 className={heading} tabIndex={-1}>מה הלקוחות אומרים עלינו</h2>
-            <div className="mt-6 grid gap-3 md:grid-cols-2 lg:gap-4">
-              {testimonials.map(({ quote, name }, index) => (
-                <figure key={name} className={`rounded-2xl border border-blue-100 bg-white p-5 ${index === 0 ? "md:col-span-2 md:p-7" : ""}`}>
-                  <blockquote className={index === 0 ? "text-xl leading-relaxed font-medium" : "leading-relaxed"}>״{quote}״</blockquote>
-                  <figcaption className="mt-2 text-sm font-medium text-slate-700">{name}</figcaption>
-                </figure>
-              ))}
-            </div>
+        <section id="testimonials" className={`${section} border-t border-border`}>
+          <h2 className={heading} tabIndex={-1}>מה הלקוחות אומרים עלינו</h2>
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+            {testimonials.map(({ quote, name }, index) => (
+              <figure key={name} className={cn(surface, "flex flex-col gap-3 p-5", index === 0 && "border-primary/35 bg-secondary sm:col-span-2 lg:col-span-1 lg:row-span-2 lg:justify-center lg:p-8")}>
+                {index === 0 && <Quote aria-hidden="true" className="size-7 text-primary" />}
+                <blockquote className={index === 0 ? "text-xl leading-relaxed font-bold" : "leading-relaxed"}>״{quote}״</blockquote>
+                <figcaption className="mt-auto text-sm font-semibold text-muted-foreground">{name}</figcaption>
+              </figure>
+            ))}
           </div>
         </section>
 
         <section id="how-it-works" className={section}>
           <h2 className={heading} tabIndex={-1}>איך זה עובד?</h2>
-          <div className="mt-5 grid gap-8 lg:grid-cols-2 lg:gap-14">
-            <div>
-              <ol className="grid gap-4">
+          <div className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className={`${surface} p-5 sm:p-7`}>
+              <ol className="divide-y divide-border">
                 {howSteps.map((step, index) => (
-                  <li key={step.title} className="grid grid-cols-[2rem_1fr] gap-3">
-                    <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-blue-100 font-semibold text-[#1d4ed8]">{index + 1}</span>
+                  <li key={step.title} className="grid grid-cols-[2.25rem_1fr] gap-3 py-4 first:pt-0">
+                    <span aria-hidden="true" className="grid size-9 place-items-center rounded-lg bg-secondary font-bold text-primary tabular-nums">{index + 1}</span>
                     <div>
                       <h3 className="pt-1 font-bold">{step.title}</h3>
                       <p className="mt-1 leading-relaxed text-muted-foreground">{step.copy}</p>
@@ -204,15 +215,18 @@ export default function HomePage() {
                   </li>
                 ))}
               </ol>
-              <div className="mt-5"><BookingLink>קובעים שיעור ראשון</BookingLink></div>
+              <div className="mt-3"><BookingLink>קובעים שיעור ראשון</BookingLink></div>
             </div>
-            <div id="faqs" className="self-start rounded-2xl border border-border bg-card px-5 py-4 text-card-foreground">
-              <h3 className="text-xl font-bold">עוד כמה פרטים</h3>
+            <div id="faqs" className={`${surface} self-start p-5 sm:p-7`}>
+              <h3 className="flex items-center gap-2 text-xl font-bold">
+                <BookOpen aria-hidden="true" className="size-5 text-primary" />
+                עוד כמה פרטים
+              </h3>
               <div className="mt-3 divide-y divide-border">
                 {faq.map(({ question, answer }) => (
                   <details key={question} className="group">
                     <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 font-semibold [&::-webkit-details-marker]:hidden">
-                      {question} <span aria-hidden="true" className="font-normal group-open:rotate-45">+</span>
+                      {question} <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-primary group-open:rotate-180" />
                     </summary>
                     <p className="pb-3 leading-relaxed text-muted-foreground">{answer}</p>
                   </details>

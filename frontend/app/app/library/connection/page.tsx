@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { TutorHeader } from "@/components/tutor-header";
 import { backendPage } from "@/lib/backend";
 import type { DriveConnectionData } from "../../../../../src/lib/frontend-tutor-contract";
+import { cn } from "@/lib/utils";
+import { StaffPageHeading, staffContent, staffPanel } from "../../dashboard/staff-ui";
 import { ConnectionActions } from "./connection-actions";
 import { DriveSync } from "./drive-sync";
 
@@ -17,14 +19,15 @@ export default async function Connection({ searchParams }: PageProps<"/app/libra
 
   return <>
     <TutorHeader section="library" />
-    <main className="mx-auto grid max-w-4xl gap-5 p-4 sm:p-8" id="workspace-content">
-      <Button asChild variant="outline" className="justify-self-start"><a href="/app/library">חזרה למרחב ההוראה</a></Button>
-      <h1 className="text-3xl font-bold">מרחב הלמידה ב־Google</h1>
-      {data.message && <div className="rounded-xl bg-secondary p-4" role="alert">
+    <main className={cn(staffContent, "max-w-4xl")} id="workspace-content">
+      <StaffPageHeading title="מרחב הלמידה ב־Google" actions={
+        <Button asChild variant="outline"><a href="/app/library">חזרה למרחב ההוראה</a></Button>
+      } />
+      {data.message && <div className="rounded-xl border border-border bg-secondary p-4" role="alert">
         <p>{data.message}</p>
         {data.apiSetupUrl && <a className="underline" href={data.apiSetupUrl} target="_blank" rel="noopener noreferrer">הגדרות Google Drive API בפרויקט האתר</a>}
       </div>}
-      <section className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
+      <section className={staffPanel + " grid gap-3"}>
         {!data.configured ? <>
           <h2 className="text-xl font-semibold">החיבור עדיין לא הוגדר</h2>
           <p>מרחב הלמידה כבר נוצר ב־Drive. חיבור האתר זמין אחרי השלמת ההגדרות בשרת.</p>
@@ -42,7 +45,7 @@ export default async function Connection({ searchParams }: PageProps<"/app/libra
         </>}
       </section>
       {checkedAt && <DriveSync initial={data.sync} />}
-      <section className="grid gap-2 rounded-2xl border border-border p-4 sm:p-6">
+      <section className={staffPanel + " grid gap-2"}>
         <h2 className="text-xl font-semibold">מה נשמר במרחב המרכזי?</h2>
         <p>מצגות, גרסאות, שיעורי בית, משחקים ונתוני למידה. גיליון הרישום מרכז קישורים לחומרים ולהתקדמות.</p>
         <p>לשוניות האתר מתעדכנות אוטומטית. הערות חופשיות שומרים בפרופיל או בלשונית נפרדת. אפשר להשהות סנכרון בלי למחוק חומרים.</p>

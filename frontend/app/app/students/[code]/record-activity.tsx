@@ -6,6 +6,7 @@ import { GRADE_BUTTON, GRADE_LABEL, GRADES } from "../../../../../src/lib/homewo
 import type { TutorStudentActivity } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";
+import { staffPanel } from "../../dashboard/staff-ui";
 
 export function StudentActivity({ code, showHomework }: { code: string; showHomework: boolean }) {
   const path = `/api/students/${encodeURIComponent(code)}/activity`;
@@ -47,7 +48,7 @@ export function StudentActivity({ code, showHomework }: { code: string; showHome
   }
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <section className={staffPanel}>
       <h2 className="text-xl font-bold">{showHomework ? "שיעורי בית" : "שיעורים בתיק"}</h2>
       {error && <div className="flex flex-wrap items-center gap-2">
         <p role="alert" className="text-destructive">{error}</p>

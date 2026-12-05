@@ -22,22 +22,26 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
   const canBook = board.canSeeParentView || board.isSelf
   const homeworkCount = (portal.homework ?? []).filter(item => !item.submitted && !item.graded).length
   const isDayOne = !(portal.lessons ?? []).some(lesson => !lesson.upcoming) && !portal.homework?.length
-  const nextLesson = <NextLessonCard lesson={portal.nextLesson} />
   const balance = portal.balance
   const planned = !!balance && !balance.dueAgorot && !!balance.upcomingAgorot
   return <>
-    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-      {!!homeworkCount && <section className="min-w-0 rounded-3xl bg-primary p-5 text-primary-foreground sm:p-7">
-        <BookOpen className="mb-3 size-6" aria-hidden="true" />
-        <h2 className="text-2xl font-extrabold">התרגול הבא שלך</h2>
-        <p className="mt-1">{homeworkCount === 1 ? "משימה אחת מחכה לך" : `${homeworkCount} משימות מחכות לך`}</p>
-        <Link prefetch={false} className={`mt-4 ${buttonVariants({ variant: "secondary" })}`} href={boardHref(board.code, "hw")}>לשיעורי הבית <ArrowLeft aria-hidden="true" /></Link>
+    {(!!homeworkCount || portal.nextLesson?.date) && <div className={`grid min-w-0 gap-4 ${homeworkCount && portal.nextLesson?.date ? "lg:grid-cols-[1.2fr_1fr] lg:gap-6" : ""}`}>
+      {!!homeworkCount && <section className="flex min-w-0 flex-col items-start gap-4 rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6">
+        <BookOpen className="size-6" aria-hidden="true" />
+        <div>
+          <h2 className="text-2xl font-extrabold leading-tight sm:text-3xl">התרגול הבא שלך</h2>
+          <p className="mt-1">{homeworkCount === 1 ? "משימה אחת מחכה לך" : `${homeworkCount} משימות מחכות לך`}</p>
+        </div>
+        <Link prefetch={false} className={`mt-auto ${buttonVariants({ variant: "secondary" })}`} href={boardHref(board.code, "hw")}>לשיעורי הבית <ArrowLeft aria-hidden="true" /></Link>
       </section>}
-      {nextLesson}
-    </div>
-    {!homeworkCount && isDayOne && <div className={familyPanel}>
-      <h2 className="font-bold">הכל מוכן לשיעור הראשון</h2>
-      <p className={muted}>אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>
+      <NextLessonCard lesson={portal.nextLesson} />
+    </div>}
+    {!homeworkCount && isDayOne && <div className={`${familyPanel} flex items-start gap-3`}>
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen size={19} aria-hidden="true" /></span>
+      <div>
+        <h2 className="font-bold">הכל מוכן לשיעור הראשון</h2>
+        <p className={muted}>אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>
+      </div>
     </div>}
     {canBook && <div className="flex flex-wrap gap-2">
       <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
@@ -46,7 +50,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
     </div>}
     <UpcomingLessons initial={upcoming} studentId={board.studentId} />
     {!!portal.progress?.total && (board.isSelf
-      ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 hover:bg-accent`}>
+      ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
         <ChartNoAxesCombined className="text-primary" aria-hidden="true" />{progressWords(portal.progress, "learner")}<ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
       </a> : <Progress progress={portal.progress} audience="learner" includeDetails={false} />)}
     {!board.isSelf && !!portal.lessons?.length && !isDayOne && <details className={familyPanel}>
@@ -57,7 +61,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         {lesson.summary && <p>{lesson.summary}</p>}
       </li>)}</ul>
     </details>}
-    {board.isSelf && balance && <a href={boardHref(board.code, "payments")} aria-label="התשלומים שלי: לפירוט" className={`${familyPanel} flex flex-wrap items-center gap-3 hover:bg-accent`}>
+    {board.isSelf && balance && <a href={boardHref(board.code, "payments")} aria-label="התשלומים שלי: לפירוט" className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
       <Wallet className="text-primary" aria-hidden="true" />{planned ? "מתוכנן קדימה" : "לתשלום עכשיו"}
       <strong><bdi>{formatAgorot(planned ? balance.upcomingAgorot : balance.dueAgorot)}</bdi></strong><ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
     </a>}
@@ -80,11 +84,8 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
   return <div className="flex min-h-dvh flex-col">
     <FamilyHeader><SignOut /></FamilyHeader>
     <FamilyMain student>
-      <div className="min-w-0">
-        {active === "home" && portal && <p className="mb-1 truncate text-sm font-bold text-primary">{portal.name}</p>}
-        <FamilyTitle>{title}</FamilyTitle>
-      </div>
-      {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-5 sm:gap-7">
+      <FamilyTitle identity={active === "home" ? portal?.name : undefined}>{title}</FamilyTitle>
+      {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-4 sm:gap-6">
         {active === "home" && <StudentHome board={board} portal={portal} upcoming={upcoming} />}
         {active === "hw" && <StudentHomework key={board.code} initial={portal} student={board} />}
         {active === "progress" && <><Progress progress={portal.progress} audience="learner" /><LessonLog lessons={portal.lessons} /></>}

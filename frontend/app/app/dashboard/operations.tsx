@@ -6,6 +6,7 @@ import { formatDateTime } from "../../../../src/lib/dates";
 import { readIssueWords } from "../../../../src/lib/calendar-words";
 import type { TutorCalendarStatus, TutorDashboard, TutorDriveStatus } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
+import { staffPanel } from "./staff-ui";
 
 const alertBox = "rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950";
 const ordinals = ["הראשון", "השני", "השלישי", "הרביעי", "החמישי", "השישי", "השביעי", "השמיני", "התשיעי", "העשירי"];
@@ -124,7 +125,7 @@ export function DriveStatus({ initial }: { initial: TutorDriveStatus }) {
 
   const label = !status.connected ? "ממתין לחיבור" : !status.enabled ? "מושהה" : status.phase === "running" ? "מסנכרנים…" : status.phase === "failed" ? "נדרשת בדיקה" : status.lastSuccess ? "מעודכן" : "מוכן לסנכרון";
   return (
-    <section aria-label="סנכרון Drive" className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <section aria-label="סנכרון Drive" className={staffPanel}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-lg font-bold">סנכרון Google Drive</h2><p role="status" className="text-sm text-muted-foreground">{label}</p></div>
         <div className="flex flex-wrap gap-2">

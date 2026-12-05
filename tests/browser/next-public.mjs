@@ -23,7 +23,8 @@ function eventResponse(page, event, target) {
 
 try {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-    const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+    const mobile = viewport.width === 390;
+    const context = await browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: mobile });
     // Chromium does not expose Blob beacon bodies to Playwright. Exercise
     // the shared client's keepalive fallback so the funnel payload is visible.
     await context.addInitScript(() => Object.defineProperty(navigator, 'sendBeacon', { value: undefined }));
@@ -45,6 +46,53 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
     assert.ok(await page.locator('#hero img').first().evaluate(image => image.complete && image.naturalWidth > 0));
     if (evidence) await page.screenshot({ path: join(evidence, `homepage-${viewport.width}.png`) });
+
+    if (mobile) {
+      const canvas = page.locator('.notebook-background canvas');
+      await canvas.waitFor();
+      await page.waitForLoadState('networkidle');
+      const hasInk = surface => surface.getContext('2d')
+        .getImageData(0, 0, surface.width, surface.height).data
+        .some((value, index) => index % 4 === 3 && value > 0);
+      const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await canvas.evaluate(surface => {
+        const context = surface.getContext('2d');
+        const points = [{ x: 12, y: 132 }, { x: 300, y: 540 }];
+        window.rippleCheck = { pixels: [false, false], ended: false };
+        window.addEventListener('pointerup', () => {
+          const until = performance.now() + 1000;
+          function observe(now) {
+            for (const [index, { x, y }] of points.entries()) {
+              const alpha = context.getImageData(
+                Math.round(x * surface.width / surface.clientWidth),
+                Math.round(y * surface.height / surface.clientHeight), 1, 1,
+              ).data[3];
+              window.rippleCheck.pixels[index] ||= alpha > 0;
+            }
+            if (now < until) requestAnimationFrame(observe);
+            else window.rippleCheck.ended = true;
+          }
+          requestAnimationFrame(observe);
+        }, { once: true });
+      });
+      await page.touchscreen.tap(12, 132);
+      await page.waitForFunction(() => window.rippleCheck.ended && window.rippleCheck.pixels.every(Boolean));
+      assert.equal(await canvas.evaluate(hasInk), false, 'the grid is still after a ripple completes');
+      await page.mouse.move(12, 132);
+      await page.mouse.down();
+      await page.mouse.move(100, 132, { steps: 4 });
+      await page.mouse.up();
+      await canvas.evaluate(nextFrames);
+      assert.equal(await canvas.evaluate(hasInk), false, 'dragging does not start a ripple');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.touchscreen.tap(12, 132);
+      await canvas.evaluate(nextFrames);
+      assert.equal(await canvas.evaluate(hasInk), false);
+      await page.emulateMedia({ forcedColors: 'active' });
+      await canvas.waitFor({ state: 'hidden' });
+      await page.emulateMedia({ forcedColors: 'none' });
+    }
 
     const tutor = page.getByRole('button', { name: 'הכירו את ניקול', exact: true });
     await tutor.focus();
@@ -106,6 +154,14 @@ try {
       await page.goto(base);
     }
 
+    if (mobile) {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const sticky = page.locator('#signup-button');
+      await sticky.waitFor();
+      const [footer, bar] = await Promise.all([page.locator('#footer').boundingBox(), sticky.boundingBox()]);
+      assert.ok(footer && bar && footer.y + footer.height <= bar.y, 'the booking bar leaves the footer visible at 320px');
+    }
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`Public Next.js journey passed at ${viewport.width}×${viewport.height}`);

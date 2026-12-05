@@ -7,6 +7,7 @@ import { formatDateTime } from "../../../../src/lib/dates";
 import type { TutorDashboardPreparation } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
+import { staffPanel } from "./staff-ui";
 
 const statusLabels: Record<string, string> = {
   queued: "בתור להכנה",
@@ -92,7 +93,7 @@ export function Preparations({ items, authoring, reviewId }: {
   if (!items.length) return null;
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-6" aria-labelledby="native-preparations">
+    <section className={staffPanel} aria-labelledby="native-preparations">
       <h2 id="native-preparations" className="text-xl font-bold">הכנת שיעורים</h2>
       <ul className="mt-3 divide-y divide-border">
         {items.map(preparation => (
@@ -100,7 +101,7 @@ export function Preparations({ items, authoring, reviewId }: {
             <div className="flex flex-wrap items-baseline gap-x-3">
               <strong>{preparation.studentName}</strong>
               <bdi className="text-sm text-muted-foreground">{formatDateTime(preparation.start)}</bdi>
-              <span className="text-sm font-medium text-primary">{statusLabels[preparation.state] ?? preparation.state}</span>
+              <span className="rounded-md bg-secondary px-2.5 py-0.5 text-sm leading-snug font-semibold text-primary">{statusLabels[preparation.state] ?? preparation.state}</span>
             </div>
             {(preparation.error || preparation.reason) && <p className="mt-1 text-sm text-muted-foreground">{preparation.error ?? preparation.reason} {preparation.nextStep}</p>}
             {preparation.validationFindings.length > 0 && (

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DriveSyncData } from "../../../../../src/lib/frontend-tutor-contract";
+import { staffPanel } from "../../dashboard/staff-ui";
 
 const stages: Record<string, string> = {
   archiving: "מאמתים את הארכיון ומכינים את מרחב ההוראה…",
@@ -68,7 +69,7 @@ export function DriveSync({ initial }: { initial: DriveSyncData }) {
     running ? "מסנכרנים…" : status.phase === "failed" ? "נדרשת בדיקה" : status.lastSuccess ? "מעודכן" : "מוכן לסנכרון";
 
   return (
-    <section className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6" aria-labelledby="drive-sync-heading" data-central-drive>
+    <section className={staffPanel + " grid gap-3"} aria-labelledby="drive-sync-heading" data-central-drive>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="drive-sync-heading" className="text-xl font-semibold">האחסון המרכזי ב־Google Drive</h2>
         <p role="status" className="text-sm font-semibold text-primary">{state}</p>

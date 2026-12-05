@@ -7,7 +7,8 @@ import type { DeliveryIntent, ReportableLesson, ReportResponse, ReportSkill } fr
 import { skillsForMode, skillsForTopic, topicsFor, type CoverageMode, type Topic } from '../../../../../src/routes/app/report/[booking]/coverage-skills';
 import { QUICK_ASSESSMENT, QUICK_LABEL } from '../../../../../src/routes/app/report/[booking]/quick-assessment';
 import { fmtDate, fmtTime } from '../../../../../src/routes/app/report/[booking]/report-time';
-import { cardClass, fieldClass } from '../../../booking/booking-shell';
+import { fieldClass } from '../../../booking/booking-shell';
+import { staffPanel as cardClass } from '../../dashboard/staff-ui';
 
 type Assessment = SkillStatus | '';
 type TopicDraft = Topic & { key: string };
@@ -438,7 +439,9 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
       {mode === 'current' && data.nativeSource && confirmed && (
         <p className="text-sm text-muted-foreground">השליחה מאשרת שלימדתי מגרסה <bdi>{data.nativeSource.slides.version}</bdi> של המצגת <bdi>{data.nativeSource.slides.name}</bdi>.</p>
       )}
-      <Button type="submit" disabled={!canSubmit} className="sm:justify-self-start">{saving ? 'שולחים…' : data.report ? 'תיקון הדיווח' : 'שליחת הדיווח'}</Button>
+      <div className="flex justify-end rounded-xl border border-border bg-card p-3 sm:p-4">
+        <Button type="submit" disabled={!canSubmit} className="w-full sm:w-auto">{saving ? 'שולחים…' : data.report ? 'תיקון הדיווח' : 'שליחת הדיווח'}</Button>
+      </div>
     </form>
   );
 }

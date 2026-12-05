@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { ArrowLeft, CalendarDays, MessageCircle } from "lucide-react"
+import { ArrowLeft, BookOpen, CalendarDays, MessageCircle, Wallet } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
 import { backendPage } from "@/lib/backend"
 import { UpcomingLessons } from "@/lib/family-bookings"
@@ -35,20 +35,22 @@ function FamilyOverview({ board, upcoming }: { board: ParentBoard; upcoming: Awa
   const overview = board.overview
   if (!overview) return null
   return <>
-    <FamilyTitle>{overview.children.some(child => child.name === overview.accountName) ? "התלמידים שלי" : overview.accountName}</FamilyTitle>
-    <BookAndContact />
-    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+    <FamilyTitle actions={<BookAndContact />}>{overview.children.some(child => child.name === overview.accountName) ? "התלמידים שלי" : overview.accountName}</FamilyTitle>
+    <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:gap-6">
       {overview.children.map(child => <article key={child.code} className={familyPanel}>
-        <a href={boardHref(child.code, "home", true)} className="group flex min-h-11 items-center gap-3 text-lg font-extrabold" aria-label={`לפורטל של ${child.name}`}>
-          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-xl">{child.emoji}</span>
-          <span className="min-w-0 break-words">{child.name}</span><ArrowLeft className="ms-auto shrink-0 text-primary group-hover:-translate-x-0.5" size={18} aria-hidden="true" />
+        <a href={boardHref(child.code, "home", true)} className="group flex min-h-12 items-center gap-3" aria-label={`לפורטל של ${child.name}`}>
+          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-xl">{child.emoji}</span>
+          <div className="min-w-0">
+            <h2 className="text-xl font-extrabold leading-tight [overflow-wrap:anywhere] group-hover:text-primary">{child.name}</h2>
+            <p className={muted}>{[child.subject, child.level].filter(Boolean).join(" · ")}</p>
+          </div>
+          <ArrowLeft className="ms-auto shrink-0 text-primary" size={18} aria-hidden="true" />
         </a>
-        <p className={`mt-1 ${muted}`}>{[child.subject, child.level].filter(Boolean).join(" · ")}</p>
-        <dl className="mt-4 space-y-2 border-t pt-3 text-sm">
-          {child.nextLesson && <div className="grid gap-1 sm:flex sm:justify-between"><dt>השיעור הבא</dt><dd className="font-semibold">{formatDateHe(child.nextLesson.date)} · <bdi>{child.nextLesson.time}</bdi></dd></div>}
-          <div className="flex justify-between gap-2"><dt>שיעורי בית פתוחים</dt><dd className="font-semibold">{child.openHomework}</dd></div>
-          {child.dueAgorot > 0 && <div className="flex justify-between gap-2"><dt>לתשלום</dt><dd className="font-semibold"><bdi>{formatAgorot(child.dueAgorot)}</bdi></dd></div>}
-          {child.dueAgorot <= 0 && child.upcomingAgorot > 0 && <div className="flex justify-between gap-2"><dt>מתוכנן</dt><dd className="font-semibold"><bdi>{formatAgorot(child.upcomingAgorot)}</bdi></dd></div>}
+        <dl className="mt-4 divide-y divide-border border-t border-border text-sm">
+          {child.nextLesson && <div className="grid gap-y-1 py-2 min-[360px]:flex min-[360px]:justify-between min-[360px]:gap-x-3"><dt>השיעור הבא</dt><dd className="font-semibold">{formatDateHe(child.nextLesson.date)} · <bdi>{child.nextLesson.time}</bdi></dd></div>}
+          <div className="flex justify-between gap-2 py-2"><dt>שיעורי בית פתוחים</dt><dd className="font-semibold tabular-nums">{child.openHomework}</dd></div>
+          {child.dueAgorot > 0 && <div className="flex justify-between gap-2 py-2"><dt>לתשלום</dt><dd className="font-semibold"><bdi>{formatAgorot(child.dueAgorot)}</bdi></dd></div>}
+          {child.dueAgorot <= 0 && child.upcomingAgorot > 0 && <div className="flex justify-between gap-2 py-2"><dt>מתוכנן</dt><dd className="font-semibold"><bdi>{formatAgorot(child.upcomingAgorot)}</bdi></dd></div>}
         </dl>
         <Location place={child.nextLesson?.place} />
       </article>)}
@@ -94,9 +96,7 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
   }
   if (!current) {
     return <div className="flex min-h-dvh flex-col"><PageHeader board={board} /><FamilyMain>
-      <FamilyTitle>הדף האישי עדיין בהכנה</FamilyTitle>
-      <p>אם כבר הזמנתם שיעור, ניצור איתכם קשר לאישור המועד. הדף ייפתח לאחר מכן.</p>
-      <BookAndContact />
+      <FamilyTitle description="אם כבר הזמנתם שיעור, ניצור איתכם קשר לאישור המועד. הדף ייפתח לאחר מכן." actions={<BookAndContact />}>הדף האישי עדיין בהכנה</FamilyTitle>
       <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next="/app/parent" />
     </FamilyMain></div>
   }
@@ -108,31 +108,29 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
   return <div className="flex min-h-dvh flex-col">
     <PageHeader board={board} view={active} />
     <FamilyMain>
-      <div className="student-header flex min-w-0 items-center gap-4">
-        <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-2xl bg-primary/10 text-2xl">{current.emoji}</span>
-        <div className="min-w-0">
-          <FamilyTitle>{portal?.name ?? current.name}</FamilyTitle>
-          <p className={`mt-1 ${muted}`}>{portal && [portal.subject, portal.level, portal.tutor && `מורה · ${portal.tutor}`].filter(Boolean).join(" · ")}</p>
-        </div>
-      </div>
+      <FamilyTitle
+        description={portal && [portal.subject, portal.level, portal.tutor && `מורה · ${portal.tutor}`].filter(Boolean).join(" · ")}
+        actions={active === "home" && portal && <BookAndContact />}>
+        <span className="student-header flex min-w-0 items-center gap-3">
+          <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-2xl sm:size-14">{current.emoji}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{portal?.name ?? current.name}</span>
+        </span>
+      </FamilyTitle>
       {!portal ? <FamilyError href={boardHref(current.code, active, true)} /> : <>
         {active === "home" && <>
-          <BookAndContact />
-          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-            <NextLessonCard lesson={portal.nextLesson}>
-              {nextLessonWhatsApp && <a className={familyLink} href={nextLessonWhatsApp} target="_blank" rel="noopener noreferrer">שאלה, שינוי או ביטול</a>}
-            </NextLessonCard>
-            <StudentInvitation key={current.code} code={current.code} name={portal.name} googleEnabled={board.googleEnabled} />
-          </div>
-          <UpcomingLessons initial={upcoming} studentId={current.id} />
+          <NextLessonCard lesson={portal.nextLesson}>
+            {nextLessonWhatsApp && <a className={familyLink} href={nextLessonWhatsApp} target="_blank" rel="noopener noreferrer">שאלה, שינוי או ביטול</a>}
+          </NextLessonCard>
           {(openHomework > 0 || !!portal.balance?.dueAgorot) && <div className="grid gap-3 sm:grid-cols-2">
-            {openHomework > 0 && <a href={boardHref(current.code, "progress", true)} className={`${familyPanel} flex justify-between gap-3 hover:bg-accent`}>שיעורי בית פתוחים<strong>{openHomework}</strong></a>}
-            {!!portal.balance?.dueAgorot && <a href={boardHref(current.code, "payments", true)} className={`${familyPanel} flex justify-between gap-3 hover:bg-accent`}>לתשלום · כל המשפחה<strong><bdi>{formatAgorot(portal.balance.dueAgorot)}</bdi></strong></a>}
+            {openHomework > 0 && <a href={boardHref(current.code, "progress", true)} className={`${familyPanel} flex items-center gap-3 hover:border-primary/50`}><BookOpen size={19} className="shrink-0 text-primary" aria-hidden="true" />שיעורי בית פתוחים<strong className="ms-auto text-xl tabular-nums">{openHomework}</strong></a>}
+            {!!portal.balance?.dueAgorot && <a href={boardHref(current.code, "payments", true)} className={`${familyPanel} flex items-center gap-3 hover:border-primary/50`}><Wallet size={19} className="shrink-0 text-primary" aria-hidden="true" />לתשלום · כל המשפחה<strong className="ms-auto text-xl"><bdi>{formatAgorot(portal.balance.dueAgorot)}</bdi></strong></a>}
           </div>}
+          <UpcomingLessons initial={upcoming} studentId={current.id} />
           {!portal.lessons?.some(lesson => !lesson.upcoming) && !portal.homework?.length && <div className={familyPanel}>
             <p className="font-bold">הכל מוכן, {portal.name} רשום/ה</p>
             <p className={muted}>סיכומים ושיעורי בית יופיעו אחרי השיעור הראשון.</p>
           </div>}
+          <StudentInvitation key={current.code} code={current.code} name={portal.name} googleEnabled={board.googleEnabled} />
           <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next={boardHref(current.code, "home", true)} />
         </>}
         {active === "progress" && <ParentProgress portal={portal} />}

@@ -7,6 +7,7 @@ import { formatAgorot, PLANS } from "../../../../../src/lib/plans";
 import type { TutorStudentLedger } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest, DashboardRequestError } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";
+import { staffPanel } from "../../dashboard/staff-ui";
 
 const filters = { all: "הכול", owed: "פתוח", paid: "שולם", void: "בוטל" } as const;
 const methods = { cash: "מזומן", bit: "ביט", transfer: "העברה בנקאית", paybox: "פייבוקס", other: "אחר" };
@@ -116,20 +117,26 @@ export function StudentPayments({ code }: { code: string }) {
   const locked = busy || stale || !ledger;
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <section className={staffPanel}>
       <h2 className="text-xl font-bold">תשלומים</h2>
       {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
       {refreshError && <p role="alert" className="mt-2 text-destructive">{refreshError}</p>}
       {notice && <p role="status" className="mt-2">{notice}</p>}
       {stale && <Button type="button" variant="outline" disabled={busy} onClick={retry}>{busy ? "טוענים…" : "ניסיון טעינה נוסף"}</Button>}
       {ledger ? (
-        <div className="mt-3 flex flex-wrap gap-3">
-          <div className="rounded-lg bg-muted p-3">לתשלום עכשיו <bdi className="font-bold">{formatAgorot(ledger.balance.dueAgorot)}</bdi></div>
-          <div className="rounded-lg bg-muted p-3">שולם <bdi className="font-bold">{formatAgorot(ledger.balance.paidAgorot)}</bdi></div>
-        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:gap-3">
+          <div className="min-w-0 rounded-lg border border-border bg-secondary p-3 sm:p-4">
+            <dt className="text-sm font-semibold text-secondary-foreground">לתשלום עכשיו</dt>
+            <dd className="text-xl leading-tight font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl"><bdi>{formatAgorot(ledger.balance.dueAgorot)}</bdi></dd>
+          </div>
+          <div className="min-w-0 rounded-lg border border-border bg-muted p-3 sm:p-4">
+            <dt className="text-sm font-semibold text-muted-foreground">שולם</dt>
+            <dd className="text-xl leading-tight font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl"><bdi>{formatAgorot(ledger.balance.paidAgorot)}</bdi></dd>
+          </div>
+        </dl>
       ) : !stale && <p role="status">טוענים את הרישומים…</p>}
       {ledger && (
-        <details className="mt-3 rounded-xl border border-border px-3">
+        <details className="mt-4 rounded-lg border border-border bg-background px-3">
           <summary className="min-h-11 cursor-pointer py-2 font-semibold">הוספת חיוב עבור שיעור</summary>
           <form className="grid gap-3 pb-4 sm:grid-cols-2" onSubmit={add}>
             <label className="grid gap-1">תאריך<input className={textInput} type="date" name="date" defaultValue={israelToday()} required /></label>
@@ -146,7 +153,7 @@ export function StudentPayments({ code }: { code: string }) {
       )}
       {ledger && (
         <>
-          <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="סינון חיובים">
+          <div className="mt-4 flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="סינון חיובים">
             {(Object.keys(filters) as (keyof typeof filters)[]).map(key => (
               <Button key={key} type="button" variant={filter === key ? "secondary" : "ghost"} aria-pressed={filter === key} onClick={() => setFilter(key)}>{filters[key]}</Button>
             ))}

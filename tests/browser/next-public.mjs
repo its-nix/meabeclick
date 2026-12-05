@@ -34,6 +34,10 @@ try {
     await context.addCookies([{ url: base, name: 'maab_analytics_v1', value: 'replay' }]);
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
+    const waitForRippleSurface = () => page.waitForFunction(() => {
+      const surface = document.querySelector('.notebook-background canvas');
+      return surface.width === Math.ceil(surface.clientWidth * Math.min(window.devicePixelRatio || 1, 2));
+    });
     const errors = [];
     const optionalRequests = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -53,6 +57,9 @@ try {
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light', 'new visits use light mode even with a dark OS');
     assert.equal(await page.title(), 'מאה בקליק — שיעורים פרטיים במתמטיקה');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+    const hero = page.locator('#hero');
+    await hero.getByText('בפורטל ההורים', { exact: true }).waitFor();
+    assert.equal(await hero.getByRole('link', { name: 'כניסה לפורטל הורים ותלמידים' }).getAttribute('href'), '/portal');
     assert.ok(await page.locator('#hero img').first().evaluate(image => image.complete && image.naturalWidth > 0));
     if (evidence) await page.screenshot({ path: join(evidence, `homepage-${viewport.width}.png`) });
 
@@ -62,16 +69,30 @@ try {
       await page.waitForLoadState('networkidle');
       const warped = page.locator('.notebook-background[data-warp]');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await waitForRippleSurface();
+      await canvas.evaluate(surface => {
+        window.ripplePixels = new Promise(resolve => {
+          window.addEventListener('meabeclick:notebook-ripple', ({ detail }) => {
+            const scale = surface.width / surface.clientWidth;
+            const ctx = surface.getContext('2d');
+            const areas = [[12, 36, 60], [276, 300, 324]];
+            const painted = areas.map(() => false);
+            function sample() {
+              for (const [index, area] of areas.entries()) {
+                painted[index] ||= area.some(x => ctx.getImageData(Math.round(x * scale), Math.round(132 * scale), 1, 1).data[3] > 10);
+              }
+              if (painted.every(Boolean) || performance.now() > detail.started + detail.duration + 80) resolve(painted);
+              else requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+          }, { once: true });
+        });
+      });
       await page.touchscreen.tap(5, 135);
-      const inkAt = x => page.waitForFunction((x) => {
-        const surface = document.querySelector('.notebook-background canvas');
-        const scale = surface.width / surface.clientWidth;
-        const ctx = surface.getContext('2d');
-        const alpha = col => ctx.getImageData(Math.round(col * scale), Math.round(132 * scale), 1, 1).data[3];
-        return alpha(x) > 10;
-      }, x);
-      await inkAt(12);
-      await inkAt(300);
+      assert.deepEqual(await page.evaluate(() => Promise.race([
+        window.ripplePixels,
+        new Promise(resolve => setTimeout(() => resolve(null), 1500)),
+      ])), [true, true], 'the ripple reaches both nearby and distant squares');
       const noInk = surface => !surface.getContext('2d').getImageData(0, 0, surface.width, surface.height).data.some(
         (value, index) => index % 4 === 3 && value > 0,
       );
@@ -128,6 +149,7 @@ try {
     assert.equal(await mathHero.locator('button, video').count(), 0);
     assert.equal(await mathHero.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await waitForRippleSurface();
     const heroBounds = await mathHero.boundingBox();
     const heroPoint = { x: heroBounds.x + heroBounds.width * 0.28, y: heroBounds.y + heroBounds.height * 0.25 };
     if (mobile) await page.touchscreen.tap(heroPoint.x, heroPoint.y);
@@ -137,7 +159,7 @@ try {
       const delays = impulses.flatMap(icon => icon.getAnimations().map(animation => animation.effect.getTiming().delay));
       return new Set(delays).size > 1 && impulses.some(icon => {
         const offset = new DOMMatrixReadOnly(getComputedStyle(icon).transform);
-        return Math.hypot(offset.m41, offset.m42) > 1;
+        return Math.hypot(offset.m41, offset.m42) > 1 && Math.abs(offset.m12) > 0.015;
       });
     });
     if (evidence) await page.screenshot({ path: join(evidence, `math-hero-${viewport.width}.png`) });
@@ -212,43 +234,48 @@ try {
     // Fresh navigation restores autoplay after the keyboard interaction tests.
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(base);
-    const learningCarousel = page.locator('#features-showcase [data-carousel]');
-    const learningTray = learningCarousel.locator('[data-carousel-viewport]');
-    await learningTray.scrollIntoViewIfNeeded();
-    await page.locator('#features-showcase [data-carousel-playing="true"]').waitFor();
-    await page.locator('#features-showcase [data-carousel-index="1"]').waitFor();
-    if (mobile) {
-      await page.waitForFunction(() => {
-        const viewport = document.querySelector('#features-showcase [data-carousel-viewport]');
-        const slide = viewport.querySelectorAll('[data-carousel-slide]')[1];
-        return Math.abs(viewport.getBoundingClientRect().right - slide.getBoundingClientRect().right) < 1;
-      });
-      const box = await learningTray.boundingBox();
-      const touch = await context.newCDPSession(page);
-      const y = Math.round(box.y + box.height / 2);
-      const startX = Math.round(box.x + box.width * 0.28);
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y }] });
-      for (const offset of [25, 65, 110, 165]) {
-        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: startX + offset, y }] });
-      }
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.locator('#features-showcase [data-carousel-index="2"]').waitFor();
-    } else {
-      const box = await learningTray.boundingBox();
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.move(1, 1);
+    async function verifyCarouselMovement(id) {
+      const selector = `#${id} [data-carousel-viewport] > div`;
+      const track = page.locator(selector);
+      const x = await track.evaluate(element => element.getBoundingClientRect().x);
+      await page.waitForFunction(({ selector, x }) => {
+        const track = document.querySelector(selector);
+        return track && Math.abs(track.getBoundingClientRect().x - x) > 12;
+      }, { selector, x }, { timeout: 3500 });
     }
-    await page.locator('#features-showcase [data-carousel-playing="false"]').waitFor();
-    assert.equal(await learningCarousel.getAttribute('data-carousel-playing'), 'false');
-    for (const id of carousels.slice(1)) {
+    for (const id of carousels) {
       const carousel = page.locator(`#${id} [data-carousel]`);
       const tray = carousel.locator('[data-carousel-viewport]');
       await tray.scrollIntoViewIfNeeded();
       await page.locator(`#${id} [data-carousel-playing="true"]`).waitFor();
-      const box = await tray.boundingBox();
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-      if (mobile) await page.touchscreen.tap(x, y);
-      else await page.mouse.click(x, y);
+      await verifyCarouselMovement(id);
+      if (mobile && id === 'features-showcase') {
+        const touch = await context.newCDPSession(page);
+        const swipe = async (axis, offsets) => {
+          const box = await tray.boundingBox();
+          const x = Math.round(box.x + box.width * 0.3);
+          const y = Math.round(Math.min(box.y + box.height * 0.6, viewport.height - 140));
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          for (const offset of offsets) {
+            const point = axis === 'x' ? { x: x + offset, y } : { x, y: y + offset };
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+          }
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        };
+        const scrollBefore = await page.evaluate(() => scrollY);
+        await swipe('y', [-20, -55, -115]);
+        await page.waitForFunction(before => scrollY > before + 10, scrollBefore);
+        await tray.scrollIntoViewIfNeeded();
+        await page.locator('#features-showcase [data-carousel-playing="true"]').waitFor();
+        await verifyCarouselMovement(id);
+        await swipe('x', [25, 65, 110, 165]);
+        await touch.detach();
+      } else {
+        const box = await tray.boundingBox();
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        if (mobile) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+      }
       await page.locator(`#${id} [data-carousel-playing="false"]`).waitFor();
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });

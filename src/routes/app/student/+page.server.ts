@@ -17,6 +17,7 @@ import { redirect } from '@sveltejs/kit';
 import { resolveFamilyAccess, studentInScope, defaultStudent } from '$server/family.ts';
 import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
 import { nativeHomeworkIds, studentHomeworkLinks } from '$server/native-learning/homework-share.ts';
+import { studentAssistantEnabled } from '$server/student-assistant.ts';
 import type { PageServerLoad } from './$types';
 
 export const load = ({ locals, url, setHeaders }: Pick<Parameters<PageServerLoad>[0], 'locals' | 'url' | 'setHeaders'>): StudentBoard => {
@@ -47,5 +48,6 @@ export const load = ({ locals, url, setHeaders }: Pick<Parameters<PageServerLoad
      *  has nowhere to go back to. */
     canSeeParentView: access.canSeeParentView,
     isSelf: access.isSelf,
+    assistantEnabled: studentAssistantEnabled(),
   };
 };

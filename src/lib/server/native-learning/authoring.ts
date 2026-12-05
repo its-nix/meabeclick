@@ -1,4 +1,5 @@
 import{compileStudentMemory,type CompiledMemory}from'../student-memory/index.ts';
+import{factualPinnedMemory}from'../student-memory/store.ts';
 import{createHash}from'node:crypto';
 import{execFileSync}from'node:child_process';
 import{nativeAuthoringContext}from'./preparation-brief.ts';
@@ -167,7 +168,8 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  });
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
  if(reviewFeedback&&(snapshot.reviewRepair?.count??0)>=1)throw Error('native_review_repair_limit');
- const memory=snapshot.studentMemory??memoryForPreparation(current);
+ const pinnedMemory=snapshot.studentMemory??memoryForPreparation(current);
+ const memory=factualPinnedMemory(pinnedMemory);
  const context=bookingGenerationContext(brief,memory);
  const repairSlides=reviewFeedback?slideRepairIds(cached!.bundle,reviewFeedback):[];
  const bookingContext=bookingRuleContext(brief,'generator');
@@ -225,7 +227,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  const now=new Date().toISOString();
  const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:refresh?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.authoringPolicy.hash')=?`:`AND json_extract(snapshot,'$.authored') IS NULL`;
  const snapshotBase=refresh?`json_remove(snapshot,'$.validation','$.validationBinding','$.validationDiagnostics')`:'snapshot';
- const result=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(${snapshotBase},'$.authored',json(?),'$.authoringPolicy',json(?),'$.reviewerPolicy',json(?),'$.studentMemory',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL ${sql} AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(authored),JSON.stringify(policy),JSON.stringify(reviewerPolicy??null),JSON.stringify(memory),now,job.id,job.attempts,now,...(reviewFeedback?[cached!.version,cached!.version]:refresh?[cached!.version,snapshot.authoringPolicy!.hash]:[]));
+ const result=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(${snapshotBase},'$.authored',json(?),'$.authoringPolicy',json(?),'$.reviewerPolicy',json(?),'$.studentMemory',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL ${sql} AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(authored),JSON.stringify(policy),JSON.stringify(reviewerPolicy??null),JSON.stringify(pinnedMemory),now,job.id,job.attempts,now,...(reviewFeedback?[cached!.version,cached!.version]:refresh?[cached!.version,snapshot.authoringPolicy!.hash]:[]));
  if(!result.changes)throw Error('paused');
  return authored;
 }

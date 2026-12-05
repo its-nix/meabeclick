@@ -13,8 +13,8 @@ const { handle } = await import('../../src/lib/server/db.ts');
 const E = await import('../../src/lib/server/entities.ts');
 const J = await import('../../src/lib/server/native-learning/jobs.ts');
 const { bindNativePreparation } = await import('../../src/lib/server/native-learning/context.ts');
-const { authorNativeLesson } = await import('../../src/lib/server/native-learning/authoring.ts');
-const { prepareReviewedNativeLesson } = await import('../../src/lib/server/native-learning/preparation-review.ts');
+const { authorNativeLesson, bookingGenerationContext } = await import('../../src/lib/server/native-learning/authoring.ts');
+const { prepareReviewedNativeLesson, nativeReviewSubmission } = await import('../../src/lib/server/native-learning/preparation-review.ts');
 const { reviewNativeCandidate } = await import('../../src/lib/server/native-learning/validation.ts');
 const S = await import('../../src/lib/server/learning-feedback/store.ts');
 const { feedbackWorkflow } = await import('../../src/lib/server/learning-feedback/worker.ts');
@@ -134,6 +134,46 @@ test('generator replay defaults to two regenerations, uses pinned inputs, and le
  assert.equal(fetch.mock.callCount(), 0);
  assert.deepEqual(read(), before);
  assert.match(replayText(run), /sample of 2/);
+});
+
+test('replay uses factual pinned memory and skips a hypothesis-era baseline', async t => {
+ useReplay(t);
+ const job = await candidate('5 יחידות', 'pass');
+ t.after(() => E.cancelBooking(job.bookingId));
+ const snapshot = job.snapshot;
+ const fact = '# זיכרון למידה (למורה ולבודק)\n- PINNED_FACT (המורה · 2026-12-01 · #9001)';
+ const legacy = fact + '\n## השערות שטרם אושרו — לא לשימוש כעובדה\n- OLD_HYPOTHESIS (הכנת שיעור · 2026-12-01 · #9002)';
+ snapshot.studentMemory = { text: legacy, hash: hash(legacy), itemIds: [9001, 9002] };
+ snapshot.authored.memoryHash = snapshot.studentMemory.hash;
+ snapshot.authored.contextHash = hash(JSON.stringify(bookingGenerationContext(snapshot.brief, snapshot.studentMemory)));
+ const submitted = nativeReviewSubmission(snapshot, snapshot.authored);
+ snapshot.validationBinding.contextHash = submitted.historicalContextHash;
+ const save = handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?');
+ save.run(JSON.stringify(snapshot), job.id);
+ const run = proposal({ target: 'both', scopeKey: 'math-5u' });
+ await replayProposal(run, { render: () => assert.fail('hypothesis-era verdict entered replay') });
+ assert.deepEqual(replayState(run).result.candidates, []);
+
+ // A later review and authoring pass use factual prompts while the original pin remains stored.
+ const factualPin = { text: fact, hash: hash(fact), itemIds: [9001] };
+ snapshot.authored.memoryHash = factualPin.hash;
+ snapshot.authored.contextHash = hash(JSON.stringify(bookingGenerationContext(snapshot.brief, factualPin)));
+ snapshot.validationBinding.contextHash = submitted.contextHash;
+ const saved = JSON.stringify(snapshot);
+ save.run(saved, job.id);
+ await replayProposal(run, {
+  render,
+  async generate({ context }) {
+   assert.equal(context.history.find(item => item.kind === 'student-memory')?.text, fact);
+   return visualDeckFixture();
+  },
+  review(input, deps) {
+   assert.equal(input.context.studentMemory, fact);
+   return review('pass')(input, deps);
+  },
+ }, { retry: true });
+ assert.equal(replayState(run).result.wouldPass, 1);
+ assert.equal(handle().prepare('SELECT snapshot FROM native_lesson_jobs WHERE id=?').get(job.id).snapshot, saved);
 });
 
 test('per-proposal candidate and Codex caps survive concurrent and repeated requests', async t => {

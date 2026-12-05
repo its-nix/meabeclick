@@ -27,6 +27,16 @@ original comments, proposed wording and independent verification findings.
    changes future lessons. Approved instructions appear as separate policy rows,
    each with its own token-specific revoke action and retained audit history.
 
+`STUDENT_MEMORY_SYNC_ENABLED` controls consolidation proposals and review in
+the per-student `זיכרון למידה` Doc. It is off by default for the MVP.
+`LEARNING_FEEDBACK_ENABLED` continues to control teaching feedback.
+Existing learning-memory Docs are frozen at their last sync, including any
+open proposal threads. Replies in those Docs are no longer processed while
+sync is off. Tutors should use lesson reports and practice records for current
+student history and continue sending teaching feedback on lesson files.
+Rule replay uses candidates whose original verdict and replay use the same
+factual memory inputs. Verdicts based on hypotheses remain in the audit history.
+
 The collector runs every five minutes when LEARNING_FEEDBACK_ENABLED=true. It
 polls at most 50 artefacts per cycle in rotation, processes a bounded serial batch,
 and pauses new proposals after shared authentication/quota failure. Google API

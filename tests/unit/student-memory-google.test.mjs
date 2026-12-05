@@ -107,7 +107,8 @@ test('an owner reply "נכון" confirms, "שגוי" rejects; quotes, punctuatio
  assert.equal(M.getMemoryItem(e.id).state,'proposed','a quoted keyword is not a decision');
  assert.equal(M.getMemoryItem(f.id).state,'proposed','punctuation is not trimmed');
  assert.equal(M.getMemoryItem(g.id).state,'proposed','the author is not assigned to the student');
- const ack=api.state.comments.find(x=>x.content.includes(`item:${a.id}`));assert.equal(ack.resolved,true);assert.ok(ack.replies.some(r=>r.content.startsWith('[MeaBeclick agent')));
+ const ack=api.state.comments.find(x=>x.content.includes(`item:${a.id}`));assert.equal(ack.resolved,true);
+ assert.match(ack.replies.find(r=>r.content.startsWith('[MeaBeclick agent')).content,/ההשערה אושרה ונשמרה לעיון.*בתיעוד עובדתי בלבד/);
  assert.match(api.state.text,/השערה שאושרה על ידי המורה\n• צריכה הפסקה/);assert.doesNotMatch(api.state.text,/מעדיפה דוגמה פתורה/);
  const replay=await G.syncStudentMemoryDoc(api,ctx);assert.equal(replay.decided,0,'a re-sync decides nothing twice');
  assert.equal(ack.replies.filter(r=>r.content.startsWith('[MeaBeclick agent')).length,1);
@@ -304,4 +305,21 @@ test('the sync runner is a no-op when the learning workspace is not connected',a
  const api=fakeGoogle();let folders=0;
  const out=await S.runStudentMemorySync({enabled:()=>true,connect:async()=>({api,folder:async(st)=>{folders++;if(st.id!==s.id)throw new Error('conflict');return FOLDER_ID;},forbiddenEmails:()=>[]})});
  assert.equal(out.state,'done');assert.ok(out.students>=1);assert.ok(out.failed>=1,'students without a folder fail alone');assert.ok(folders>=2);
+});
+
+test('teaching feedback alone leaves memory sync disabled',async()=>{
+ const saved={feedback:process.env.LEARNING_FEEDBACK_ENABLED,memory:process.env.STUDENT_MEMORY_SYNC_ENABLED};
+ try{
+  process.env.LEARNING_FEEDBACK_ENABLED='true';
+  delete process.env.STUDENT_MEMORY_SYNC_ENABLED;
+  const out=await S.runStudentMemorySync({connect:async()=>assert.fail('disabled sync opened its workspace')});
+  assert.deepEqual(out,{state:'disabled',students:0,failed:0});
+  process.env.LEARNING_FEEDBACK_ENABLED='false';
+  process.env.STUDENT_MEMORY_SYNC_ENABLED='true';
+  assert.equal(S.memorySyncEnabled(),true);
+ }finally{
+  for(const [key,value] of [['LEARNING_FEEDBACK_ENABLED',saved.feedback],['STUDENT_MEMORY_SYNC_ENABLED',saved.memory]]){
+   if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+ }
 });

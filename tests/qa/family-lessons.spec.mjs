@@ -3,6 +3,8 @@ import { test, expect } from './fixtures.mjs';
 import { familySession } from '../characterization/harness.mjs';
 import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
 
+test.use({ studentAssistant: true });
+
 const room = 'https://meet.google.com/aaa-bbbb-ccc';
 
 for (const role of ['parent', 'self']) {

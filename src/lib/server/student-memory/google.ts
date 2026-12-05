@@ -62,6 +62,7 @@ function changeLine(change:MemoryChange){
 function itemLine(item:MemoryItem){
  return `• ${item.state==='proposed'?`[השערה #${item.id}] `:''}${oneLine(item.text)} — מקור: ${SOURCE_LABEL[item.sourceKind]} · ${israelDay(item.createdAt)} · #${item.id}`;
 }
+const HYPOTHESIS_PROMPT_SCOPE='יצירת שיעורים ובדיקתם משתמשות בתיעוד עובדתי בלבד.';
 /**
  * The Doc's paragraphs, deterministic for one database state, within
  * MEMORY_DOC_LIMIT. Budget is spent in priority order — open hypotheses, then
@@ -72,6 +73,7 @@ function itemLine(item:MemoryItem){
 export function renderMemoryDoc(student:{name:string},items:MemoryItem[],changes:MemoryChange[]):Paragraph[] {
  const head:Paragraph[]=[{text:`זיכרון למידה — ${oneLine(student.name)}`,style:'TITLE'},
   {text:'המסמך מתעדכן אוטומטית מהאתר, ושינויים ידניים בגוף המסמך יוחלפו. לאישור השערה או הצעה השיבו בתגובה שלה "נכון", ולדחייה "שגוי" — מילה אחת, בלי מירכאות או סימני פיסוק.',style:'NORMAL_TEXT'},
+  {text:`השערות נשמרות כאן לעיון. ${HYPOTHESIS_PROMPT_SCOPE}`,style:'NORMAL_TEXT'},
   {text:'פרטי למורה בלבד — אין לשתף את המסמך עם התלמיד/ה או עם המשפחה.',style:'NORMAL_TEXT'}];
  const groups=memoryGroups(items,'tutor');
  if(!groups.length&&!changes.some(c=>c.state==='proposed'))return [...head,{text:'אין עדיין פריטים. מה שלא ידוע — לא נרשם.',style:'NORMAL_TEXT'}];
@@ -219,7 +221,7 @@ function applyDecision(studentId:number,kind:string,id:number,decision:'confirm'
 }
 /** The acknowledgement for what the target's state now is, or null while it is still open. */
 function ackFor(kind:string,state:string):string|null {
- if(kind==='item')return state==='confirmed'?'אושר ונשמר בזיכרון.':state==='rejected'?'נדחה; הפריט לא ישמש.':state==='retired'?'הפריט כבר יצא משימוש.':null;
+ if(kind==='item')return state==='confirmed'?`ההשערה אושרה ונשמרה לעיון. ${HYPOTHESIS_PROMPT_SCOPE}`:state==='rejected'?'נדחה; הפריט לא ישמש.':state==='retired'?'הפריט כבר יצא משימוש.':null;
  return state==='accepted'?'ההצעה אושרה והפריטים יצאו משימוש.':state==='rejected'?'ההצעה נדחתה; לא שונה דבר.'
   :state==='stale'?'הפריטים השתנו מאז שההצעה הוצגה, ולכן לא שונה דבר. אם עדיין יש כפילות תופיע הצעה חדשה.':null;
 }

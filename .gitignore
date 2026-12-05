@@ -29,6 +29,7 @@ node_modules/
 # (see docker-compose.yml). auth.json holds refreshable OAuth tokens.
 /codex-home/
 /build/
+/build-next-api/
 /.svelte-kit/
 
 # Obsidian vault UI state (per-session, not shared settings)

@@ -39,7 +39,7 @@ export function ReportList({ title, action, items }: { title: string; action: st
   );
 }
 
-export function DashboardWorkspace({ dashboard }: { dashboard: TutorDashboard }) {
+export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: TutorDashboard; showLegacyLink: boolean }) {
   const [search, setSearch] = useState("");
   const students = dashboard.students.filter(student => [student.name, student.subjects, ...student.tutorNames]
     .join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -180,7 +180,7 @@ export function DashboardWorkspace({ dashboard }: { dashboard: TutorDashboard })
       )}
       {dashboard.centralDrive && <DriveStatus initial={dashboard.centralDrive} />}
       <TutorSettings tutors={dashboard.tutors} owner={dashboard.role === "owner"} googleReady={dashboard.googleReady} />
-      <a className={link} href="/app/dashboard?legacy=1">לוח הבקרה הקודם</a>
+      {showLegacyLink && <a className={link} href="/app/dashboard?legacy=1">לוח הבקרה הקודם</a>}
     </main>
   );
 }

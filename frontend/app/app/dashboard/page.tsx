@@ -12,7 +12,7 @@ export default async function DashboardPage() {
   return (
     <>
       <TutorHeader section="dashboard" />
-      <DashboardWorkspace dashboard={dashboard} />
+      <DashboardWorkspace dashboard={dashboard} showLegacyLink={!process.env.MEABECLICK_NEXT_API_ENTRY} />
     </>
   );
 }

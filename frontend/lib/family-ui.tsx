@@ -60,11 +60,11 @@ export function boardHref(code: string, view: FamilyView = "home", parent = fals
 export function FamilyNav({ code, active, parent = false, isSelf = false }: { code: string; active: FamilyView; parent?: boolean; isSelf?: boolean }) {
   return (
     <nav aria-label="ניווט ראשי" className="sticky bottom-0 z-20 border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-      <div className="mx-auto flex max-w-xl gap-1">
+      <div className="mx-auto grid max-w-xl auto-cols-fr grid-flow-col gap-1">
         {familyViews(parent, isSelf).map(id => {
           const { icon: Icon, label } = navigation[id]
           return <Link key={id} prefetch={false} href={boardHref(code, id, parent)} aria-current={id === active ? "page" : undefined}
-            className="my-2 flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-xs font-bold text-muted-foreground hover:bg-accent aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary sm:flex-row sm:text-sm">
+            className="my-2 flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-xs font-bold text-muted-foreground hover:bg-accent aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary sm:flex-row sm:text-sm">
             <Icon size={19} aria-hidden="true" />{label}
           </Link>
         })}

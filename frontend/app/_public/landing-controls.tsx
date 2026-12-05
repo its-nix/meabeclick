@@ -30,9 +30,9 @@ export function TrackedLink({
   return <a {...props} onClick={() => track("cta_click", { target: targetName })} />;
 }
 
-export function BookingLink({ children = "בדקו מועד לשיעור" }: { children?: ReactNode }) {
+export function BookingLink({ children = "בדקו מועד לשיעור", trackRageClick }: { children?: ReactNode; trackRageClick?: boolean }) {
   return (
-    <TrackedLink targetName="booking" href="/booking" className={buttonVariants({ className: "min-h-11 px-5" })}>
+    <TrackedLink targetName="booking" href="/booking" data-ux-rage={trackRageClick ? "" : undefined} className={buttonVariants({ className: "min-h-11 px-5" })}>
       {children}
       <span aria-hidden="true">←</span>
     </TrackedLink>
@@ -118,7 +118,7 @@ export function PublicMenu() {
         <span aria-hidden="true" className="text-lg">☰</span>
         <span className="hidden sm:inline">תפריט</span>
       </button>
-      <dialog id="site-menu" ref={modal.dialog} className={modalClass} aria-labelledby="site-menu-title" onClose={modal.closed}>
+      <dialog id="site-menu" data-analytics-block ref={modal.dialog} className={modalClass} aria-labelledby="site-menu-title" onClose={modal.closed}>
         <div className="flex items-center justify-between">
           <h2 id="site-menu-title" className="text-xl font-bold">תפריט</h2>
           <button type="button" className={closeClass} aria-label="סגירת תפריט" onClick={modal.close}>×</button>

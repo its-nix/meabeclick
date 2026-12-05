@@ -40,9 +40,9 @@ test('a replaced, unknown or malformed code shows the expired page', async () =>
     const cookie = await login(baseUrl);
     const older = await mint(baseUrl, cookie);
     const newer = await mint(baseUrl, cookie);
-    assert.match(await html(older), /הקישור לא תקף/);
+    assert.match(await html(older), /הקישור לא (?:תקף|בתוקף)/);
     assert.match(await html(newer), /התחברות עם Google/);
-    assert.match(await html(`${baseUrl}/app/tutor-setup/garbage`), /הקישור לא תקף/);
+    assert.match(await html(`${baseUrl}/app/tutor-setup/garbage`), /הקישור לא (?:תקף|בתוקף)/);
   } finally { await stop(); }
 });
 
@@ -75,7 +75,7 @@ test('without the web client the page says so and start stays home', async () =>
   try {
     const link = await mint(baseUrl, await login(baseUrl));
     const page = await html(link);
-    assert.match(page, /עוד לא הוגדר/);
+    assert.match(page, /עוד לא הוגדר|אינו מוגדר כרגע/);
     assert.doesNotMatch(page, /התחברות עם Google/);
     const r = await fetch(`${baseUrl}/api/tutor-setup/start?code=${codeOf(link)}`, { redirect: 'manual' });
     assert.equal(r.headers.get('location'), `/app/tutor-setup/${codeOf(link)}`);
@@ -97,7 +97,7 @@ test('callback: denied keeps the link; a bad state or no cookie ends as not comp
     const back = await html(`${baseUrl}/app/tutor-setup/${code}?e=denied`);
     assert.match(back, /לא אישרתם/);
     assert.match(back, /התחברות עם Google/);
-    assert.match(await html(`${baseUrl}/app/tutor-setup/${code}?e=scope`), /סמנו את התיבה של Google Meet/);
+    assert.match(await html(`${baseUrl}/app/tutor-setup/${code}?e=scope`), /סמנו את התיבה של Google Meet|ההרשאה ל־Google Meet לא סומנה/);
 
     const wrong = await fetch(`${baseUrl}/app/tutor-setup/callback?code=x&state=other`,
       { redirect: 'manual', headers: { cookie: setup } });
@@ -113,7 +113,7 @@ test('callback: denied keeps the link; a bad state or no cookie ends as not comp
 
 // Only the server-rendered markup counts, not the hydration data island
 // (see dashboard-card.test.mjs).
-const markup = (h) => h.split(/<script nonce=/)[0];
+const markup = (h) => h.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 
 test('the dashboard lists the tutors with their room status and the link button', async () => {
   const { baseUrl, dbPath, stop } = await startServer({ env: GOOGLE });
@@ -123,10 +123,10 @@ test('the dashboard lists the tutors with their room status and the link button'
     db.prepare(`UPDATE teachers SET meet_url = 'https://meet.google.com/aaa-bbbb-ccc', meet_account = 'tutor@example.com' WHERE id = 1`).run();
     db.close();
     const page = markup(await html(`${baseUrl}/app/dashboard`, { headers: { cookie } }));
-    assert.match(page, />מורים</);
-    assert.match(page, /✓ חדר Meet/);
+    assert.match(page, />מורים(?: ויומנים)?</);
+    assert.match(page, /href="https:\/\/meet\.google\.com\/aaa-bbbb-ccc"/);
     assert.match(page, /tutor@example\.com/);
-    assert.match(page, /✗ אין חדר Meet/, 'the second seeded tutor has no room');
+    assert.match(page, /אין חדר Meet/, 'the second seeded tutor has no room');
     assert.match(page, /שליחת קישור הגדרה/);
   } finally { await stop(); }
 });
@@ -135,7 +135,7 @@ test('without the web client the dashboard says so and offers no link', async ()
   const { baseUrl, stop } = await startServer();
   try {
     const page = markup(await html(`${baseUrl}/app/dashboard`, { headers: { cookie: await login(baseUrl) } }));
-    assert.match(page, /עוד לא הוגדר בשרת/);
+    assert.match(page, /(?:עוד|עדיין) לא הוגדר בשרת/);
     assert.doesNotMatch(page, /שליחת קישור הגדרה/);
   } finally { await stop(); }
 });

@@ -25,8 +25,9 @@ import { startServer, login } from './harness.mjs';
 // values would still show up in that data island. Stripping it keeps the
 // assertions honest: only the genuine server-rendered markup is checked.
 function renderedMarkup(html) {
-  return html.split(/<script nonce=/)[0];
+  return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 }
+const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
 
 test('the dashboard serves a new student\'s server-side profile values in its HTML', async () => {
   const { baseUrl, stop } = await startServer();
@@ -43,7 +44,7 @@ test('the dashboard serves a new student\'s server-side profile values in its HT
     });
     assert.equal(created.status, 200);
 
-    const html = renderedMarkup(await fetch(`${baseUrl}/app/students/card-guard-1`, { headers: { Cookie: cookie } })
+    const html = renderedMarkup(await fetch(`${baseUrl}/app/students/card-guard-1${profile}`, { headers: { Cookie: cookie } })
       .then(r => r.text()));
 
     // name, subjects and the account's phone/name all come from the
@@ -68,7 +69,8 @@ test('PATCH round-trip: a profile field edit is served back on the next page loa
     assert.equal(created.status, 200);
 
     // Before the PATCH, none of the new values exist anywhere.
-    const before = renderedMarkup(await fetch(`${baseUrl}/app/students/card-guard-2`, { headers: { Cookie: cookie } }).then(r => r.text()));
+    const url = `${baseUrl}/app/students/card-guard-2`;
+    const before = renderedMarkup(await fetch(url + profile, { headers: { Cookie: cookie } }).then(r => r.text()));
     assert.doesNotMatch(before, /MARKER-GOAL-77/);
 
     const patch = await fetch(`${baseUrl}/api/students/card-guard-2`, {
@@ -83,10 +85,13 @@ test('PATCH round-trip: a profile field edit is served back on the next page loa
     assert.equal(student.goals, 'MARKER-GOAL-77');
     assert.equal(student.progress, 42);
 
-    const after = renderedMarkup(await fetch(`${baseUrl}/app/students/card-guard-2`, { headers: { Cookie: cookie } }).then(r => r.text()));
+    const after = renderedMarkup(await fetch(url + profile, { headers: { Cookie: cookie } }).then(r => r.text()));
     assert.match(after, /MARKER-GOAL-77/, 'goals must be served back after the PATCH');
     assert.match(after, /MARKER-NOTE-88/, 'notes must be served back after the PATCH');
-    assert.match(after, /MARKER-PROGRESS-99/, 'progress note must be served back after the PATCH');
+    const overview = profile
+      ? renderedMarkup(await fetch(url, { headers: { Cookie: cookie } }).then(r => r.text()))
+      : after;
+    assert.match(overview, /MARKER-PROGRESS-99/, 'progress note must be served back after the PATCH');
     /* The hand-typed percentage is no longer offered (pre-launch review,
        2026-09-28): families see computed progress, so the number reached
        nobody. The column still round-trips through the API above. */

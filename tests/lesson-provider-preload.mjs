@@ -4,11 +4,12 @@ import { join } from 'node:path';
 
 process.env.LEARNING_GOOGLE_WORKSPACE_FILE = join(process.env.DATA_DIR, 'workspace.json');
 const author = new URL('./lesson-author-fixture.mjs', import.meta.url).href;
+const nextAuthor = new URL('./next-lesson-author-fixture.mjs', import.meta.url).href;
 registerHooks({
   resolve(specifier, context, next) {
-    if (/^\.\/preparation-review(?:[.-][\w-]+)?\.js$/.test(specifier) && context.parentURL?.includes('/build/server/chunks/')) {
-      return { url: author, shortCircuit: true };
-    }
+    const legacy = /^\.\/preparation-review(?:[.-][\w-]+)?\.js$/.test(specifier) && context.parentURL?.includes('/build/server/chunks/');
+    const unified = specifier === './preparation-review.mjs' && context.parentURL?.includes('/build-next-api/lib/server/native-learning/');
+    if (legacy || unified) return { url: unified ? nextAuthor : author, shortCircuit: true };
     return next(specifier, context);
   },
 });

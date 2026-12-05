@@ -1,11 +1,21 @@
-FROM node:22-slim AS builder
+FROM node:22-slim AS legacy-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-slim
+FROM node:22-slim AS next-builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY frontend/package.json frontend/package-lock.json ./frontend/
+RUN npm ci --prefix frontend
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN node scripts/vendor-learning.mjs && npm run build:next-api && npm --prefix frontend run build
+
+FROM node:22-slim AS runtime
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -53,7 +63,6 @@ RUN npm install -g @openai/codex@0.149.0
 # keeps that resolution working inside the image.
 COPY --chown=node:node templates ./templates
 
-COPY --from=builder --chown=node:node /app/build ./build
 COPY --chown=node:node static ./static
 
 # Codex authenticates from $CODEX_HOME/auth.json and REFRESHES IT IN PLACE,
@@ -72,4 +81,21 @@ RUN node scripts/check-native-browser.mjs
 ARG BUILD_SHA=unknown
 ENV BUILD_SHA=$BUILD_SHA
 EXPOSE 3000
+
+FROM runtime AS next-app
+COPY --from=next-builder --chown=node:node /app/build-next-api ./build-next-api
+COPY --from=next-builder --chown=node:node /app/frontend/.next/standalone ./next
+COPY --from=next-builder --chown=node:node /app/frontend/.next/static ./next/frontend/.next/static
+COPY --from=next-builder --chown=node:node /app/static ./next/frontend/public
+# Next standalone changes cwd to /app/next/frontend. Keep the existing
+# plan template and native asset paths available to that process.
+USER root
+RUN ln -s /app/templates /app/next/frontend/templates \
+ && ln -s /app/next/frontend/public /app/next/frontend/static
+USER node
+ENV NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 MEABECLICK_NEXT_API_ENTRY=/app/build-next-api/api-runtime.mjs
+CMD ["node", "next/frontend/server.js"]
+
+FROM runtime AS legacy-app
+COPY --from=legacy-builder --chown=node:node /app/build ./build
 CMD ["node", "build/index.js"]

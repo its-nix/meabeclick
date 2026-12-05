@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { trace } from '@opentelemetry/api';
 import { observeOperation, observeRequest, startTelemetry } from '../../src/lib/server/telemetry.ts';
 
 test('OTLP records errors, metrics and trace context without request or exception details', async () => {
@@ -25,6 +26,7 @@ test('OTLP records errors, metrics and trace context without request or exceptio
       headers: { traceparent: `00-${traceId}-1234567890123456-01`, cookie: 'session=private-cookie' },
     });
     const response = await observeRequest('/api/portal/[code]', request, async () => {
+      trace.getTracer('next.js').startSpan('framework-raw-path-private-id').end();
       await assert.rejects(observeOperation('agent.execute', async () => { throw Error('private-prompt'); }));
       return new Response('', { status: 502 });
     });
@@ -41,7 +43,7 @@ test('OTLP records errors, metrics and trace context without request or exceptio
     assert.ok(metrics.includes('meabeclick.operation.errors'));
     assert.ok(metrics.includes('meabeclick.operation.duration'));
     for (const payload of [traces, metrics]) {
-      for (const secret of ['private-student', 'private-token', 'private-cookie', 'private-prompt']) {
+      for (const secret of ['private-student', 'private-token', 'private-cookie', 'private-prompt', 'framework-raw-path-private-id']) {
         assert.equal(payload.includes(secret), false);
       }
     }

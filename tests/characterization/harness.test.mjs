@@ -97,7 +97,8 @@ test('a port somebody else answers on is not mistaken for our server', async () 
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ impostor: true }));
   });
-  await new Promise(r => impostor.listen(0, '0.0.0.0', r));
+  const bindAddress = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '127.0.0.1' : '0.0.0.0';
+  await new Promise(r => impostor.listen(0, bindAddress, r));
   const taken = impostor.address().port;
   try {
     const { baseUrl, stop } = await startServer({ ports: [taken] });

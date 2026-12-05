@@ -44,6 +44,10 @@ export function analyticsPath(path: string): string | undefined {
   return paths.has(path) ? path : undefined;
 }
 
+export function analyticsWebsiteId(id: string | undefined, familyKind?: string) {
+  return familyKind !== 'student' && id && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) ? id : undefined;
+}
+
 export function permitsCollection() {
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
   return preference() !== 'off' && nav.doNotTrack !== '1' && !nav.globalPrivacyControl;
@@ -132,14 +136,47 @@ function guardCollector() {
     const target = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const path = target.startsWith(location.origin) ? target.slice(location.origin.length) : target;
     if (path !== `${collector}/api/send` && path !== `${collector}/api/record`) return fetchDocument(input, init);
-    const allowed = path.endsWith('/record') ? allowsReplay() : allows(location.pathname);
+    const allowed = path.endsWith('/record')
+      ? allowsReplay() && allowsRecordingBatch(init?.body)
+      : allows(location.pathname);
     if (!allowed) return Promise.resolve(new Response(null, { status: 204 }));
     return fetchDocument(input, { ...init, credentials: 'same-origin' });
   };
 }
 
+function allowsRecordingBatch(body: BodyInit | null | undefined) {
+  // The recorder queues heatmap samples across URL changes. A queued sample
+  // may outlive a fragment or query even after the current URL is public again.
+  if (typeof body !== 'string') return false;
+  try {
+    const { type, payload } = JSON.parse(body);
+    return replayEventsStayOnHomepage(type, payload?.events, location.origin);
+  } catch {
+    return false;
+  }
+}
+
+export function replayEventsStayOnHomepage(type: string, events: unknown, origin: string) {
+  if (!Array.isArray(events) || events.length === 0) return false;
+  const home = (url: unknown) => url === '/' || url === `${origin}/`;
+  if (type === 'heatmap') return events.every(event => home(event?.url));
+  if (type !== 'record') return false;
+  return events.every(event => {
+    if (!event || typeof event !== 'object') return false;
+    // rrweb metadata and Umami URL-change events may be queued while the
+    // document URL is private and flushed once the public URL is restored.
+    if (event.type === 4) return home(event.data?.href);
+    const nextUrl = event.data?.payload?.url;
+    return nextUrl === undefined || home(nextUrl);
+  });
+}
+
 function allows(path: string) {
   return collectionEnabled && !!analyticsPath(path) && permitsCollection();
+}
+
+export function canTrackProduct() {
+  return allows(location.pathname);
 }
 
 function allowsReplay() {
@@ -149,7 +186,7 @@ function allowsReplay() {
 
 export function trackProduct(event: string) {
   if (!events.has(event) || !loaded || !allows(location.pathname)) return;
-  void loaded.then(ready => {
+  return loaded.then(ready => {
     if (ready && allows(location.pathname)) return browser().umami?.track(event);
   }).catch(() => {});
 }

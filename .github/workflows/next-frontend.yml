@@ -6,9 +6,15 @@ on:
       - 'frontend/**'
       - 'src/**'
       - 'server/**'
+      - 'scripts/**'
+      - 'static/**'
+      - 'templates/**'
       - 'tests/**'
       - 'docker-compose*.yml'
+      - 'Dockerfile'
       - 'package*.json'
+      - 'tsconfig.api.json'
+      - 'vite.api.config.ts'
       - '.dockerignore'
       - '.github/workflows/next-frontend.yml'
 
@@ -33,6 +39,7 @@ jobs:
       - run: npm ci --prefix frontend
       - run: npm run build
       - run: npm run build --prefix frontend
+      - run: npm run build:next-api
       - run: npx playwright install --with-deps chromium
       - name: Install Caddy for ingress test
         run: |
@@ -46,5 +53,73 @@ jobs:
       - run: npm run test:report:browser
         env:
           NEXT_REPORT: '1'
+      - name: Verify APIs on the unified Next runtime
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: >-
+          node --test --test-concurrency=3
+          tests/characterization/{auth,booking,engine-notice,family-acquisition-source,google-onboarding,learning-archive,learning-google,login-next,next-runtime,ops-health,overview,payment-receipt,payment-webhook-inert,payments,plan-foundation-api,product-analytics,public-sample-game,security-headers,self-learner-home,shared-phone,sign-out,student-activity,student-workspace,tutor-lesson-scope,tutor-plan-scope,tutor-report-scope,tutor-roster-booking,tutor-scope,tutor-setup,tutor-shared-activity}.test.mjs
+      - name: Verify report privacy, version checks and private practice preview
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: >-
+          node --test
+          --test-name-pattern='tutor practice preview|manual coverage re-filing|filing a native report rechecks|a native report opens prepopulated|a report records taught plan skills'
+          tests/characterization/report-api.test.mjs
+      - name: Verify the student shell, family homework counts and full lesson loop
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: node --test tests/characterization/{student-shell,family-data-correctness,lesson-loop-integration}.test.mjs
+      - name: Verify booking confirmation, private tutor settings and reporting
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: >-
+          node --test --test-concurrency=4
+          tests/characterization/{booking-wiring,dashboard-card,marketing-report,tutor-metrics,tutor-settings}.test.mjs
+      - name: Verify guarded page redirects
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: >-
+          node --test
+          --test-name-pattern='needs a tutor session'
+          tests/characterization/{plan-page,report-page}.test.mjs
+      - name: Verify the Next analytics consent and booking funnel
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+          PRODUCT_ANALYTICS_FAKE: '1'
+        run: node tests/browser/product-analytics.mjs
+      - name: Verify Drive consent and callback on Next
+        run: node tests/browser/next-drive-connection.mjs
+      - name: Verify Google onboarding and booking resume on the unified runtime
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        run: node tests/browser/google-onboarding.mjs
       - name: Build standalone container
         run: docker build -f frontend/Dockerfile -t meabeclick-next-preview .
+      - name: Build unified Next production candidate
+        run: docker build --target next-app -t meabeclick-next-app .
+      - name: Smoke-test the unified Next image
+        run: bash scripts/smoke-release-image.sh meabeclick-next-app
+      - name: Verify lesson approval and access on the unified Next image
+        run: bash scripts/test-staging-lesson.sh meabeclick-next-app
+      - name: Sweep remaining characterization cases against Next
+        timeout-minutes: 8
+        env:
+          MEABECLICK_TEST_RUNTIME: next
+        shell: bash
+        run: |
+          status=0
+          node --test --test-concurrency=4 --test-timeout=90000 --test-force-exit \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./tests/next-parity-reporter.mjs --test-reporter-destination=next-characterization.json \
+            tests/characterization/*.test.mjs 2>&1 | tee next-characterization.log || status=$?
+          node scripts/check-next-parity.mjs next-characterization.json "$status"
+      - name: Retain the full Next characterization report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-characterization
+          path: |
+            next-characterization.log
+            next-characterization.json
+          if-no-files-found: ignore

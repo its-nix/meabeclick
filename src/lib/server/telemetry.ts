@@ -1,5 +1,5 @@
 import { context, metrics, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
-import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { ExportResultCode, W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { envDetector } from '@opentelemetry/resources';
@@ -7,9 +7,19 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 
 let instruments: ReturnType<typeof createInstruments> | undefined;
+const instrumentationName = 'meabeclick';
+
+class ApplicationTraceExporter extends OTLPTraceExporter {
+  override export(...[spans, callback]: Parameters<OTLPTraceExporter['export']>) {
+    // Framework spans can contain raw paths and query strings.
+    const applicationSpans = spans.filter(span => span.instrumentationScope.name === instrumentationName);
+    if (applicationSpans.length) super.export(applicationSpans, callback);
+    else callback({ code: ExportResultCode.SUCCESS });
+  }
+}
 
 function createInstruments() {
-  const meter = metrics.getMeter('meabeclick');
+  const meter = metrics.getMeter(instrumentationName);
   return {
     duration: meter.createHistogram('meabeclick.operation.duration', { unit: 'ms' }),
     errors: meter.createCounter('meabeclick.operation.errors'),
@@ -24,7 +34,7 @@ export function startTelemetry() {
     serviceName: process.env.OTEL_SERVICE_NAME || 'meabeclick',
     resourceDetectors: [envDetector],
     textMapPropagator: new W3CTraceContextPropagator(),
-    traceExporter: new OTLPTraceExporter(),
+    traceExporter: new ApplicationTraceExporter(),
     metricReaders: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() })],
   });
   sdk.start();
@@ -48,7 +58,7 @@ export function observeRequest(
   const parent = propagation.extract(context.active(), {
     traceparent: request.headers.get('traceparent') ?? undefined,
   });
-  return trace.getTracer('meabeclick').startActiveSpan(`${method} ${attributes['http.route']}`, {
+  return trace.getTracer(instrumentationName).startActiveSpan(`${method} ${attributes['http.route']}`, {
     kind: SpanKind.SERVER, attributes,
   }, parent, async span => {
     const start = performance.now();
@@ -78,7 +88,7 @@ export function observeOperation<T>(
   if (!instruments) return run();
   const { duration, errors } = instruments;
   const attributes = { 'meabeclick.operation': operation };
-  return trace.getTracer('meabeclick').startActiveSpan(operation, { attributes }, async span => {
+  return trace.getTracer(instrumentationName).startActiveSpan(operation, { attributes }, async span => {
     const start = performance.now();
     let ok = false;
     try {

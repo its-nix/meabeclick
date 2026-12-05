@@ -53,7 +53,7 @@ test('guarded page redirects to login without a session', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/app/dashboard`, { redirect: 'manual' });
-    assert.equal(r.status, 302);
+    assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
     // requireAuth (src/lib/server/auth.ts) redirects to the extensionless
     // '/login' route with a ?next= parameter carrying where she was going,
     // so a lapsed session doesn't swallow the destination (e.g., a report form).

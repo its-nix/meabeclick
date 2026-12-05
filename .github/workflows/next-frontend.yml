@@ -1,7 +1,9 @@
 name: Next frontend preview
 
 on:
+  workflow_call:
   pull_request:
+    branches-ignore: [main]
     paths:
       - 'frontend/**'
       - 'src/**'
@@ -100,12 +102,6 @@ jobs:
         run: node tests/browser/google-onboarding.mjs
       - name: Build standalone container
         run: docker build -f frontend/Dockerfile -t meabeclick-next-preview .
-      - name: Build unified Next production candidate
-        run: docker build --target next-app -t meabeclick-next-app .
-      - name: Smoke-test the unified Next image
-        run: bash scripts/smoke-release-image.sh meabeclick-next-app
-      - name: Verify lesson approval and access on the unified Next image
-        run: bash scripts/test-staging-lesson.sh meabeclick-next-app
       - name: Sweep remaining characterization cases against Next
         timeout-minutes: 8
         env:

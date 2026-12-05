@@ -7,12 +7,29 @@ test.describe('assistant deferred', () => {
   test('learning: the student pages hide the deferred assistant', async ({ qa }) => {
     const page = await qa.page('student');
     const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+    const onNext = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+    if (onNext) {
+      await page.route('**/api/family', route => route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 503 }) : route.fallback());
+    }
+    const expectHidden = async () => {
+      if (onNext) {
+        // Confirm client handlers work before testing a launcher mounted by an effect.
+        const signOut = page.getByRole('button', { name: 'יציאה', exact: true, includeHidden: true });
+        await expect(async () => {
+          await signOut.dispatchEvent('click');
+          await expect(page.getByText('לא הצלחנו לצאת. נסו שוב.')).toBeAttached({ timeout: 750 });
+        }).toPass({ timeout: 8000 });
+      }
+      await expect(launcher).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'עזרה בלמידה' })).toHaveCount(0);
+    };
     await page.goto(`/app/student?s=${qa.learner.code}&v=ask`);
-    await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
-    await expect(launcher).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'היום שלי', exact: true, includeHidden: true })).toBeVisible();
+    await expectHidden();
     await page.goto('/app/student/games');
     await expect(page).toHaveTitle(/המשחקים שלי/);
-    await expect(launcher).toHaveCount(0);
+    await expectHidden();
     const response = await qa.request('/api/ask', { cookie: qa.cookies.student, method: 'POST', json: { slug: qa.learner.code, question: 'שאלה' } });
     expect(response.status).toBe(503);
   });

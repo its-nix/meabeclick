@@ -14,13 +14,12 @@
   inset-block-start: var(--y);
   inline-size: var(--size);
   margin-inline-start: calc(var(--size) / -2);
-  opacity: var(--opacity, 0.24);
   transform: translateY(-50%);
 }
 
 .ruler {
-  --x: 9%;
-  --y: 29%;
+  --x: 24%;
+  --y: 2.5rem;
   --size: clamp(42px, 12cqi, 70px);
   --tilt: -13deg;
   --drift: 7px;
@@ -28,8 +27,8 @@
 }
 
 .die {
-  --x: 91%;
-  --y: 49%;
+  --x: 62%;
+  --y: calc(100% - 3.25rem);
   --size: clamp(35px, 10cqi, 58px);
   --tilt: 10deg;
   --drift: -8px;
@@ -37,8 +36,8 @@
 }
 
 .chart {
-  --x: 91%;
-  --y: 19%;
+  --x: 76%;
+  --y: 2.5rem;
   --size: clamp(42px, 12cqi, 68px);
   --tilt: -9deg;
   --drift: 5px;
@@ -49,25 +48,23 @@
   --x: 15%;
   --y: calc(100% - 3.5rem);
   --size: clamp(49px, 13cqi, 82px);
-  --opacity: 0.78;
   --tilt: 8deg;
   --drift: -8px;
   --delay: 0ms;
 }
 
 .abacus {
-  --x: 78%;
+  --x: 85%;
   --y: calc(100% - 3.5rem);
   --size: clamp(49px, 14cqi, 82px);
-  --opacity: 0.88;
   --tilt: 10deg;
   --drift: 7px;
   --delay: 225ms;
 }
 
 .cap {
-  --x: 9%;
-  --y: 64%;
+  --x: 38%;
+  --y: calc(100% - 3rem);
   --size: clamp(40px, 12cqi, 68px);
   --tilt: -11deg;
   --drift: 6px;
@@ -107,11 +104,33 @@
   box-shadow: 0 2px color-mix(in srgb, var(--primary) 65%, var(--background));
 }
 
-@media (min-width: 64rem) {
-  .anchor {
-    opacity: 0.88;
+@media (min-width: 48rem) {
+  .ruler {
+    --x: 9%;
+    --y: 29%;
   }
 
+  .die {
+    --x: 91%;
+    --y: 49%;
+  }
+
+  .chart {
+    --x: 91%;
+    --y: 19%;
+  }
+
+  .abacus {
+    --x: 78%;
+  }
+
+  .cap {
+    --x: 9%;
+    --y: 64%;
+  }
+}
+
+@media (min-width: 64rem) {
   .ruler {
     --x: 16%;
     --y: 31%;

@@ -112,7 +112,7 @@ export default function HomePage() {
 
       <main id="public-content" tabIndex={-1}>
         <section id="hero" className="scroll-mt-16" tabIndex={-1}>
-          <div className={`${container} relative isolate pt-9 pb-24 sm:pt-16 sm:pb-28 lg:py-22`}>
+          <div className={`${container} relative isolate pt-20 pb-24 md:pt-16 md:pb-28 lg:py-22`}>
             <MathHero />
             <div className="relative z-10 mx-auto max-w-2xl text-center">
               <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">

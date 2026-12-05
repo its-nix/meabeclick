@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, ChevronLeft, Menu, X } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { WhatsAppButton } from "@/components/ui/whatsapp-button";
 import { cn } from "@/lib/utils";
@@ -123,6 +124,10 @@ export function PublicMenu() {
         <div className="flex items-center justify-between">
           <h2 id="site-menu-title" className="text-xl font-bold">תפריט</h2>
           <button type="button" className={closeClass} aria-label="סגירת תפריט" onClick={modal.close}><X aria-hidden="true" /></button>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 font-medium">
+          <span>מצב כהה</span>
+          <ThemeToggle />
         </div>
         <nav aria-label="ניווט באתר" className="mt-3 grid gap-1 border-y border-border py-2">
           {personalHref && <a href={personalHref} className={menuLink}>הדף שלי <ChevronLeft aria-hidden="true" className="size-4" /></a>}

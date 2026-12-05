@@ -100,7 +100,12 @@ try {
       await page.evaluate(() => scrollTo(0, 0));
     }
 
-    const theme = page.getByRole('switch', { name: 'מצב כהה' });
+    const menuButton = page.getByRole('button', { name: 'פתיחת תפריט' });
+    const menu = page.getByRole('dialog', { name: 'תפריט', exact: true });
+    assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, 'the switch is inside the closed menu');
+    await menuButton.focus();
+    await page.keyboard.press('Enter');
+    const theme = menu.getByRole('switch', { name: 'מצב כהה' });
     await theme.focus();
     await page.keyboard.press('Space');
     assert.equal(await theme.getAttribute('aria-checked'), 'true');
@@ -109,8 +114,13 @@ try {
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     assert.equal(await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(25, 25, 25)');
     if (evidence) await page.screenshot({ path: join(evidence, `dark-${viewport.width}.png`) });
+    await menuButton.click();
+    assert.equal(await theme.getAttribute('aria-checked'), 'true');
     await theme.click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await menuButton.evaluate(button => button === document.activeElement));
 
     const orbit = page.locator('#hero [data-orbit]');
     await orbit.scrollIntoViewIfNeeded();

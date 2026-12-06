@@ -8,6 +8,8 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { migrate } from '../../src/lib/server/migrations/index.ts';
+import { MIGRATIONS } from '../../src/lib/server/migrations/list.ts';
 
 process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'vision-')), 'results.db');
 const { handle } = await import('../../src/lib/server/db.ts');   // builds legacy tables + runs migrations
@@ -68,6 +70,147 @@ test('an empty window reports zeros', () => {
       { minutes: 135, kind: 'triple', name: 'משולש', count: 0 },
     ],
   });
+});
+
+test('a migrated empty database has no taught lessons and no automation share', (t) => {
+  const empty = new DatabaseSync(':memory:');
+  t.after(() => empty.close());
+  migrate(empty);
+  assert.deepEqual(measure(empty, NOW).autogen, {
+    taught: 0, drafted: 0, approved: 0, delivered: 0, untouched: null,
+    share: null, shareBasis: 'delivered', preparationNotEnabled: 0,
+  });
+});
+
+test('native automation counts each taught booking once at every step it reached', (t) => {
+  const native = new DatabaseSync(':memory:');
+  t.after(() => native.close());
+  migrate(native);
+  native.exec(`
+    INSERT INTO accounts (id, name, credential, created_at) VALUES (1, 'fixture', 'x', '${daysAgo(90)}');
+    INSERT INTO students_v2 (id, code, name, account_id, credential, created_at)
+      VALUES (1, 's1', 'fixture', 1, 'x', '${daysAgo(90)}');
+  `);
+  const addBooking = native.prepare(`
+    INSERT INTO bookings_v2 (id, student_id, start, "end", at, status) VALUES (?, 1, ?, ?, ?, ?)
+  `);
+  const addJob = native.prepare(`
+    INSERT INTO native_lesson_jobs (id, booking_id, student_id, state, snapshot, bundle, reason, created_at, updated_at)
+    VALUES (?, ?, 1, ?, '{}', ?, ?, ?, ?)
+  `);
+  const addReport = native.prepare(`
+    INSERT INTO lesson_reports (id, booking_id, student_id, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
+  `);
+  const addDelivery = native.prepare(`
+    INSERT INTO lesson_deliveries (booking_id, report_id, materials, release_id, status, created_at, updated_at)
+    VALUES (?, ?, ?, 'report-fixture', ?, ?, ?)
+  `);
+  const addHomework = native.prepare(`
+    INSERT INTO homework (student_id, booking_id, task, assigned_at) VALUES (1, ?, 'fixture', ?)
+  `);
+  const publish = native.prepare(`
+    INSERT INTO native_homework_documents (student_id, material_id, doc_id, homework_id) VALUES (1, ?, ?, ?)
+  `);
+  const deliverHomework = (id, docId = 'fixture-doc') => {
+    const homeworkId = addHomework.run(id, at).lastInsertRowid;
+    publish.run(`native-${id}-homework`, docId, homeworkId);
+  };
+  const at = daysAgo(2);
+  const receipt = JSON.stringify({ version: 1, state: 'draft', slides: { id: 'fixture-slide' }, homework: { id: 'fixture-doc' } });
+
+  const lesson = (id, { end = at, status = 'confirmed', state = 'review', bundle = receipt, reason = null } = {}) => {
+    addBooking.run(id, end, end, at, status);
+    addJob.run(id, id, state, bundle, reason, at, at);
+  };
+  const approve = (id, { status = 'disabled', kind = 'homework', docId = 'fixture-doc' } = {}) => {
+    addReport.run(id, id, at, at);
+    addDelivery.run(id, id, JSON.stringify([{
+      materialId: kind === 'homework' ? `native-${id}-homework` : `native-${id}-games-file`,
+      kind,
+      homeworkApproval: { docId, revision: 'revision-fixture', token: 'token-fixture' },
+    }]), status, at, at);
+  };
+
+  lesson(1); // Drafted, no tutor confirmation.
+  // Retries cannot make a second job for the same booking.
+  assert.throws(() => addJob.run(99, 1, 'queued', null, null, at, at), /UNIQUE constraint failed: native_lesson_jobs.booking_id/);
+  lesson(2); // Tutor confirmed the exact homework, but student delivery was disabled.
+  approve(2);
+  lesson(3); // Homework published after a tutor's manual Sheets approval, with no report intent.
+  deliverHomework(3);
+  lesson(4, { status: 'cancelled' });
+  deliverHomework(4);
+  lesson(5, { end: daysAgo(30) }); // The lower bound is exclusive.
+  deliverHomework(5);
+  lesson(6, { end: daysAgo(-1) });
+  deliverHomework(6);
+  lesson(7, { state: 'needs-preparation', bundle: null, reason: 'authoring_disabled' });
+  lesson(8, { state: 'failed' }); // Even a leftover receipt cannot make a failed job a draft.
+  lesson(9, { state: 'queued' });
+  lesson(10, { state: 'cancelled' });
+  lesson(11, { bundle: JSON.stringify({ state: 'draft', slides: { id: 'fixture-slide' } }) });
+  lesson(12);
+  approve(12, { status: 'applied', kind: 'games' });
+  lesson(13);
+  approve(13, { docId: 'previous-fixture-doc' });
+  lesson(14);
+  deliverHomework(14, 'previous-fixture-doc');
+  lesson(15, { end: NOW.toISOString() }); // The upper bound is inclusive.
+  approve(15, { status: 'applied' });
+  deliverHomework(15);
+  native.prepare(`
+    INSERT INTO native_practice_candidates (release_id, booking_id, state, candidate)
+    VALUES ('report-fixture', 15, 'approved', ?)
+  `).run(JSON.stringify({ replaceHomework: true, receipt: { homework: { id: 'replacement-fixture-doc' } } }));
+  deliverHomework(15, 'replacement-fixture-doc'); // An approved replacement still counts once per lesson.
+
+  const result = measure(native, NOW);
+  assert.deepEqual(result.autogen, {
+    taught: 12, drafted: 7, approved: 3, delivered: 2, untouched: null,
+    share: 2 / 12, shareBasis: 'delivered', preparationNotEnabled: 1,
+  });
+  assert.ok(result.notes.some((note) => note.includes('edit history')));
+
+  native.exec("DELETE FROM native_homework_documents WHERE material_id = 'native-15-homework' AND doc_id = 'fixture-doc'");
+  assert.equal(measure(native, NOW).autogen.delivered, 2); // The replacement also counts on its own.
+
+  native.exec('ALTER TABLE native_lesson_jobs DROP COLUMN reason');
+  assert.deepEqual(measure(native, NOW).autogen, { ...result.autogen, preparationNotEnabled: null });
+
+  native.exec('DROP TABLE native_practice_candidates');
+  assert.equal(measure(native, NOW).autogen.delivered, 1); // An older schema still counts the original Doc.
+
+  native.exec('ALTER TABLE lesson_deliveries DROP COLUMN materials');
+  const partial = measure(native, NOW).autogen;
+  assert.equal(partial.drafted, 7);
+  assert.equal(partial.approved, null);
+  assert.equal(partial.delivered, 1);
+  assert.equal(partial.share, 1 / 12);
+
+  native.exec('DROP TABLE native_homework_documents');
+  const noPublication = measure(native, NOW).autogen;
+  assert.equal(noPublication.delivered, null);
+  assert.equal(noPublication.share, null);
+});
+
+test('older and empty schemas show unavailable native automation stages', (t) => {
+  const old = new DatabaseSync(':memory:');
+  t.after(() => old.close());
+  assert.equal(measure(old, NOW).autogen.share, null);
+  migrate(old, MIGRATIONS.filter(({ version }) => version < 40));
+  old.exec(`
+    INSERT INTO accounts (id, name, credential, created_at) VALUES (1, 'fixture', 'x', '${daysAgo(90)}');
+    INSERT INTO students_v2 (id, code, name, account_id, credential, created_at)
+      VALUES (1, 's1', 'fixture', 1, 'x', '${daysAgo(90)}');
+    INSERT INTO bookings_v2 (student_id, start, "end", at) VALUES (1, '${daysAgo(2)}', '${daysAgo(2)}', '${daysAgo(3)}');
+  `);
+  const result = measure(old, NOW);
+  assert.equal(result.activeStudents, 1);
+  assert.deepEqual(result.autogen, {
+    taught: 1, drafted: null, approved: null, delivered: null, untouched: null,
+    share: null, shareBasis: 'delivered', preparationNotEnabled: null,
+  });
+  assert.ok(result.notes.some((note) => note.includes('missing tables or columns')));
 });
 
 test('the plan ladder the metric names is the one plans.ts sells', async () => {

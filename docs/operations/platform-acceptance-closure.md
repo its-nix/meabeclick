@@ -1,6 +1,6 @@
 # Platform acceptance closure
 
-Snapshot: **2026-12-05**, last verified deployed revision `de1ace5d98e10d4a88d76277d4bd6c7a56250195`.
+Snapshot: **2026-12-06**. At this readback, production and staging both ran image `sha256:0746358ad61565e7af577e5ff2a27262f866959ecc18ae931bfc9ff98e9b6195` (origin/main `9466c60f41a216248d9519ef1c141ae3bf65968a`). See [December 6 readback](#december-6-readback).
 **Release acceptance remains withheld.** Implemented source and synthetic tests do not establish live acceptance.
 
 The independent audit dated 2026-11-30 remains the acceptance baseline. The retained original has SHA-256 `f88fbf5859568654a71a4a3695433d011e305f05fe8b91489a76aad57ff74b13`. This matrix preserves its original defect IDs and acceptance criteria. The earlier closure covered tutoring only. Lior’s December acceptance request also covers the separate marketing and operations actions in [#207](https://github.com/its-nix/meabeclick/pull/207) and its successors. Product scope keeps payments manual and bookings to individual lessons. Recurring bookings remain excluded. Online payments stay deferred until business registration, as described in PRODUCT.md.
@@ -9,8 +9,8 @@ The independent audit dated 2026-11-30 remains the acceptance baseline. The reta
 
 | Audit ID | Landed source and regression evidence | Remaining acceptance work |
 |---|---|---|
-| Q1 | [#227](https://github.com/its-nix/meabeclick/pull/227), [#228](https://github.com/its-nix/meabeclick/pull/228), [#229](https://github.com/its-nix/meabeclick/pull/229): bounded Codex questions, scoped history/curriculum, validated output, cache/abuse limits, deterministic fallback, exact booking-bound questions and immutable answers; owned mobile and email-confirmation handoff. | Demonstrate real contrasting learning histories through booking, model execution and persisted answers. Earlier real intake contrasts alone do not prove historical adaptation. |
-| P1 | [#230](https://github.com/its-nix/meabeclick/pull/230), [#233](https://github.com/its-nix/meabeclick/pull/233), [#236](https://github.com/its-nix/meabeclick/pull/236): sufficient booking evidence admits preparation without tutor re-entry; late answers wake only untouched eligible jobs. Unsupported goals pause before generation. Unknown readiness stays diagnostic/scaffolded. Durable commits and post-wait/await fences preserve scope. | Real booking-only generation, independent teaching review and native publication remain unaccepted. |
+| Q1 | [#227](https://github.com/its-nix/meabeclick/pull/227), [#228](https://github.com/its-nix/meabeclick/pull/228), [#229](https://github.com/its-nix/meabeclick/pull/229): bounded Codex questions, scoped history/curriculum, validated output, cache/abuse limits, deterministic fallback, exact booking-bound questions and immutable answers; owned mobile and email-confirmation handoff. | Demonstrate real contrasting learning histories through booking, model execution and persisted answers. Earlier real intake contrasts alone do not prove historical adaptation. December 6: real Codex questions for two contrasting new synthetic learners were saved exactly on staging (see below). Historical adaptation is still unproven. |
+| P1 | [#230](https://github.com/its-nix/meabeclick/pull/230), [#233](https://github.com/its-nix/meabeclick/pull/233), [#236](https://github.com/its-nix/meabeclick/pull/236): sufficient booking evidence admits preparation without tutor re-entry; late answers wake only untouched eligible jobs. Unsupported goals pause before generation. Unknown readiness stays diagnostic/scaffolded. Durable commits and post-wait/await fences preserve scope. | Real booking-only generation, independent teaching review and native publication remain unaccepted. December 6: the live staging run failed for both learners. The readback below lists five evidenced defects. Fixes for defects 1–4 are held for independent review and have not been pushed. [#277](https://github.com/its-nix/meabeclick/pull/277) addresses defect 5. |
 | P2 | #233 sends allowlisted family/Q1/report/homework/game/prerequisite/curriculum evidence to the actual creator prompt. The reviewer receives a separate bounded projection; local hashes bind private instructional requirements. Main also incorporates approved curated memory via [#232](https://github.com/its-nix/meabeclick/pull/232). | Show meaningful effects on a later real lesson. A changed prompt or hash is insufficient proof of an improved artifact. |
 | F1 | [#216](https://github.com/its-nix/meabeclick/pull/216), #228 and #233: official grade/track/questionnaire mappings, pinned citations, annual restrictions, stable skill identities and qualified earlier-grade prerequisites reach questionnaire/preparation. Confirmed gaps, in-progress and unassessed states remain distinct. | Inspect learner-appropriate actual output and source use. Prerequisite selection does not establish a learner gap or mastery. |
 | L1 | [#234](https://github.com/its-nix/meabeclick/pull/234) binds approval to confirmed coverage and the exact native Doc version. #236 preserves atomic homework publication. [#235](https://github.com/its-nix/meabeclick/pull/235) adds exercise reuse and private replacement or diagnostic practice with independent review and exact human approval. It retains assigned artifacts through renewed review and supports both report interfaces. | Resolve the remaining scoped practice validation case below, then demonstrate partial coverage through actual practice delivery, student evidence and the next lesson. |
@@ -32,6 +32,45 @@ An independent review of an earlier #235 commit surfaced reuse and validation ca
 - **Open.** Practice preparation validates the full lesson after narrowing the objectives. Retained slides or tasks can still refer to omitted objectives, and official source answers are absent from that validation. The diagnostic path also needs regression coverage for guided questions and the homework and game item limits.
 
 The existing B2 review-only recheck is **consumed at attempt 4; verdict UNKNOWN**. Its raw new verdict was not durably retained. Preserve its candidate, failed history and consumed marker. Do not reset, reconstruct a verdict or grant another creator, repair or review call. The historical lock holder remains unknown. The observed commit failure mechanism has regression coverage; sufficiently long database contention can still fail a bounded operation and require later normal reconciliation.
+
+## December 6 readback
+
+**Next.js reconciliation.** #250, #252 and #253 were closed as superseded. Their commits landed through [#254](https://github.com/its-nix/meabeclick/pull/254) (`86d485f6`, `05257b81`). Ten of the eleven #250/#253 files are byte-identical on `9466c60f`, and the eleventh differs only by the later #255 styling. #252's opt-in Umami consent client was removed deliberately in #256, and `product-analytics.md` records that decision. No functionality was lost. Production Caddy sends all traffic to the unified app. The pre-unification `frontend` service and two loopback-only preview stacks still run on the VPS without routes.
+
+**Lesson automation measure.** [#275](https://github.com/its-nix/meabeclick/pull/275) restores the 80% measure in `scripts/vision-metrics.mjs`. It takes taught lessons from the last 30 days and counts native drafts with slides and homework, tutor approval of the homework version, and homework published to the student. The headline is delivered ÷ taught, because SQLite has no complete edit history to prove a bundle was untouched. A read-only production run on December 6 reported 0 site-booked lessons and 0 active students in the last 30 days, and a November ledger of ₪0.
+
+**Live synthetic rehearsal on staging (real Codex `gpt-5.6-terra`, CLI 0.149.0, no simulated approvals).**
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 · Contrasting context → questions → saved answers | PASS for new learners | Two synthetic families booked through the real UI at 390×844 and 1280×800, in Hebrew RTL, with no overflow and no console errors. Each received two model-generated questions (not the fallback) in 9–11 s. The questions differed by grade, track and goal, and the stored answers matched the typed answers exactly. The questionnaire row records the model but not the CLI version. |
+| 2 · Booking evidence → Codex → review → private Slides/Docs | FAIL | Learner A's job failed in 0.03 s with `native_review_blocked` and never called Codex. Learner B's job ran 13 min 10 s and failed with `bad-output` after both generation attempts failed local validation. No review ran, and no Drive files were created. Staging ops health raised `W2_LESSON_JOB_FAILED`. |
+| 3–5 | Not reached | They require a reviewed draft and the tutor's own approval, which were not simulated. |
+
+Evidenced defects:
+1. The plural `משוואות ממעלה ראשונה` parses as `ambiguous`, while the singular is verified.
+2. Admission (`nativeAuthoringContext`) accepts the first non-empty goal without parsing it. Authoring (`tutorAlignment`) then rejects it with the terminal `native_review_blocked`, so the job fails where an unsupported goal should pause.
+3. The worker claims a job about 30 s after booking and freezes its brief. Questionnaire answers usually arrive later and never reach generation.
+4. The dashboard tells the tutor that the independent reviewer asked for fixes, and to check the Google connection, for failures where neither applies.
+5. A `bad-output` failure keeps only rule names. The model output, failing paths, model and CLI version are not retained.
+
+[#277](https://github.com/its-nix/meabeclick/pull/277) is open and proposes the fix for defect 5. The fix retains bounded diagnostics for bad-output failures: attempt, phase, model, CLI version, elapsed time, and up to 20 findings with rule, path and a short reason. It surfaces these in both tutor dashboards. The fix for defects 1–4 (a goal-alias correction, admission that pauses rather than fails, a questionnaire grace period from booking time, and accurate dashboard wording) is held for independent review and has not been pushed. Both fixes need validation in a second live staging run.
+
+**Monitoring.** Production received an observer key, and the Supercheck `MVP workflow health` job now runs every 10 minutes. Its first scheduled run, at 09:50 UTC, failed with 401 before production loaded the key. The first passing run was at 10:00 UTC, with W1–W4 `ok` and W5/W6 `unavailable` because the marketing export is not mounted. Supercheck's records show the job bound to the ops Discord provider. A controlled drill (invalid project secret, two triggered runs, key restored, then a passing run) raised `job_failed`. Supercheck v1.6.0 failed to deliver it to Discord: its worker's default import of `node:https` is undefined at runtime. Its alert history was empty before the drill, so there is no record that the existing public job and homepage monitor alerts, which use the same provider, were ever delivered. Upstream v1.7.0 fixes this. The upgrade needs about 7 GB of image space, and 5.6 GB was free.
+
+**CI reliability.** Four intermittent checks blocked merges on December 6. (1) A W1 unit fixture collided with a shared 12:00–13:30 UTC slot when the suite ran between about 10:30 and 13:30 UTC. [#279](https://github.com/its-nix/meabeclick/pull/279) merged on December 6 and pins the future skip-fixture bookings to 06:00 UTC. (2) The release-image check sometimes timed out waiting for portal delivery state and then passed on rerun. (3) The Next.js public check at 320 px sometimes did not find the sticky quick-actions group after scrolling to the bottom (`tests/browser/next-public.mjs`), on a change that touched only a unit test. (4) A WebKit phone journey reported an aborted `/api/calendar-failures` fetch during navigation as an uncaught browser error. Items 2–4 are open.
+
+**Open items from this readback.**
+
+- [ ] Merge #277 and the held W2 fixes for defects 1–4 after independent review. Then repeat steps 1–2 live on staging.
+- [ ] Owner or tutor: review and approve a live draft personally, then file its report with partial coverage. This continues steps 3–5.
+- [ ] Reclaim VPS disk and upgrade Supercheck to v1.7.0. Repeat the alert drill and confirm the alert reaches Discord.
+- [ ] Mount the marketing worker's health export so W5/W6 report something other than `unavailable`.
+- [ ] Retire the unrouted pre-unification `frontend` service and the two preview stacks.
+- [ ] Provision staging Calendar write access, mail and Google test identities for the remaining real-provider checks.
+- [ ] Stabilise the three intermittent CI checks listed above.
+
+**Secret hygiene.** A rehearsal tool error printed the staging tutor password. It was rotated under the staging deploy lock, and the old-value backup was shredded. Staging returned 200, and tutor login and the observer worked after rotation.
 
 ## Remaining live proof
 

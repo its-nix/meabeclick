@@ -47,7 +47,7 @@ export const WORKFLOW_HEALTH = {
   questionnaireFallbackLimit: 3,
   /** One 25 s model call plus request overhead and whole-second claim timestamps. */
   questionnaireClaimGraceSeconds: 60,
-  /** W2 worker leases a job for 60 min and ticks every 30 s. */
+  /** Grace after W2's persisted lease expires or queued work becomes eligible. */
   lessonLeaseGraceSeconds: 5 * 60,
   /** W3 delivery runs in-process; practice preparation can take 2×15 min generation + 5 min review + Drive. */
   deliveryPendingSeconds: 2 * 60 * 60,
@@ -110,13 +110,14 @@ const ENGINE_KINDS = ['engine-missing', 'engine-home-guidance', 'engine-auth', '
 
 // Match known producer codes before returning any rows. In particular, delivery
 // errors can contain provider text or identifiers that look like machine codes.
-const QUESTIONNAIRE_CODES = [...ENGINE_KINDS, 'invalid-model', 'context-limit', 'invalid-output', 'interrupted'];
+const QUESTIONNAIRE_CODES = [...ENGINE_KINDS, 'invalid-model', 'context-limit', 'invalid-output', 'insufficient-evidence', 'interrupted'];
 const PROVIDER_CODES = [...ENGINE_KINDS, 'authorization', 'permissions', 'ownership', 'privacy',
   'conflict', 'api_setup', 'quota', 'disconnected', 'disabled', 'paused', 'source_limit'];
 // The worker uses paused for a superseded claim and disabled for owner-disabled Drive sync.
 // native_review_blocked/revise are independent verification failures, before tutor review.
 const LESSON_HOLD_CODES = ['paused', 'disabled'];
 const LESSON_CODES = [...PROVIDER_CODES, 'bad-output', 'native_preparation_failed', 'native_register_schema', 'native_evidence_refresh',
+  'native_lease_expired', 'native_lease_timeout',
   'native_authoring_invalid', 'native_authoring_locked', 'native_feedback_policy_limit', 'native_text_overflow',
   'native_review_revise', 'native_review_blocked', 'native_review_invalid', 'native_review_repair_limit',
   'native_review_failed', 'native_review_evidence', 'native_review_input', 'native_player_controls',
@@ -204,20 +205,31 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
   const feedbackWorker = process.env.LEARNING_FEEDBACK_ENABLED === 'true';
 
   const w1 = workflow('W1', () => {
-    const codes = failureCounts("CASE WHEN failure='in-progress' THEN 'interrupted' ELSE failure END", `FROM (
-      SELECT created_at, answers_json IS NULL AS unanswered,
-        CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.failure') END AS failure
+    const recent = `julianday(created_at) BETWEEN julianday(?) AND julianday(?)`;
+    const overdue = `generation_finished_at IS NULL AND julianday(generation_started_at)<julianday(?)`;
+    const start = iso(nowMs - T.questionnaireWindowHours * 3_600_000);
+    const bound = iso(nowMs - T.questionnaireClaimGraceSeconds * 1000);
+    const codes = failureCounts('failure', `FROM (
+      SELECT CASE
+        WHEN generation_finished_at IS NOT NULL THEN generation_failure
+        WHEN ${overdue} THEN 'interrupted'
+        WHEN json_extract(result_json,'$.failure')='in-progress' THEN
+          CASE WHEN generation_started_at IS NULL AND answers_json IS NULL
+            AND julianday(created_at)<julianday(?) THEN 'interrupted' END
+        ELSE json_extract(result_json,'$.failure')
+      END AS failure
       FROM booking_questionnaires
       WHERE CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.source') END = 'fallback'
-      AND julianday(created_at)>=julianday(?)
-    ) WHERE failure IS NOT NULL AND failure<>'rate-limit'
-      AND (failure<>'in-progress' OR (unanswered AND julianday(created_at)<julianday(?)))`,
-      QUESTIONNAIRE_CODES, iso(nowMs - T.questionnaireWindowHours * 3_600_000),
-      iso(nowMs - T.questionnaireClaimGraceSeconds * 1000));
+      AND ${recent}
+    ) WHERE failure IS NOT NULL AND failure<>'rate-limit'`,
+      QUESTIONNAIRE_CODES, bound, bound, start, nowIso);
+    const s = stalls(`SELECT COUNT(*) AS n,
+      strftime('%Y-%m-%dT%H:%M:%fZ', MIN(julianday(generation_started_at))) AS oldest
+      FROM booking_questionnaires WHERE ${recent} AND ${overdue}`, [start, nowIso, bound], nowMs);
     const failedRecent = sum(codes);
-    // After the claim expires, its stored fallback is the settled result unless the family already answered.
-    return { failedRecent, stalled: null, oldestStalledSeconds: null, codes,
-      alerts: failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : [] };
+    // Keep an interrupted claim visible through the daily check even though its fallback is usable.
+    return { failedRecent, ...s, codes,
+      alerts: s.stalled || failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : [] };
   });
 
   const w2 = workflow('W2', () => {
@@ -227,6 +239,8 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       LESSON_CODES, since, ...LESSON_HOLD_CODES);
     const failedRecent = sum(codes);
     const bound = iso(nowMs - T.lessonLeaseGraceSeconds * 1000);
+    // Use the same lease deadline the claim reads, including heartbeats and the run cap.
+    // A third expiry becomes terminal on the next worker claim and then counts above.
     // Unreadable snapshots and missing lease timestamps can strand eligible work.
     // native-learning/worker.ts awaits each job before claiming the next, across students.
     // workflow-health.test.mjs checks queue eligibility against claimNativeLessonJob.

@@ -32,6 +32,7 @@ export interface TutorDashboardPreparation {
   validationFindings: { target: string; issue: string; requestedChange?: string }[];
   links: { slides?: { url: string }; homework?: { url: string } } | null;
   canBind: boolean;
+  canRetry: boolean;
   reason: string | null;
   nextStep: string | null;
   error: string | null;

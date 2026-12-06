@@ -97,7 +97,7 @@ export interface DiagnosticQuestion {
 
 export interface Questionnaire {
   version: 1 | 2;
-  source: 'model' | 'fallback';
+  source: 'model' | 'fallback' | 'skipped';
   model: string | null;
   failure: string | null;
   questions: DiagnosticQuestion[];

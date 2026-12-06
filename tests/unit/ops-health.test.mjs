@@ -302,3 +302,31 @@ test('checkWorkflows: a stalled feedback lease becomes one coded problem with it
   assert.ok(!JSON.stringify(r).includes('Private title'));
   assert.ok(!JSON.stringify(r).includes('fileAAAAAAAAAA'));
 });
+
+test('checkWorkflows reports W1 and W2 through the existing daily alert', async t => {
+  const previous = process.env.CONTENT_MACHINE_HEALTH_DIR;
+  process.env.CONTENT_MACHINE_HEALTH_DIR = join(process.env.DB_PATH, '..');
+  t.after(() => {
+    if (previous === undefined) delete process.env.CONTENT_MACHINE_HEALTH_DIR;
+    else process.env.CONTENT_MACHINE_HEALTH_DIR = previous;
+    db.exec('DELETE FROM booking_questionnaires WHERE booking_id=911; DELETE FROM native_lesson_jobs WHERE booking_id=912');
+  });
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.prepare(`INSERT INTO booking_questionnaires
+    (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,created_at,generation_started_at)
+    VALUES (911,1,1,'{}','fixture',?,?,?)`)
+    .run(JSON.stringify({ source: 'fallback', failure: 'in-progress', detail: 'fixture-private-question' }), hoursAgo(1), hoursAgo(1));
+  db.prepare(`INSERT INTO native_lesson_jobs (booking_id,student_id,state,snapshot,error_code,created_at,updated_at)
+    VALUES (912,1,'failed','{}','native_lease_expired',?,?)`).run(hoursAgo(1), hoursAgo(0.5));
+  db.exec('PRAGMA foreign_keys = ON');
+
+  const health = await O.opsHealth(NOW, {
+    uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar'),
+    workflows: () => O.checkWorkflows({ now: NOW }),
+  });
+  const check = health.checks.find(c => c.name === 'workflows');
+  assert.deepEqual(health.checks.filter(c => !c.ok).map(c => c.name), ['workflows']);
+  assert.deepEqual(check.problems.map(problem => problem.split(':', 1)[0]),
+    ['W1_QUESTIONNAIRE_FALLBACKS', 'W2_LESSON_JOB_FAILED']);
+  assert.doesNotMatch(O.formatOpsAlert(health), /fixture-private-question|911|912/);
+});

@@ -55,6 +55,11 @@ for (const role of ['parent', 'self']) {
 
     const location = page.getByRole('link', { name: 'הצטרפות לשיעור' });
     await expect(location).toHaveAttribute('href', room);
+    if (role === 'self' && process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      const actions = page.getByRole('group', { name: 'קביעת שיעור ויצירת קשר' });
+      await expect(actions).toBeVisible();
+      expect((await actions.boundingBox()).y).toBeLessThan((await nextLessonCard(page).boundingBox()).y);
+    }
     const popup = page.waitForEvent('popup');
     await location.click();
     const joined = await popup;

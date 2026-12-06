@@ -19,6 +19,7 @@ const { reviewNativeCandidate } = await import('../../src/lib/server/native-lear
 const S = await import('../../src/lib/server/learning-feedback/store.ts');
 const { feedbackWorkflow } = await import('../../src/lib/server/learning-feedback/worker.ts');
 const { replayProposal, replayState, replayText } = await import('../../src/lib/server/learning-feedback/replay.ts');
+const { approveReplayedRule } = await import('../rule-replay-fixture.mjs');
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII=', 'base64');
@@ -99,6 +100,7 @@ test('re-review matches pinned scope and counts both directions with a fresh ind
  assert.equal(result.passToRevise, 1);
  assert.equal(result.reviseToPass, 1);
  assert.match(replayText(run), /would pass 1, newly fail 1/);
+ assert.throws(() => S.approveFeedbackPolicy(run.id), /feedback_policy_replay_regression/);
  assert.deepEqual(S.acceptedFeedbackRules().guidance, []);
 });
 
@@ -254,22 +256,19 @@ test('changed pinned context or active rules invalidates a shown receipt and blo
  await replayProposal(next, { render, review: review('pass') });
  assert.equal(replayState(next).status, 'complete');
  const other = proposal();
- delete process.env.LEARNING_RULE_REPLAY_ENABLED;
- S.approveFeedbackPolicy(other.id);
- process.env.LEARNING_RULE_REPLAY_ENABLED = '1';
+ approveReplayedRule(other.id);
  assert.equal(replayState(next).status, 'stale');
  S.revokeFeedbackPolicy(other.id);
 });
 
-test('replay is off by default while policy activation is still an explicit operation', async () => {
+test('replay is off by default and a rule then stays pending: activation fails closed', async () => {
  const run = proposal();
  await replayProposal(run, { render: () => assert.fail('replay was enabled') });
  assert.equal(replayText(run), 'replay not run');
- assert.deepEqual(S.acceptedFeedbackRules().guidance, []);
  const before = S.listFeedbackPolicies().length;
- S.approveFeedbackPolicy(run.id);
- assert.equal(S.listFeedbackPolicies().length, before + 1);
- S.revokeFeedbackPolicy(run.id);
+ assert.throws(() => S.approveFeedbackPolicy(run.id), /feedback_policy_replay_disabled/);
+ assert.equal(S.listFeedbackPolicies().length, before);
+ assert.deepEqual(S.acceptedFeedbackRules().guidance, []);
 });
 
 test('a rerender that cannot reproduce the stored evidence is reported without spending a review call', async t => {
@@ -296,6 +295,7 @@ test('explicit retries reserve at most three attempts, including concurrent requ
  await replayProposal(run, deps, { retry: true });
  const receipt = replayState(run);
  assert.equal(receipt.attempt, 3);
+ assert.match(replayText(run,receipt),/עדכנו את המשוב ובחרו מוכן לסוכן/);
  const used = calls;
  assert.ok(used > 0);
  await replayProposal(run, deps, { retry: true });

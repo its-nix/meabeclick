@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {m
 import {fakeControlSheet} from '../google-control-fixture.mjs';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'feedback-control-')),'db.sqlite');
 const S=await import('../../src/lib/server/learning-feedback/store.ts');
+const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
 const G=await import('../../src/lib/server/learning-feedback/google.ts');
 const C=await import('../../src/lib/server/learning-feedback/control.ts');
 const R=await import('../../src/lib/server/learning-feedback/rules.ts');
@@ -101,9 +102,9 @@ function review(suggestion,comments,scope={level:2,scopeKey:'math-3u:stats',targ
 test('the rule board follows each rule from proposal to approval and revocation',()=>{
  const waiting=review('כלל ממתין',['א','ב']);
  const accepted=review('כלל מאושר',['ג']);accepted.accept();
- const active=review('כלל פעיל',['ד','ה','ו']);active.accept();S.approveFeedbackPolicy(active.id);
+ const active=review('כלל פעיל',['ד','ה','ו']);active.accept();approveReplayedRule(active.id);
  const repeat=review('כלל פעיל',['ז']);
- const revoked=review('כלל מבוטל',['ח']);revoked.accept();S.approveFeedbackPolicy(revoked.id);S.revokeFeedbackPolicy(revoked.id);
+ const revoked=review('כלל מבוטל',['ח']);revoked.accept();approveReplayedRule(revoked.id);S.revokeFeedbackPolicy(revoked.id);
  const sources=new Set([waiting,accepted,active,repeat,revoked].map(r=>r.fileId));
  const board=new Map(C.ruleBoard(sources).map(r=>[r.runId,r]));
  assert.equal(board.get(waiting.id).command,undefined);assert.match(board.get(waiting.id).status,/ממתין לאישור ההצעה/);assert.equal(board.get(waiting.id).evidence,2);

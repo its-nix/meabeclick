@@ -35,7 +35,7 @@ export type {DeliverableMaterial,DeliveryKind,DeliveryStatus,LessonDelivery} fro
 
 /** What a delivery pass needs from Google; tests pass a double. */
 export interface DeliveryContext {workspace:string;sheet:ApprovalSheet;sync:()=>Promise<unknown>}
-export interface DeliveryDeps {enabled?:()=>boolean;context?:()=>Promise<DeliveryContext|null>;force?:boolean;practice?:CoveragePracticeDeps}
+export interface DeliveryDeps {enabled?:()=>boolean;context?:()=>Promise<DeliveryContext|null>;force?:boolean;practice?:CoveragePracticeDeps;practiceRecovery?:{claimToken:string|null}}
 
 const now=()=>new Date().toISOString();
 const safeCode=(e:unknown)=>String((e as Error)?.message??'error').replace(/[^\w :;,.-]/g,'').slice(0,200)||'error';
@@ -118,9 +118,9 @@ export function activeLessonDelivery(bookingId: number) {
  * Runs (or retries) the booking's recorded delivery. Never throws: the outcome is the stored row. A concurrent call for
  * the same booking joins the one in flight. An applied delivery is not re-run unless `force`.
  */
-export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevision?:string):Promise<LessonDelivery|null> {
+export function deliverLesson(bookingId:number,deps:DeliveryDeps={},retryRevision?:string):Promise<LessonDelivery|null> {
  const selected=lessonDelivery(bookingId);
- if(expectedRevision!==undefined&&(!selected||deliveryRevision(selected)!==expectedRevision))throw new ReportConflict();
+ if(retryRevision!==undefined&&(!selected||deliveryRevision(selected)!==retryRevision))throw new ReportConflict();
  const current=inFlight.get(bookingId);
  if(current)return current;
  const run=(async()=>{
@@ -132,7 +132,7 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
   }
   if(delivery.status==='applied'&&!deps.force)return delivery;
   if(!delivery.materials.length){setStatus(bookingId,'applied',null);return lessonDelivery(bookingId);}
-  setStatus(bookingId,'pending',null,true);
+  if(!deps.practiceRecovery)setStatus(bookingId,'pending',null,true);
   try{
    const booking=bookingForReport(bookingId);
    if(!booking||booking.status!=='confirmed')fail('lesson_unavailable');
@@ -149,7 +149,7 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
     if(state?.state!=='approved'){
      const job=getNativeLessonJob(bookingId)!;
      await prepareCoveragePractice({bookingId,releaseId:delivery.releaseId,parent:(job.snapshot as any).authored.bundle,covered:[...practiceCoverage(booking!).covered],diagnosticObjectiveIds:delivery.materials[0]?.diagnosticObjectiveIds??[],
-      subject:job.snapshot.subject??'',level:job.snapshot.level??'',originalReceipt:job.bundle as NativeBundleReceipt,reviewExistingHomework:delivery.materials.some(m=>m.nativeReviewRequired),assertCurrent},deps.practice);
+      subject:job.snapshot.subject??'',level:job.snapshot.level??'',originalReceipt:job.bundle as NativeBundleReceipt,reviewExistingHomework:delivery.materials.some(m=>m.nativeReviewRequired),recovery:deps.practiceRecovery,tutorRetry:retryRevision!==undefined,assertCurrent},deps.practice);
      fail('practice_review_required');
     }
    }
@@ -166,7 +166,17 @@ export function deliverLesson(bookingId:number,deps:DeliveryDeps={},expectedRevi
    const missing=undelivered(delivery,result,grids,booking!);
    setStatus(bookingId,missing.length?'failed':'applied',missing.length?missing.join('; ').slice(0,500):null);
   }catch(e){
-   setStatus(bookingId,'failed',safeCode(e));
+   const code=safeCode(e);
+   inTransaction(()=>{
+    const current=lessonDelivery(bookingId);
+    if(!current||current.status==='applied'||deliveryRevision(current)!==deliveryRevision(delivery))return;
+    if(['practice_in_progress','practice_lease_lost'].includes(code)){
+     const state=coveragePractice(delivery.releaseId)?.state;
+     if(state!=='preparing'&&current.status!=='pending')return;
+     if(state==='review'){setStatus(bookingId,'failed','practice_review_required');return;}
+    }
+    setStatus(bookingId,'failed',code);
+   },'immediate');
   }
   return lessonDelivery(bookingId);
  })();

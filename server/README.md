@@ -226,6 +226,13 @@ APP_TAG=$(docker inspect mea-beclick-app-1 --format '{{.Config.Image}}' | sed 's
 > now refuses to start without an explicit `APP_TAG`, so that mistake is
 > no longer available.
 
+### Teaching-rule activation
+
+Artifact corrections continue with replay off. See the
+[feedback runbook](../docs/quality/learning-feedback-loop.md#replay-rollout-and-manual-restore)
+for the runtime health reason and owner approval. A changed authoring
+manifest makes existing replay receipts stale.
+
 ### Lesson-authoring credentials
 
 Native lesson authoring, feedback review and the question box shell out to the Codex CLI, installed globally in the app
@@ -302,6 +309,11 @@ learning-memory Docs retain their last contents and open comments. The
 rollout notice must tell tutors that replies there are paused, direct them to
 lesson reports and practice records for current history, and direct teaching
 feedback to lesson files.
+
+After this deploy, pending practice candidates saved before the change without
+`retainedPractice` are released for fresh preparation if they fail the current
+scope check. Cleanup changes database rows only and leaves the original Drive
+files intact.
 
 ```bash
 APP_TAG=latest docker compose pull app

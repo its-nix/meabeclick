@@ -2,6 +2,7 @@ import type { TopicView } from './plan-contracts.ts';
 import type { TutorHomework } from './tutor-homework.ts';
 import type { TeachingHours } from './teaching-hours.ts';
 import type { FinanceSummary } from './server/payments.ts';
+import type { NativeAuthoringDiagnostics } from './native-authoring-diagnostics.ts';
 
 export interface TutorDashboardStudent {
   id: number;
@@ -30,6 +31,7 @@ export interface TutorDashboardPreparation {
   brief: { subject: string | null; level: string | null; durationMin: number | null; request?: string; priorKnowledge?: string } | null;
   hasGenerated: boolean;
   validationFindings: { target: string; issue: string; requestedChange?: string }[];
+  authoringRejections: NativeAuthoringDiagnostics['rejections'];
   links: { slides?: { url: string }; homework?: { url: string } } | null;
   canBind: boolean;
   canRetry: boolean;

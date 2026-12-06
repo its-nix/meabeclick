@@ -1668,6 +1668,27 @@
             {#if preparation.canRetry && pageData.nativeAuthoringEnabled}
               <button class="workspace-button" type="button" disabled={nativePreparationBusy!==null} onclick={()=>prepareNativeReview(preparation.bookingId,preparation.studentId,true)}>{nativePreparationBusy===preparation.bookingId?'שומרים…':'ניסיון נוסף להכנה'}</button>
             {/if}
+            {#if preparation.authoringRejections.length}
+              <details>
+                <summary>פרטי ניסיונות היצירה שנדחו</summary>
+                <ul>
+                  {#each preparation.authoringRejections as rejection (rejection.phase + rejection.attempt)}
+                    <li>
+                      {rejection.phase === 'initial' ? 'יצירה' : 'תיקון בעקבות בדיקה'} · ניסיון {rejection.attempt} · <bdi>{rejection.model}</bdi> · <bdi>{rejection.cliVersion}</bdi> · <bdi>{rejection.elapsedMs} ms</bdi>
+                      {#if rejection.diagnostic.kind === 'lesson_contract'}
+                        <ul>
+                          {#each rejection.diagnostic.violations as finding}
+                            <li><bdi><code>{finding.rule}</code> · <code>{finding.path}</code></bdi> · <bdi>{finding.reason}</bdi></li>
+                          {/each}
+                        </ul>
+                      {:else}
+                        <p><bdi><code>{rejection.diagnostic.kind}</code> · <code>{rejection.diagnostic.path}</code> · {rejection.diagnostic.reason}</bdi></p>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </details>
+            {/if}
             {#if preparation.canBind && pageData.nativeAuthoringEnabled}
               <details><summary>הכנת שיעור מותאם לבדיקה</summary>
                 <p>ניצור טיוטה פרטית חדשה (מצגת, שיעורי בית ומשחקים) לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה, ולפי מטרת השיעור והידע הקודם שתתארו. הטיוטה נשארת פרטית עד לבדיקה ואישור שלכם.</p>

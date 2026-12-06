@@ -3,6 +3,7 @@ import {fakeControlSheet,fakeGuideDoc} from '../google-control-fixture.mjs';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'feedback-guide-')),'db.sqlite');
 const S=await import('../../src/lib/server/learning-feedback/store.ts');
+const{approveReplayedRule,useRecordedReplay}=await import('../rule-replay-fixture.mjs');
 const G=await import('../../src/lib/server/learning-feedback/google.ts');
 const D=await import('../../src/lib/server/learning-feedback/guidelines.ts');
 const C=await import('../../src/lib/server/learning-feedback/control.ts');
@@ -94,11 +95,11 @@ function seedRule(guidance){
  S.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{patches:[],summary:'הצעה',scope:'future-guidance',policySuggestion:guidance,level:2,scopeKey:'math-3u:stats',target:'both',artifactType:'slides'},validation:{status:'pass'}});
  const applying=S.beginFeedbackApply({id:run.id,sourceRevision:'revision',contentHash:'content'});
  S.finishFeedbackApply({id:run.id,attempt:applying.attempts,result:{}});
- S.approveFeedbackPolicy(run.id);
+ approveReplayedRule(run.id);
  return Number(handle().prepare('SELECT id FROM learning_feedback_policies WHERE run_id=?').get(run.id).id);
 }
 
-test('a comment on a rule becomes an owner-approved request for that rule id',async()=>{
+test('a comment on a rule becomes an owner-approved request for that rule id',async t=>{
  const docId='teaching-guide-doc-12345',ruleId=seedRule('להציג דוגמה לפני תרגול');
  const before=S.listFeedbackPolicies().length;
  const comments=[{id:'guide-comment',content:'עדיף שתי דוגמאות',quotedText:`[כלל #${ruleId} · 2026-12-03] להציג דוגמה`,replies:[]},{id:'general-comment',content:'מסמך יפה',replies:[]}];
@@ -111,6 +112,7 @@ test('a comment on a rule becomes an owner-approved request for that rule id',as
   propose:async({snapshot})=>checkedFeedbackProposal({patches:[],summary:'שתי דוגמאות',scope:'future-guidance',policySuggestion:'להציג שתי דוגמאות לפני תרגול'},snapshot),
   review:async input=>{seen.reviews.push(input);return{status:'pass',findings:[]};},evidence:async()=>[],apply:async()=>{seen.applies++;throw Error('the guide is never patched');},
   reply:async(s,comment,_run,_text,resolve)=>{seen.replies.push([D.feedbackDriveId(s.fileId),comment.id,resolve]);}};
+ useRecordedReplay(t,services);
  const flow=feedbackWorkflow(services),cycle=async()=>{flow.queue();await flow.settled();assert.deepEqual(flow.status().lastCycle.errors,{});};
  await cycle();assert.equal(seen.guides,1);
  const rulesTab=sheet.tab('כללים מוצעים'),reviews=sheet.tab('Learning Reviews');

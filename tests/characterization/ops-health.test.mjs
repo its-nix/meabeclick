@@ -110,3 +110,30 @@ test('W1 and W2 share the six-workflow signal in the observer and cron reports',
     assert.doesNotMatch(JSON.stringify(report.runtime), /private-fixture/);
   } finally { await stop(); }
 });
+
+test('replay off keeps a pending rule informational in the built ops route', async () => {
+  const env = { CRON_KEY, LEARNING_FEEDBACK_ENABLED: 'true', LEARNING_RULE_REPLAY_ENABLED: 'false' };
+  const { baseUrl, stop, dbPath } = await startServer({ env });
+  const read = async () => (await call(baseUrl, 'GET', CRON_KEY)).json();
+  const reason = report => report.runtime.workers.learningFeedback.ruleActivationBlockedReason;
+  try {
+    const db = new DatabaseSync(dbPath);
+    const add = (id, proposal) => {
+      db.prepare(`INSERT INTO learning_feedback_artifacts
+        (file_id,title,mime_type,kind,source_version,feedback_hash,created_at,updated_at)
+        VALUES (?,'Fixture','slides','slides','v','h',datetime('now'),datetime('now'))`).run(id);
+      db.prepare(`INSERT INTO learning_feedback_runs
+        (file_id,state,source_revision,content_hash,source_version,feedback_hash,fingerprint,comments,proposal,created_at,updated_at)
+        VALUES (?,'awaiting-review','r','c','v','h','f','[]',?,datetime('now'),datetime('now'))`).run(id, proposal);
+    };
+    try {
+      add('malformed-rule', '{');
+      const baseline = await read();
+      assert.equal(reason(baseline), null);
+      add('pending-rule', '{"policySuggestion":"Show a worked example."}');
+      const pending = await read();
+      assert.equal(reason(pending), 'feedback_policy_replay_disabled');
+      assert.deepEqual(pending.checks.find(c => c.name === 'workflows'), baseline.checks.find(c => c.name === 'workflows'));
+    } finally { db.close(); }
+  } finally { await stop(); }
+});

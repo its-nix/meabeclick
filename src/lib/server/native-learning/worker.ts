@@ -21,6 +21,7 @@ interface Options {
  publish:(input:{bundle:VisualLesson;key:string;activityBaseUrl:string},dependencies:{access:CentralAccess;workspace:NativeWorkspace})=>Promise<Receipt>;
  register:(access:CentralAccess,workspace:NativeWorkspace,job:NativeLessonJob,receipt:Receipt,bundle?:VisualLesson)=>Promise<void>;
  activityBaseUrl:()=>string;
+ resumePractice?:()=>Promise<unknown>;
 }
 export const NATIVE_PREPARATION_REASONS:Record<string,string>={
  missing_brief:'חסרים מטרת השיעור או הידע הקודם של התלמיד/ה.',
@@ -61,6 +62,7 @@ const TIMEOUT_SETTLEMENT_MS=60_000;
 /** A single serial drain per process. SQLite leases fence competing/restarted workers. */
 export function nativeLessonWorker(options:Options){
  let active:Promise<void>|null=null;
+ let practice:Promise<unknown>|null=null;
  async function run(job:NativeLessonJob){
   const finish=(reason:string)=>finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'needs-preparation',reason});
   const effectiveTeacher=nativeLessonEffectiveTeacher(job);
@@ -136,10 +138,12 @@ export function nativeLessonWorker(options:Options){
   }
  }
  function queue(){
+  if(!practice&&options.resumePractice)practice=Promise.resolve().then(options.resumePractice)
+   .catch(()=>console.warn('Native practice recovery failed')).finally(()=>{practice=null;});
   if(active)return;
   active=(async()=>{reconcileNativeLessonJobs();for(let count=0;count<100;count++){const job=claimNativeLessonJob({leaseMs:NATIVE_LESSON_LEASE_MS});if(!job)break;await run(job);}})().catch(()=>{/* Durable queue survives a transient local failure. */}).finally(()=>{active=null;});
  }
- return{queue,async settled(){while(active)await active;}};
+ return{queue,async settled(){while(active||practice)await Promise.all([active,practice]);}};
 }
 let worker:ReturnType<typeof nativeLessonWorker>|undefined;
 export function nativeLearningWorker(){return worker??=nativeLessonWorker({
@@ -149,6 +153,15 @@ export function nativeLearningWorker(){return worker??=nativeLessonWorker({
   return prepareReviewedNativeLesson(job,{signal});
  },
  activityBaseUrl:()=>new URL('/app/native-review-activities',process.env.SITE_URL).href,
+ async resumePractice(){
+  const {deliverLesson,lessonDelivery,studentDeliveryEnabled}=await import('./delivery.ts');
+  if(!studentDeliveryEnabled())return;
+  const {resumeStalePracticePreparations}=await import('./coverage-practice.ts');
+  await resumeStalePracticePreparations(async(bookingId,releaseId,practiceRecovery)=>{
+   const delivery=lessonDelivery(bookingId);
+   if(delivery?.releaseId===releaseId&&['pending','failed'].includes(delivery.status))await deliverLesson(bookingId,{practiceRecovery});
+  });
+ },
  async publish(input,dependencies){const{publishNativeReviewBundle}=await import('./bundle.ts');return publishNativeReviewBundle(input,dependencies);},
  async register(access,workspace,job,receipt,bundle){
   const student=getStudentById(job.studentId);if(!student)throw Error('ownership');

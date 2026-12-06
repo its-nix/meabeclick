@@ -9,6 +9,8 @@ import { handle } from './db.ts';
 import { engineDown } from './lesson/engine-health.ts';
 import { nativePreparationHorizonHours } from './native-learning/jobs.ts';
 import { CURRENT_FEEDBACK_RUN_SQL } from './learning-feedback/current-run.ts';
+import { replayEnabled } from './learning-feedback/replay.ts';
+import { checkedPolicyScope } from './learning-feedback/rules.ts';
 
 export interface SanitizedMarketingWorkerHealth {
   available: boolean;
@@ -29,7 +31,7 @@ export interface SanitizedRuntimeHealth {
   siteUrl: string | null;
   workers: {
     nativeLesson: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
-    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
+    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null; ruleActivationBlockedReason: ReturnType<typeof ruleActivationBlockedReason> };
   };
   marketingWorker: SanitizedMarketingWorkerHealth;
   nativeLessonJobs: { available: boolean; byState: Record<string, number> | null; total: number | null };
@@ -126,15 +128,16 @@ const LESSON_CODES = [...PROVIDER_CODES, 'bad-output', 'native_preparation_faile
 // Delivery stops safely when tutor input or a current approval is required.
 const DELIVERY_HOLD_CODES = ['practice_review_required', 'practice_diagnostic_review_required',
   'practice_native_review_required', 'practice_coverage_required', 'practice_objective_required',
-  'report_approval_changed', 'practice_approval_changed'];
+  'report_approval_changed', 'practice_approval_changed', 'practice_in_progress', 'practice_lease_lost'];
 const DELIVERY_CODES = ['lesson_unavailable', 'workspace_unavailable', 'practice_coverage_mismatch',
   'practice_diagnostic_already_taught', 'practice_diagnostic_unsuitable', 'practice_generation_required',
-  'practice_policy_changed'];
+  'practice_policy_changed', 'practice_item_limit', 'practice_attempts_exhausted', 'practice_resume_failed'];
 // Superseded decisions and protected student material require an owner action.
 // A recheck that lost its lease is an interrupted run and still alerts.
 const FEEDBACK_HOLD_CODES = ['feedback_stale_approval', 'feedback_changed', 'feedback_assigned_material', 'paused', 'disabled'];
 const FEEDBACK_CODES = [...PROVIDER_CODES, 'feedback_failed', 'feedback_validation',
   'feedback_proposal_invalid', 'feedback_source_unavailable', 'feedback_recheck_expired', 'feedback_conflict',
+  'feedback_restore_failed', 'feedback_apply_paused_too_long', 'feedback_attempts_exhausted', 'feedback_apply_attempts_exhausted',
   'native_review_invalid', 'native_review_evidence', 'native_feedback_policy_limit', 'google_response'];
 
 function count(value: unknown): number {
@@ -289,7 +292,8 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
 
   const w4 = workflow('W4', () => {
     const codes = failureCounts('error_code', `FROM learning_feedback_runs
-      WHERE state='blocked' AND julianday(updated_at)>=julianday(?)
+      WHERE (state='blocked' OR (state='stale' AND error_code='feedback_apply_attempts_exhausted'))
+      AND julianday(updated_at)>=julianday(?)
       AND COALESCE(error_code,'') NOT IN (${FEEDBACK_HOLD_CODES.map(() => '?').join(',')})
       AND (CASE WHEN json_valid(validation) THEN json_extract(validation,'$.kind') END) IS NOT 'requires-owner-decision'`,
       FEEDBACK_CODES, since, ...FEEDBACK_HOLD_CODES);
@@ -344,6 +348,31 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
 // These do not establish work started, completed, or made progress.
 let nativeLessonLastQueueRequestedAt: string | null = null;
 let learningFeedbackLastQueueRequestedAt: string | null = null;
+
+function ruleActivationBlockedReason() {
+  if (process.env.LEARNING_FEEDBACK_ENABLED !== 'true' || replayEnabled()) return null;
+  let pending;
+  try {
+    pending = handle().prepare(`SELECT r.proposal
+      FROM learning_feedback_artifacts a JOIN learning_feedback_runs r
+      ON r.id=(SELECT MAX(id) FROM learning_feedback_runs WHERE file_id=a.file_id)
+      WHERE r.source_version=a.source_version AND a.state<>'cancelled'
+        AND r.state IN ('awaiting-review','accepted')
+        AND r.proposal IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM learning_feedback_policies WHERE run_id=r.id)`).all();
+  } catch {
+    return 'feedback_status_unavailable';
+  }
+  for (const row of pending) {
+    try {
+      const proposal = JSON.parse(String(row.proposal));
+      if (typeof proposal?.policySuggestion === 'string' && proposal.policySuggestion && checkedPolicyScope(proposal)) {
+        return 'feedback_policy_replay_disabled';
+      }
+    } catch { continue; }
+  }
+  return null;
+}
 
 function safeStamp(at: string): string | null {
   const time = at.length <= 40 ? Date.parse(at) : NaN;
@@ -469,6 +498,7 @@ export function sanitizedRuntimeHealth(now: Date = new Date()): SanitizedRuntime
         enabled: process.env.LEARNING_FEEDBACK_ENABLED === 'true',
         intervalSeconds: 300,
         lastQueueRequestedAt: learningFeedbackLastQueueRequestedAt,
+        ruleActivationBlockedReason: ruleActivationBlockedReason(),
       },
     },
     marketingWorker,

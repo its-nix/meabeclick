@@ -163,23 +163,45 @@ export function preservesFeedbackMath(before:string,after:string):boolean {
  const tokens=(text:string)=>(text.match(notation)??[]).map(token=>token.trim());
  return JSON.stringify(tokens(before))===JSON.stringify(tokens(after));
 }
-function replacement(text:string,patch:FeedbackPatch){
+function replacement(text:string,patch:FeedbackPatch,offset?:number){
  if(!patch.oldText||patch.oldText===patch.newText||patch.oldText.length>2000||!patch.newText||patch.newText.length>2000||/[\r\n\u0000-\u001f\uFFFC]/.test(patch.oldText+patch.newText))throw Error('feedback_patch');
- const at=text.indexOf(patch.oldText);if(at<0||text.indexOf(patch.oldText,at+1)>=0)throw Error('conflict');
+ const at=offset??text.indexOf(patch.oldText);
+ if(at<0||(offset===undefined?text.indexOf(patch.oldText,at+1)>=0:text.slice(at,at+patch.oldText.length)!==patch.oldText))throw Error('conflict');
  const revised=text.slice(0,at)+patch.newText+text.slice(at+patch.oldText.length);
  if(!preservesFeedbackMath(text,revised))throw Error('feedback_patch');
  return{at,text:revised};
 }
-export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:FeedbackSnapshot,patches:FeedbackPatch[],beforeWrite?:()=>void):Promise<FeedbackSnapshot>{
+function patchEdits(snapshot:FeedbackSnapshot,patches:FeedbackPatch[],restoreFrom?:FeedbackSnapshot){
  if(!Array.isArray(patches)||!patches.length||patches.length>20||new Set(patches.map(p=>p.targetId)).size!==patches.length||snapshot.mimeType===FEEDBACK_SHEET)throw Error('feedback_patch');
- const expected=new Map(snapshot.targets.map(t=>[t.id,t.text]));for(const patch of patches){const target=snapshot.targets.find(t=>t.id===patch.targetId);if(!target?.editable)throw Error('feedback_patch');expected.set(patch.targetId,replacement(target.text,patch).text);}
+ const expected=new Map(snapshot.targets.map(t=>[t.id,t.text]));
+ const edits=patches.map(patch=>{
+  const target=snapshot.targets.find(t=>t.id===patch.targetId);if(!target?.editable)throw Error('feedback_patch');
+  const original=restoreFrom?.targets.find(t=>t.id===patch.targetId);
+  if(restoreFrom&&!original)throw Error('feedback_patch');
+  const at=original?replacement(original.text,{...patch,oldText:patch.newText,newText:patch.oldText}).at:undefined;
+  const edit=replacement(target.text,patch,at);
+  expected.set(patch.targetId,edit.text);
+  return {patch,target,at:edit.at};
+ });
+ return {expected,edits};
+}
+function matchesPatchText(snapshot:FeedbackSnapshot,expected:Map<string,string>){
+ return snapshot.targets.length===expected.size&&snapshot.targets.every(t=>t.text===expected.get(t.id));
+}
+export function feedbackPatchState(before:FeedbackSnapshot,current:FeedbackSnapshot,patches:FeedbackPatch[]){
+ if(current.fileId!==before.fileId||current.mimeType!==before.mimeType)return 'conflict';
+ if(current.revision===before.revision&&current.contentHash===before.contentHash)return 'original';
+ return matchesPatchText(current,patchEdits(before,patches).expected)?'applied':'conflict';
+}
+export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:FeedbackSnapshot,patches:FeedbackPatch[],beforeWrite?:()=>void,restoreFrom?:FeedbackSnapshot):Promise<FeedbackSnapshot>{
+ const {expected,edits}=patchEdits(snapshot,patches,restoreFrom);
  const current=await readFeedbackSnapshot(api,snapshot.fileId,snapshot.mimeType);
- // An acknowledged write may have been lost. Replaying a complete verified result is safe.
- if(current.contentHash!==snapshot.contentHash&&current.targets.every(t=>t.text===expected.get(t.id))&&current.targets.length===snapshot.targets.length)return current;
+ // The worker reconciles forward edits against its durable journal before asking to write.
+ if((!beforeWrite||restoreFrom)&&current.contentHash!==snapshot.contentHash&&matchesPatchText(current,expected))return current;
  if(current.revision!==snapshot.revision||current.contentHash!==snapshot.contentHash)throw Error('conflict');
  const requests:object[]=[];
- const ordered=patches.map(p=>({patch:p,target:snapshot.targets.find(t=>t.id===p.targetId)!})).sort((a,b)=>(b.target.startIndex??0)-(a.target.startIndex??0));
- for(const {patch,target}of ordered){const at=replacement(target.text,patch).at;
+ const ordered=edits.sort((a,b)=>(b.target.startIndex??0)-(a.target.startIndex??0));
+ for(const {patch,target,at}of ordered){
   if(snapshot.mimeType===FEEDBACK_SLIDES){requests.push({deleteText:{objectId:target.objectId,textRange:{type:'FIXED_RANGE',startIndex:at,endIndex:at+patch.oldText.length}}},{insertText:{objectId:target.objectId,text:patch.newText,insertionIndex:at}});}
   else {const start=target.startIndex!+at,tab=target.tabId?{tabId:target.tabId}:{};requests.push({deleteContentRange:{range:{startIndex:start,endIndex:start+patch.oldText.length,...tab}}},{insertText:{location:{index:start,...tab},text:patch.newText}});}
  }
@@ -187,7 +209,7 @@ export async function applyFeedbackPatches(api:FeedbackGoogleApi,snapshot:Feedba
  beforeWrite?.();
  await api.json(`${base}${snapshot.fileId}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({writeControl:{requiredRevisionId:snapshot.revision},requests})});
  const after=await readFeedbackSnapshot(api,snapshot.fileId,snapshot.mimeType);
- if(after.targets.length!==snapshot.targets.length||after.targets.some(t=>t.text!==expected.get(t.id)))throw Error('conflict');
+ if(!matchesPatchText(after,expected))throw Error('conflict');
  return after;
 }
 const reviewTitle='Learning Reviews',feedbackTitle='Learning Feedback';

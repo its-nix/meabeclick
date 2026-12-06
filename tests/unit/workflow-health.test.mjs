@@ -240,7 +240,8 @@ test('W3 separates real delivery failures from the practice-review hold, and fla
     (booking_id,materials,release_id,status,last_error,attempts,created_at,updated_at) VALUES (?,?,'r',?,?,1,?,?)`)
     .run(booking, JSON.stringify([{ title: SECRET }]), status, error, updated, updated);
   const holds = ['practice_review_required', 'practice_diagnostic_review_required', 'practice_native_review_required',
-    'practice_coverage_required', 'practice_objective_required', 'report_approval_changed', 'practice_approval_changed'];
+    'practice_coverage_required', 'practice_objective_required', 'report_approval_changed', 'practice_approval_changed',
+    'practice_in_progress', 'practice_lease_lost'];
   holds.forEach((code, index) => add(330 + index, 'failed', code, ago(5)));
   add(302, 'pending', null, ago(30));
   add(305, 'pending', null, ago(180));
@@ -250,10 +251,12 @@ test('W3 separates real delivery failures from the practice-review hold, and fla
   add(304, 'pending', null, ago(180));
   for (let i = 0; i < 18; i++) add(310 + i, 'failed', `learner-private-id-${i}`, ago(5));
   add(328, 'failed', 'workspace_unavailable', ago(60 * 26));
+  add(340, 'failed', 'practice_attempts_exhausted', ago(5));
+  add(341, 'failed', 'practice_resume_failed', ago(5));
   db.prepare(`INSERT INTO native_practice_candidates (release_id,booking_id,state,error) VALUES ('rel',301,'failed',?)`).run(SECRET);
   const w3 = byId(health(), 'W3');
-  assert.equal(w3.failedRecent, 20);
-  assert.deepEqual(w3.codes, { other: 19, workspace_unavailable: 1, practice_failed: 1 });
+  assert.equal(w3.failedRecent, 22);
+  assert.deepEqual(w3.codes, { other: 19, workspace_unavailable: 1, practice_failed: 1, practice_attempts_exhausted: 1, practice_resume_failed: 1 });
   assert.equal(w3.stalled, 1);
   assert.equal(w3.oldestStalledSeconds, 180 * 60);
   assert.deepEqual(w3.alerts, ['W3_DELIVERY_FAILED', 'W3_DELIVERY_STALLED']);
@@ -282,10 +285,15 @@ test('W4 reports blocked runs and expired leases, along with eligible work that 
     add('blocked', null, code, code, ago(120));
   }
   add('blocked', null, 'feedback_recheck_expired', 'expired-recheck', ago(120));
+  add('blocked', null, 'feedback_restore_failed', 'failed-restore', ago(120));
+  add('blocked', null, 'feedback_attempts_exhausted', 'exhausted-review', ago(120));
+  add('stale', null, 'feedback_apply_attempts_exhausted', 'exhausted-apply', ago(120));
+  add('stale', null, 'feedback_restored', 'restored', ago(120));
   add('queued', null, null, 'f8', ago(2));
   add('working', null, null, 'f10', ago(55));
   const w4 = byId(health(), 'W4');
-  assert.deepEqual(w4.codes, { feedback_recheck_expired: 1, feedback_validation: 1 });
+  assert.deepEqual(w4.codes, { feedback_recheck_expired: 1, feedback_validation: 1, feedback_restore_failed: 1,
+    feedback_attempts_exhausted: 1, feedback_apply_attempts_exhausted: 1 });
   assert.equal(w4.stalled, 3);
   assert.equal(w4.oldestStalledSeconds, 70 * 60);
   assert.deepEqual(w4.alerts, ['W4_FEEDBACK_BLOCKED', 'W4_FEEDBACK_STALLED']);

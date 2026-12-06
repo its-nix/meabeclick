@@ -57,6 +57,11 @@ test('slide corrections target only the expected shape and keep brand and privat
 test('stale human edits and ambiguous or structural replacements never write',async()=>{
  const api=slideApi();const before=await readFeedbackSnapshot(api,fileId,FEEDBACK_SLIDES);api.value.revisionId='human-edit';await assert.rejects(applyFeedbackPatches(api,before,[{targetId:'slide:body11',oldText:'מסורבל',newText:'ברור'}]),/conflict/);assert.equal(api.writes,0);
  const current=await readFeedbackSnapshot(api,fileId,FEEDBACK_SLIDES);for(const patch of [{targetId:'slide:body11',oldText:'הסבר',newText:'עוד\nשורה'},{targetId:'missing',oldText:'הסבר',newText:'עוד'},{targetId:'slide:body11',oldText:'לא קיים',newText:'עוד'}])await assert.rejects(applyFeedbackPatches(api,current,[patch]),/feedback_patch|conflict/);assert.equal(api.writes,0);
+ // A matching human edit still has a different revision.
+ const patches=[{targetId:'slide:body11',oldText:'מסורבל',newText:'ברור'}];
+ await applyFeedbackPatches(api,current,patches);
+ await assert.rejects(applyFeedbackPatches(api,current,patches,()=>assert.fail('unapproved revision')),/conflict/);
+ assert.equal(api.writes,1);
 });
 test('a lost native-edit acknowledgement reuses exact readback rather than applying twice',async()=>{
  const api=slideApi();const before=await readFeedbackSnapshot(api,fileId,FEEDBACK_SLIDES),patches=[{targetId:'slide:body11',oldText:'מסורבל',newText:'ברור'}];api.lost=true;await assert.rejects(applyFeedbackPatches(api,before,patches),/lost response/);const after=await applyFeedbackPatches(api,before,patches);assert.equal(api.writes,1);assert.match(after.targets.find(t=>t.id==='slide:body11').text,/ברור/);
@@ -180,4 +185,15 @@ test('an unusable receipt exposes a token-bound replay retry in the Sheet', asyn
  assert.deepEqual(observed.commands.map(c => [c.command, c.reviewToken]), [['retry-replay', '12.2.p2']]);
  await ackFeedbackCommand(api, indexId, observed.commands[0]);
  assert.equal(review.rows[1][8], '');
+});
+test('an inverse restores the exact position even with repeated wording and a lost response',async()=>{
+ const api=slideApi(),before=await readFeedbackSnapshot(api,fileId,FEEDBACK_SLIDES);
+ const patch={targetId:'slide:body11',oldText:'מסורבל',newText:'הסבר'};
+ const after=await applyFeedbackPatches(api,before,[patch]);
+ const inverse={targetId:patch.targetId,oldText:patch.newText,newText:patch.oldText};
+ api.lost=true;await assert.rejects(applyFeedbackPatches(api,after,[inverse],undefined,before),/lost response/);
+ const restored=await applyFeedbackPatches(api,after,[inverse],undefined,before);
+ assert.deepEqual(restored.targets.map(t=>t.text),before.targets.map(t=>t.text));
+ assert.equal(api.requests[1].writeControl.requiredRevisionId,after.revision);
+ assert.equal(api.writes,2);
 });

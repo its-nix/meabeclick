@@ -47,18 +47,20 @@ test('authoring diagnostics distinguish private parser errors from bounded contr
  const invalid=visualDeckFixture();
  invalid.objectives.push({id:'new-goal',title:'יעד נוסף'});
  invalid.tasks[0].prompt+=' invalid ^{formatted}';
- invalid['private-student-property']='^{private-note}';
+ invalid.privateStudentProperty='^{private-note}';
  invalid.sourceSolutions=[{questionId:'private-student-question',part:'private-part',answer:'private-student-answer',slideId:'none'}];
  const diagnostics=[];
- await inert([{rawOutput:'private-student-input that is not JSON'},invalid],async()=>{
+ await inert([{rawOutput:'private-student-input that is not JSON'},invalid],async dir=>{
   await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs:3000,onRejected:event=>diagnostics.push(event.diagnostic)}),e=>e.kind==='bad-output');
+  const repair=await readFile(join(dir,'prompt-1'),'utf8');
+  assert.match(repair,/"kind":"invalid_json","path":"\$","reason":"Return valid JSON with no surrounding prose"/);
  });
- assert.deepEqual(diagnostics[0],{kind:'invalid_json'});
+ assert.deepEqual(diagnostics[0],{kind:'invalid_json',path:'$',reason:'Return valid JSON with no surrounding prose'});
  assert.equal(diagnostics[1].kind,'lesson_contract');
- assert.ok(diagnostics[1].violations.some(v=>v.field==='/tasks/0/prompt'));
- assert.ok(diagnostics[1].violations.some(v=>v.field==='/objectives/1/id'));
- assert.ok(diagnostics[1].violations.some(v=>v.rule==='פתרון מקור לא מאומת'));
- assert.doesNotMatch(JSON.stringify(diagnostics),/private-|formatted/);
+ assert.ok(diagnostics[1].violations.some(v=>v.path==='tasks[0].prompt'&&v.rule==='keyboard_math'));
+ assert.ok(diagnostics[1].violations.some(v=>v.path==='objectives[1].id'&&v.rule==='missing_independent_task'));
+ assert.ok(diagnostics[1].violations.some(v=>v.path==='sourceSolutions[0]'&&v.rule==='unverified_source_solution'));
+ assert.doesNotMatch(JSON.stringify(diagnostics),/private-|privateStudentProperty|formatted/);
 });
 
 test('agenda repair identifies an oversized phase list and reports a valid-sized agenda with the wrong total',async()=>{
@@ -70,17 +72,62 @@ test('agenda repair identifies an oversized phase list and reports a valid-sized
  await inert([oversized,wrongTotal],async dir=>{
   await assert.rejects(generateVisualLesson({context:{...context,purpose:'booking'},sourceIds:[],timeoutMs:3000,onRejected:event=>diagnostics.push(event.diagnostic)}),e=>e.kind==='bad-output');
   assert.match(await readFile(join(dir,'prompt-0'),'utf8'),/1–12 teaching phases/);
-  assert.match(await readFile(join(dir,'prompt-1'),'utf8'),/1–12, התקבלו 13.*lesson.agenda/);
+  const prompt=await readFile(join(dir,'prompt-1'),'utf8');
+  assert.match(prompt,/"rule":"lesson_list","path":"agenda","reason":"Expected 1–12 entries, found 13"/);
  });
  assert.equal(diagnostics[0].violations.length,1);
- assert.equal(diagnostics[0].violations[0].field,'/agenda');
- assert.equal(diagnostics[1].violations[0].field,'/agenda');
- assert.match(diagnostics[1].violations[0].rule,/90 דקות, התקבלו 89/);
+ assert.deepEqual(diagnostics[1].violations,[{rule:'agenda_duration',path:'agenda',reason:'Expected 90 minutes, found 89'}]);
+});
+
+test('strict KaTeX rejects Hebrew in equation blocks and inline TeX, and the repair gets safe field details',async()=>{
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ const {visualLessonProblems}=await import('../../src/lib/learning/deck/model.ts');
+ const {mathText}=await import('../../src/lib/learning/math.ts');
+ const failing=visualDeckFixture(),block=failing.slides[0].blocks[0];
+ block.type='equation';
+ block.text='\\text{הסתברות}';
+ failing.tasks[0].prompt='חשבו את \\(P(א)\\)';
+ const findings=[];
+ assert.ok(visualLessonProblems(failing,{onFinding:f=>findings.push(f)}).length>0);
+ const reason='KaTeX ParseError: unsupported Unicode character';
+ assert.deepEqual(findings,[
+  {rule:'slide_formula',path:'slides[0].blocks[0].text',reason},
+  {rule:'task_field',path:'tasks[0].prompt',reason},
+ ]);
+ assert.match(mathText(failing.tasks[0].prompt),/data-math-error/);
+ const corrected=structuredClone(failing);
+ corrected.slides[0].blocks[0].text='P(A)';
+ corrected.tasks[0].prompt='חשבו את ההסתברות \\(P(A)\\)';
+ assert.deepEqual(visualLessonProblems(corrected),[]);
+ await inert([failing,corrected],async dir=>{
+  assert.deepEqual(await generateVisualLesson({context,sourceIds:[],timeoutMs:3000}),corrected);
+  const initial=await readFile(join(dir,'prompt-0'),'utf8');
+  assert.match(initial,/Strict KaTeX rejects Hebrew characters inside TeX, including inside \\text/);
+  const repair=await readFile(join(dir,'prompt-1'),'utf8');
+  assert.ok(repair.includes(JSON.stringify({kind:'lesson_contract',violations:findings})));
+  assert.equal(await readFile(join(dir,'count'),'utf8'),'2');
+ });
 });
 
 test('official solution identities and canonical values are constrained in the actual CLI schema',async()=>{
  const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');const bundle=visualDeckFixture(),id='moe-2025a-35372-3';bundle.slides[2].blocks.push({type:'source',sourceId:id,text:'מקור',model:null,reveal:0});bundle.sourceSolutions=Object.entries({a1:'72',a2:'52,56,60,64,68,72,76,80,84,88,92',b:'16',c:'200',d:'86'}).map(([part,answer])=>({questionId:id,part,answer,slideId:'slide-3'}));
- await inert([bundle],async dir=>{await generateVisualLesson({context,sourceIds:[id],timeoutMs:3000});const schema=JSON.parse(await readFile(join(dir,'schema.json'),'utf8'));const branches=schema.properties.sourceSolutions.items.anyOf;assert.equal(branches.length,5);assert.deepEqual(branches.map(b=>b.properties.part.enum[0]),['a1','a2','b','c','d']);assert.deepEqual(branches.find(b=>b.properties.part.enum[0]==='b').properties.answer.enum,['16']);assert.equal(branches[0].properties.slideId.type,'string');});
+ const invalid=structuredClone(bundle);
+ invalid.sourceSolutions.pop();
+ invalid.sourceSolutions[0].answer='invalid-candidate-answer';
+ await inert([invalid,bundle],async dir=>{
+  const rejections=[];
+  await generateVisualLesson({context,sourceIds:[id],timeoutMs:3000,onRejected:({diagnostic})=>rejections.push(diagnostic)});
+  const schema=JSON.parse(await readFile(join(dir,'schema.json'),'utf8'));
+  const branches=schema.properties.sourceSolutions.items.anyOf;
+  assert.equal(branches.length,5);
+  assert.deepEqual(branches.map(b=>b.properties.part.enum[0]),['a1','a2','b','c','d']);
+  assert.deepEqual(branches.find(b=>b.properties.part.enum[0]==='b').properties.answer.enum,['16']);
+  assert.equal(branches[0].properties.slideId.type,'string');
+  const repair=await readFile(join(dir,'prompt-1'),'utf8');
+  assert.match(repair,/"missingSourceParts":\["סעיף מקור ללא פתרון: moe-2025a-35372-3\/d=86"\]/);
+  assert.match(repair,/"sourceSolutionKeys":\[\{"questionId":"moe-2025a-35372-3","part":"a1","answer":"72"/);
+  assert.doesNotMatch(JSON.stringify(rejections),/moe-2025a-35372-3|invalid-candidate-answer/);
+ });
 });
 test('sealed candidates reject artifact/source drift and failed packaging preserves destination',async()=>{
  const m=await import('../../scripts/visual-pilot-validation.mjs').catch(()=>null);assert.ok(m,'shared provenance verification exists');

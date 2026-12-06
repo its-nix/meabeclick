@@ -2,6 +2,46 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, assertHidden, now, sample, tutorCookie } from './tutor-scope-fixture.mjs';
 
+test('only the owner and assigned tutor see current generation rejections in preparation failures', async t => {
+  const f = await fixture(t);
+  const rejections = [{
+    attempt: 1, phase: 'initial', model: 'gpt-5.6-terra', cliVersion: 'codex-cli 0.149.0', elapsedMs: 732,
+    diagnostic: { kind: 'lesson_contract', violations: [{
+      rule: 'slide_formula', path: 'slides[3].blocks[1].text', reason: 'KaTeX ParseError: unsupported Unicode character',
+    }] },
+  }];
+  const save = f.db.prepare("UPDATE native_lesson_jobs SET state='failed', error_code='bad-output', attempts=2, snapshot=json_set(snapshot,'$.authoringDiagnostics',json(?)) WHERE booking_id=?");
+  save.run(JSON.stringify({ version: 1, jobAttempt: 2, rejections }), f.bBooking);
+  const assigned = tutorCookie(3);
+  for (const cookie of [f.owner, assigned]) {
+    const response = await f.request(cookie, 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    assert.deepEqual(card.authoringRejections, rejections);
+    const page = await f.request(cookie, 'GET', '/app/dashboard');
+    assert.equal(page.status, 200);
+    const html = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    assert.match(html, /פרטי ניסיונות היצירה שנדחו/);
+    assert.match(html, /<code[^>]*>slides\[3\]\.blocks\[1\]\.text<\/code>/);
+  }
+  const unassigned = await f.request(f.tutor, 'GET', '/api/frontend/dashboard');
+  assert.equal(unassigned.status, 200);
+  assert.doesNotMatch(await unassigned.text(), /slide_formula|codex-cli 0\.149\.0/);
+
+  for (const record of [
+    { version: 1, jobAttempt: 1, rejections },
+    { jobAttempt: 2, rejections: [{ attempt: 1, diagnostic: { kind: 'invalid_json' } }] },
+    { version: 1, jobAttempt: 2, rejections: null },
+    { version: 1, jobAttempt: 2, rejections: [null, { ...rejections[0], diagnostic: { kind: 'lesson_contract' } }] },
+  ]) {
+    save.run(JSON.stringify(record), f.bBooking);
+    const response = await f.request(assigned, 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    assert.deepEqual(card.authoringRejections, []);
+  }
+});
+
 test('native lesson and activity routes scope the saved booking, including when the body names an assigned student', async t => {
   const f = await fixture(t);
   const path = `/api/native-lessons/${f.bBooking}`;

@@ -127,6 +127,25 @@ export function Preparations({ items, authoring, reviewId }: {
                 </ul>
               </details>
             )}
+            {preparation.authoringRejections?.length > 0 && (
+              <details className="mt-2 px-2">
+                <summary className="min-h-11 cursor-pointer py-2 font-semibold">פרטי ניסיונות היצירה שנדחו</summary>
+                <ul className="list-disc space-y-2 ps-5">
+                  {preparation.authoringRejections.map(rejection => (
+                    <li key={rejection.phase + rejection.attempt} className="wrap-anywhere">
+                      {rejection.phase === "initial" ? "יצירה" : "תיקון בעקבות בדיקה"} · ניסיון {rejection.attempt} · <bdi>{rejection.model}</bdi> · <bdi>{rejection.cliVersion}</bdi> · <bdi>{rejection.elapsedMs} ms</bdi>
+                      {rejection.diagnostic.kind === "lesson_contract" ? (
+                        <ul className="list-disc ps-5">
+                          {rejection.diagnostic.violations.map(finding => (
+                            <li key={JSON.stringify(finding)}><bdi><code>{finding.rule}</code> · <code>{finding.path}</code></bdi> · <bdi>{finding.reason}</bdi></li>
+                          ))}
+                        </ul>
+                      ) : <p><bdi><code>{rejection.diagnostic.kind}</code> · <code>{rejection.diagnostic.path}</code> · {rejection.diagnostic.reason}</bdi></p>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {preparation.canRetry && authoring && <PreparationForm preparation={preparation} retry />}
             {preparation.canBind && authoring && <PreparationForm preparation={preparation} />}
             <div className="flex flex-wrap gap-3">

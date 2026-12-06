@@ -35,8 +35,9 @@ quiz each time. Instead:
   each a (level × main gap) combination, are what the lesson generator
   receives. Each starting point is reviewed once, not every path.
 - **Model role at booking time is selection only.** It may choose which
-  approved tree fits the booking context (grade, Bagrut track, stated topic,
-  plan). Booking currently stores a free-text request. If model selection
+  approved tree fits the booking context (grade, Bagrut track and stated
+  topic). Student memory is excluded from selection. Booking currently
+  stores a free-text request. If model selection
   fails, a deterministic rule may select an approved tree only when the
   request unambiguously matches a curriculum topic, such as an exact match
   to a normalized topic label. Otherwise use the generic quiz. The model
@@ -77,24 +78,28 @@ on load.
       "lessonFocus": ["<skill refs>"],
       "level": "foundation"
     }
-  ],
-  "approval": { "hash": "sha256:<canonical JSON hash>", "approvedBy": "owner", "approvedAt": "<ISO>" }
+  ]
 }
 ```
 
 ### Validation, all deterministic
 
-- Every node has exactly four options with distinct text, and every option has a `signal`
-  of `correct` or `misconception:<code>`.
+- Every node has exactly four options with distinct text. One has the
+  `correct` signal and the other three have `misconception:<code>` signals.
+  "לא יודע/ת" records an `unsure` signal for the node's skill.
 - No cycles. Every path from `start` asks exactly five questions, including
   paths that use "לא יודע/ת". Every answer before question five points to an
   existing node. Every answer to question five terminates the path.
 - Every complete path matches exactly one outcome. The validator enumerates all
-  paths, so overlapping and unmatched rules are caught.
-- `skillRef` and `topicRefs` resolve to the curriculum. Hebrew text only, no
-  links, HTML or worked solutions in prompts or options.
-- The runtime refuses a tree whose canonical content hash differs from its
-  approved hash. The hash excludes the `approval` metadata.
+  paths, so overlapping and unmatched rules are caught. An outcome rule is a
+  conjunction of minimum or maximum counts by skill and signal. For example,
+  a rule can require at least one `unsure` signal on a particular skill.
+- `skillRef` and `topicRefs` resolve to the curriculum. Prompts and options
+  use Hebrew prose and can include math notation. Links, HTML and worked
+  solutions are excluded.
+- The runtime compares the canonical tree content hash to a separate
+  owner-controlled approval record keyed by tree ID and version. A missing
+  record or a hash mismatch makes the tree ineligible.
 
 ## Runtime
 
@@ -108,28 +113,38 @@ on load.
 - **One question per screen.** A progress indicator of five dots, points
   or stars for each answer, and a neutral "נשמר!" after every choice. The quiz
   never reveals correctness. It rewards taking part, not being right.
-- **Persistence.** Keep in-progress answers separate from completed
-  `answers_json` in `booking_questionnaires`. Versioned `result_json`
+- **Persistence.** Add a nullable `draft_answers_json` column to
+  `booking_questionnaires` for in-progress answers. Versioned `result_json`
   records the quiz source and the assigned tree or generic quiz version,
   including the tree ID and approval hash for a tree. A reload resumes at the next
   unanswered node of the same quiz version. Each save validates the
   booking-bound quiz receipt and expected node. Retrying a saved choice is
   idempotent. Saved choices are final. After the fifth save, atomically
-  publish the completed path to `answers_json`, set `answered_at` and store
-  the derived outcome for a tree quiz alongside its version in `result_json`. The
-  receipt remains bound to the immutable quiz version and booking when the
-  outcome is recorded. The optional note can be saved afterward. A draft
+  publish the completed path to `answers_json`, clear the draft, set
+  `answered_at` and store the derived outcome for a tree quiz alongside its
+  version in `result_json`. For quizzes, derive the receipt from the booking
+  ID, evidence hash and immutable quiz identity fields. Exclude the derived
+  outcome and note so later saves can use the same receipt. A draft
   abandoned before question five contributes no evidence to W2 or to later
   questionnaire history. Existing completed answers remain readable.
-- **Lesson input.** W2 receives the matched outcome, the per-skill signals and the note.
-  Signals are family-reported diagnostic evidence, not mastery. The
+- **Lesson input.** W2 receives the matched outcome and per-skill signals
+  for a tree quiz. For a generic quiz it receives the self-reported answers
+  keyed by question ID, with zero per-skill signals or matched outcome.
+  The optional note is included if saved before W2 snapshots its inputs.
+  A later note is shown to the tutor with the booking and does not trigger
+  a rerun. Quiz answers are family-reported diagnostic evidence. The
   existing rule still applies: "participation is not mastery".
 - **Generic quiz.** Used when no approved tree can be selected. It is a fixed,
-  approved sequence of five questions about which part of the topic, confidence,
-  the last thing practised, the type of help wanted, and upcoming tests. All
+  approved sequence of five questions about how far the student gets on
+  practice problems, confidence, when they last practised, the type of help
+  wanted, and upcoming tests. All
   choices at each step lead to the same next question. It uses the same UI and
   four answers plus "לא יודע/ת", which records that the player was unsure how
-  to answer that question.
+  to answer that question. The generic format is an ordered list of five
+  question IDs and prompts, each with four distinct choice IDs and labels
+  plus the shared unsure option. Validate that shape and the text rules
+  above. Generic choices store self-reports by ID and carry no correctness
+  labels, curriculum skill references or outcome rules.
 - **Skip rule.** Unchanged: skip when the booking context is already sufficient.
   Booking never waits on the quiz.
 
@@ -141,8 +156,9 @@ on load.
 3. An independent reviewer checks the mathematics, whether each distractor is
    a real misconception, the age-appropriate Hebrew, and the mapping to outcomes. At most one
    automatic repair is allowed.
-4. Lior approves the exact hash. Any change produces a new version that needs fresh
-   approval.
+4. Lior records approval of the exact hash in the owner-controlled approval
+   record. Tree authors cannot write that record through tree edits. Any
+   content change produces a new version that needs fresh approval.
 
 Start with the 3–5 most-booked topics. All others use the generic quiz until
 their tree is approved.

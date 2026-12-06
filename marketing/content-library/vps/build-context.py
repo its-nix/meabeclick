@@ -7,6 +7,7 @@ import shutil
 PREFIX = 'marketing/content-library/'
 MODULES = ('engine.py', 'factory.py', 'machine.py', 'autonomous.py', 'ops.py', 'preparation.py', 'content_pipeline.py', 'idea_generation.py', 'idea-prompt.md', 'idea-schema.json', 'creative_projects.py', 'creative-project-prompt.md', 'creative-project-schema.json', 'render_sandbox.py',
            'planner.py', 'publisher.py', 'google_sync.py', 'review_queue.py', 'content_review.py',
+           'buffer_response.py',
            'audio_qa.py', 'director.py', 'director-review.schema.json', 'director-prompt.md',
            'creative_verification.py','verification-policy.md','verification-prompt.md',
            'verification-schema.json','verification-repair-prompt.md','verification-repair-schema.json',

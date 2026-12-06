@@ -2,6 +2,7 @@ import copy,json,unittest
 from urllib.parse import unquote
 import test_review_queue as fixtures
 import content_review
+import feedback_workflow
 import review_queue
 
 class Google:
@@ -68,6 +69,28 @@ class ContentReviewTests(unittest.TestCase):
         row=self.start();self.assertFalse(row[3])
         review_queue.import_decisions(self.q,self.g._release_values('test',1))
         self.assertEqual(self.q.get(self.key)['status'],'scheduled');self.assertEqual(self.q.get(self.other)['status'],'review')
+    def test_late_feedback_shows_buffer_removal_instruction_on_both_review_tabs(self):
+        self.q.policy['credentials_healthy']=True;self.q.approve(self.key,'owner');self.q.begin_submission(self.key)
+        self.q.receipt(self.key,{'provider':'buffer','id':'saved-post','status':'scheduled','package_sha256':self.key,
+                                 'network':'instagram','account':'verified-account'})
+        row=self.start(carry=True)
+        row[5]='Center the title'
+        feedback_workflow.ingest(self.g,self.cfg,self.q)
+        self.review.sync()
+        release=next(row for row in review_queue.release_rows(self.q)[1:] if row[0]==self.key)
+        content=self.g.content[1]
+        self.assertEqual((release[14],content[8]),('Feedback held','Feedback held'))
+        for message in (release[15],content[9]):
+            self.assertIn('delete the post in Buffer',message)
+            self.assertIn('saved-post',message)
+            self.assertIn(self.package['scheduled_at'],message)
+            self.assertIn('shown in private worker health',message)
+            self.assertNotIn(str(self.root),message)
+        self.assertEqual(content[5],'Center the title')
+    def test_published_with_withdrawn_sibling_shows_both_results(self):
+        self.start()
+        jobs=[dict(self.q.get(self.key),status='published'),dict(self.q.get(self.other),status='withdrawn')]
+        self.assertEqual(self.review.status(jobs),['Published','Facebook: Withdrawn; Instagram: Published'])
     def test_changed_content_binding_cannot_reuse_checkbox(self):
         row=self.start();row[3]=True;row[7]='edited caption'
         with self.assertRaisesRegex(ValueError,'binding'):self.g._release_values('test',1)

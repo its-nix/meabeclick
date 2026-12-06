@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 # Closed vocabulary: unknown future failures remain visible without leaking content.
-HEALTH_CODES = frozenset(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'runner_busy', 'schedule_expired', 'submission_attention'])
+HEALTH_CODES = frozenset(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_after_scheduling', 'feedback_correction_held', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'published_despite_feedback', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'runner_busy', 'schedule_expired', 'submission_attention'])
 
 # Daily ticks can run two preparations and two repairs serially. Keep this in sync with the app.
 RUNNING_MAX_AGE = 16 * 3600
@@ -45,12 +45,13 @@ def heartbeat(directory, **fields):
             # Only this projection crosses the container boundary, never error text.
             codes=fields.get('blocker_codes',[])
             codes=codes if isinstance(codes,list) else []
+            # Keep the 32-code limit aligned with the reader. Check headroom before adding codes.
             atomic_health(shared,{
                 'checked_at':value['checked_at'],
                 **({'tick_started_at':value['tick_started_at']} if 'tick_started_at' in value else {}),
                 'status':fields.get('status') if fields.get('status') in ('ok','running','error') else 'error',
                 'ready':fields.get('ready') if type(fields.get('ready')) is bool else None,
-                'blocker_codes':list(dict.fromkeys(c if isinstance(c,str) and c in HEALTH_CODES else 'unknown' for c in codes[:32])),
+                'blocker_codes':list(dict.fromkeys(c if isinstance(c,str) and c in HEALTH_CODES else 'unknown' for c in codes))[:32],
             }, shared=True)
         except (OSError, ValueError, RuntimeError):
             print('Shared worker health export unavailable.',file=sys.stderr,flush=True)

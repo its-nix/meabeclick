@@ -28,8 +28,11 @@ class QueueTests(unittest.TestCase):
         changed=dict(self.package,caption='new copy')
         with self.assertRaises(ValueError):q.enqueue(changed)
     def test_uncertain_intent_never_retries(self):
+        self.assertEqual(self.q.db.execute('SELECT COUNT(*) FROM feedback_jobs').fetchone()[0],0)
         key=self.q.enqueue(self.package);self.q.approve(key,'owner')
         self.q.begin_submission(key)
+        with self.assertRaisesRegex(ValueError,'Active owner feedback'):
+            self.q.withdraw(key,'2099-01-05T19:30:00+02:00','no-post-found')
         q=machine.Queue(self.root/'queue.sqlite3',policy={'credentials_healthy':True})
         with self.assertRaises(ValueError):q.begin_submission(key)
         q.receipt(key,{'package_sha256':key,'provider':'test','id':'remote1','status':'scheduled','network':'instagram','account':'brand'})
@@ -64,6 +67,7 @@ class QueueTests(unittest.TestCase):
         with patch.dict('sys.modules', {'buffer_scheduler': adapter}), patch('preparation.prepare', return_value={'prepared': []}):
             cooling = machine.tick(config)
             self.assertIn('buffer_rate_limited', cooling['blocker_codes'])
+            self.assertIn('Reconcile the uncertain submission',cooling['problems'][cooling['blocker_codes'].index('buffer_rate_limited')])
             self.assertEqual(reads, [])
             pause.write_text('{"retry_at":"2020-01-01T00:00:00+00:00"}')
             recovered = machine.tick(config)
@@ -97,6 +101,45 @@ class QueueTests(unittest.TestCase):
     def test_receipt_destination_binding(self):
         key=self.q.enqueue(self.package);self.q.approve(key,'owner');self.q.begin_submission(key)
         with self.assertRaises(ValueError):self.q.receipt(key,{'package_sha256':key,'provider':'test','id':'x','status':'scheduled','network':'facebook','account':'other'})
+
+    def test_late_feedback_between_channel_writes_holds_other_copy_in_same_tick(self):
+        first=dict(self.package,preview_url='https://example.test/preview',drive_receipt={'revision_id':'fixture'})
+        keys=[self.q.enqueue(first),self.q.enqueue(dict(first,network='facebook',account='second'))]
+        for key in keys:self.q.approve(key,'owner')
+        cfg=self.root/'config.json'
+        destinations=[{'network':'instagram','account':'brand'},{'network':'facebook','account':'second'}]
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'feedback_enabled':True,'google_credentials':'fixture',
+                                   'spreadsheet_id':'sheet','releases_sheet_id':1,'destinations':destinations,
+                                   'publishers':[{'network':i['network'],'channel_id':i['account']} for i in destinations]}))
+        header=['']*14;header[0],header[8],header[13]='release_id','media_sha256','feedback'
+        writes=[]
+
+        def schedule(queue,key,publisher):
+            queue.begin_submission(key,provider='buffer')
+            receipt={'package_sha256':key,'provider':'buffer','id':'new-post','status':'scheduled',
+                     'network':publisher['network'],'account':publisher['channel_id']}
+            queue.receipt(key,receipt)
+            writes.append(key)
+            return receipt
+
+        def owner_rows(*_):
+            if not writes:return [header]
+            row=['']*14
+            row[0],row[8],row[13]=writes[0],self.package['qa']['media_sha256'],'Change title'
+            return [header,row]
+
+        adapter=SimpleNamespace(verify_connection=lambda cfg:{'id':cfg['channel_id']},schedule=schedule)
+        with patch.dict('sys.modules',{'buffer_scheduler':adapter}),patch('google_sync.load_credentials'), \
+                patch('google_sync.GoogleSync') as google,patch('preparation.prepare',return_value={'prepared':[]}), \
+                patch('feedback_workflow.run',return_value={}):
+            google.return_value.snapshot.return_value={}
+            google.return_value._release_values.side_effect=owner_rows
+            health=machine.tick(cfg)
+        self.assertEqual(len(writes),1,health['problems'])
+        other=next(key for key in keys if key!=writes[0])
+        self.assertEqual(self.q.get(other)['status'],'review')
+        with self.assertRaisesRegex(ValueError,'Unresolved owner feedback'):
+            self.q.approve(other,'owner')
 
     def test_health_never_trusts_configured_but_unverified_provider(self):
         config=self.root/'config.json';config.write_text(json.dumps({'state_dir':str(self.root/'state'),'google_credentials':'/missing','publisher':{'name':'metricool'}}))
@@ -263,7 +306,47 @@ class QueueTests(unittest.TestCase):
         with patch('buffer_scheduler.verify_connection') as verify:
             health = machine.tick(config)
         verify.assert_not_called()
-        self.assertIn('buffer_rate_limited', health['blocker_codes'])
+        message = health['problems'][health['blocker_codes'].index('buffer_rate_limited')]
+        self.assertIn('Buffer checks resume after 2099-01-01T00:00:00+00:00', message)
+        self.assertNotIn('Reconcile',message)
+
+    def test_health_gives_owner_actions_for_uncertain_feedback_and_calendar_gaps(self):
+        from google_sync import UncertainWrite
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'autonomous_content_enabled': True,
+                                      'daily_calendar_enabled': True, 'feedback_enabled': True,
+                                      'google_credentials': 'fixture', 'spreadsheet_id': 'sheet'}))
+        report = {'prepared': [], 'problems': [], 'calendar': []}
+        wrapped = ValueError('Wrapped write failure')
+        wrapped.__cause__ = UncertainWrite('fixture')
+        with patch('google_sync.load_credentials'), patch('google_sync.GoogleSync') as google, \
+                patch('feedback_workflow.run', side_effect=[UncertainWrite('fixture'), wrapped]), \
+                patch('autonomous.run', return_value=report), \
+                patch('planner.publishing_gaps', return_value=['2026-12-06']):
+            google.return_value.snapshot.return_value = {}
+            for _ in range(2):
+                health = machine.tick(config)
+                problems = dict(zip(health['blocker_codes'], health['problems']))
+                self.assertIn('check whether the last feedback or status change appears', problems['feedback_sync_failed'])
+                self.assertIn('reconcile the retained intent', problems['feedback_sync_failed'])
+                self.assertIn('2026-12-06', problems['daily_calendar_gaps'])
+                self.assertIn('Approve any waiting videos', problems['daily_calendar_gaps'])
+
+    def test_interrupted_feedback_replacement_keeps_reconciliation_steps_on_later_ticks(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'daily_calendar_enabled': True,
+                                      'feedback_enabled': True, 'google_credentials': 'fixture', 'spreadsheet_id': 'sheet'}))
+        journal = self.root / 'feedback-replacements' / 'fixture.json'
+        journal.parent.mkdir()
+        journal.write_text('{"status":"started"}')
+        with patch('google_sync.load_credentials'), patch('google_sync.GoogleSync') as google:
+            google.return_value.snapshot.return_value = {}
+            for _ in range(2):
+                health = machine.tick(config)
+                message = health['problems'][health['blocker_codes'].index('feedback_sync_failed')]
+                for step in ('open Review', 'check the exact file revision', 'reconcile the retained intent', 'feedback-replacements journal'):
+                    self.assertIn(step, message)
+        self.assertEqual(json.loads(journal.read_text())['status'], 'started')
 
     def test_negative_attributed_outcomes_never_enter_verified_evidence(self):
         key = self.q.enqueue(self.package)

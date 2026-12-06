@@ -88,6 +88,17 @@ Music is reproducible original procedural instrumental audio. Its source, regene
 
 After exact approval, only approved media becomes available at a stable public HTTPS URL. The worker persists a single submission intent, calls Buffer and verifies/stores the receipt. It can recover a saved create response through a fresh read of the same post. The Sheet is updated with confirmed scheduling status. Buffer performs publication.
 
+## Measured outcomes in ideation and weekly planning
+
+The December 5, 2026 MVP decision defers optimization on measured outcomes.
+Ideation includes `outcome_summary` and weekly planning uses observations only
+when `performance_optimization_enabled` is `true`. The flag defaults to `false`.
+Results verification and storage continue in both modes, and creative preferences
+learned from feedback keep applying to later batches.
+For this MVP, retaining measured inputs means keeping them in the verified
+outcome ledger for reporting and later use. The default weekly proposal reports
+that it withheld measured outcomes.
+
 ## M1 results trust boundary
 
 `results --file` input is caller-declared evidence. A matching UTM string never
@@ -132,6 +143,45 @@ Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feed
 
 Content review controls are deterministic. Completed historical feedback is mapped without replaying old comments; new comments fan out to all copies and use the existing bounded repair/learning loop. The worker re-reads the content decision before each submission. Unchecking stops remaining deliveries; it does not cancel a post already accepted by Buffer. A missing previously registered review row holds scheduling instead of recreating approval. Posting limits count distinct content, not platform copies.
 
+Late feedback revokes unsent approvals and raises `feedback_after_scheduling`
+for submitted copies. Publication with held feedback records
+`published_despite_feedback`. Clearing or editing the original comment's text
+acknowledges that objection after the next successful Review sync. If incident
+evidence is unreadable, refresh Review to restore current source rows. Lost
+incident or feedback-job records require recovery of the private queue database
+from retained state before the incident can be acknowledged.
+Comments added after publication stay in Review.
+
+1. Check the provider, including untagged submissions. Check each affected channel
+   for the video and time. Delete scheduled posts or verify failure. If published,
+   reconcile the receipt and clear the comment after review. Automatic Buffer
+   deletion needs a reviewed tool. The worker cannot detect manual removal.
+   Until withdrawal, a confirmed post counts toward limits and missing readback
+   can raise `buffer_delivery_unverified`.
+   Keep the comment until withdrawal is recorded. Clearing it dismisses the
+   feedback alert and closes the withdrawal command, even if the post is still
+   scheduled. If it was cleared early, re-enter the objection in Review before
+   running withdrawal. Clearing the comment cannot cancel a provider post.
+2. Run the private health command with the checked post ID and a future slot.
+   For an untagged manual submission, add `--provider NAME` with the actual
+   provider name and use its exact `--post-id`. Buffer records still require a
+   matching ID when one is known.
+   Use `no-post-found` only when you have neither a saved ID nor a matching
+   provider post. A false confirmation can duplicate a post.
+   If the original slot passed, confirm it never published and add `--confirm-elapsed`.
+   If busy, retry when `worker-health.json` reports `ok` or `error`.
+
+```sh
+python3 machine.py withdraw --db STATE/queue.sqlite3 --config machine.json --id ID --new-slot ISO_TIME --post-id POST_ID
+```
+
+3. Use one new slot for all affected copies. Withdrawal frees the old slot, stops
+   polling and keeps the receipt. Keep the comment for verified repair and fresh
+   approval on a later tick. Published copies stay in history. For an expired
+   slot, use the command under `feedback_correction_held` in private health.
+   If verification failed, reconcile retained intents, then edit the comment to
+   request another correction or clear it to abandon.
+
 ### Venture lead evidence
 
 Run `python3 machine.py status --config /path/to/config.json --venture` from this directory on the worker. This read-only view uses the existing queue, content ledger and verification reports. It returns pending and held feedback, related release decisions, recurring identical feedback across distinct artifacts, concept dispositions, scoped rule revisions and source feedback IDs. Scope reviews with zero rule IDs produced no reusable guidance. The three canonical render/caption preferences have public descriptions. Other free-text rules, comments, reviewer findings and account details stay private. Stable references can be matched by the operator. Each review run lists its ordered attempts, failed or unverified check categories and final disposition. An unavailable report is evidence of a gap.
@@ -142,7 +192,7 @@ Record `metrics.qualified_inquiries` as distinct inquiries confirmed suitable fo
 
 ### Verified local cycle
 
-Run `python3 -m unittest test_improvement_cycle` in this directory. The case freezes a 1080×1920 fixture, supplies owner feedback to remove a redundant brand signature, checks the correction with two fixture reviewer roles, and requires a new approval for the corrected release. The next preparation in the same format drops the signature. The other format and original frozen caption retain it. The test reconciles simulated Buffer receipts on the same release and imports a closed, attributed window with three qualified inquiries and one enrolled student. Both counts reach the next ideation brief under the original concept. These counts are synthetic.
+Run `python3 -m unittest test_improvement_cycle` in this directory. The case freezes a 1080×1920 fixture, supplies owner feedback to remove a redundant brand signature, checks the correction with two fixture reviewer roles, and requires a new approval for the corrected release. The next preparation in the same format drops the signature. The other format and original frozen caption retain it. The test reconciles simulated Buffer receipts on the same release and imports a closed, attributed window with three qualified inquiries and one enrolled student. Both counts reach the next ideation brief under the original concept when `performance_optimization_enabled` is `true`. With the default setting, the brief omits both counts. These counts are synthetic.
 
 A separate run of the actual ideation CLI on that brief proposed a parent-facing hidden-cubes question. Its plan compares qualified inquiries and enrollments over matched windows. Independent inspection confirmed the six base cubes plus three upper cubes give nine. This is evidence of the next hypothesis generated from the brief. Measuring its business result requires an approved publication and an attributed observation window.
 

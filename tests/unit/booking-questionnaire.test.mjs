@@ -161,8 +161,12 @@ const day=n=>new Date(Date.now()+n*86400000).toISOString();
 function skipFixture({request='לתרגל משוואות',reportDaysAgo=3,accountId=skipAccount.id}={}){
  const student=E.createStudent({code:`q-skip-${++serial}`,name:'Synthetic learner',accountId,credential:`q-skip-${serial}`});
  const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'כיתה ח',teacherId:null});
- // Space the fixtures across the shared tutor calendar.
- const at=n=>{const start=day(n);return {start,end:new Date(Date.parse(start)+90*60000).toISOString()};};
+ // Keep future bookings clear of the 12:00–13:30 UTC fixture and retain the spacing of past bookings.
+ const at=n=>{
+  const start=new Date(day(n));
+  if(n>0)start.setUTCHours(6,0,0,0);
+  return {start:start.toISOString(),end:new Date(start.getTime()+90*60000).toISOString()};
+ };
  const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(5+serial),durationMin:90});
  const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(-reportDaysAgo-serial/10),durationMin:90});
  const db=handle(),report=db.prepare("INSERT INTO lesson_reports(booking_id,student_id,enrollment_id,created_at,updated_at) VALUES(?,?,?,?,?)").run(previous,student.id,enrollment.id,day(-reportDaysAgo),day(-reportDaysAgo));

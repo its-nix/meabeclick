@@ -215,10 +215,22 @@ Todoist: label `@Infra`
   confirmed hypotheses in lesson prompts requires a separate product decision
   and a code change.
 - **MVP is exactly six agentic workflows (Lior, 2026-12-05).**
-  1. *Dynamic questionnaire.* Use booking and existing student context to ask
-     at most three necessary questions and persist the answers. Skip generation
-     when the context is sufficient. Use a deterministic fallback to keep
-     booking available.
+  1. *Quiz questionnaire (Lior, 2026-12-07; replaces "at most three open
+     questions").* Before the lesson the student plays a short quiz game of
+     exactly five multiple-choice questions. Each question offers four answers
+     and "לא יודע/ת". Each answer selects the next question from a
+     diagnostic tree for the booked topic. The tree is curated once per topic,
+     independently reviewed and approved by Lior as an exact version, then
+     reused for every student. At booking time the model may only choose which
+     approved tree fits the booking context; it never writes questions. Wrong
+     options represent specific known misconceptions, so every answer is
+     structured evidence. The paths converge on a small set of approved lesson
+     starting points. The game rewards taking part and never marks an answer as
+     wrong. It ends with an optional free-text "anything else?" box.
+     A topic without an approved tree gets a deterministic generic quiz of the
+     same shape. Answers persist after each step. Skip the quiz when the
+     context is already sufficient. Booking never waits on it. See
+     `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and
      teaching rules. Run one generator and one independent reviewer, with at
      most one automatic repair per candidate. Keep Google Slides, Docs and

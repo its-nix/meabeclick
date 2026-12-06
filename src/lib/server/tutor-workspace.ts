@@ -27,13 +27,14 @@ import {nativeWorkspace} from '$server/learning-archive.ts';
 import {listNativeLessonJobs} from '$server/native-learning/jobs.ts';
 import {describeNativePreparation} from '$server/native-learning/worker.ts';
 import {tutorNativeResults} from '$server/native-learning/tutor-results.ts';
-import {nativePreparationOpen} from '$server/native-learning/context.ts';
+import {nativePreparationCanRetry,nativePreparationOpen} from '$server/native-learning/context.ts';
 
 /** One guarded loader for the overview and the tutor's student detail page. */
 export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCode: string | null = null) {
   const tutor = requireAuth(event);
   const teacherId = teacherFilter(tutor);
   const owner = tutor.role === 'owner';
+  const nativeAuthoringEnabled = process.env.NATIVE_LESSON_AUTHORING_ENABLED === 'true';
   event.setHeaders({ 'Cache-Control': 'private, no-store' });
   // The learning-plan link lives on this roster row (task 7), and the design
   // spec calls this panel "already server-backed, unlike the student cards" —
@@ -79,8 +80,23 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
     nativeWorkspace:owner?nativeWorkspace():null,
     /* Only on a student's own page: that student's game results, no answer keys. */
     nativeResults:selected?tutorNativeResults(selected.id,teacherId):null,
-    nativeAuthoringEnabled:process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true',
+    nativeAuthoringEnabled,
     learningFeedbackEnabled:owner&&process.env.LEARNING_FEEDBACK_ENABLED==='true',
-    nativePreparations:listNativeLessonJobs({studentId:selected?.id,teacherId}).map(job=>({bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated:Boolean((job.snapshot as any).authored),validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canBind:nativePreparationOpen(job),...(()=>{const d=describeNativePreparation(job.state,job.reason);return {reason:d.reason,nextStep:d.nextStep};})(),error:job.errorCode?(job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null})),
+    nativePreparations:listNativeLessonJobs({studentId:selected?.id,teacherId}).map(job=>{
+     const canRetry=nativePreparationCanRetry(job);
+     const leaseExpired=job.errorCode==='native_lease_expired';
+     const timedOut=job.errorCode==='native_lease_timeout';
+     const interrupted=leaseExpired||timedOut;
+     const hasGenerated=Boolean((job.snapshot as any).authored);
+     const canBind=(!hasGenerated||(!canRetry&&!interrupted))&&nativePreparationOpen(job);
+     const status={...describeNativePreparation(job.state,job.reason)};
+     if(interrupted){
+      status.reason=leaseExpired?'ההכנה הופסקה כמה פעמים.':'הכנת השיעור ארכה יותר מהזמן שהוקצב לה.';
+      status.nextStep='בדקו את פרטי ההזמנה והכינו את השיעור ידנית לפי הצורך.';
+      if(nativeAuthoringEnabled&&canRetry)status.nextStep='אפשר לנסות שוב מהמצב שנשמר.';
+      else if(nativeAuthoringEnabled&&canBind)status.nextStep=describeNativePreparation('needs-preparation','missing_brief').nextStep;
+     }
+     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:job.errorCode&&!interrupted?(job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null};
+    }),
   };
 }

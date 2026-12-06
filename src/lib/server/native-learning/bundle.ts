@@ -116,6 +116,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
  const pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='MeaBeclick';pptx.subject='טיוטה לבדיקה — ללא פרסום לתלמיד';pptx.title=title;
  pptx.theme={headFontFace:'Heebo',bodyFontFace:'Heebo'};
  const logo=await png(await readFile(path.join(process.cwd(),'static',BRAND_LOGO_SRC.split('?')[0]),'utf8'));
+ options.signal?.throwIfAborted();
  async function addText(slide:PptxGenJS.Slide,text:string,x:number,y:number,w:number,h:number,size=25){
   for(const part of await layoutNativeText(text,{x,y,w,h},size)){
    if(part.math){const bytes=await formula(part.value);slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,part.x,part.y,part.w,part.h)});}
@@ -206,12 +207,12 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
 
 const running=new Map<string,Promise<NativeBundleReceipt>>();
 export async function publishNativeReviewBundle(input:NativeBundleInput&{key:string},dependencies?:{access?:CentralAccess;workspace?:{workspaceId:string;reviewId:string};fetch?:typeof fetch}):Promise<NativeBundleReceipt>{
- const access=dependencies?.access??(await import('../learning-google.ts')).learningService().syncAccess();
+ const access:CentralAccess=dependencies?.access??(await import('../learning-google.ts')).learningService().syncAccess();
  const workspace=dependencies?.workspace??(await import('../learning-archive.ts')).nativeWorkspace();if(!workspace)throw Error('native_workspace_required');
  if(!input.key||input.key.length>240)throw Error('native_key');
  const gate=digest(JSON.stringify([access.epoch,workspace.reviewId,input.key,input.bundle,input.activityBaseUrl,input.title]));const pending=running.get(gate);if(pending)return pending;
  const task=(async()=>{
-  const output=await exportNativeBundle(input);access.assertCurrent();
+  const output=await exportNativeBundle(input,{signal:access.signal});access.assertCurrent();
   const api=centralDriveApi({access,fetch:dependencies?.fetch,checkpoint:{read:()=>null,write:()=>{}}});await api.prepare();
   await api.privateFolder(workspace.workspaceId,access.config.learningFolderId);await api.privateFolder(workspace.reviewId,workspace.workspaceId);
   const title=(input.title??input.bundle.title).slice(0,140),key=`native-review:${digest(input.key)}:${output.sourceHash}`;

@@ -21,11 +21,13 @@
 </script>
 <section class="questions" dir="rtl" aria-labelledby="questions-title">
  <h2 id="questions-title">דקה להכנת השיעור שלכם</h2>
- <p>הפרטים שכבר מסרתם נשמרו. אפשר לכתוב ״לא בטוח/ה״ בכל שאלה.</p>
  {#if questionnaire?.answers}
   <p role="status">התשובות נשמרו לשיעור הזה. תודה!</p>
+ {:else if questionnaire && !questionnaire.questions.length}
+  <p role="status">אין צורך בשאלות נוספות. כבר יש לנו את מה שצריך כדי להכין את השיעור.</p>
  {:else}
   <form bind:this={form} onsubmit={submit}>
+   <p>הפרטים שכבר מסרתם נשמרו. אפשר לכתוב ״לא בטוח/ה״ בכל שאלה.</p>
    {#if questionnaire}
     {#if questionnaire.source==='fallback'}<p>השאלות המותאמות אינן זמינות כרגע. אפשר להמשיך עם שתי שאלות קצרות.</p>{/if}
     {#each questionnaire.questions as question (question.id)}

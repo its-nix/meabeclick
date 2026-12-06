@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,7 +13,7 @@ process.env.NATIVE_LESSON_AUTHORING_ENABLED = 'true';
 process.env.LEARNING_FEEDBACK_ENABLED = 'true';
 const RH = await import('../../src/lib/server/runtime-health.ts');
 const { handle } = await import('../../src/lib/server/db.ts');
-const { claimNativeLessonJob } = await import('../../src/lib/server/native-learning/jobs.ts');
+const { claimNativeLessonJob, renewNativeLessonLease } = await import('../../src/lib/server/native-learning/jobs.ts');
 const { claimFeedbackReview, completeFeedbackReview } = await import('../../src/lib/server/learning-feedback/store.ts');
 const db = handle();
 db.exec('PRAGMA foreign_keys = OFF');
@@ -57,7 +57,36 @@ test('W1 counts settled fallbacks, excluding active claims and answered placehol
   assert.equal(w1.failedRecent, 3);
   assert.deepEqual(w1.codes, { 'engine-timeout': 1, 'invalid-output': 1, interrupted: 1 });
   assert.deepEqual(w1.alerts, ['W1_QUESTIONNAIRE_FALLBACKS']);
-  assert.equal(w1.stalled, null, 'synchronous: no stall state');
+  assert.equal(w1.stalled, 0, 'legacy placeholders have no recorded generation start');
+});
+
+test('W1 uses durable generation outcomes for fallbacks that were shown to families', t => {
+  t.after(() => db.exec('DELETE FROM booking_questionnaires'));
+  const insert = db.prepare(`INSERT INTO booking_questionnaires
+    (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,created_at,answers_json,
+      fallback_presented_at,generation_started_at,generation_finished_at,generation_failure)
+    VALUES (?,1,1,'{}','fixture',?,?,?,?,?,?,?)`);
+  const displayed = JSON.stringify({ source: 'fallback', failure: 'in-progress', questions: [{ text: SECRET }] });
+  const started = ago(10);
+  insert.run(111, displayed, started, null, started, started, ago(9), null); // finished successfully
+  insert.run(112, displayed, started, '{}', started, started, ago(9), 'engine-timeout');
+  insert.run(113, displayed, ago(0.5), null, null, ago(0.5), null, null); // still running
+  insert.run(114, JSON.stringify({ source: 'skipped', failure: null }), started, null, null, null, null, null);
+  insert.run(115, 'unreadable fixture', started, null, null, null, null, null);
+  const healthy = byId(health(), 'W1');
+  assert.deepEqual(healthy.codes, { 'engine-timeout': 1 });
+  assert.deepEqual(healthy.alerts, []);
+  assert.equal(healthy.stalled, 0);
+  insert.run(116, displayed, started, '{}', started, started, null, null);
+  const w1 = byId(health(), 'W1');
+  assert.deepEqual(w1.codes, { 'engine-timeout': 1, interrupted: 1 });
+  assert.equal(w1.stalled, 1);
+  assert.equal(w1.oldestStalledSeconds, 600);
+  assert.deepEqual(w1.alerts, ['W1_QUESTIONNAIRE_FALLBACKS']);
+  assert.ok(!JSON.stringify(w1).includes(SECRET));
+  const healthAfter = (minutes) => byId(RH.workflowHealth(new Date(ago(-minutes)), healthyMarketing), 'W1');
+  assert.deepEqual(healthAfter(23 * 60).alerts, ['W1_QUESTIONNAIRE_FALLBACKS'], 'a daily check can still see the interruption');
+  assert.deepEqual(healthAfter(24 * 60).alerts, []);
 });
 
 test('W2 reports failures across a daily check gap and measures expired leases and overdue retries', t => {
@@ -102,13 +131,46 @@ test('W2 excludes retries and queued work behind an active lease and uses actual
   queue(213, 'queued', ago(-73 * 60));
   queue(214, 'queued', ago(-60), {}, 'cancelled');
   queue(215, 'review', ago(-60));
-  queue(216, 'preparing', ago(-60), { lease: ago(-20), studentId: 2 });
+  queue(216, 'preparing', ago(-60), { lease: ago(-8), studentId: 2 });
   assert.equal(byId(health(), 'W2').stalled, 0);
   db.prepare("UPDATE native_lesson_jobs SET state='review' WHERE booking_id=216").run();
   const w2 = byId(health(), 'W2');
   assert.equal(w2.stalled, 2);
   assert.equal(w2.oldestStalledSeconds, 40 * 60);
   assert.deepEqual(w2.alerts, ['W2_LESSON_JOB_STALLED']);
+});
+
+test('W2 follows the renewed deadline and reports the third expiry as a coded failure', t => {
+  t.after(() => db.exec('DELETE FROM native_lesson_jobs; DELETE FROM bookings_v2'));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const healthNow = () => byId(RH.workflowHealth(new Date(), healthyMarketing), 'W2');
+  addBooking(217, ago(-60));
+  addJob(217, 'queued');
+  const first = claimNativeLessonJob();
+  const minute = 60_000;
+  const w2Runbook = readFileSync(new URL('../../docs/operations/reliability-monitoring.md', import.meta.url), 'utf8')
+    .split('\n').find(line => line.startsWith('| W2 Lesson generation |'));
+  const leaseMinutes = (Date.parse(first.leaseUntil) - Date.now()) / minute;
+  const reclaimWaits = [9, 16];
+  assert.equal(leaseMinutes, 10);
+  assert.ok(w2Runbook.includes(`${leaseMinutes} min lease`));
+  assert.ok(w2Runbook.includes(`${reclaimWaits.length + 1} lease expiries`));
+  t.mock.timers.tick(9 * minute);
+  assert.equal(renewNativeLessonLease(first, ago(-19)), true);
+  t.mock.timers.tick(7 * minute); // past the original lease and grace
+  assert.equal(healthNow().stalled, 0);
+  for (const wait of reclaimWaits) {
+    t.mock.timers.tick(wait * minute);
+    assert.deepEqual(healthNow().alerts, ['W2_LESSON_JOB_STALLED']);
+    assert.equal(claimNativeLessonJob().bookingId, 217);
+  }
+  t.mock.timers.tick(16 * minute);
+  assert.equal(claimNativeLessonJob(), null);
+  addJob(218, 'failed', { code: 'native_lease_timeout' });
+  const failed = healthNow();
+  assert.equal(failed.stalled, 0);
+  assert.deepEqual(failed.codes, { native_lease_expired: 1, native_lease_timeout: 1 });
+  assert.deepEqual(failed.alerts, ['W2_LESSON_JOB_FAILED']);
 });
 
 test('W2 distinguishes offline review from malformed jobs and matches the real claim on a past confirmed booking', t => {

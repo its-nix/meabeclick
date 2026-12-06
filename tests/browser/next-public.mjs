@@ -211,19 +211,29 @@ try {
     }
 
     const booking = page.locator('#signup-button').getByRole('link', { name: 'בדקו מועד לשיעור' });
-    const contact = page.locator('#signup-button').getByRole('link', { name: /וואטסאפ/ });
+    const contact = page.getByRole('link', { name: 'וואטסאפ', exact: true });
     assert.match(await contact.getAttribute('href'), /^https:\/\/wa\.me\//);
     assert.equal(await contact.innerText(), '');
     const backToTop = page.getByRole('link', { name: 'חזרה לראש' });
     await backToTop.waitFor();
-    assert.equal(await page.locator('#signup-button').getByRole('link', { name: 'חזרה לראש' }).count(), 0);
-    assert.ok((await backToTop.boundingBox()).y < (await booking.boundingBox()).y);
+    assert.equal(await page.locator('#signup-button a').count(), 1);
+    const [contactBox, bookingBox, topBox] = await Promise.all([contact.boundingBox(), booking.boundingBox(), backToTop.boundingBox()]);
+    assert.equal(contactBox.y + contactBox.height / 2, bookingBox.y + bookingBox.height / 2);
+    assert.equal(topBox.y + topBox.height / 2, bookingBox.y + bookingBox.height / 2);
+    assert.ok(topBox.x + topBox.width < bookingBox.x && bookingBox.x + bookingBox.width < contactBox.x);
+    for (const control of [contact, booking, backToTop, menuButton, tutor]) {
+      assert.ok(await control.evaluate(element =>
+        parseFloat(getComputedStyle(element).borderTopLeftRadius) >= element.getBoundingClientRect().height / 2
+      ));
+    }
     assert.equal(await booking.getAttribute('href'), '/booking');
     // Keep the page alive until Playwright has observed the keepalive request.
     await booking.evaluate(link => link.addEventListener('click', event => event.preventDefault(), { once: true }));
     const clickResponse = eventResponse(page, 'cta_click', 'booking');
     await booking.click();
     assert.equal((await clickResponse).request().postDataJSON().visitorId, visitBody.visitorId);
+    await backToTop.click();
+    await booking.waitFor({ state: 'hidden' });
 
     await page.goto(base);
     const carousels = ['features-showcase', 'subjects', 'testimonials'];

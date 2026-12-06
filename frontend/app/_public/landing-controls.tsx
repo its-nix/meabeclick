@@ -80,7 +80,7 @@ function useModal() {
 
 const closeClass = buttonVariants({ variant: "ghost", size: "icon" });
 const modalClass = "m-auto max-h-[calc(100dvh-2rem)] w-[min(29rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-slate-950/45 sm:p-7";
-const menuLink = "flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 font-medium hover:bg-secondary hover:text-primary";
+const menuLink = "flex min-h-11 items-center justify-between gap-3 rounded-full px-3 font-medium hover:bg-secondary hover:text-primary";
 
 export function PublicMenu() {
   const modal = useModal();
@@ -163,9 +163,9 @@ export function TutorProfile({ tutor }: { tutor: Tutor }) {
         aria-label={`הכירו את ${tutor.name}`}
         aria-haspopup="dialog"
         onClick={modal.show}
-        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-1 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
+        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-1 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
       >
-        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-lg bg-secondary object-cover" />
+        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-full bg-secondary object-cover" />
         {tutor.name}
       </button>
       <dialog ref={modal.dialog} className={modalClass} aria-labelledby={headingId} onClose={modal.closed}>
@@ -198,23 +198,25 @@ export function StickyBooking() {
 
   if (!visible) return null;
   return (
-    <>
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(.5rem+env(safe-area-inset-bottom))] z-20 px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
-        <div id="signup-button" role="group" aria-label="קביעת שיעור ויצירת קשר" className="pointer-events-auto mx-auto flex w-fit items-center gap-2 rounded-2xl border border-border bg-card p-1 shadow-lg">
-          <BookingLink />
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(.5rem+env(safe-area-inset-bottom))] z-20 px-[max(.75rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
+      <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="pointer-events-auto justify-self-start">
           <WhatsAppLink />
         </div>
+        <div id="signup-button" className="pointer-events-auto [&>a]:shadow-paper">
+          <BookingLink />
+        </div>
+        <a
+          href="#hero"
+          aria-label="חזרה לראש"
+          className={cn(
+            buttonVariants({ variant: "outline", size: "icon" }),
+            "pointer-events-auto justify-self-end text-muted-foreground shadow-paper",
+          )}
+        >
+          <ArrowUp aria-hidden="true" />
+        </a>
       </div>
-      <a
-        href="#hero"
-        aria-label="חזרה לראש"
-        className={cn(
-          buttonVariants({ variant: "outline", size: "icon" }),
-          "fixed end-[max(.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 rounded-full text-muted-foreground shadow-paper",
-        )}
-      >
-        <ArrowUp aria-hidden="true" />
-      </a>
-    </>
+    </div>
   );
 }

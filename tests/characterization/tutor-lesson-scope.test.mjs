@@ -91,6 +91,38 @@ test('native lesson and activity routes scope the saved booking, including when 
   assert.equal((await f.request(f.owner + '; ' + cookie, 'POST', action, body)).status, 200);
 });
 
+test('preparation cards explain automatic output failures and the tutor input needed after a pause', async t => {
+  const f = await fixture(t, { env: { NATIVE_LESSON_AUTHORING_ENABLED: 'true' } });
+  const update = f.db.prepare('UPDATE native_lesson_jobs SET state=?, error_code=?, reason=? WHERE booking_id=?');
+  const cases = [
+    ['failed', 'bad-output', null, /השיעור שנוצר לא עבר את הבדיקות האוטומטיות/],
+    ['failed', 'native_review_blocked', null, /ההכנה לא עמדה בדרישות הבדיקה האוטומטית/],
+    ['failed', 'native_authoring_invalid', null, /ההכנה לא הושלמה/],
+    ['needs-preparation', null, 'missing_brief', /הפרטים שנשמרו אינם מספיקים/, { readiness: 'unknown' }, true],
+    ['needs-preparation', null, 'missing_brief', /לא ניתן להכין את השיעור אוטומטית לפי פרטי ההכנה שנשמרו/,
+      { readiness: 'tutor-reported', request: 'הכנה כללית למבחן', priorKnowledge: 'טרם נבדק' }, true],
+    ['needs-preparation', null, 'missing_brief', /חסרים מטרת השיעור או הידע הקודם/,
+      { readiness: 'unknown', subject: null, missing: ['subject'] }],
+  ];
+  for (const [state, code, reason, expected, brief, needsGoal] of cases) {
+    update.run(state, code, reason, f.bBooking);
+    if (brief) f.db.prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief',json(?)) WHERE booking_id=?")
+      .run(JSON.stringify({ subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, missing: [], ...brief }), f.bBooking);
+    const response = await f.request(tutorCookie(3), 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    const message = `${card.error ?? card.reason} ${card.nextStep}`;
+    assert.match(message, expected);
+    assert.doesNotMatch(message, /Google|הבודק העצמאי/);
+    if (needsGoal) assert.match(card.nextStep, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
+    else if (reason) assert.equal(card.nextStep, 'השלימו את הפרטים בכרטיס השיעור והכנה תתחיל מחדש.');
+    const page = await f.request(tutorCookie(3), 'GET', '/app/dashboard');
+    assert.equal(page.status, 200);
+    const rendered = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    assert.match(rendered, expected);
+  }
+});
+
 test('the assigned tutor can restart a lease-exhausted authored lesson without changing its draft', async t => {
   const f = await fixture(t);
   const bookingId = f.bBooking;

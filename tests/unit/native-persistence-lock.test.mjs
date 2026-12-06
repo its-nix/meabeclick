@@ -16,6 +16,7 @@ import * as J from '../../src/lib/server/native-learning/jobs.ts';
 
 process.env.CODEX_HOME=process.env.DATA_DIR+'/inert-codex-home';
 process.env.CODEX_BIN='/nonexistent/inert-codex';
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // Exercise the write locks after pickup.
 const db=handle(),children=[];
 afterEach(async()=>{db.exec('PRAGMA busy_timeout=0');for(const child of children.splice(0)){if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}}});
 let serial=0;

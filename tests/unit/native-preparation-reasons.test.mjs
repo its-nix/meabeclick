@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { describeNativePreparation, NATIVE_PREPARATION_REASONS } from '../../src/lib/server/native-learning/worker.ts';
+import { nativePreparationCanRetry } from '../../src/lib/server/native-learning/context.ts';
 
 const generic = 'נדרשת הכנת מורה';
 test('every known and legacy reason gets its own message and next step', () => {
@@ -22,5 +23,19 @@ test('every other state explains itself and says what to do', () => {
   for (const s of ['queued', 'preparing', 'review', 'failed', 'cancelled', 'surprise']) {
     const d = describeNativePreparation(s, null);
     assert.ok(d.reason && d.nextStep, s);
+  }
+});
+test('output and review failures cannot retry even with a valid brief and a saved draft', () => {
+  const job = {
+    state: 'failed', retryAt: null, errorCode: 'engine-failed',
+    snapshot: {
+      brief: { subject: 'Math', level: '8', durationMin: 45, missing: [],
+        readiness: 'tutor-reported', request: 'Fractions', priorKnowledge: 'unknown' },
+      authored: { version: 'synthetic' },
+    },
+  };
+  assert.equal(nativePreparationCanRetry(job), true);
+  for (const errorCode of ['bad-output', 'native_review_blocked']) {
+    assert.equal(nativePreparationCanRetry({ ...job, errorCode }), false, errorCode);
   }
 });

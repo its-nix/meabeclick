@@ -8,6 +8,8 @@ process.env.DB_PATH = join(mkdtempSync(join(tmpdir(), 'native-jobs-')), 'db.sqli
 // These fixtures book years ahead; horizon behaviour has its own tests below.
 const WIDE_HORIZON = String(24*365*30);
 process.env.NATIVE_PREP_HORIZON_HOURS = WIDE_HORIZON;
+// Questionnaire eligibility has its own tests in native-waiting-recovery and workflow-health.
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = '0';
 const E = await import('../../src/lib/server/entities.ts');
 const { handle } = await import('../../src/lib/server/db.ts');
 const J = await import('../../src/lib/server/native-learning/jobs.ts');

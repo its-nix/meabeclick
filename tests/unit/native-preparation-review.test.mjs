@@ -458,6 +458,16 @@ test('natural Hebrew retains instructional scope, grammatical polarity, and prer
   {status:'verified',clauses:[{action:'not-understood',concept:'mean'},{action:'knows',concept:'percentages'}]});
 });
 
+test('the grade 7 branch and singular first-degree equation name share one goal',async()=>{
+ const {parseGoal}=await import('../../src/lib/server/native-learning/review-alignment.ts');
+ for(const text of ['משוואה ממעלה ראשונה','משוואות ממעלה ראשונה']){
+  assert.deepEqual(parseGoal(text),{status:'verified',clauses:[{action:'teach',concept:'linear equations'}]});
+ }
+ assert.deepEqual(parseGoal('משוואות'),{status:'verified',clauses:[{action:'teach',concept:'equations'}]});
+ assert.equal(parseGoal('להבין שטחים בעקומה ואחוזים').status,'ambiguous');
+ assert.equal(parseGoal('הבן שלי מתקשה במשוואות ממעלה ראשונה ורוצה להתכונן למבחן').status,'unsupported');
+});
+
 test('unsupported fragments and ambiguous polarity block the entire alignment before external review',async()=>{
  const {tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
  const job=booking(),d=dependencies();await d.deps.generate(job);

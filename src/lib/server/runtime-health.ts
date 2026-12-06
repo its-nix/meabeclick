@@ -7,7 +7,7 @@
 import { openSync, closeSync, readSync, fstatSync, constants } from 'node:fs';
 import { handle } from './db.ts';
 import { engineDown } from './lesson/engine-health.ts';
-import { nativePreparationHorizonHours } from './native-learning/jobs.ts';
+import { nativePreparationHorizonHours, nativeQuestionnaireGraceDays, NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL } from './native-learning/jobs.ts';
 import { CURRENT_FEEDBACK_RUN_SQL } from './learning-feedback/current-run.ts';
 import { replayEnabled } from './learning-feedback/replay.ts';
 import { checkedPolicyScope } from './learning-feedback/rules.ts';
@@ -246,6 +246,7 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
     // A third expiry becomes terminal on the next worker claim and then counts above.
     // Unreadable snapshots and missing lease timestamps can strand eligible work.
     // native-learning/worker.ts awaits each job before claiming the next, across students.
+    // A new booking waiting for W1 gets the usual pickup window from the end of the hold.
     // workflow-health.test.mjs checks queue eligibility against claimNativeLessonJob.
     const s = stalls(`WITH eligible AS (
       SELECT CASE
@@ -255,13 +256,14 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
             WHERE state='preparing' AND julianday(lease_until)>julianday(?))
           AND b.status='confirmed'
         THEN MAX(julianday(b.start)-?,
-          julianday(CASE WHEN j.state='queued' THEN j.updated_at ELSE j.retry_at END))
+          julianday(CASE WHEN j.state='queued' THEN j.updated_at ELSE j.retry_at END),
+          CASE WHEN j.state='queued' THEN ${NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL} ELSE 0 END)
       END AS eligible_at
       FROM native_lesson_jobs j
       LEFT JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
       WHERE CASE WHEN json_valid(j.snapshot) THEN json_type(j.snapshot,'$.reviewRecheck') IS NULL ELSE 1 END
     ) SELECT COUNT(*) AS n, strftime('%Y-%m-%dT%H:%M:%fZ', MIN(eligible_at)) AS oldest
-      FROM eligible WHERE eligible_at<julianday(?)`, [nowIso, nativePreparationHorizonHours() / 24, bound], nowMs);
+      FROM eligible WHERE eligible_at<julianday(?)`, [nowIso, nativePreparationHorizonHours() / 24, nativeQuestionnaireGraceDays(), bound], nowMs);
     const alerts: string[] = [];
     if (failedRecent) alerts.push('W2_LESSON_JOB_FAILED');
     // A disabled worker leaves jobs waiting by design; the flag is reported separately.

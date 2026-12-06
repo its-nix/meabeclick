@@ -202,9 +202,15 @@ test('homework-submit: submission persists, reaches teacher and can be undone', 
   const task = page.getByRole('main').getByRole('button', { name: /— מטלה 1$/ });
   await expect(task).toHaveAttribute('aria-pressed', 'false');
   await expect(task).toHaveAccessibleName('סיימתי — מטלה 1');
+  const refresh = process.env.MEABECLICK_TEST_RUNTIME === 'next'
+    ? page.waitForResponse(response => new URL(response.url()).pathname === '/app/student' &&
+      response.request().headers().rsc === '1')
+    : null;
   await task.click();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
   await expect(task).toHaveAccessibleName('ביטול הגשה — מטלה 1');
+  // Reloading during the submission's refresh can surface a cancelled fetch in WebKit.
+  if (refresh) await (await refresh).finished();
   await page.reload();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
   const teacher = await qa.page('tutor');

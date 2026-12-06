@@ -26,6 +26,11 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
   const balance = portal.balance
   const planned = !!balance && !balance.dueAgorot && !!balance.upcomingAgorot
   return <>
+    {canBook && <div role="group" aria-label="קביעת שיעור ויצירת קשר" className="flex items-center justify-between gap-3">
+      <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
+      <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
+        label="למורה בוואטסאפ" iconOnly />
+    </div>}
     {(!!homeworkCount || portal.nextLesson?.date) && <div className={`grid min-w-0 gap-4 ${homeworkCount && portal.nextLesson?.date ? "lg:grid-cols-[1.2fr_1fr] lg:gap-6" : ""}`}>
       {!!homeworkCount && <section className="flex min-w-0 flex-col items-start gap-4 rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6">
         <BookOpen className="size-6" aria-hidden="true" />
@@ -43,11 +48,6 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         <h2 className="font-bold">הכל מוכן לשיעור הראשון</h2>
         <p className={muted}>אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>
       </div>
-    </div>}
-    {canBook && <div className="flex flex-wrap gap-2">
-      <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
-      <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
-        label="למורה בוואטסאפ" iconOnly />
     </div>}
     <UpcomingLessons initial={upcoming} studentId={board.studentId} />
     {!!portal.progress?.total && (board.isSelf

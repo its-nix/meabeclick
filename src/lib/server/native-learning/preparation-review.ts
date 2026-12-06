@@ -23,7 +23,7 @@ export interface PreparationReviewDependencies{
  generate?:(job:NativeLessonJob,reviewFeedback?:NativeRepairFeedback)=>Promise<AuthoredLesson>;
  render?:(bundle:VisualLesson,directory:string,signal?:AbortSignal)=>Promise<ReviewImage[]>;
  review?:typeof reviewNativeCandidate;
- rendererHash?:string;reviewRulesHash?:string;
+ rendererHash?:string;reviewRulesHash?:string;signal?:AbortSignal;
 }
 interface ValidationBinding{version:1;contentHash:string;evidenceHash:string;rendererHash:string;reviewRulesHash:string;contextHash:string;runFolderHash?:string;feedbackPolicyIds?:number[]}
 const checks=['mathCorrect','studentAnswersHidden','teachingClear','brandConsistent','visualEvidenceReviewed','feedbackAddressed']as const;
@@ -180,12 +180,15 @@ function saveReport(job:NativeLessonJob,candidate:AuthoredLesson,report:NativeVa
 }
 /** Creator -> independent fresh reviewer -> at most one creator repair. No publication happens here. */
 export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:PreparationReviewDependencies={}):Promise<AuthoredLesson>{
+ const {signal}=deps;
+ signal?.throwIfAborted();
  const rendererHash=deps.rendererHash??rendererManifest.rendererHash,reviewRulesHash=deps.reviewRulesHash??hash(nativeReviewRules());
  if(!digest(rendererHash)||!digest(reviewRulesHash))throw Error('native_review_invalid');
- const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback));
+ const generate=deps.generate??((current,feedback)=>authorNativeLesson(current,undefined,undefined,feedback,signal));
  let current=currentAuthoringJob(job),candidate=(current.snapshot as any).authored as AuthoredLesson|undefined;
  const effectiveTeacher=nativeLessonEffectiveTeacher(current);
  if(!candidate||authoringPolicyNeedsRefresh(current))candidate=await generate(current);
+ signal?.throwIfAborted();
  current=currentAuthoringJob(job);
  // Older unpublished drafts can be reviewed with memory. Keep sealed receipts reproducible.
  if(!current.bundle&&!current.snapshot.studentMemory){
@@ -223,6 +226,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    }
    throw Error('native_review_blocked');
   }
+  // Renderer changes re-review unsealed work when it next runs, using the existing candidate.
   if(!bound||binding?.rendererHash!==rendererHash||binding.reviewRulesHash!==reviewRulesHash||
    binding.runFolderHash!==undefined&&(binding.runFolderHash!==teachingGuidanceHash(ruleContext,rules)||
     binding.feedbackPolicyIds!==undefined&&JSON.stringify(binding.feedbackPolicyIds)!==JSON.stringify(rules.map(rule=>rule.id))))report=undefined;
@@ -232,10 +236,11 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
    const directory=await mkdtemp(join(tmpdir(),'mea-preparation-review-'));
    try{
     const reviewCandidate=candidate;
-    report=await reviewPreparedCandidate({candidate:reviewCandidate,submitted,policy:{context:ruleContext,rules},directory,beforeReview(){
+    report=await reviewPreparedCandidate({candidate:reviewCandidate,submitted,policy:{context:ruleContext,rules},directory,reviewOptions:{signal},beforeReview(){
      current=currentAuthoringJob(job);
      if(!nativeLessonBookingCurrent(job)||!nativeLessonBookingCurrent(current)||nativeLessonEffectiveTeacher(current)!==effectiveTeacher||!nativePreparationUnreleased(current)||nativeReviewSubmission(current.snapshot,reviewCandidate).contextHash!==submitted.contextHash)throw Error('paused');
     }},deps);
+    signal?.throwIfAborted();
     if(nativeReviewSubmission(currentAuthoringJob(job).snapshot,candidate).contextHash!==submitted.contextHash)throw Error('paused');
     saveReport(job,candidate,report,{version:1,contentHash:candidate.version,evidenceHash:report.evidenceHash,rendererHash,reviewRulesHash,contextHash:submitted.contextHash,runFolderHash:report.runFolderHash,feedbackPolicyIds:report.feedbackPolicyIds},effectiveTeacher);
    }catch(e){
@@ -254,6 +259,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   current=currentAuthoringJob(job);
   if(((current.snapshot as any).reviewRepair?.count??0)>=1||round===1)throw Error('native_review_revise');
   candidate=await generate(current,{parentVersion:candidate.version,findings:report.findings});
+  signal?.throwIfAborted();
  }
  throw Error('native_review_revise');
 }

@@ -64,6 +64,15 @@ test('failure persistence waits for a short cross-process reader and returns onl
  assert.deepEqual(JSON.parse(row.snapshot),job.snapshot);
  assert.equal(db.isTransaction,false);assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,17);db.exec('PRAGMA busy_timeout=0');
 });
+test('review-only quota scheduling is retained without entering the ordinary queue',()=>{
+ const job=fixture(),reset=new Date(Date.now()+60_000).toISOString();
+ const failed=J.failNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,code:'engine-quota',
+  quota:{reset,lessonStart:job.snapshot.start}});
+ assert.equal(failed.retryAt,reset);
+ assert.equal(external(job.bookingId).retry_failures,0);
+ db.prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00.000Z' WHERE booking_id=?").run(job.bookingId);
+ assert.equal(J.claimNativeLessonJob({bookingId:job.bookingId}),null);
+});
 test('failure persistence also bounds writer contention and restores timeout after BEGIN failure',async()=>{
  const job=fixture(),before=external(job.bookingId);await lock(4500,'writer');
  assert.throws(()=>fail(job),e=>e.errcode===5);

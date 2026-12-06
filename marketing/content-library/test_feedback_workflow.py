@@ -218,6 +218,51 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'retired for correction'):
             self.q.withdraw(facebook,(ops.instant(slot)+timedelta(days=1)).isoformat(),'fb')
 
+    def test_published_incident_stays_open_after_sibling_correction(self):
+        instagram,facebook,native,slot=self.mixed_feedback('scheduled')
+        retired=next(row for row in native.rows[1:] if row[0]==facebook)
+        retired[13]='Use a larger heading'
+        workflow.ingest(native,self.cfg,self.q)
+        self.q.withdraw(facebook,slot,'fb')
+        receipt=self.q.get(instagram)['receipt']
+        self.q.receipt(instagram,{**receipt,'status':'published'},publication_readback=True)
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+
+        with patch('drive_assets.store',return_value=self.receipt()):
+            result=workflow.run(native,self.cfg,self.q,self.root,processor=self.producer())
+        self.assertEqual(result['processed'],1)
+        [replacement]=[job for job in self.q.rows() if job['artifact']==self.new.name]
+        self.assertEqual((replacement['network'],replacement['status']),('facebook','review'))
+        original=next(row for row in native.rows[1:] if row[0]==instagram)
+        self.assertEqual(original[13],'Center the layout')
+        retired=next(row for row in native.rows[1:] if row[0]==facebook)
+        self.assertEqual((retired[13],retired[14]),('Use a larger heading','Archived'))
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        self.assertIsNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='published_feedback_acknowledged'",(instagram,)).fetchone())
+
+        incident=self.q.db.execute("SELECT id,detail FROM events WHERE job=? AND action='published_despite_feedback'",(instagram,)).fetchone()
+        self.q.db.execute("UPDATE events SET detail='{' WHERE id=?",(incident['id'],))
+        workflow.ingest(native,self.cfg,self.q)
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('published_despite_feedback')]
+        self.assertIn('Incident evidence is missing or unreadable',message)
+        self.q.db.execute('UPDATE events SET detail=? WHERE id=?',(incident['detail'],incident['id']))
+
+        self.q.db.execute('DELETE FROM feedback_sources WHERE release_id=?',(instagram,))
+        feedback.acknowledge_resolved_incidents(self.q)
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('published_despite_feedback')]
+        self.assertIn('Incident evidence is missing or unreadable',message)
+        original[13]=''
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        retired[13]=''
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertNotIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        self.assertIsNotNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='published_feedback_acknowledged'",(instagram,)).fetchone())
+
     def test_sibling_withdrawals_share_retimed_slot(self):
         instagram,facebook,_,slot=self.mixed_feedback('scheduled')
         cfg=self.root/'machine.json'
@@ -258,6 +303,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.q.get(key)['status'],'uncertain')
         available=old_slot+timedelta(days=2)
         self.q.withdraw(key,available.isoformat(),'manual/post-42',provider='manual-provider')
+        with self.assertRaisesRegex(ValueError,'recorded withdrawal: .*manual/post-42'):
+            self.q.withdraw(key,available.isoformat(),'wrong-id')
         slots=feedback.reserved_replacements(self.q)
         self.assertEqual(slots,{self.old.name:available.isoformat()})
         store=content_pipeline.Store(self.root/'calendar.sqlite3')
@@ -274,6 +321,32 @@ class WorkflowTests(unittest.TestCase):
         producer.assert_not_called()
         [held]=feedback.withdrawn_feedback(self.q)
         self.assertEqual((held['status'],held['summary'],held['attempts']),('held',feedback.FULL_REPLACEMENT_SLOT,0))
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_correction_held')]
+        self.assertIn('--post-id manual/post-42',message)
+        self.q.db.execute("UPDATE events SET detail=NULL WHERE job=? AND action='submission_withdrawn'",(key,))
+        cfg.write_text(json.dumps({**self.cfg,'state_dir':str(self.root),'google_credentials':'fixture',
+                                    'autonomous_content_enabled':True,'daily_calendar_enabled':True}))
+        with patch('google_sync.load_credentials'),patch('google_sync.GoogleSync') as google, \
+                patch('feedback_workflow.run') as repair,patch('autonomous.run') as prepare, \
+                patch('buffer_scheduler.schedule') as submit:
+            google.return_value.snapshot.return_value={}
+            google.return_value._release_values.return_value=native.rows
+            report=machine.tick(cfg)
+        repair.assert_not_called()
+        prepare.assert_not_called()
+        submit.assert_not_called()
+        self.assertIn('feedback_correction_held',report['blocker_codes'])
+        self.assertIn('Withdrawal audit record is unreadable. Restore the retained record before resuming scheduling.',report['problems'])
+        self.assertIn(f'Withdrawal record missing or unreadable for {key}. Inspect private worker state before choosing a new slot.',report['problems'])
+        self.q.db.execute("DELETE FROM events WHERE job=? AND action='submission_withdrawn'",(key,))
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_correction_held')]
+        self.assertIn('Withdrawal record missing',message)
+        self.assertIn('paused',report['blocker_codes'])
 
     def test_failed_correction_is_visible_and_retime_reports_held_status(self):
         key,native,original=self.uncertain_with_feedback()

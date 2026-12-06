@@ -145,7 +145,12 @@ Content review controls are deterministic. Completed historical feedback is mapp
 
 Late feedback revokes unsent approvals and raises `feedback_after_scheduling`
 for submitted copies. Publication with held feedback records
-`published_despite_feedback`. Comments added after publication stay in Review.
+`published_despite_feedback`. Clearing or editing the original comment's text
+acknowledges that objection after the next successful Review sync. If incident
+evidence is unreadable, refresh Review to restore current source rows. Lost
+incident or feedback-job records require recovery of the private queue database
+from retained state before the incident can be acknowledged.
+Comments added after publication stay in Review.
 
 1. Check the provider, including untagged submissions. Check each affected channel
    for the video and time. Delete scheduled posts or verify failure. If published,

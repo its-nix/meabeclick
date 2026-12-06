@@ -124,12 +124,10 @@ class Queue:
         if not post_id or post_id.startswith('<'):
             raise ValueError('Confirm the provider post ID or enter no-post-found')
         with self.transaction():
-            previous = self.db.execute("SELECT detail FROM events WHERE job=? AND action='submission_withdrawn' ORDER BY id DESC LIMIT 1",
-                                       (key,)).fetchone()
-            if previous:
-                saved=json.loads(previous['detail'])
+            saved=feedback.withdrawal_record(self,key)
+            if saved:
                 if saved['post_id']!=post_id:
-                    raise ValueError('Post ID must match the recorded withdrawal')
+                    raise ValueError(f"Post ID must match the recorded withdrawal: {saved['post_id']!r}")
                 # A sibling may have changed the shared slot.
                 planned=feedback.withdrawals(self,saved['artifact'])[0]['new_slot']
                 if ops.instant(planned)==slot:
@@ -148,7 +146,7 @@ class Queue:
                 raise ValueError('Withdrawal requires an unpublished submission')
             if job['status']!='withdrawn' and not feedback.late_feedback(self,key):
                 raise ValueError('Active owner feedback is required for withdrawal')
-            recorded_provider=feedback.submission_provider(self,job) or (saved.get('provider') if previous else None)
+            recorded_provider=feedback.submission_provider(self,job) or (saved.get('provider') if saved else None)
             if recorded_provider:
                 recorded_provider=recorded_provider.strip().lower()
             if provider and recorded_provider and provider!=recorded_provider:
@@ -333,6 +331,12 @@ def tick(config):
                 message += ' Reconcile the uncertain submission before scheduling resumes.'
             blocked('buffer_rate_limited', message)
         if cfg.get('paused',False):blocked('paused','Paused by owner')
+        try:
+            withdrawals=feedback.withdrawals(q)
+        except ValueError:
+            blocked('feedback_correction_held','Withdrawal audit record is unreadable. Restore the retained record before resuming scheduling.')
+            cfg['paused']=True
+            withdrawals=[]
         if cfg.get('google_credentials'):
             try:
                 google=google_sync.GoogleSync(google_sync.load_credentials(cfg['google_credentials']))
@@ -428,7 +432,6 @@ def tick(config):
                 if interrupted:
                     message += ' Reconcile the feedback-replacements journal as part of that check.'
                 blocked('feedback_sync_failed', message)
-        withdrawals = feedback.withdrawals(q)
         planned_slots={*cfg.get('slots', []),*(seed.get('scheduled_at') for seed in cfg.get('seed_bundles', []))}
         cfg['held_work_items'] = [*cfg.get('held_work_items', []),
                                   *(record['artifact'].partition('-')[0]+'@'+record['original_slot'] for record in withdrawals
@@ -579,7 +582,7 @@ def tick(config):
             blocked(code,feedback.scheduled_hold_message(q,job,post_id,root/'queue.sqlite3',config_path))
         for row in feedback.withdrawn_feedback(q):
             if row['status']=='held':
-                blocked('feedback_correction_held',feedback.held_correction_message(row,root/'queue.sqlite3',config_path))
+                blocked('feedback_correction_held',feedback.held_correction_message(q,row,root/'queue.sqlite3',config_path))
         if autonomous_report and cfg.get('daily_calendar_enabled'):
             import planner
             days = planner.upcoming_days(datetime.now(timezone.utc))
@@ -846,12 +849,12 @@ def main():
             queue=Queue(db_path,policy=policy)
             try:
                 corrections=queue.withdraw(args.id,args.new_slot,args.post_id,confirm_elapsed=args.confirm_elapsed,provider=args.provider)
+                for row in corrections:
+                    if row['status']=='held':row['next_step']=feedback.held_correction_message(queue,row,db_path,args.config)
             except ValueError as exc:
                 raise SystemExit(str(exc)) from None
             finally:
                 queue.close()
-        for row in corrections:
-            if row['status']=='held':row['next_step']=feedback.held_correction_message(row,db_path,args.config)
         result={'withdrawn':args.id,'feedback':corrections}
     elif args.command=='receipt':
         import publisher

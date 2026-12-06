@@ -195,10 +195,29 @@ def resume_withdrawn(queue, artifact):
                     AND s.digest=feedback_jobs.digest)''', (_now(), artifact, MAX_ATTEMPTS, SUBMISSION_HOLD, EXPIRED_REPLACEMENT_SLOT, FULL_REPLACEMENT_SLOT, SUBMITTED_REPLACEMENT_BLOCK))
 
 
+def _withdrawal_detail(detail):
+    try:
+        record=json.loads(detail)
+        if any(not isinstance(record[key],str) or not record[key]
+               for key in ('artifact','original_slot','new_slot','post_id')):
+            raise ValueError
+        ops.instant(record['original_slot'])
+        ops.instant(record['new_slot'])
+    except (KeyError,TypeError,ValueError):
+        raise ValueError('Withdrawal audit record is unreadable') from None
+    return record
+
+
 def withdrawals(queue, artifact=None):
     rows=queue.db.execute("SELECT detail FROM events WHERE action='submission_withdrawn' ORDER BY id DESC")
-    records=map(lambda row:json.loads(row['detail']),rows)
+    records=(_withdrawal_detail(row['detail']) for row in rows)
     return [record for record in records if artifact is None or record['artifact']==artifact]
+
+
+def withdrawal_record(queue, key):
+    row = queue.db.execute("SELECT detail FROM events WHERE job=? AND action='submission_withdrawn' ORDER BY id DESC LIMIT 1",
+                           (key,)).fetchone()
+    return _withdrawal_detail(row['detail']) if row else None
 
 
 def replacement_slot(queue, artifact):
@@ -252,12 +271,33 @@ def late_feedback(queue, key=None):
     ''', (key, key)).fetchall()
 
 
+def open_publication_incidents(queue, key=None):
+    return queue.db.execute('''SELECT e.job, e.detail FROM events e JOIN jobs j ON j.id=e.job
+        WHERE (? IS NULL OR e.job=?) AND e.action='published_despite_feedback' AND j.status='published'
+        AND NOT EXISTS (SELECT 1 FROM events ack WHERE ack.job=e.job AND ack.action='published_feedback_acknowledged')''', (key,key)).fetchall()
+
+
+def publication_objections(queue, detail):
+    """Return whether each original objection is current, or None for missing evidence."""
+    try:
+        feedback_ids=json.loads(detail)
+    except (TypeError,ValueError):
+        return None
+    if not isinstance(feedback_ids,list) or not feedback_ids or not all(isinstance(fid,str) for fid in feedback_ids):
+        return None
+    # The primary key gives one current source per release. Missing evidence is not an owner edit.
+    sources=[queue.db.execute('''SELECT s.digest=f.digest AS current FROM feedback_jobs f
+        JOIN feedback_sources s ON s.release_id=f.release_id WHERE f.id=?''', (fid,)).fetchone()
+        for fid in feedback_ids]
+    return [row['current'] for row in sources] if all(sources) else None
+
+
 def acknowledge_resolved_incidents(queue):
-    rows = queue.db.execute('''SELECT e.job FROM events e WHERE e.action='published_despite_feedback'
-        AND NOT EXISTS (SELECT 1 FROM events ack WHERE ack.job=e.job AND ack.action='published_feedback_acknowledged')''')
-    for row in rows.fetchall():
-        if not late_feedback(queue,row['job']):
-            queue.event(row['job'],'published_feedback_acknowledged')
+    """Acknowledge incidents whose original owner comments were superseded."""
+    for incident in open_publication_incidents(queue):
+        objections=publication_objections(queue,incident['detail'])
+        if objections is not None and not any(objections):
+            queue.event(incident['job'],'published_feedback_acknowledged')
 
 
 def submission_provider(queue, job):
@@ -273,12 +313,12 @@ def submission_provider(queue, job):
 def scheduled_holds(queue):
     """Hold submitted copies until their objection or submission is resolved."""
     holds = []
-    for key in dict.fromkeys(row['release_id'] for row in late_feedback(queue)):
+    incidents = {row['job'] for row in open_publication_incidents(queue)}
+    releases = {row['release_id'] for row in late_feedback(queue)}
+    for key in sorted(releases | incidents):
         job = queue.get(key)
-        if job['status'] == 'published':
-            incident = queue.db.execute("SELECT action FROM events WHERE job=? AND action IN ('published_despite_feedback','published_feedback_acknowledged') ORDER BY id DESC LIMIT 1", (key,)).fetchone()
-            if incident is None or incident['action']!='published_despite_feedback':
-                continue
+        if job['status'] == 'published' and key not in incidents:
+            continue
         holds.append((job, (job['receipt'] or {}).get('id') or saved_post_id(queue, job)))
     return holds
 
@@ -289,9 +329,17 @@ def withdrawal_command(key, db_path, config_path, post_id=None):
     return shlex.join(args)+' --new-slot "<future-ISO-8601-time>" --post-id '+shlex.quote(str(post_id or '<verified-post-id-or-no-post-found>'))
 
 
-def held_correction_message(row, db_path, config_path):
+def held_correction_message(queue, row, db_path, config_path):
     if row['summary'] in (EXPIRED_REPLACEMENT_SLOT,FULL_REPLACEMENT_SLOT) and row['attempts']<MAX_ATTEMPTS:
-        return f"{row['summary']} Choose an available future slot and run {withdrawal_command(row['withdrawn_id'],db_path,config_path)}."
+        key=row['withdrawn_id']
+        try:
+            record=withdrawal_record(queue,key)
+        except ValueError:
+            record=None
+        if not isinstance(record,dict) or not record.get('post_id'):
+            return f'Withdrawal record missing or unreadable for {key}. Inspect private worker state before choosing a new slot.'
+        post_id=record['post_id']
+        return f"{row['summary']} Choose an available future slot and run {withdrawal_command(key,db_path,config_path,post_id)}."
     if row['summary']==SUBMISSION_HOLD:
         return f"Correction for {row['release_id']} awaits reconciliation of submitted copies. See their alerts."
     return (f"Correction for {row['release_id']} is held. Reconcile retained intents first. "
@@ -301,8 +349,11 @@ def held_correction_message(row, db_path, config_path):
 def scheduled_hold_message(queue, job, post_id, db_path=None, config_path=None):
     slot = f"the {job['network']} slot at {job['package']['scheduled_at']}"
     if job['status'] == 'published':
-        return (f'The post for {slot} (post {post_id}) published despite held feedback. '
-                'Review the published post and clear the original feedback comment to acknowledge this incident.')
+        action=f'The post for {slot} (post {post_id}) published despite held feedback. '
+        incidents=open_publication_incidents(queue,job['id'])
+        if any(publication_objections(queue,row['detail']) is None for row in incidents):
+            return action+'Incident evidence is missing or unreadable. Restore the retained feedback records and refresh Review.'
+        return action+'Review the published post and clear or replace the original feedback comment to acknowledge this incident.'
     provider = submission_provider(queue,job)
     provider = 'Buffer' if (post_id and not provider) or provider == 'buffer' else provider
     provider = 'the publishing provider' if provider in ('','handoff') else provider
@@ -521,7 +572,6 @@ def complete(queue, feedback_id, *, replacement_ids, current_feedback, summary, 
             db.execute('INSERT OR REPLACE INTO feedback_aliases VALUES(?,?,?)',(key,_owner_digest(job),feedback_id))
         status='resolved' if defer_visible else 'completed'
         db.execute('UPDATE feedback_jobs SET status=?,summary=?,updated=? WHERE id=?',(status,summary,_now(),feedback_id))
-        if not defer_visible:acknowledge_resolved_incidents(queue)
     if state_dir is not None:export_rules(queue,state_dir)
     return get(queue,feedback_id)
 
@@ -584,7 +634,6 @@ def finish(queue, feedback_id):
         if source is None or source['digest'] != _owner_digest(job):
             raise ValueError('Owner feedback changed during synchronization')
         db.execute("UPDATE feedback_jobs SET status='completed',updated=? WHERE id=?",(_now(),feedback_id))
-        acknowledge_resolved_incidents(queue)
     return get(queue,feedback_id)
 
 

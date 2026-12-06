@@ -98,6 +98,6 @@ export async function nativeLesson({ objectives, title = 'חזקות: חוקי �
     mimeType: 'application/vnd.google-apps.presentation', parents: [receipt.reviewFolderId],
     owners: [{ emailAddress: workspace.ownerEmail }], permissions: [{ type: 'user' }], trashed: false, version: '5',
     appProperties: { meaCentralScope: sha(['meabeclick-central-v1', workspace.ownerEmail, workspace.learningFolderId]) } }));
-  return { ...server, ...lesson, db, jobId, receipt, binding, token: sha([binding, '5']), homeworkToken: sha([receipt.homework.id,'1',sha([])]),
+  return { ...server, ...lesson, db, jobId, receipt, binding, slidesPath, token: sha([binding, '5']), homeworkToken: sha([receipt.homework.id,'1',sha([])]),
     async cleanup() { db.close(); await server.stop(); await rm(dir, { recursive: true, force: true }); } };
 }

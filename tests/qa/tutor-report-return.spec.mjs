@@ -25,10 +25,13 @@ for (const transfer of [false,true]) test(
     // Hold hydration so the SSR form cannot accept a note that initialization would erase.
     let resume;
     const scripts = new Promise(resolve => { resume = resolve; });
-    await page.route('**/_app/immutable/**/*.js', async route => {
+    const hold = async route => {
       await scripts;
       await route.fallback();
-    });
+    };
+    // SvelteKit and Next.js serve their client scripts from different paths.
+    await page.route('**/_app/immutable/**/*.js', hold);
+    await page.route('**/_next/static/**/*.js', hold);
     await page.goto(reportUrl, { waitUntil: 'commit' });
     try {
       await expect(note).toBeVisible();

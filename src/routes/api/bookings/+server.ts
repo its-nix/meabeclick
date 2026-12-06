@@ -182,6 +182,8 @@ async function syncMovedEvent(
   // A legacy unlinked lesson may already have an unidentifiable event.
   if (!booking.eventId) return;
   const start = after.start;
+  // A failed write is flagged at the lesson's new time, which the tutor must enter by hand.
+  const moved = { ...booking, start };
   const sa = serviceAccount();
   try {
     if (!target || !sa) throw new Error('lesson calendar unavailable');
@@ -190,7 +192,7 @@ async function syncMovedEvent(
     if (transferring) {
       const deleted = await cancelLessonEvent(sa, booking.calendarId ?? '', id);
       if (!deleted.ok) {
-        reportCalendarResult(booking, deleted);
+        reportCalendarResult(moved, deleted);
         return;
       }
       // Save the replacement address before POST. A lost acknowledgement
@@ -223,9 +225,9 @@ async function syncMovedEvent(
     if (result.ok && booking.createPending) {
       handle().prepare('UPDATE bookings_v2 SET event_create_pending = 0 WHERE id = ? AND calendar_event_id = ?').run(booking.id, id);
     }
-    reportCalendarResult(booking, result);
+    reportCalendarResult(moved, result);
   } catch (err) {
-    flagCalendarFailure({ ...booking, start }, (err as Error).message, teacherId);
+    flagCalendarFailure(moved, (err as Error).message, teacherId);
     throw err;
   }
 }

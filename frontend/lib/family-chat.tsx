@@ -175,7 +175,7 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
             }}</ThreadPrimitiveMessages>
           </div>
           <form aria-label="כתיבת שאלה" className="flex shrink-0 items-end gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
-            <textarea aria-label="השאלה שלכם לעוזר" placeholder="השאלה שלכם" enterKeyHint="send" rows={2} dir="auto"
+            <textarea aria-label="השאלה שלכם לעוזר" placeholder="השאלה שלכם" enterKeyHint="send" rows={2} dir={draft ? "auto" : "rtl"}
               maxLength={500} className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-input bg-card px-3 py-2 text-base"
               value={draft} onChange={event => setDraft(event.currentTarget.value)}
               onKeyDown={event => {

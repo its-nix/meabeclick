@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - 'src/routes/**'
+      - 'frontend/app/**'
+      - 'frontend/lib/**'
+      - 'frontend/components/**'
+      - 'frontend/package*.json'
+      - 'frontend/next.config.*'
+      - 'frontend/proxy.ts'
+      - 'tests/qa/**'
       - 'scripts/pr-qa/**'
       - 'scripts/monitoring/**'
       - 'monitoring/**'
@@ -28,6 +35,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      # Impact selection parses Next.js sources with the TypeScript compiler.
+      - run: npm ci
       - run: node scripts/monitoring/check-coverage.mjs
 
   public:
@@ -48,7 +58,8 @@ jobs:
   isolated-browser:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Step limits sum to 38 minutes; leave room for checkout, setup and evidence upload.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         timeout-minutes: 2
@@ -57,11 +68,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: timeout --verbose --kill-after=15s 3m npm ci
+      - run: timeout --verbose --kill-after=15s 3m npm ci --prefix frontend
       - run: timeout --verbose --kill-after=15s 4m npm run build
-      - run: timeout --verbose --kill-after=15s 4m npx --no-install playwright install --with-deps chromium
-      - run: timeout --verbose --kill-after=15s 12m npm run test:qa -- --project=chromium-phone --project=chromium-desktop
+      # The ten user journeys run against the Next.js runtime production serves.
+      - run: timeout --verbose --kill-after=15s 5m npm run build --prefix frontend
         env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: timeout --verbose --kill-after=15s 3m npm run build:next-api
+      - run: timeout --verbose --kill-after=15s 4m npx --no-install playwright install --with-deps chromium
+      - run: timeout --verbose --kill-after=15s 14m npm run test:qa -- --project=chromium-phone --project=chromium-desktop
+        env:
+          MEABECLICK_TEST_RUNTIME: next
           PR_QA_DIR: ${{ runner.temp }}/isolated-browser-evidence
       - uses: actions/upload-artifact@v4
         if: failure()

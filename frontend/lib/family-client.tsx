@@ -43,7 +43,7 @@ export function SignOut() {
 
 export function StudentSwitcher({ selected, students, view }: Pick<ParentBoard, "selected" | "students"> & { view: "home" | "progress" | "payments" }) {
   if (students.length < 2 || !selected) return null
-  return <select aria-label="בחירת תלמיד/ה" className="min-h-11 max-w-36 rounded-lg border border-input bg-card px-2.5 text-base sm:max-w-60" value={selected}
+  return <select aria-label="בחירת תלמיד/ה" className="min-h-11 max-w-32 rounded-lg border border-input bg-card px-2.5 text-base sm:max-w-60" value={selected}
     onChange={event => location.assign(event.currentTarget.value ? boardHref(event.currentTarget.value, view, true) : "/app/parent")}>
     <option value="">כל התלמידים שלי</option>
     {students.map(student => <option key={student.code} value={student.code}>{student.emoji} {student.name}</option>)}
@@ -81,13 +81,11 @@ export function StudentInvitation({ code, name, googleEnabled }: { code: string;
     }
   }
 
-  return <Section title={`הזמנה ל${name}`}>
-    <div className="flex flex-wrap items-center gap-2">
-      <Button asChild variant="outline" className="max-w-full whitespace-normal text-start">
-        <a href={boardHref(code)}><span className="min-w-0 wrap-break-word">לפתיחת הלוח של {name}</span><ArrowUpLeft aria-hidden="true" /></a>
-      </Button>
-      {!share && <Button type="button" variant="secondary" onClick={createInvitation} disabled={busy}>{busy ? "מכינים הזמנה…" : "הזמנה בוואטסאפ"}</Button>}
-    </div>
+  return <Section title={`הזמנה ל${name}`}
+    action={!share && <Button type="button" variant="secondary" onClick={createInvitation} disabled={busy}>{busy ? "מכינים הזמנה…" : "הזמנה בוואטסאפ"}</Button>}>
+    <Button asChild variant="outline" className="max-w-full whitespace-normal text-start">
+      <a href={boardHref(code)}><span className="min-w-0 wrap-break-word">לפתיחת הלוח של {name}</span><ArrowUpLeft aria-hidden="true" /></a>
+    </Button>
     {share && <div className="mt-4 grid gap-3">
       <p role="status">ההזמנה מוכנה. הקישור תקף ל־48 שעות ולכניסה אחת. {googleEnabled && "אפשר לחבר Google לכניסות הבאות."}</p>
       <div className="flex flex-wrap gap-2">

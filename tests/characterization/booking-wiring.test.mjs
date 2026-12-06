@@ -152,7 +152,9 @@ test('retrying a shared-calendar tutor change restores the new Meet room after a
   const move = () => post('bookings', { action: 'move', bookingId: booking.id, newStart: second.start }, cookie);
   assert.equal((await move()).status, 200);
   assert.equal(db.prepare('SELECT teacher_id FROM bookings_v2 WHERE id=?').get(booking.id).teacher_id, 2);
-  assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+  const failure = db.prepare('SELECT message, start FROM calendar_failures ORDER BY id DESC LIMIT 1').get();
+  assert.match(failure.message, /503/);
+  assert.equal(new Date(failure.start).toISOString(), new Date(second.start).toISOString(), 'the tutor is told the moved time, not the old one');
   const notices = mail().length;
   assert.equal((await move()).status, 200);
   const patches = calendar().filter(r => r.method === 'PATCH');
@@ -196,7 +198,9 @@ for (const recovery of ['retry move', 'cancel', 'legacy unlinked']) {
     assert.deepEqual(calendar().slice(calls).map(r => [r.method, r.url]), [['DELETE', source]]);
     assert.equal(row().calendar_event_id, original.calendar_event_id);
     assert.equal(row().event_calendar_id, original.event_calendar_id);
-    assert.match(db.prepare('SELECT message FROM calendar_failures ORDER BY id DESC LIMIT 1').get().message, /503/);
+    const failure = db.prepare('SELECT message, start FROM calendar_failures ORDER BY id DESC LIMIT 1').get();
+    assert.match(failure.message, /503/);
+    assert.equal(new Date(failure.start).toISOString(), row().start, 'the tutor is told the moved time');
     const notices = mail().length;
     if (recovery === 'cancel') {
       assert.equal((await cancel()).status, 200);

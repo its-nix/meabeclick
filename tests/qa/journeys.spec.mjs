@@ -31,29 +31,28 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     const response = await page.goto(path);
     expect(response.status()).toBe(200);
     await expect(page.getByRole('heading', heading ? { name: heading, exact: true } : { level: 1 }).first()).toBeVisible();
-    const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
+    // The parent brand also names the portal ("מאה בקליק פורטל הורים") on wide screens.
+    const banner = page.getByRole('banner');
+    const brand = banner.getByRole('link', { name: /^מאה בקליק/ });
     await expect(brand).toBeInViewport({ ratio: 1 });
     await expect(brand.locator('img')).toHaveAttribute('src', BRAND_LOGO_SRC);
     if (role === 'student') {
-      const header = page.locator('header.dashboard-header');
-      const box = await header.boundingBox();
+      const box = await banner.boundingBox();
       expect(box.y).toBe(0);
       expect(box.x).toBe(0);
       expect(box.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
-      await expect(brand).toHaveText('');
-      const greeting = header.getByText('היי תלמיד!', { exact: true });
-      await expect(greeting).toBeVisible();
-      await expect(greeting.locator('bdi')).toHaveText('תלמיד');
+      await expect(page.getByRole('main')).toContainText('תלמיד בדיקה qa');
 
       if (info.project.name === 'chromium-phone') {
+        // viewport-fit=cover: the header must keep its controls below the notch.
         const topInset = 44;
         const cdp = await page.context().newCDPSession(page);
         try {
           await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: topInset } });
-          for (const control of [brand, greeting, header.getByRole('button', { name: 'יציאה', exact: true })]) {
+          for (const control of [brand, banner.getByRole('button', { name: 'יציאה', exact: true })]) {
             await expect.poll(async () => (await control.boundingBox()).y).toBeGreaterThanOrEqual(topInset);
           }
-          expect((await header.boundingBox()).y).toBe(0);
+          expect((await banner.boundingBox()).y).toBe(0);
           await qa.evidence(page, 'student-top-safe-area');
         } finally {
           await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
@@ -63,7 +62,8 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     }
     await qa.evidence(page, role);
     await page.getByRole('button', { name: role === 'tutor' ? 'יציאה מהחשבון' : 'יציאה', exact: true }).click();
-    await expect(page).toHaveURL(qa.browserUrl + '/');
+    // Staff return to the public site; families land on their sign-in page.
+    await expect(page).toHaveURL(qa.browserUrl + (role === 'tutor' ? '/' : '/portal'));
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.goto(path);
@@ -144,11 +144,9 @@ test('tutor-create: failed create preserves draft and retry persists one student
 
 test('tutor-profile: failed save retains draft then retry survives reload', async ({ qa }) => {
   const page = await qa.page('tutor');
-  // The dashboard renders the textarea before its client handlers are attached.
-  const hydrated = page.waitForResponse(response => new URL(response.url()).pathname === `/api/students/${qa.learner.code}/activity` && response.ok());
-  await page.goto(profilePath(qa) + '?tab=profile');
-  await hydrated;
-  const goals = page.locator(`[id="pf-goals-${qa.learner.code}"]`);
+  // Submitting before hydration would fall back to a native GET form submit.
+  await page.goto(profilePath(qa) + '?tab=profile', { waitUntil: 'networkidle' });
+  const goals = page.getByRole('textbox', { name: 'מטרות', exact: true });
   await expect(goals).toBeVisible();
   let failed = false;
   await page.route(`**/api/students/${qa.learner.code}`, route => {
@@ -158,12 +156,16 @@ test('tutor-profile: failed save retains draft then retry survives reload', asyn
     return route.continue();
   });
   await goals.fill('שליטה בפרבולות');
-  await page.getByRole('textbox', { name: 'הערות כלליות', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'ניסיון שמירה נוסף', exact: true })).toBeVisible();
+  const save = page.getByRole('button', { name: 'שמירה', exact: true });
+  await save.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'כשל שמירה זמני' })).toBeVisible();
   await expect(goals).toHaveValue('שליטה בפרבולות');
+  expect(qa.row('SELECT goals FROM students_v2 WHERE code=?', qa.learner.code).goals).not.toBe('שליטה בפרבולות');
   const saved = page.waitForResponse(response => response.url().endsWith(`/api/students/${qa.learner.code}`) && response.request().method() === 'PATCH');
-  await page.getByRole('button', { name: 'ניסיון שמירה נוסף', exact: true }).click();
+  await save.click();
   expect((await saved).status()).toBe(200);
+  await expect(page.getByRole('status').filter({ hasText: 'נשמר.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'כשל שמירה זמני' })).toHaveCount(0);
   // Reading SQLite before the response can contend with the app's write.
   expect(qa.row('SELECT goals FROM students_v2 WHERE code=?', qa.learner.code).goals).toBe('שליטה בפרבולות');
   await page.reload();
@@ -174,10 +176,14 @@ test('tutor-profile: failed save retains draft then retry survives reload', asyn
 test('homework-publish: teacher assignment reaches student and parent after reload', async ({ qa }) => {
   const page = await qa.page('tutor');
   await page.goto(profilePath(qa) + '?tab=homework');
-  await page.getByRole('button', { name: '+ הוסף שיעור בית', exact: true }).click();
-  await page.locator(`[id="hf-task-${qa.learner.code}"]`).fill('תרגיל רגרסיה חדש');
-  await page.locator('.sc-panel.active').getByRole('button', { name: 'שמור', exact: true }).click();
-  await expect(page.locator('.hw-task').getByText('תרגיל רגרסיה חדש', { exact: true })).toBeVisible();
+  const panel = page.getByRole('main').locator('section').filter({ has: page.getByRole('heading', { name: 'שיעורי בית', exact: true }) });
+  await panel.getByText('הוספת שיעורי בית', { exact: true }).click();
+  await panel.getByRole('textbox', { name: 'משימה', exact: true }).fill('תרגיל רגרסיה חדש');
+  await panel.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(panel.getByRole('listitem').getByText('תרגיל רגרסיה חדש', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: 'משימה', exact: true })).toHaveValue('');
+  await page.reload();
+  await expect(panel.getByRole('listitem').getByText('תרגיל רגרסיה חדש', { exact: true })).toBeVisible();
   for (const [role, path] of [['student', studentPath(qa) + '&v=hw'], ['parent', parentPath(qa) + '&v=progress']]) {
     const family = await qa.page(role);
     await family.goto(path);
@@ -191,11 +197,14 @@ test('homework-publish: teacher assignment reaches student and parent after relo
 test('homework-submit: submission persists, reaches teacher and can be undone', async ({ qa }) => {
   await homework(qa);
   const page = await qa.page('student');
-  await page.goto(studentPath(qa) + '&v=hw');
-  const task = page.locator('.homework-card button[aria-pressed]').first();
+  await page.goto(studentPath(qa) + '&v=hw', { waitUntil: 'networkidle' });
+  // One toggle per assignment: "סיימתי" submits, "ביטול הגשה" undoes.
+  const task = page.getByRole('main').getByRole('button', { name: /— מטלה 1$/ });
   await expect(task).toHaveAttribute('aria-pressed', 'false');
+  await expect(task).toHaveAccessibleName('סיימתי — מטלה 1');
   await task.click();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
+  await expect(task).toHaveAccessibleName('ביטול הגשה — מטלה 1');
   await page.reload();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
   const teacher = await qa.page('tutor');
@@ -213,12 +222,15 @@ test('parent-history: siblings, tab, reload and browser back preserve identity',
   await page.goto(parentPath(qa));
   await expect(page.getByRole('heading', { name: 'תלמיד בדיקה qa', exact: true })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'ניווט ראשי', exact: true });
-  await nav.getByRole('button', { name: 'תשלומים', exact: true }).click();
+  await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'תשלומים', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'תשלומים', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.reload();
   await expect(page.getByRole('heading', { name: 'תשלומים', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'בחירת תלמיד/ה', exact: true }).selectOption(qa.sibling);
   await expect(page.getByRole('heading', { name: 'אחות בדיקה', exact: true })).toBeVisible();
+  // Switching child keeps the payments tab.
+  await expect(page.getByRole('heading', { name: 'תשלומים', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'תלמיד בדיקה qa', exact: true })).toBeVisible();
   await page.goForward();
@@ -226,7 +238,10 @@ test('parent-history: siblings, tab, reload and browser back preserve identity',
   await qa.evidence(page, 'sibling-forward');
   await page.getByRole('combobox', { name: 'בחירת תלמיד/ה', exact: true }).selectOption({ label: 'כל התלמידים שלי' });
   await expect(page).toHaveURL(qa.browserUrl + '/app/parent');
-  await expect(page.locator('.kid-card')).toHaveCount(2);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('article')).toHaveCount(2);
+  await expect(main.getByRole('link', { name: 'לפורטל של תלמיד בדיקה qa', exact: true })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'לפורטל של אחות בדיקה', exact: true })).toBeVisible();
   await expect(page.getByText('תשלומי המשפחה', { exact: true })).toBeVisible();
 });
 
@@ -298,8 +313,8 @@ test('workspace: verified retirement opens the native library and the legacy end
  ];
  for(const [name,href] of destinations){
   const link=page.getByRole('link',{name,exact:true});
-  await expect(link).toHaveClass(/workspace-button/);
-  await expect(link.locator('[aria-hidden="true"] svg')).toBeVisible();
+  await expect(link.locator('svg[aria-hidden="true"]').first()).toBeVisible();
+  await expect(link).toHaveAttribute('rel',/noopener/);
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute('href',href);
   await expect(link).toHaveAttribute('target','_blank');
@@ -329,7 +344,8 @@ test('invitations: WhatsApp link previews safely and redeems only once', async (
   await expect(child.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
   const replay = await qa.page('anonymous');
   await replay.goto(invitation);
-  await expect(replay.getByRole('alert')).toContainText('לא תקף');
+  // Next.js adds an empty route-announcer alert; assert the page's own alert.
+  await expect(replay.getByRole('alert').filter({ hasText: 'לא תקף' })).toBeVisible();
   await qa.evidence(replay, 'replayed-invitation');
 });
 
@@ -341,28 +357,32 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
   const { id } = await created.json();
   const balance = async () => (await (await qa.request(`/api/portal/${qa.learner.code}?kind=parent`, { cookie: qa.cookies.parent })).json()).balance.dueAgorot;
   expect(await balance()).toBe(12000);
+  // A balance figure is the <dd> paired with its visible <dt> label.
+  const figure = (page, label) => page.getByRole('main').locator('dt', { hasText: label }).locator('xpath=following-sibling::dd[1]');
   const parent = await qa.page('parent');
   await parent.goto(parentPath(qa) + '&v=payments');
-  await expect(parent.locator('.pay-sum-card.pending .psc-amount')).toHaveText('₪120');
-  await expect(parent.locator('.pay-sum-card.paid .psc-amount')).toHaveText('₪0');
+  await expect(figure(parent, 'לתשלום עכשיו')).toHaveText('₪120');
+  await expect(figure(parent, 'שולם עד כה')).toHaveText('₪0');
   const tutor = await qa.page('tutor');
-  await tutor.goto(profilePath(qa) + '?tab=payments');
-  await tutor.locator('.payments-table tbody tr').filter({ hasText: '2026' }).getByRole('checkbox', { name: /סימון כשולם/ }).check();
+  await tutor.goto(profilePath(qa) + '?tab=payments', { waitUntil: 'networkidle' });
+  const row = tutor.getByRole('main').getByRole('listitem').filter({ hasText: '2026-01-02' });
+  await row.getByRole('button', { name: 'סימון כשולם', exact: true }).click();
   await expect.poll(balance).toBe(0);
-  // The balance is committed before the tutor's three ledger reads finish.
+  // The balance is committed before the tutor's ledger refresh finishes.
   // Wait for the updated control to be usable before navigating away.
-  await expect(tutor.getByRole('checkbox', { name: /סימון כלא שולם/ })).toBeEnabled();
+  await expect(row.getByRole('button', { name: 'סימון כלא שולם', exact: true })).toBeEnabled();
   await tutor.reload();
-  await expect(tutor.getByRole('checkbox', { name: /סימון כלא שולם/ })).toBeChecked();
+  await expect(row.getByRole('button', { name: 'סימון כלא שולם', exact: true })).toBeVisible();
+  await expect(figure(tutor, 'לתשלום עכשיו')).toHaveText('₪0');
   await parent.reload();
   await expect(parent.getByRole('heading', { name: 'תשלומים', exact: true })).toBeVisible();
-  await expect(parent.locator('.pay-sum-card.pending .psc-amount')).toHaveText('₪0');
-  await expect(parent.locator('.pay-sum-card.paid .psc-amount')).toHaveText('₪120');
+  await expect(figure(parent, 'לתשלום עכשיו')).toHaveText('₪0');
+  await expect(figure(parent, 'שולם עד כה')).toHaveText('₪120');
   await qa.evidence(parent, 'parent-paid');
-  const charge = parent.locator('.charges-table tbody tr:visible, .mobile-charges li:visible').filter({ hasText: '₪120' });
+  const charge = parent.getByRole('list', { name: 'חיובים', exact: true }).getByRole('listitem').filter({ hasText: '₪120' });
   await charge.getByRole('link', { name: 'אישור תשלום', exact: true }).click();
   await expect(parent).toHaveURL(qa.browserUrl + '/app/receipt/' + id);
-  await expect(parent.locator('.receipt-number')).toContainText('MB-' + String(id).padStart(6, '0'));
+  await expect(parent.getByText(/^מספר אישור/)).toContainText('MB-' + String(id).padStart(6, '0'));
   await expect(parent.getByRole('heading', { name: 'אישור תשלום' })).toBeVisible();
   const webhook = await qa.request('/api/payments/webhook', { cookie: '', method: 'POST', json: {} });
   expect(webhook.status).toBe(404);
@@ -383,9 +403,10 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   // No parent dashboard: the old address lands here, keeping the section asked for.
   await page.goto(`/app/parent?s=${booked.portal.code}&v=payments`);
   await expect(page).toHaveURL(new RegExp(`${home.replace('?', '\\?')}&v=payments$`));
-  await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'התשלומים שלי', exact: true })).toBeVisible();
   await expect(launcher).toBeInViewport({ ratio: 1 });
-  const charge = page.locator('.mobile-charges li, .charges-table tbody tr').filter({ hasText: '2027' }).filter({ visible: true }).first();
+  const charges = page.getByRole('list', { name: 'חיובים', exact: true }).getByRole('listitem');
+  const charge = charges.filter({ hasText: '2027' }).first();
   await expect(charge).toContainText('₪215');
   await page.getByRole('button', { name: 'שילמתי' }).filter({ visible: true }).first().click();
   await expect(page.getByText('ממתין לאישור').filter({ visible: true }).first()).toBeVisible();
@@ -394,8 +415,16 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await qa.evidence(page, 'self-payments');
   if (phone) {
     const overflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
-    await expect(page.locator('header').getByRole('link', { name: 'מאה בקליק' })).toBeInViewport({ ratio: 1 });
-    await expect.poll(overflow).toBe(0);
+    await expect(page.getByRole('banner').getByRole('link', { name: /^מאה בקליק/ })).toBeInViewport({ ratio: 1 });
+    // The floating learning-assistant launcher must not cover the charge
+    // or its status, even at the end of the page.
+    const clearOfLauncher = async row => {
+      await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+      const box = await row.boundingBox();
+      expect(box.y + box.height).toBeLessThan((await launcher.boundingBox()).y);
+    };
+    await clearOfLauncher(charge);
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth)).toBe(0);
 
     const db = new DatabaseSync(qa.dbPath);
     try {
@@ -406,27 +435,25 @@ test('payments: a self-learner has one home with progress, lessons, payments and
       }
     } finally { db.close(); }
     await page.reload();
-    const rows = page.locator('.mobile-charges li');
+    const rows = charges;
     await expect(rows).toHaveCount(13);
     await expect.poll(overflow).toBeGreaterThan(0);
-    await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
-    const lastRow = await rows.last().boundingBox();
-    const chatButton = await launcher.boundingBox();
-    expect(lastRow.y + lastRow.height).toBeLessThan(chatButton.y);
+    await clearOfLauncher(rows.last());
   }
 
-  await page.getByRole('button', { name: 'התקדמות', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'ההתקדמות שלי', exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+  await nav.getByRole('link', { name: 'התקדמות', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'ההתקדמות שלי', exact: true })).toBeVisible();
   await expect(launcher).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('heading', { name: 'השיעורים שלי', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'יומן שיעורים', exact: true })).toBeVisible();
   await expect(page.getByText('עדיין לא נרשמו שיעורים')).toBeVisible();
   await qa.evidence(page, 'self-progress');
 
-  await page.getByRole('button', { name: 'בית', exact: true }).click();
-  const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+  await nav.getByRole('link', { name: 'בית', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'היום שלי', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('href', STUDENT_GAMES_PATH);
   await expect(page.getByRole('link', { name: 'קביעת שיעור', exact: true })).toHaveAttribute('href', '/booking');
-  await expect(page.getByRole('button', { name: /התשלומים שלי/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^התשלומים שלי/ })).toHaveAttribute('href', `${home}&v=payments`);
   await expect(page.locator('main')).not.toContainText(/ילד|הורה/);
   await qa.evidence(page, 'self-home');
   const homeLocation = page.url();
@@ -439,13 +466,13 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
 
   const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים'];
-  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link')).toHaveText(destinations);
   await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
-  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link')).toHaveText(destinations);
   await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'התשלומים שלי', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'התשלומים שלי', exact: true })).toBeVisible();
 });
 
 test('workspace: before the cutover the teaching page explains setup and tutor sections remain reachable', async ({ qa }) => {
@@ -481,44 +508,46 @@ test.describe('personal learning Google forms',()=>{
  test('workspace: personal Google connects and verifies with native browser forms',async({qa})=>{
   const page=await qa.page('tutor');
   let selections=0;
-  await page.context().route(/\/app\/library\/connection\?\/connect$/,async route=>{
-   if(!route.request().url().endsWith('?/connect'))return route.continue();
-   // Redirected requests bypass Playwright routing. Preserve the real native
-   // form request/response, replacing only Google's external navigation.
-   const response=await route.fetch({maxRedirects:0});
-   expect(response.status()).toBe(303);
-   const provider=new URL(response.headers().location);
-   expect(provider.origin).toBe('https://accounts.google.com');
+  const started=[];
+  page.on('response',response=>{
+   const url=new URL(response.url());
+   if(url.pathname==='/api/frontend/library/connection'&&url.searchParams.get('action')==='connect'&&response.request().method()==='POST')started.push(response.status());
+  });
+  // The page asks the server for Google's address, then navigates there.
+  // Replace only Google's external page with its return to the real callback.
+  await page.context().route(/^https:\/\/accounts\.google\.com\//,async route=>{
+   const provider=new URL(route.request().url());
    expect(provider.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.file');
    expect(provider.searchParams.has('file_ids')).toBe(false);
    expect(provider.searchParams.get('allow_multiple')).toBe('false');
    const query=new URLSearchParams({state:provider.searchParams.get('state'),picked_file_ids:selections++===0?'project12345':'learning12345',code:'learning.synthetic-code'});
-   // WebKit cannot fulfill intercepted 3xx responses. Keep the real server's
-   // 303 assertion and cookies, then simulate Google's return with local HTML.
-   const headers={...response.headers(),'content-type':'text/html'};
-   delete headers.location;delete headers['content-length'];
    const callback=(qa.browserUrl+'/auth/google/callback?'+query).replaceAll('&','&amp;');
-   await route.fulfill({response,status:200,headers,body:`<!doctype html><meta http-equiv="refresh" content="0;url=${callback}">`});
+   await route.fulfill({status:200,contentType:'text/html',body:`<!doctype html><meta http-equiv="refresh" content="0;url=${callback}">`});
   });
   await page.goto('/app/library/connection');
   await page.getByRole('button',{name:'חיבור עם Google',exact:true}).click();
-  await expect(page.getByRole('alert')).toContainText('הוראה');
+  await expect(page.getByRole('alert').filter({hasText:'הוראה'})).toBeVisible();
   await expect(page.getByRole('button',{name:'חיבור עם Google',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'חיבור עם Google',exact:true}).click();
   await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
+  // A successful check reloads the same page; wait for that reload before reading it.
+  const rechecked=page.waitForEvent('load');
   await page.getByRole('button',{name:'בדיקת החיבור עכשיו',exact:true}).click();
+  await rechecked;
   await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'בדיקת החיבור עכשיו',exact:true})).toBeEnabled();
   await expect(page).toHaveURL(qa.browserUrl+'/app/library/connection');
   await qa.evidence(page,'personal-google-verified');
-  await page.getByRole('link',{name:'חזרה ללוח המורים',exact:true}).click();
-  const card=page.locator('[data-central-drive]');
-  await expect(card).toHaveAccessibleName('סנכרון Drive');
+  expect(started).toEqual([200,200]);
+  expect(selections).toBe(2);
+  await page.getByRole('navigation',{name:'ניווט ראשי'}).getByRole('link',{name:'לוח בקרה',exact:true}).click();
+  const card=page.getByRole('region',{name:'סנכרון Drive',exact:true});
   await expect(card.getByRole('status')).toHaveText('מעודכן',{timeout:20000});
   await expect(card.locator('a[target="_blank"]')).toHaveCount(0);
   await card.getByRole('button',{name:'השהיית הסנכרון',exact:true}).click();
   await expect(card.getByRole('status')).toHaveText('מושהה');
   const second=await qa.page('tutor');await second.goto('/app/dashboard');
-  await expect(second.locator('[data-central-drive]').getByRole('status')).toHaveText('מושהה');
+  await expect(second.getByRole('region',{name:'סנכרון Drive',exact:true}).getByRole('status')).toHaveText('מושהה');
   await card.getByRole('button',{name:'המשך סנכרון אוטומטי',exact:true}).click();
   await expect(card.getByRole('button',{name:'סנכרון עכשיו',exact:true})).toBeEnabled({timeout:20000});
   await qa.evidence(page,'central-drive-dashboard');
@@ -567,8 +596,13 @@ test('learning: student plays an approved game while parent and anonymous visito
   } finally { db.close(); }
   const game = file.games[0];
   for (const role of ['anonymous', 'parent']) {
-    expect((await qa.request('/app/student/games', { cookie: qa.cookies[role] })).status, role).toBe(302);
-    expect((await qa.request(`/app/student/games/${booking.id}/${game.id}`, { cookie: qa.cookies[role] })).status, role).toBe(302);
+    // Next.js page guards answer 307 where SvelteKit answered 302; either
+    // way the visitor is sent away from the games, never shown them.
+    for (const path of ['/app/student/games', `/app/student/games/${booking.id}/${game.id}`]) {
+      const turnedAway = await qa.request(path, { cookie: qa.cookies[role] });
+      expect([302, 303, 307], `${role} ${path}`).toContain(turnedAway.status);
+      expect(turnedAway.headers.get('location'), `${role} ${path}`).toMatch(/^(?:https?:\/\/[^/]+)?\/(?:portal|login|app\/parent)(?:[?/]|$)/);
+    }
     expect((await qa.request(`/api/student-games/${booking.id}`, { cookie: qa.cookies[role], method: 'POST', json: {} })).status, role).toBe(401);
   }
   const page = await qa.page('student');
@@ -576,15 +610,15 @@ test('learning: student plays an approved game while parent and anonymous visito
   const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
   const games = nav.getByRole('link', { name: 'משחקים', exact: true });
   const destinations = ['בית', 'שיעורי בית', 'משחקים'];
-  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link')).toHaveText(destinations);
   await games.click();
   await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
-  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link')).toHaveText(destinations);
   await expect(games).toHaveAttribute('aria-current', 'page');
   await qa.evidence(page, 'student-games-list');
   await nav.getByRole('link', { name: 'שיעורי בית', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'שיעורי הבית שלי', exact: true })).toBeVisible();
-  await expect(nav.locator('.nav-label')).toHaveText(destinations);
+  await expect(nav.getByRole('link')).toHaveText(destinations);
   await page.setViewportSize({ width: 360, height: 640 });
   const response = await page.goto(`/app/student/games/${booking.id}/${game.id}`);
   expect(response.status()).toBe(200);

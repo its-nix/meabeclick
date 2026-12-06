@@ -125,11 +125,11 @@ function SkillEditor({ skill, events, busy, change, error }: { skill: SkillView;
           <Button className="justify-self-start" type="submit" disabled={busy}>{busy ? "שומרים…" : "שמירת סטטוס"}</Button>
         </form>
         <StructureActions node={skill} busy={busy} change={saveSkill} />
-        {!!skill.foundationSuggestions?.length && <div className="space-y-2">
+        {!!skill.foundationSuggestions?.length && <div className="space-y-2" role="group" aria-label={`יכולות קדם עבור ${skill.title}`}>
           <h3 className="font-bold">יכולות קדם לחיזוק</h3>
           {skill.foundationSuggestions.map(foundation => <div key={foundation.ref} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2">
             <span>{foundation.title}{foundation.grade && ` · ${foundation.grade}`}</span>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => saveSkill({ type: "attach_foundation", nodeId: skill.id, refs: [foundation.ref] })}>הוספה לתכנית</Button>
+            <Button type="button" variant="outline" disabled={busy} aria-label={`הוספה לתכנית: ${foundation.title}`} onClick={() => saveSkill({ type: "attach_foundation", nodeId: skill.id, refs: [foundation.ref] })}>הוספה לתכנית</Button>
           </div>)}
         </div>}
         <div>

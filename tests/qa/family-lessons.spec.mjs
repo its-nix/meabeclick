@@ -6,6 +6,11 @@ import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
 test.use({ studentAssistant: true });
 
 const room = 'https://meet.google.com/aaa-bbbb-ccc';
+// Next.js keeps an empty role="alert" route announcer on every page.
+const alert = page => page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)'));
+const upcomingLessons = page => page.getByRole('region', { name: 'השיעורים הקרובים', exact: true });
+const nextLessonCard = page => page.locator('section')
+  .filter({ has: page.getByRole('heading', { name: 'השיעור הבא', exact: true }) });
 
 for (const role of ['parent', 'self']) {
   test(`parent-history: ${role} can join, move and cancel a lesson`, async ({ qa }, info) => {
@@ -45,7 +50,7 @@ for (const role of ['parent', 'self']) {
     if (role === 'parent') {
       await expect(page.getByRole('link', { name: 'הצטרפות לשיעור' })).toHaveAttribute('href', room);
       await expect(page.getByText('אין שיעורים קרובים לאחות בדיקה.')).toBeVisible();
-      await page.locator(`.kid-card[href$="${code}"]`).click();
+      await page.getByRole('link', { name: /^לפורטל של / }).and(page.locator(`[href$="?s=${code}"]`)).click();
     }
 
     const location = page.getByRole('link', { name: 'הצטרפות לשיעור' });
@@ -70,7 +75,8 @@ for (const role of ['parent', 'self']) {
     }
     const before = start();
     await lesson.getByRole('button', { name: 'שינוי מועד' }).click();
-    const originalTime = await lesson.locator('.time').innerText();
+    const lessonTime = lesson.locator('time bdi');
+    const originalTime = await lessonTime.innerText();
     const slot = lesson.getByRole('button', { name: /בשעה/ }).filter({ hasNotText: originalTime }).first();
     const selectedTime = await slot.innerText();
     await slot.click();
@@ -79,8 +85,8 @@ for (const role of ['parent', 'self']) {
     await expect(page.getByRole('status').filter({ hasText: 'השיעור הועבר' })).toBeVisible();
     expect(start()).not.toBe(before);
     // The success notice can appear before either view has refreshed.
-    await expect(lesson.locator('.time')).toHaveText(selectedTime);
-    await expect(page.locator(role === 'self' ? '.next-meta' : '.nl-meta')).toContainText(selectedTime);
+    await expect(lessonTime).toHaveText(selectedTime);
+    await expect(nextLessonCard(page)).toContainText(selectedTime);
 
     await lesson.getByRole('button', { name: 'ביטול' }).click();
     await page.getByRole('button', { name: 'לא, להשאיר' }).click();
@@ -101,7 +107,7 @@ for (const role of ['parent', 'self']) {
     }
     await expect(lesson.getByRole('button')).toHaveCount(0);
     await expect(location).toHaveCount(0);
-    const next = page.locator(role === 'self' ? '.next' : '.next-lesson-box');
+    const next = nextLessonCard(page);
     await expect(next).toContainText(OFFICE_ADDRESS);
     await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
     // Reloading mid-preload can surface WebKit's cancelled speculative fetch as a page error.
@@ -114,7 +120,7 @@ for (const role of ['parent', 'self']) {
       await expect(launch).toHaveCount(1);
       await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
       const button = await launch.boundingBox();
-      const schedule = await page.locator('.upcoming-lessons').boundingBox();
+      const schedule = await upcomingLessons(page).boundingBox();
       const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
       expect(button.y).toBeGreaterThan(schedule.y + schedule.height);
       expect(button.y + button.height).toBeLessThan(nav.y);
@@ -126,7 +132,7 @@ for (const role of ['parent', 'self']) {
 test('parent-history: a child sees only their own read-only lesson list', async ({ qa }) => {
   const page = await qa.page('student');
   await page.goto('/app/student');
-  const panel = page.locator('.upcoming-lessons');
+  const panel = upcomingLessons(page);
   await expect(panel.locator('[data-booking]')).toHaveCount(1);
   await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'קביעת שיעור' })).toHaveCount(0);
@@ -166,9 +172,17 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   expect(question.y + question.height).toBeLessThan(nav.y);
   await qa.evidence(page, 'self-home-no-upcoming-lessons');
 
-  await page.route('**/api/bookings', route => route.fulfill({ status: 503, json: {} }));
+  // The lesson list is loaded on the server, out of reach of page.route.
+  // A cancelled future row whose duration node:sqlite cannot read as a
+  // Number fails only the upcoming-lessons query, not the rest of the page.
+  const broken = new DatabaseSync(qa.dbPath);
+  try {
+    broken.prepare(`INSERT INTO bookings_v2 (student_id, teacher_id, start, end, at, duration, status)
+      SELECT id, 1, '2099-02-01T08:00:00Z', '2099-02-01T08:45:00Z', '2026-01-01T00:00:00Z', 9007199254740993, 'cancelled'
+      FROM students_v2 WHERE code = ?`).run(portal.code);
+  } finally { broken.close(); }
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('לא הצלחנו לטעון את השיעורים הקרובים');
+  await expect(alert(page)).toContainText('לא הצלחנו לטעון את השיעורים הקרובים');
   await expect(bookingLinks).toBeVisible();
   await expect(contact).toBeVisible();
 });
@@ -182,7 +196,7 @@ test('parent-history: compact RTL overview and reachable payment history', async
   const overflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
   await page.goto(dashboard);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  const brand = page.locator('header').getByRole('link', { name: 'מאה בקליק', exact: true });
+  const brand = page.getByRole('banner').getByRole('link', { name: /^מאה בקליק/ });
   await expect(brand).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('אין שיעורים קרובים.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'השיעור הבא', exact: true })).toHaveCount(0);
@@ -195,7 +209,7 @@ test('parent-history: compact RTL overview and reachable payment history', async
   await qa.evidence(page, 'parent-compact-overview');
 
   const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
-  await nav.getByRole('button', { name: 'תשלומים', exact: true }).click();
+  await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
   await expect(brand).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('link', { name: /PayBox/ })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('אין עדיין חיובים', { exact: true }).filter({ visible: true })).toBeVisible();
@@ -211,7 +225,7 @@ test('parent-history: compact RTL overview and reachable payment history', async
     }
   } finally { db.close(); }
   await page.reload();
-  const rows = page.locator('.mobile-charges li:visible, .charges-table tbody tr:visible');
+  const rows = page.getByRole('list', { name: 'חיובים', exact: true }).getByRole('listitem');
   await expect(rows).toHaveCount(12);
   await expect.poll(overflow).toBeGreaterThan(0);
   await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
@@ -287,7 +301,7 @@ test('parent-history: dismiss the move picker during loading, failure and empty 
     await open.click();
     const route = await request;
     if (state === 'loading') {
-      await expect(picker.locator('[aria-busy=true]')).toBeVisible();
+      await expect(picker.getByRole('status')).toHaveText('בודקים מועדים פנויים…');
     } else {
       await route.fulfill({ status: state === 'failure' ? 503 : 200, json: { slots: [] } });
       await expect(state === 'failure' ? picker.getByRole('button', { name: 'לנסות שוב' })

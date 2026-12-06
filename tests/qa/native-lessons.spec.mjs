@@ -39,14 +39,14 @@ test.describe('explicit tutor context',()=>{
  test('native-lessons: tutor confirms the brief for any booking and a booking of another student cannot be bound',async({qa})=>{
   mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS});
   const page=await qa.page('tutor');
-  const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});
+  const panel=page.getByRole('region',{name:'הכנת שיעורים',exact:true});
   const goal=panel.getByLabel('מה מטרת השיעור?');
   async function openBrief(navigate){
-   const roster=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());
    await navigate();
-   await roster;
    if(!await goal.isVisible())await panel.getByText('הכנת שיעור מותאם לבדיקה',{exact:true}).click();
    await expect(goal).toBeVisible();
+   // The brief stays locked until the page is interactive, so nothing typed early is lost.
+   await expect(goal).toBeEnabled();
   }
   await openBrief(()=>page.goto(`/app/students/${booking.code}`));
   await expect(panel).toContainText(formatDateTime(booking.start));
@@ -61,8 +61,12 @@ test.describe('explicit tutor context',()=>{
   expect((await bind(qa,{...booking,studentId:qa.learner.studentId})).status).toBe(409);
   await openBrief(()=>page.reload());await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
   await page.route(`**/api/native-lessons/${booking.bookingId}`,route=>route.fulfill({status:401,json:{error:'unauthorized'}}));
-  await button.click();await expect(page.getByText('ההתחברות הסתיימה, והשינוי האחרון לא נשמר. צריך להתחבר מחדש.')).toBeVisible();
-  await expect(page.getByRole('link',{name:'להתחברות',exact:true})).toHaveAttribute('href','/login?next=/app/dashboard');
+  await button.click();await expect(panel.getByRole('status')).toHaveText('ההתחברות פגה. רעננו את הדף והתחברו מחדש.');
+  // Access recovery: the expired session offers a way back to this dashboard.
+  await expect(panel.getByRole('link',{name:'להתחברות',exact:true})).toHaveAttribute('href','/login?next=/app/dashboard');
+  // An expired session keeps the tutor's unsaved answer on screen and writes nothing.
+  await expect(panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?')).toHaveValue('עדיין לא נבדק');
+  expect(JSON.parse(qa.row('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).snapshot).brief.priorKnowledge).toBe(PREPARATION.priorKnowledge);
  });
 });
 
@@ -114,15 +118,19 @@ test('native-lessons: canonical synthetic review sample opens without creating c
 
 test('native-lessons: preparation progress refreshes automatically when a draft becomes ready',async({qa})=>{
  mutate(qa,db=>seedRetired(db));const b=await book(qa);mutate(qa,db=>db.prepare("UPDATE native_lesson_jobs SET state='preparing',attempts=1,lease_until='2099-01-01T00:00:00Z' WHERE booking_id=?").run(b.bookingId));
- const page=await qa.page('tutor');await page.clock.install();const hydrated=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());await page.goto(`/app/students/${b.code}`);await hydrated;const panel=page.getByRole('region',{name:'הכנת שיעורים במרחב ההוראה'});await expect(panel).toContainText('בהכנה');
+ const page=await qa.page('tutor');await page.clock.install();await page.goto(`/app/students/${b.code}`);const panel=page.getByRole('region',{name:'הכנת שיעורים',exact:true});await expect(panel).toContainText('בהכנה');
+ // React attaches its fiber to hydrated nodes; the refresh timer starts only after that.
+ await expect.poll(()=>panel.evaluate(element=>Object.keys(element).some(key=>key.startsWith('__reactFiber')))).toBe(true);
  const url='https://docs.google.com/presentation/d/synthetic-ready/edit';mutate(qa,db=>db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL,bundle=? WHERE booking_id=?").run(JSON.stringify({slides:{url},studentDelivery:'blocked-owner-review-required'}),b.bookingId));
- await page.clock.fastForward(16000);await expect(panel.getByRole('link',{name:'מצגת והערות למורה',exact:true})).toHaveAttribute('href',url);
- // The student page uses a simulated clock to trigger its refresh. Open the
- // dashboard with its own clock and wait for the hydrated roster before clicking.
+ const ready=panel.getByRole('link',{name:'מצגת והערות למורה',exact:true});
+ // No reload: only the page's own timer may bring in the ready draft.
+ await page.evaluate(()=>{window.sameDocument=true;});
+ await expect(async()=>{await page.clock.fastForward(16000);await expect(ready).toHaveAttribute('href',url,{timeout:2000});}).toPass();
+ expect(await page.evaluate(()=>window.sameDocument)).toBe(true);
+ await expect(panel).toContainText('טיוטה לבדיקה');
+ // The dashboard roster offers the same ready material from its own page.
  const dashboard=await qa.page('tutor');
- const roster=dashboard.waitForResponse(r=>new URL(r.url()).pathname==='/api/students'&&r.ok());
  await dashboard.goto('/app/dashboard');
- await roster;
  const row=dashboard.getByRole('row').filter({has:dashboard.locator(`a[href="/app/students/${b.code}"]`)});
  await row.getByText('חומרי שיעור',{exact:true}).click();
  await expect(row.getByRole('link',{name:'מצגת',exact:true})).toHaveAttribute('href',url);

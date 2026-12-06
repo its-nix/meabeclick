@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 import { selectImpact } from './impact.mjs';
 
 const git = (...args) => execFileSync('git', args, { maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-const sourcePath = path => /\.(?:[cm]?[jt]s|svelte|css)$/.test(path) && /^(?:src|tests|scripts)\//.test(path);
+const sourcePath = path => /\.(?:[cm]?[jt]sx?|svelte|css)$/.test(path) && /^(?:src|tests|scripts|frontend\/(?:app|components|lib))\//.test(path);
 function tree(ref) {
   const paths = git('ls-tree', '-rz', '--name-only', ref).toString().split('\0').filter(sourcePath);
   if (paths.some(path => /[\r\n]/.test(path))) throw new Error('unsupported source filename');

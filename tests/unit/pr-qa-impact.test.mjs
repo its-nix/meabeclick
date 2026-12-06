@@ -171,3 +171,33 @@ test('Next preview routing and Compose changes run the legacy UI gate', () => {
     assert.equal(run([path]).mode, 'full', path);
   }
 });
+
+const nextFixture = {
+  'frontend/app/app/parent/page.tsx': 'import { FamilyHome } from "@/lib/family-ui";',
+  'frontend/app/app/student/page.tsx': 'import { FamilyHome } from "@/lib/family-ui";',
+  'frontend/lib/family-ui.tsx': 'export const FamilyHome = () => null;',
+  'frontend/app/(auth)/portal/page.tsx': 'import { AuthCard } from "../auth-card";',
+  'frontend/app/(auth)/auth-card.tsx': 'export const AuthCard = () => null;',
+  'frontend/app/booking/page.tsx': 'import { Hero } from "../_public/math-hero";',
+  'frontend/app/_public/math-hero.tsx': 'export const Hero = () => null;',
+  'frontend/app/auth/google/[action]/route.ts': 'export const GET = () => null;',
+  'frontend/app/app/native-review-activities/[[...activity]]/route.ts': 'export const GET = () => null;',
+};
+const runNext = paths => selectImpact({ changedFiles: paths, baseFiles: nextFixture, headFiles: nextFixture });
+
+test('production Next.js pages select their journeys through @/ and relative imports', () => {
+  const shared = runNext(['frontend/lib/family-ui.tsx']);
+  assert.equal(shared.mode, 'selected');
+  assert.deepEqual(shared.routes, ['/app/parent', '/app/student']);
+  assert.ok(shared.journeys.includes('parent-history'));
+  assert.deepEqual(runNext(['frontend/app/(auth)/auth-card.tsx']).routes, ['/portal']);
+  assert.deepEqual(runNext(['frontend/app/_public/math-hero.tsx']).routes, ['/booking']);
+});
+test('Next dynamic segments resolve to catalog routes and shared shells run every journey', () => {
+  assert.deepEqual(runNext(['frontend/app/auth/google/[action]/route.ts']).routes, ['/auth/google/callback', '/auth/google/start']);
+  assert.deepEqual(runNext(['frontend/app/app/native-review-activities/[[...activity]]/route.ts']).routes, ['/app/native-review-activities']);
+  for (const file of ['frontend/app/layout.tsx', 'frontend/app/globals.css', 'frontend/next.config.ts', 'frontend/proxy.ts', 'frontend/app/api/[...backendPath]/route.ts', 'frontend/package.json']) {
+    assert.equal(runNext([file]).mode, 'full', file);
+  }
+  assert.equal(runNext(['frontend/DESIGN.md']).mode, 'skip');
+});

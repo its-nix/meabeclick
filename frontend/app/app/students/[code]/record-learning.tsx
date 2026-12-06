@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatDateTime } from "../../../../../src/lib/dates";
 import { STATUSES, STATUS_LABEL, type SkillStatus } from "../../../../../src/lib/plan-status";
@@ -81,6 +82,7 @@ export function RecordGameResults({ profile }: { profile: TutorStudentProfile })
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const hydrated = useHydrated();
 
   async function decide(resultId: number, outcome: keyof typeof results) {
     setBusy(resultId);
@@ -98,8 +100,8 @@ export function RecordGameResults({ profile }: { profile: TutorStudentProfile })
   }
 
   return (
-    <section className={card}>
-      <h2 className="text-xl font-bold">תוצאות משחקים</h2>
+    <section className={card} aria-labelledby="native-game-results">
+      <h2 id="native-game-results" className="text-xl font-bold">תוצאות משחקים</h2>
       {profile.games.length ? (
         <div className="mt-3 divide-y divide-border">
           {profile.games.map(game => (
@@ -119,7 +121,7 @@ export function RecordGameResults({ profile }: { profile: TutorStudentProfile })
                         <span>ממתין לבדיקת המורה</span>
                         <div role="group" aria-label="הכרעה בתשובה פתוחה" className="flex flex-wrap gap-2">
                           {(Object.keys(results) as (keyof typeof results)[]).map(outcome =>
-                            <Button key={outcome} type="button" variant="outline" disabled={busy !== null} onClick={() => decide(round.id, outcome)}>{results[outcome]}</Button>
+                            <Button key={outcome} type="button" variant="outline" disabled={busy !== null || !hydrated} onClick={() => decide(round.id, outcome)}>{results[outcome]}</Button>
                           )}
                         </div>
                       </div>

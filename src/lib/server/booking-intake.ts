@@ -192,13 +192,13 @@ function parseOptionalText(
 ): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'string') {
-    errors[field] = 'ערך לא תקין';
+    errors[field] = 'לא הצלחנו לקרוא את התשובה. כתבו אותה שוב.';
     return undefined;
   }
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   if (trimmed.length > maxLength) {
-    errors[field] = `ניתן להזין עד ${maxLength} תווים`;
+    errors[field] = `אפשר לכתוב עד ${maxLength} תווים`;
     return undefined;
   }
   return trimmed;
@@ -228,7 +228,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
   const isFormLike = input instanceof FormData || input instanceof URLSearchParams;
   const isPlainObj = typeof input === 'object' && input !== null && !Array.isArray(input);
   if (!isFormLike && !isPlainObj) {
-    return { ok: false, errors: { _form: 'נתוני השאלון אינם תקינים' } };
+    return { ok: false, errors: { _form: 'לא הצלחנו לקרוא את השאלון. רעננו את הדף ונסו שוב.' } };
   }
 
   const source = input as FormData | URLSearchParams | Record<string, unknown>;
@@ -294,9 +294,9 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
           if (trimmedDate === options?.existing?.upcomingExamDate) {
             // Unchanged saved value: nothing to update, and not an error.
           } else if (!isValidIsoDate(trimmedDate)) {
-            errors.upcomingExamDate = 'הזינו תאריך תקין בפורמט YYYY-MM-DD';
+            errors.upcomingExamDate = 'התאריך לא תקין. בחרו את תאריך המבחן מהלוח.';
           } else if (trimmedDate < today) {
-            errors.upcomingExamDate = 'תאריך המבחן לא יכול להיות בעבר';
+            errors.upcomingExamDate = 'התאריך הזה כבר עבר. בחרו את תאריך המבחן הקרוב.';
           } else {
             value.upcomingExamDate = trimmedDate;
           }
@@ -322,7 +322,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
         .filter(Boolean);
     } else if (Array.isArray(rawLinks)) {
       if (!rawLinks.every(item => typeof item === 'string')) {
-        errors.materialLinks = 'קישורי חומרים חייבים להיות טקסט';
+        errors.materialLinks = 'הדביקו את הקישורים כטקסט, קישור אחד בשורה.';
       } else {
         entries = rawLinks
           .flatMap(item => item.split(/\r?\n/))
@@ -330,14 +330,14 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
           .filter(Boolean);
       }
     } else {
-      errors.materialLinks = 'קישורי חומרים אינם תקינים';
+      errors.materialLinks = 'לא הצלחנו לקרוא את הקישורים. הדביקו קישורים מ־Google Drive או Google Docs, קישור אחד בשורה.';
     }
 
     if (entries !== null && entries.length > 0) {
       if (entries.length > MAX_MATERIAL_LINKS) {
-        errors.materialLinks = `ניתן לצרף עד ${MAX_MATERIAL_LINKS} קישורים בלבד`;
+        errors.materialLinks = `אפשר לצרף עד ${MAX_MATERIAL_LINKS} קישורים`;
       } else if (!entries.every(isAllowedMaterialUrl)) {
-        errors.materialLinks = 'ניתן לצרף רק קישורי https://drive.google.com/ או https://docs.google.com/';
+        errors.materialLinks = 'אפשר לצרף רק קישורים מ־Google Drive או Google Docs (https://drive.google.com/ או https://docs.google.com/)';
       } else {
         value.materialLinks = [...new Set(entries)];
       }

@@ -81,20 +81,20 @@ export function StudentInvitation({ code, name, googleEnabled }: { code: string;
     }
   }
 
-  return <Section title={`הזמנה ל${name}`}
+  return <Section title={`קישור לדף של ${name}`}
     action={!share && <Button type="button" variant="secondary" onClick={createInvitation} disabled={busy}>{busy ? "מכינים הזמנה…" : "הזמנה בוואטסאפ"}</Button>}>
     <Button asChild variant="outline" className="max-w-full whitespace-normal text-start">
-      <a href={boardHref(code)}><span className="min-w-0 wrap-break-word">לפתיחת הלוח של {name}</span><ArrowUpLeft aria-hidden="true" /></a>
+      <a href={boardHref(code)}><span className="min-w-0 wrap-break-word">פתיחת הדף ש{name} רואה</span><ArrowUpLeft aria-hidden="true" /></a>
     </Button>
     {share && <div className="mt-4 grid gap-3">
-      <p role="status">ההזמנה מוכנה. הקישור תקף ל־48 שעות ולכניסה אחת. {googleEnabled && "אפשר לחבר Google לכניסות הבאות."}</p>
+      <p role="status">ההזמנה מוכנה. הקישור תקף ל־48 שעות ולכניסה אחת. {googleEnabled && "בכניסה הראשונה עם הקישור אפשר לחבר חשבון Google, וכך להיכנס בלי קישור גם בפעמים הבאות."}</p>
       <div className="flex flex-wrap gap-2">
         <a className={buttonVariants()} target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${share.name}, זה הדף שלך במאה בקליק:\n${share.link}`)}`}>שליחה בוואטסאפ</a>
         <Button type="button" variant="outline" onClick={copyInvitation}><Link2 aria-hidden="true" />{copy === "copied" ? "הועתק" : "העתקת קישור"}</Button>
       </div>
       {copy === "show" && <label className="grid gap-1 text-sm font-medium">קישור להזמנה<input className="min-h-11 min-w-0 rounded-lg border px-2 text-base" dir="ltr" readOnly value={share.link} onFocus={event => event.currentTarget.select()} /></label>}
-      <Button type="button" variant="ghost" className="justify-self-start" onClick={createInvitation} disabled={busy}>{busy ? "מכינים…" : "הכנת הזמנה חדשה"}</Button>
-      <p className={muted}>הזמנה חדשה מחליפה קישורים שטרם שימשו. מכשירים שכבר נכנסו נשארים מחוברים.</p>
+      <Button type="button" variant="ghost" className="justify-self-start" onClick={createInvitation} disabled={busy}>{busy ? "מכינים…" : "הכנת קישור חדש"}</Button>
+      <p className={muted}>קישור חדש מבטל קישורים קודמים שעוד לא נפתחו. מכשירים שכבר נכנסו נשארים מחוברים.</p>
     </div>}
     {error && <p className="mt-2 text-sm text-destructive" role="alert">{error}</p>}
   </Section>
@@ -113,7 +113,7 @@ export function Payments({ balance, charges = [], audience, studentName }: { bal
       if (!response.ok) throw new Error("Could not claim payment")
       setClaimed(ids => [...ids, id])
     } catch {
-      setError("לא הצלחנו לשמור. נסו שוב.")
+      setError("לא הצלחנו לשמור את הסימון ״שילמתי״. נסו שוב, ואם זה לא מסתדר כתבו לנו בוואטסאפ.")
     } finally {
       setBusy(null)
     }
@@ -123,8 +123,8 @@ export function Payments({ balance, charges = [], audience, studentName }: { bal
     {balance && <BalanceFigures balance={balance} />}
     {balance && audience === "parent" && <p className={`mt-3 ${muted}`}>הסכומים הם של כל המשפחה. הרשימה למטה היא של {studentName}.</p>}
     <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <a className={buttonVariants()} href={PAYBOX_LINK} target="_blank" rel="noopener noreferrer"><Wallet size={17} aria-hidden="true" />לתשלום ב-PayBox</a>
-      <p className={muted}>התשלום אחרי כל שיעור.</p>
+      <a className={buttonVariants()} href={PAYBOX_LINK} target="_blank" rel="noopener noreferrer"><Wallet size={17} aria-hidden="true" />תשלום ב־PayBox</a>
+      <p className={muted}>משלמים אחרי כל שיעור, ולוחצים ״שילמתי״ ליד החיוב.</p>
     </div>
     {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
     {charges.length ? <ul className="mt-5 divide-y divide-border border-t border-border" aria-label="חיובים">
@@ -142,7 +142,7 @@ export function Payments({ balance, charges = [], audience, studentName }: { bal
             : <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={busy !== null} onClick={() => claim(charge.id)}>{busy === charge.id ? "שומרים…" : "שילמתי"}</Button>)}
         </div>
       </li>)}
-    </ul> : <p className={`mt-4 ${muted}`}>אין עדיין חיובים</p>}
+    </ul> : <p className={`mt-4 ${muted}`}>אין עדיין חיובים. כל שיעור יופיע כאן.</p>}
   </Section>
 }
 
@@ -170,7 +170,7 @@ export function StudentHomework({ initial, student }: { initial: FamilyPortal; s
       setResult(await response.json())
       router.refresh()
     } catch {
-      setError("לא הצלחנו לשמור. נסו שוב.")
+      setError("לא הצלחנו לשמור את ההגשה. נסו שוב.")
     } finally {
       setBusy(null)
     }
@@ -188,15 +188,15 @@ export function StudentHomework({ initial, student }: { initial: FamilyPortal; s
       <div className="flex items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen size={19} aria-hidden="true" /></span>
         <div>
-          <p role="status" className="font-extrabold">{submitted} מתוך {homework.length} מטלות בכתב הוגשו או נבדקו</p>
-          <p className={muted}>המורה בודקת את המטלה אחרי ההגשה.</p>
+          <p role="status" className="font-extrabold">{submitted} מתוך {homework.length} מטלות הוגשו או נבדקו</p>
+          <p className={muted}>אחרי ההגשה נבדוק, והתוצאה תופיע כאן.</p>
         </div>
       </div>
-      <progress className="block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="הגשת מטלות בכתב" max={homework.length} value={submitted} />
-    </div> : <p className={familyPanel}>עוד אין שיעורי בית להצגה. מטלות חדשות יופיעו כאן.</p>}
-    {progress?.kind === "skills" && <Section title="שליטה במיומנויות">
-      <p>{progress.done} מתוך {progress.total} יכולות בתכנית כבר בוצעו</p>
-      {!!progress.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="שליטה במיומנויות" value={progress.done} max={progress.total} />}
+      <progress className="block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="שיעורי בית שהוגשו" max={homework.length} value={submitted} />
+    </div> : <p className={familyPanel}>עוד אין שיעורי בית. כשיהיו, הם יופיעו כאן.</p>}
+    {progress?.kind === "skills" && <Section title="ההתקדמות בתכנית">
+      <p>{progress.done} מתוך {progress.total} נושאים בתכנית כבר הובנו</p>
+      {!!progress.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="ההתקדמות בתכנית" value={progress.done} max={progress.total} />}
     </Section>}
     {error && <p className="text-destructive" role="alert">{error}</p>}
     {student.nativeHomework.map(document => {

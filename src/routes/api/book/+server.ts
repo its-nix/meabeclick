@@ -287,7 +287,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      enrolment, or a request nobody can honour would still leave an account
      and a student behind. */
   if (!isComplete(body)) {
-    return json({ error: 'חסרים פרטים' }, { status: 400 });
+    return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
   }
 
   /* Reject at the public boundary, before an account lookup, calendar read,
@@ -303,7 +303,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      them: an unparseable time used to reach a server error inside the
      tutor choice, and an end before the start booked a nonsense lesson. */
   if (Date.parse(body.end) - Date.parse(body.start) !== body.durationMin * 60_000) {
-    return json({ error: 'המועד שנבחר לא תקין' }, { status: 400 });
+    return json({ error: 'לא הצלחנו לקרוא את המועד שבחרתם. בחרו שעה מחדש.' }, { status: 400 });
   }
 
   /* Online or in person, and nothing else: a lesson at the student's home
@@ -321,7 +321,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     return json({ error: 'אפשר לקבוע שיעור אחד בכל הזמנה. רעננו את הדף ובחרו מועד.' }, { status: 400 });
   }
   if (!calendarWindowFits(Date.parse(body.start), Date.parse(body.end))) {
-    return json({ error: 'המועד שנבחר לא תקין' }, { status: 400 });
+    return json({ error: 'אי אפשר לקבוע שיעור במועד הזה. בחרו שעה מהרשימה.' }, { status: 400 });
   }
 
 
@@ -357,11 +357,11 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
  *  busy, while another tutor is free, is told so and handed their tutor's
  *  id, so the page can reload that tutor's hours — never offered the other
  *  tutor (spec D3). The id reveals nothing the tutors' public page doesn't. */
-const slotTaken = { status: 409, body: { error: 'השעה הזו כבר תפוסה' } };
+const slotTaken = { status: 409, body: { error: 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.' } };
 function noTutorFree(c: Candidates, a: Assignment): ConfirmationOutcome {
   return a.tutorBusy ? {
     status: 409,
-    body: { code: 'TUTOR_BUSY', error: 'השעה הזאת לא פנויה אצל המורה שלכם', tutorId: c.familyTutorId },
+    body: { code: 'TUTOR_BUSY', error: 'השעה הזאת כבר לא פנויה אצל המורה שלכם.', tutorId: c.familyTutorId },
   } : slotTaken;
 }
 
@@ -491,7 +491,7 @@ function signInConfirmed(cookies: Cookies, accountId: number) {
   setFamilySession(cookies, { kind: 'account', id: accountId }, { persistent: false });
 }
 
-const expiredHold = { status: 410, body: { error: 'הקישור לאישור לא תקף — ייתכן שפג תוקפו או שהשיעור כבר אושר' } };
+const expiredHold = { status: 410, body: { error: 'קישור האישור כבר לא תקף. אם כבר אישרתם, השיעור מופיע בדף האישי. אם לא, בחרו מועד מחדש.' } };
 
 function parseBookingIntake(body: ConfirmedBookBody, studentId: number | null) {
   const existing = studentId === null ? null : getLearnerIntake(studentId);

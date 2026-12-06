@@ -55,13 +55,9 @@ export interface Charge {
 export function progressWords(p: ProgressFacts | undefined | null, audience: Audience): string {
   if (!p || p.kind === 'none' || !p.total) {
     return audience === 'parent'
-      ? 'עוד אין מה למדוד — זה יתחיל אחרי השיעור הראשון'
-      : 'עוד אין מה למדוד — זה יתחיל אחרי השיעור הראשון.';
+      ? 'עוד אין מה למדוד. ההתקדמות תופיע כאן אחרי השיעור הראשון.'
+      : 'עוד אין מה למדוד. ההתקדמות שלך תופיע כאן אחרי השיעור הראשון.';
   }
-  if (p.kind === 'skills') {
-    return audience === 'parent'
-      ? `${p.done} מתוך ${p.total} יכולות בתכנית הובנו`
-      : `${p.done} מתוך ${p.total} יכולות בתכנית כבר בוצעו`;
-  }
+  if (p.kind === 'skills') return `${p.done} מתוך ${p.total} נושאים בתכנית כבר הובנו`;
   return `${p.done} מתוך ${p.total} שיעורי בית הוגשו`;
 }

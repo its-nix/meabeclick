@@ -65,10 +65,10 @@ try {
 
   // The parent can safely open the invitation without consuming it or losing parent access.
   await parent.page.goto(invitation);
-  await parent.page.getByRole('link', { name: 'צפייה בלוח התלמיד/ה', exact: true }).waitFor();
+  await parent.page.getByRole('link', { name: process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 'צפייה בדף שהתלמיד/ה רואה' : 'צפייה בלוח התלמיד/ה', exact: true }).waitFor();
   await capture(parent.page, 'parent-preview-390');
   assert.equal((await parent.context.cookies()).find(c => c.name === 'maab_family') !== undefined, true);
-  await parent.page.getByRole('link', { name: 'צפייה בלוח התלמיד/ה', exact: true }).click();
+  await parent.page.getByRole('link', { name: process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 'צפייה בדף שהתלמיד/ה רואה' : 'צפייה בלוח התלמיד/ה', exact: true }).click();
   await parent.page.waitForURL(/\/app\/student/);
   await parent.page.goto(server.baseUrl + '/app/parent');
   await parent.page.getByRole('heading', { name: 'נועה לדוגמה', exact: true }).waitFor();
@@ -94,7 +94,7 @@ try {
   await independent.page.goto(server.baseUrl + '/portal');
   await independent.page.getByRole('button', { name: 'המשך עם Google', exact: true }).click();
   await independent.page.waitForURL(/\/onboarding$/);
-  await independent.page.getByRole('radio', { name: 'אני לומד/ת', exact: true }).check();
+  await independent.page.getByRole('radio', { name: process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 'לעצמי' : 'אני לומד/ת', exact: true }).check();
   assert.equal(await independent.page.locator('#learner-name').inputValue(), 'רון לדוגמה');
   await independent.page.locator('#learner-level').selectOption({ label: 'כיתה יא' });
   await capture(independent.page, 'independent-setup-390');

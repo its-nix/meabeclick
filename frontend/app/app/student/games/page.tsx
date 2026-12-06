@@ -30,7 +30,7 @@ export default async function GamesPage() {
             <p className="self-end border-t border-border pt-3 text-sm font-semibold">{gameKinds[game.kind] ?? "משחק תרגול"} · {game.rounds} סבבים</p>
           </a>
         </li>))}
-      </ul> : <div className={familyPanel}><p>עדיין אין משחקים לתרגול. משחקים שאושרו יופיעו כאן.</p></div>}
+      </ul> : <div className={familyPanel}><p>עוד אין משחקי תרגול. כשיהיו, הם יופיעו כאן.</p></div>}
     </FamilyMain>
     <FamilyNav code={data.code} active="games" isSelf={data.isSelf} />
     {data.assistantEnabled && <StudentChat code={data.code} phone={portal?.tutorPhone} subject={portal?.subject} />}

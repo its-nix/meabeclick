@@ -12,7 +12,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   if (parsed instanceof Response) return parsed;
   const { start, durationMin, mode, studentCode, publicOnly, weeks } = (parsed ?? {}) as Record<string, unknown>;
   if (typeof start !== 'string' || typeof durationMin !== 'number' || (weeks !== undefined && weeks !== 1)) {
-    return json({ error: 'המועד שנבחר לא תקין' }, { status: 400, headers });
+    return json({ error: 'לא הצלחנו לקרוא את המועד שבחרתם. בחרו שעה מחדש.' }, { status: 400, headers });
   }
 
   // An anonymous request only sees the public roster, even if it submits

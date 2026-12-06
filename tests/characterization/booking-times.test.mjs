@@ -26,7 +26,7 @@ test('a lesson time that is not a time, or ends before it starts, is refused and
     ]) {
       const r = await book(baseUrl, times);
       assert.equal(r.status, 400, JSON.stringify(times));
-      assert.deepEqual(await r.json(), { error: 'המועד שנבחר לא תקין' });
+      assert.deepEqual(await r.json(), { error: 'לא הצלחנו לקרוא את המועד שבחרתם. בחרו שעה מחדש.' });
     }
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {

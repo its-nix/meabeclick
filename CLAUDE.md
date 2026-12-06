@@ -8,6 +8,9 @@ Product requirements, the vision, and binding decisions live in one file:
 `PRODUCT.md` at the repo root. It overrides any other document that
 disagrees; git is the history.
 
+Any Hebrew a person can read (pages, buttons, errors, emails, API messages)
+follows `frontend/VOICE.md`, the voice and microcopy guide.
+
 - `mea-beclick-kb/students/`, `mea-beclick-kb/pricing/` — real student and
   payment records (PII — see below). **Not in this repo.** They are
   untracked, `.gitignore`d, and purged from git history; they exist only on

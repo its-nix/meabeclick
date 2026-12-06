@@ -4,6 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../../src/lib/plans";
 import { TUTORS } from "../../src/lib/tutors";
+import { OFFICE_ADDRESS } from "../../src/lib/contact";
 import { PublicBrand, PublicFooter } from "./_public/chrome";
 import { BookingLink, LandingAnalytics, PublicMenu, StickyBooking, TutorProfile } from "./_public/landing-controls";
 import { LandingCarousel } from "./_public/landing-carousel";
@@ -12,7 +13,7 @@ import styles from "./_public/learning-sketches.module.css";
 import { MathHero } from "./_public/math-hero";
 
 const title = "מאה בקליק — שיעורים פרטיים במתמטיקה";
-const description = "שיעורים פרטיים במתמטיקה מיסודי ועד בגרות: תכנית אישית, תרגול שמרגיש כמו משחק, ופורטל שבו ההורים רואים את ההתקדמות.";
+const description = "שיעורים פרטיים במתמטיקה מיסודי ועד בגרות. מסבירים בשיעור, מתרגלים בין השיעורים, וההורים רואים בדף האישי מה נלמד ומה הצעד הבא.";
 
 export const metadata: Metadata = {
   title: { absolute: title },
@@ -24,20 +25,20 @@ const lessonFeatures = [
   {
     Sketch: FractionSketch,
     tone: styles.cobalt,
-    title: "מצגות ודוגמאות מותאמות",
-    description: "לומדים בדיוק את מה שצריך עכשיו, עם מצגות ברורות ודוגמאות פתורות לפי הרמה, הקצב והמטרות שלכם.",
+    title: "מצגת שהוכנה לשיעור הזה",
+    description: "המצגת והדוגמאות הפתורות מוכנות מראש, לפי מה שלומדים עכשיו בכיתה ולפי מה שעוד קשה.",
   },
   {
     Sketch: PracticeSketch,
     tone: styles.mint,
-    title: "משחקים ותרגול ממוקד",
-    description: "מתרגלים בשאלות קצרות, במשחקים ובכרטיסיות. מקבלים משוב ורמזים וממשיכים לתרגילים ברמה שמתאימה לכם.",
+    title: "תרגול קצר בין השיעורים",
+    description: "שאלות קצרות, משחקים וכרטיסיות על מה שלמדנו בשיעור. נתקעים? יש רמז, ואפשר גם לראות את הפתרון.",
   },
   {
     Sketch: ProgressSketch,
     tone: styles.plum,
-    title: "לוח התקדמות להורים",
-    description: "כל שיעור מתועד. בדף האישי רואים מה נלמד, מה השתפר ומה הצעד הבא בתכנית הלמידה.",
+    title: "ההורים רואים מה נלמד",
+    description: "אחרי כל שיעור אנחנו כותבים סיכום קצר. בדף האישי רואים מה נלמד, מה השתפר ומה הצעד הבא, בלי שתצטרכו לשאול.",
   },
 ];
 
@@ -52,11 +53,11 @@ const mathAreas = [
 ];
 
 const howSteps = [
-  { title: "קובעים שיעור", copy: "בוחרים מועד שנוח לכם כאן באתר, או כותבים לנו בוואטסאפ." },
-  { title: "מבינים את הרמה והקושי", copy: "בשיעור הראשון מזהים איפה התלמיד/ה עומד/ת, מה כבר ברור ומה מקשה." },
-  { title: "בונים תכנית אישית", copy: "תכנית במתמטיקה לפי החומר של הכיתה, ממוקדת במה שחשוב עכשיו: פער, מבחן או בגרות." },
-  { title: "מתרגלים ומתקדמים", copy: "בשיעור מסבירים עם מצגת ודוגמאות פתורות, ובין השיעורים מתרגלים בתרגילים ובמשחקים קצרים." },
-  { title: "עוקבים אחרי ההתקדמות", copy: "בפורטל רואים מה נלמד, מה השתפר ומה הצעד הבא." },
+  { title: "קובעים שיעור", copy: "בוחרים מועד פנוי כאן באתר, או כותבים לנו בוואטסאפ." },
+  { title: "מכירים", copy: "בשיעור הראשון בודקים מה כבר ברור ואיפה נתקעים." },
+  { title: "בונים תכנית", copy: "לפי החומר בכיתה ולפי מה שדחוף עכשיו: להשלים פער, להתכונן למבחן או לבגרות." },
+  { title: "לומדים ומתרגלים", copy: "בשיעור מסבירים עם מצגת ודוגמאות פתורות. בין השיעורים מתרגלים בשאלות ובמשחקים קצרים." },
+  { title: "רואים את ההתקדמות", copy: "בדף האישי מחכים סיכומי השיעורים, שיעורי הבית ומשחקי התרגול." },
 ];
 
 const testimonials = [
@@ -67,20 +68,21 @@ const testimonials = [
   { quote: "ליאור מוכשר להפליא, הסביר לי בדיוק מה שהייתי צריך.", name: "עידו ברק" },
 ];
 
-const durations = PLANS.map(plan => `שיעור ${plan.name} שאורכו ${plan.duration}`);
+const durations = PLANS.map(plan => `${plan.name} (${plan.duration})`);
+const recommendedPlan = PLANS.find(plan => plan.recommended) ?? PLANS[0];
 const durationsSentence = `${durations.slice(0, -1).join(", ")} ו${durations.at(-1)}`;
 const faq = [
   {
     question: "מה משך השיעור?",
-    answer: `קיימת אפשרות להזמין שלושה סוגים של שיעורים: ${durationsSentence}.`,
+    answer: `יש שלושה אורכים: ${durationsSentence}. לא בטוחים? בשיעור ${recommendedPlan.name} יש זמן גם להסביר נושא וגם לתרגל אותו.`,
   },
   {
-    question: "איך מתבצע התשלום?",
-    answer: "התשלום מתבצע בסוף כל שיעור, ב-PayBox (בקישור שנשלח אליכם), בביט או במזומן.",
+    question: "איך משלמים?",
+    answer: "בסוף כל שיעור: ב־PayBox (נשלח לכם קישור), בביט או במזומן.",
   },
   {
     question: "השיעורים פנים מול פנים או אונליין?",
-    answer: "גם וגם, לפי מה שנוח לתלמיד/ה. שני הפורמטים יעילים ומותאמים אישית.",
+    answer: `גם וגם. בוחרים בזמן ההזמנה: אונליין ב־Google Meet, או פנים מול פנים אצלנו, ${OFFICE_ADDRESS}.`,
   },
 ];
 
@@ -117,13 +119,13 @@ export default function HomePage() {
             <div className="relative z-10 mx-auto max-w-2xl px-8 text-center sm:px-12 lg:px-0">
               <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">
                 <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
-                שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
+                שיעורים פרטיים, מיסודי ועד בגרות
               </p>
-              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
-              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית אישית ותרגול מותאם. <strong className="font-semibold whitespace-nowrap text-foreground">בפורטל ההורים</strong> רואים מה נלמד, מה השתפר ומה הלאה.</p>
+              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">מתמטיקה, <span className="block text-primary">צעד אחרי צעד.</span></h1>
+              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">מלמדים את מה שקשה ומתרגלים בין השיעורים. <strong className="font-semibold whitespace-nowrap text-foreground">בדף האישי</strong> ההורים רואים מה נלמד ומה הלאה.</p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>
-                <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לפורטל הורים ותלמידים</a>
+                <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לדף האישי</a>
               </div>
               <div className="mx-auto mt-7 flex max-w-[33rem] flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border pt-4">
                 <span id="public-tutors-label" className="text-sm font-semibold text-muted-foreground">המורים שלנו</span>
@@ -136,9 +138,9 @@ export default function HomePage() {
         </section>
 
         <section id="features-showcase" className={`${section} border-t border-border`}>
-          <h2 className={cn(heading, styles.sectionHeading, styles.cobalt)} tabIndex={-1}>איך נראית הלמידה במאה בקליק?</h2>
+          <h2 className={cn(heading, styles.sectionHeading, styles.cobalt)} tabIndex={-1}>מה קורה בשיעור ואחריו</h2>
           <div className="-mx-4 mt-6 sm:mx-0">
-            <LandingCarousel label="איך נראית הלמידה במאה בקליק?" visibleSlides={2}>
+            <LandingCarousel label="מה קורה בשיעור ואחריו" visibleSlides={2}>
               {lessonFeatures.map(({ Sketch, tone, title, description }) => (
                 <article key={title} className={cn(surface, carouselCard, tone, styles.lessonCard, "overflow-hidden")}>
                   <Sketch />
@@ -153,20 +155,20 @@ export default function HomePage() {
           <article className={cn(surface, "mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4 sm:p-6")}>
             <div>
               <h3 className="flex items-center gap-2 text-xl font-bold leading-tight">
-                <PencilLine aria-hidden="true" className="size-5 shrink-0 text-primary" /> מרגישים את הלמידה
+                <PencilLine aria-hidden="true" className="size-5 shrink-0 text-primary" /> רוצים לנסות בעצמכם?
               </h3>
-              <p className="mt-2 leading-relaxed text-muted-foreground">משחקי תרגול קצרים עם רמזים, כמו אלה שהתלמידים מקבלים. בלי הרשמה.</p>
+              <p className="mt-2 leading-relaxed text-muted-foreground">חידון קצר על פרבולות, עם רמזים ופתרונות כמו בתרגול שהתלמידים מקבלים. לא צריך להירשם.</p>
             </div>
             <a href="/sample-game" className={buttonVariants({ variant: "secondary" })}>
-              להתנסות בחידון לדוגמה <ArrowLeft aria-hidden="true" />
+              לפתוח את החידון <ArrowLeft aria-hidden="true" />
             </a>
           </article>
         </section>
 
         <section id="subjects" className={`${container} scroll-mt-24 pb-6 sm:pb-8`}>
-          <h2 className={cn(heading, styles.sectionHeading, styles.plum)} tabIndex={-1}>באילו תחומים במתמטיקה אנחנו עוזרים?</h2>
+          <h2 className={cn(heading, styles.sectionHeading, styles.plum)} tabIndex={-1}>במה אנחנו עוזרים?</h2>
           <div className="-mx-4 mt-6 sm:mx-0">
-            <LandingCarousel label="באילו תחומים במתמטיקה אנחנו עוזרים?">
+            <LandingCarousel label="במה אנחנו עוזרים?">
               {mathAreas.map(({ label, icon, tone }) => (
                 <article key={label} className={cn(surface, carouselCard, tone, "flex min-w-0 flex-col items-center justify-center gap-3 px-4 py-5 text-center text-lg leading-snug font-bold")}>
                   <div aria-hidden="true" className={styles.subjectIcon}>
@@ -181,7 +183,7 @@ export default function HomePage() {
 
         <section id="pricing" className={section}>
           <h2 className={heading} tabIndex={-1}>מחירים לשיעור</h2>
-          <p className="mt-2 leading-relaxed text-muted-foreground">תשלום בסוף כל שיעור, ב-<bdi>PayBox</bdi>, בביט או במזומן</p>
+          <p className="mt-2 leading-relaxed text-muted-foreground">משלמים בסוף כל שיעור: ב־<bdi>PayBox</bdi>, בביט או במזומן.</p>
           <div className="mt-6 grid gap-3 sm:grid-cols-3 sm:gap-5">
             {PLANS.map(plan => (
               <article key={plan.minutes} className={cn("pricing-card", surface, "p-5 sm:p-6", plan.recommended && "border-primary/65 bg-secondary")}>
@@ -200,9 +202,9 @@ export default function HomePage() {
         </section>
 
         <section id="testimonials" className={`${section} border-t border-border`}>
-          <h2 className={heading} tabIndex={-1}>מה הלקוחות אומרים עלינו</h2>
+          <h2 className={heading} tabIndex={-1}>מה אומרים עלינו</h2>
           <div className="-mx-4 mt-6 sm:mx-0">
-            <LandingCarousel label="מה הלקוחות אומרים עלינו">
+            <LandingCarousel label="מה אומרים עלינו">
               {testimonials.map(({ quote, name }) => (
                 <figure key={name} className={cn(surface, carouselCard, "flex min-h-40 flex-col gap-3 p-5")}>
                   <Quote aria-hidden="true" className="size-6 shrink-0 text-primary" />

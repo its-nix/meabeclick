@@ -257,7 +257,7 @@ try {
     const beforeConfirmation = seen('booking_completed');
     for (const [index, tab] of [page, stale].entries()) {
       const result = tab.waitForResponse(response => response.url().endsWith('/api/book'));
-      await tab.getByRole('button', { name: 'כן, זה אנחנו — לאשר', exact: true }).click();
+      await tab.getByRole('button', { name: isNext ? 'כן, לאשר את השיעור' : 'כן, זה אנחנו — לאשר', exact: true }).click();
       assert.equal(Boolean((await result).headers()['x-booking-replayed']), index === 1);
       await tab.waitForURL(/\/portal|\/booking\/questions\/|\/app\/(?:parent|student)/);
     }

@@ -47,7 +47,7 @@ export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
         : 'הקישור לא תקף'}</h1>
       {data.valid && (
         <>
-          <p className="text-muted-foreground">התקבלה בקשת הזמנה עם כתובת המייל שלכם.</p>
+          <p className="text-muted-foreground">קיבלנו בקשה לשיעור עם כתובת המייל שלכם. אם זה אתם, אשרו כאן.</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl bg-muted p-4">
             <dt>תלמיד/ה</dt><dd className="font-semibold"><bdi>{data.studentName}</bdi></dd>
             <dt>מועד</dt><dd className="font-semibold">{data.when}</dd>
@@ -59,16 +59,16 @@ export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
       )}
       {data.valid || finished ? (
         <Button type="button" className="min-h-11 sm:justify-self-start" onClick={() => void confirm()} disabled={sending}>
-          {sending ? (finished ? 'פותחים…' : 'מאשרים…') : (finished ? 'פתיחת הדף האישי' : 'כן, זה אנחנו — לאשר')}
+          {sending ? (finished ? 'פותחים…' : 'מאשרים…') : (finished ? 'פתיחת הדף האישי' : 'כן, לאשר את השיעור')}
         </Button>
       ) : (
         <>
-          <p className="text-muted-foreground">{data.error || 'ייתכן שעברה יממה מאז הבקשה, או שהשיעור כבר אושר.'}</p>
+          <p className="text-muted-foreground">{data.error || 'קישור האישור תקף ליממה. אם כבר אישרתם, השיעור מחכה בדף האישי.'}</p>
           <a href="/booking" className={buttonVariants({ className: 'min-h-11 sm:justify-self-start' })}>{data.error ? 'לבחירת מועד אחר' : 'לקביעת שיעור'}</a>
         </>
       )}
       {error && <p role="alert" className="font-semibold text-destructive">{error}</p>}
-      {data.valid && <p className="text-sm text-muted-foreground">לא הזמנתם? אפשר לסגור את העמוד. ההזמנה תירשם רק אחרי אישור.</p>}
+      {data.valid && <p className="text-sm text-muted-foreground">לא אתם הזמנתם? אפשר פשוט לסגור את הדף. בלי אישור, שום דבר לא נרשם.</p>}
     </section>
   );
 }

@@ -95,7 +95,7 @@ export function IntakeFields({
         <div hidden={hasBagrut && !expanded} className="grid gap-1 [&[hidden]]:hidden">
           <label htmlFor="intake-bagrut-units">יחידות לימוד לבגרות <span className="text-muted-foreground">(לא חובה)</span></label>
           <select id="intake-bagrut-units" name="intake_bagrut_units" disabled={hasBagrut && !expanded} defaultValue={saved.intake_bagrut_units} className={fieldClass} {...errorAttributes('bagrutUnits')}>
-            <option value="">לא ידוע / טרם נקבע</option>
+            <option value="">עוד לא ידוע</option>
             {[3, 4, 5].map(units => <option key={units} value={units}>{units} יחידות</option>)}
           </select>
           {errorMessage('bagrutUnits')}

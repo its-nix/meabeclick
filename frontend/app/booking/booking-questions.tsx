@@ -21,7 +21,7 @@ export function BookingQuestions({ bookingId, initial }: { bookingId: number; in
         if (!response.ok) throw new Error();
         setData(await response.json() as QuestionnaireResponse);
       })
-      .catch(() => { if (!controller.signal.aborted) setError('לא הצלחנו לטעון את השאלון. אפשר לחזור אליו בהמשך.'); })
+      .catch(() => { if (!controller.signal.aborted) setError('לא הצלחנו לטעון את השאלון. נסו לרענן את הדף.'); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
   }, [url, initial]);
@@ -40,13 +40,13 @@ export function BookingQuestions({ bookingId, initial }: { bookingId: number; in
       const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const result: { error?: string; questionnaire?: Questionnaire } = await response.json().catch(() => ({}));
       if (!response.ok || !result.questionnaire) {
-        setError(result.error || 'אין חיבור כרגע. נסו שוב.');
+        setError(result.error || (questionnaire ? 'התשובות לא נשמרו. נסו שוב בעוד רגע.' : 'לא הצלחנו להכין את השאלות. נסו שוב בעוד רגע.'));
         return;
       }
       setData({ ...data, questionnaire: result.questionnaire });
       heading.current?.focus();
     } catch {
-      setError('אין חיבור כרגע. נסו שוב.');
+      setError(questionnaire ? 'התשובות לא נשלחו כי אין חיבור. נסו שוב בעוד רגע.' : 'לא הצלחנו להכין את השאלות כי אין חיבור. נסו שוב בעוד רגע.');
     } finally {
       setBusy(false);
     }
@@ -61,10 +61,10 @@ export function BookingQuestions({ bookingId, initial }: { bookingId: number; in
         <p role="status" className="mt-3 font-semibold text-primary">אין צורך בשאלות נוספות. כבר יש לנו את מה שצריך כדי להכין את השיעור.</p>
       ) : (
         <form onSubmit={submit} className="mt-4 grid gap-3">
-          <p className="text-muted-foreground">הפרטים שכבר מסרתם נשמרו. אפשר לכתוב ״לא בטוח/ה״ בכל שאלה.</p>
+          <p className="text-muted-foreground">הפרטים שכבר מסרתם שמורים אצלנו. אם אין לכם תשובה, אפשר לכתוב ״לא בטוחים״.</p>
           {data?.questionnaire ? (
             <>
-              {data.questionnaire.source === 'fallback' && <p>השאלות המותאמות אינן זמינות כרגע. אפשר להמשיך עם שתי שאלות קצרות.</p>}
+              {data.questionnaire.source === 'fallback' && <p>רק שתי שאלות קצרות, וסיימנו.</p>}
               {data.questionnaire.questions.map(question => (
                 <div className="grid gap-1" key={question.id}>
                   <label htmlFor={`diagnostic-${question.id}`} dir="auto" className="font-semibold">{question.text}</label>

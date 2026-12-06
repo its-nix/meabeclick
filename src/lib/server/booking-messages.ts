@@ -72,12 +72,12 @@ export function bookingCancelledEmails(a: {
     ['📖 מקצוע', booking.subject],
     ['🧑‍🏫 מורה', tutor.name],
   ];
-  const subject = `❌ השיעור של ${student.name} בוטל — מאה בקליק`;
+  const subject = `השיעור של ${student.name} בוטל — מאה בקליק`;
   const out: BookingMessage[] = [];
   if (family.email) {
-    out.push(compose('family', family.email, subject, '❌ השיעור בוטל',
+    out.push(compose('family', family.email, subject, 'השיעור בוטל',
       `השיעור של ${student.name} בוטל.`, rows, null,
-      ['לקביעת שיעור חדש אפשר לחזור לאתר בכל רגע.']));
+      ['רוצים לקבוע מועד אחר? אפשר לבחור שעה פנויה באתר.']));
   }
   out.push(compose('tutor', tutorAddress(tutor), `❌ שיעור בוטל — ${student.name} — ${booking.subject}`,
     '❌ שיעור בוטל', `השיעור של ${student.name} בוטל. השעה התפנתה ביומן.`, rows, null));

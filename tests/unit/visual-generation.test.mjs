@@ -10,7 +10,7 @@ import{readFileSync,writeFileSync}from'node:fs';import{join}from'node:path';
 const d=process.env.VISUAL_STUB_DIR,a=process.argv.slice(2);if(a.includes('--version')){process.stdout.write('codex-cli test');process.exit(0)}let p='';for await(const c of process.stdin)p+=c;
 let n=0;try{n=Number(readFileSync(join(d,'count'),'utf8'))}catch{}writeFileSync(join(d,'count'),String(n+1));writeFileSync(join(d,'prompt-'+n),p);writeFileSync(join(d,'args.json'),JSON.stringify(a));writeFileSync(join(d,'schema.json'),readFileSync(a[a.indexOf('--output-schema')+1]));try{writeFileSync(join(d,'guidance-'+n),readFileSync('AGENTS.md'));}catch{}const r=JSON.parse(readFileSync(join(d,'responses.json'),'utf8'))[n];
 if(r?.changeGuidance){writeFileSync('AGENTS.md','modified');writeFileSync('AGENTS.override.md','override');}
-if(r?.pause)await new Promise(resolve=>setTimeout(resolve,2000));if(r?.failure){process.stderr.write(r.failure);process.exit(1)}writeFileSync(a[a.indexOf('-o')+1],(r?.rawOutput??JSON.stringify(r)));
+ if(r?.pause){writeFileSync(join(d,'model-pid'),String(process.pid));await new Promise(resolve=>setTimeout(resolve,r.pause===true?2000:r.pause));}if(r?.failure){process.stderr.write(r.failure);process.exit(1)}writeFileSync(a[a.indexOf('-o')+1],(r?.rawOutput??JSON.stringify(r)));
 `,{mode:0o755});process.env.CODEX_BIN=bin;process.env.VISUAL_STUB_DIR=dir;process.env.CODEX_HOME=join(dir,'codex-home');await mkdir(process.env.CODEX_HOME);return await action(dir);
  }finally{for(const[k,v]of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}await rm(dir,{recursive:true,force:true});}}
 test('the real visual generation boundary uses compositional authoring rules and strict output',async()=>{
@@ -23,6 +23,24 @@ test('invalid nested output repairs once; quota and unknown sources never retry'
  await inert([{},{}],async dir=>{await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs:3000}),e=>e.kind==='bad-output');assert.equal(await readFile(join(dir,'count'),'utf8'),'2');});
  await inert([{failure:"You've hit your usage limit"}],async dir=>{await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs:3000}),e=>e.kind==='engine-quota');assert.equal(await readFile(join(dir,'count'),'utf8'),'1');await assert.rejects(generateVisualLesson({context,sourceIds:['invented'],timeoutMs:3000}),/source/);assert.equal(await readFile(join(dir,'count'),'utf8'),'1');});
  for(const [response,kind,timeoutMs]of [[{failure:'please run codex login'},'engine-auth',3000],[{pause:true},'engine-timeout',500]])await inert([response],async dir=>{await assert.rejects(generateVisualLesson({context,sourceIds:[],timeoutMs}),e=>e.kind===kind);const count=await readFile(join(dir,'count'),'utf8').catch(e=>{if(kind==='engine-timeout'&&e.code==='ENOENT')return '0';throw e;});assert.ok(kind==='engine-timeout'?Number(count)<=1:count==='1','a timed-out process may be killed before startup, but must never retry');});
+});
+test('the booking generation abort terminates the real model child before a second attempt',async()=>{
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ await inert([{pause:15_000}],async dir=>{
+  const controller=new AbortController();
+  const rejected=assert.rejects(generateVisualLesson({context:{...context,purpose:'booking'},sourceIds:[],
+   timeoutMs:15_000,signal:controller.signal}),error=>error.kind==='engine-timeout');
+  let pid;
+  for(let attempt=0;attempt<100&&!pid;attempt++){
+   pid=Number(await readFile(join(dir,'model-pid'),'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;}));
+   if(!pid)await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  controller.abort();
+  await rejected;
+  assert.ok(Number.isSafeInteger(pid)&&pid>0,'the test spawned a model child');
+  assert.throws(()=>process.kill(pid,0),error=>error.code==='ESRCH');
+  assert.equal(await readFile(join(dir,'count'),'utf8'),'1');
+ });
 });
 test('authoring diagnostics distinguish private parser errors from bounded contract rules and known field paths',async()=>{
  const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');

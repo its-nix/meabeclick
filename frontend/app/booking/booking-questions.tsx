@@ -55,11 +55,13 @@ export function BookingQuestions({ bookingId, initial }: { bookingId: number; in
   return (
     <section aria-labelledby="questions-title" className={cardClass}>
       <h2 ref={heading} tabIndex={-1} id="questions-title" className="text-xl font-bold">דקה להכנת השיעור שלכם</h2>
-      <p className="mt-1 text-muted-foreground">הפרטים שכבר מסרתם נשמרו. אפשר לכתוב ״לא בטוח/ה״ בכל שאלה.</p>
       {data?.questionnaire?.answers ? (
         <p role="status" className="mt-3 font-semibold text-primary">התשובות נשמרו לשיעור הזה. תודה!</p>
+      ) : data?.questionnaire && !data.questionnaire.questions.length ? (
+        <p role="status" className="mt-3 font-semibold text-primary">אין צורך בשאלות נוספות. כבר יש לנו את מה שצריך כדי להכין את השיעור.</p>
       ) : (
         <form onSubmit={submit} className="mt-4 grid gap-3">
+          <p className="text-muted-foreground">הפרטים שכבר מסרתם נשמרו. אפשר לכתוב ״לא בטוח/ה״ בכל שאלה.</p>
           {data?.questionnaire ? (
             <>
               {data.questionnaire.source === 'fallback' && <p>השאלות המותאמות אינן זמינות כרגע. אפשר להמשיך עם שתי שאלות קצרות.</p>}

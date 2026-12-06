@@ -32,6 +32,51 @@ test('native lesson and activity routes scope the saved booking, including when 
   assert.equal((await f.request(f.owner + '; ' + cookie, 'POST', action, body)).status, 200);
 });
 
+test('the assigned tutor can restart a lease-exhausted authored lesson without changing its draft', async t => {
+  const f = await fixture(t);
+  const bookingId = f.bBooking;
+  const studentId = f.students['scope-b'].id;
+  const path = `/api/native-lessons/${bookingId}`;
+  const request = { studentId, retryPreparation: true };
+  const bundle = { pendingPublication: { receipt: { slides: { id: 'synthetic-slide' } } } };
+  const start = '2098-01-01T10:00:00.000Z';
+  f.db.prepare('UPDATE bookings_v2 SET start=?, "end"=? WHERE id=?').run(start,'2098-01-01T10:45:00.000Z',bookingId);
+  f.db.prepare(`UPDATE native_lesson_jobs
+    SET state='failed',error_code='native_lease_expired',attempts=3,lease_expiries=3,bundle=?,
+    snapshot=json_set(json_remove(snapshot,'$.brief.request','$.brief.priorKnowledge'),
+      '$.brief.readiness','unknown','$.brief.subject','מתמטיקה','$.brief.level','כיתה ח',
+      '$.brief.durationMin',45,'$.authored',json(?),'$.start',?)
+    WHERE booking_id=?`).run(JSON.stringify(bundle),JSON.stringify({version:'synthetic-version'}),start,bookingId);
+  const before = JSON.parse(f.db.prepare('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?').get(bookingId).snapshot);
+  await assertHidden(f, 'POST', path, request, '/api/native-lessons/-1');
+  const tutor = tutorCookie(3);
+  assert.equal((await f.request(tutor, 'POST', path, {...request,studentId:f.students['scope-a'].id})).status, 409);
+  assert.equal((await f.request(tutor, 'POST', path, request)).status, 409,'a missing brief needs input');
+  f.db.prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.brief.bookingRequest',json(?)) WHERE booking_id=?`)
+    .run(JSON.stringify({text:'לתרגל משוואות',source:'family-request'}),bookingId);
+  before.brief.bookingRequest={text:'לתרגל משוואות',source:'family-request'};
+  const response = await f.request(tutor, 'POST', path, request);
+  assert.equal(response.status, 200);
+  const {job} = await response.json();
+  assert.equal(job.state, 'queued');
+  assert.equal(job.attempts, 3);
+  assert.deepEqual(job.snapshot, before);
+  assert.deepEqual(job.bundle, bundle);
+  assert.equal(f.db.prepare('SELECT lease_expiries FROM native_lesson_jobs WHERE booking_id=?').get(bookingId).lease_expiries, 0);
+  assert.equal((await f.request(tutor, 'POST', path, request)).status, 409);
+
+  f.db.prepare("UPDATE native_lesson_jobs SET state='failed',error_code='native_review_repair_limit',retry_at=NULL WHERE booking_id=?").run(bookingId);
+  assert.equal((await f.request(tutor, 'POST', path, request)).status, 409);
+  f.db.prepare(`UPDATE native_lesson_jobs SET state='failed',error_code='native_preparation_failed',
+    retry_at='2099-01-01T00:00:00.000Z',retry_failures=3 WHERE booking_id=?`).run(bookingId);
+  assert.equal((await f.request(tutor, 'POST', path, request)).status, 409);
+  f.db.prepare('UPDATE native_lesson_jobs SET retry_at=NULL WHERE booking_id=?').run(bookingId);
+  const retry = await f.request(tutor, 'POST', path, request);
+  assert.equal(retry.status, 200);
+  assert.deepEqual((await retry.json()).job.snapshot, before);
+  assert.equal(f.db.prepare('SELECT retry_failures FROM native_lesson_jobs WHERE booking_id=?').get(bookingId).retry_failures, 0);
+});
+
 test('two tutors sharing a learner see and change only their assigned lessons', async t => {
   const f = await fixture(t);
   const student = f.students['scope-b'];

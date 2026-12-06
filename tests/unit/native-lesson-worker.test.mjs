@@ -197,11 +197,17 @@ test('tutor brief drives fresh authoring; a saved generation survives registrati
  let generated=0,registered=0;const worker=controller({generate:job=>authorNativeLesson(job,async input=>{generated++;assert.match(input.context.readiness,/מתקשה באחוזים/);assert.equal(input.context.purpose,'booking');assert.equal(input.context.level,'כיתה יא · 3 יחידות');assert.equal(input.context.durationMin,90);assert.deepEqual(input.sourceIds,[]);assert.doesNotMatch(JSON.stringify(input.context),/Same name/);return structuredClone(visualDeckFixture());},()=>({model:'fixture',cliVersion:'fixture'})),publish:async input=>{assert.ok(input.activityBaseUrl.endsWith('/'+f.bookingId));return receipt;},register:async()=>{if(registered++<2)throw Error('quota');}});
  assert.equal(nativeBookingActivities(f.bookingId),null);
  worker.queue();await worker.settled();assert.equal(J.getNativeLessonJob(f.bookingId).state,'failed');assert.equal(generated,1);
+ const earlierFingerprint='f'.repeat(64);
+ handle().prepare(`UPDATE native_lesson_jobs SET
+  snapshot=json_set(snapshot,'$.authored.authoringFingerprint',?),
+  bundle=json_set(bundle,'$.pendingPublication.receipt.provenance.generation.authoringFingerprint',?)
+  WHERE booking_id=?`).run(earlierFingerprint,earlierFingerprint,f.bookingId);
  handle().prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00Z' WHERE booking_id=?").run(f.bookingId);
  worker.queue();await worker.settled();assert.equal(generated,1);assert.equal(J.getNativeLessonJob(f.bookingId).state,'failed');
  assert.throws(()=>C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,request:'different request',priorKnowledge:'different knowledge'}),/locked/);
  C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,...PREPARATION});worker.queue();await worker.settled();assert.equal(generated,1);
  const done=J.getNativeLessonJob(f.bookingId);assert.equal(done.state,'review');assert.equal(done.bundle.provenance.kind,'fresh-booking-generation');assert.equal(nativeBookingActivities(f.bookingId).version,done.snapshot.authored.version);
+ assert.equal(done.bundle.provenance.generation.authoringFingerprint,earlierFingerprint);
  E.cancelBooking(f.bookingId);assert.equal(nativeBookingActivities(f.bookingId),null);
 });
 
@@ -276,6 +282,7 @@ test('worker schedules quota retries before the lesson and bounds unknown-reset 
    await run();
    assert.equal(J.getNativeLessonJob(bookingId).attempts,2);
    t.mock.timers.tick(120_000);await run();
+   if(futureReset){assert.ok(J.getNativeLessonJob(bookingId).retryAt);t.mock.timers.tick(120_000);await run();}
    assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
   }
   const {bookingId}=booking();
@@ -286,4 +293,80 @@ test('worker schedules quota retries before the lesson and bounds unknown-reset 
   C.bindNativePreparation({bookingId,studentId:J.getNativeLessonJob(bookingId).studentId,...PREPARATION});
   await run();assert.equal(J.getNativeLessonJob(bookingId).retryAt,null);
  }finally{handle().prepare("DELETE FROM engine_status WHERE engine='codex'").run();}
+});
+test('W2 live work renews its short lease and a stopped worker leaves a reclaimable lease',async t=>{
+ const {NATIVE_LESSON_LEASE_MS}=await import('../../src/lib/server/native-learning/worker.ts');
+ const now=Date.parse('2026-12-05T12:00:00.000Z');
+ t.mock.timers.enable({apis:['Date','setInterval'],now});
+ const {bookingId}=booking();
+ const pending=Promise.withResolvers();
+ const worker=controller({generate:async job=>{
+  if(job.bookingId!==bookingId)throw Error('paused');
+  return pending.promise;
+ }});
+ worker.queue();
+ assert.equal(NATIVE_LESSON_LEASE_MS,10*60_000);
+ const first=J.getNativeLessonJob(bookingId);
+ assert.equal(Date.parse(first.leaseUntil),now+NATIVE_LESSON_LEASE_MS);
+ for(let i=0;i<12;i++)t.mock.timers.tick(60_000);
+ assert.ok(Date.parse(J.getNativeLessonJob(bookingId).leaseUntil)>Date.now());
+ assert.equal(J.claimNativeLessonJob({bookingId}),null);
+ pending.resolve({bundle:{},version:'b'.repeat(64),sources:[]});
+ await worker.settled();
+ assert.equal(J.getNativeLessonJob(bookingId).state,'review');
+
+ const lost=booking().bookingId;
+ const crashed=J.claimNativeLessonJob({bookingId:lost,leaseMs:NATIVE_LESSON_LEASE_MS});
+ t.mock.timers.tick(NATIVE_LESSON_LEASE_MS);
+ const later=new Date(Date.now()+2*NATIVE_LESSON_LEASE_MS).toISOString();
+ assert.equal(J.renewNativeLessonLease(crashed,later),false);
+ const reclaimed=J.claimNativeLessonJob({bookingId:lost});
+ assert.equal(reclaimed.attempts,crashed.attempts+1);
+ assert.equal(J.renewNativeLessonLease(crashed,later),false);
+ assert.equal(J.getNativeLessonJob(lost).leaseUntil,reclaimed.leaseUntil);
+});
+test('W2 the run ceiling aborts active generation before the next attempt starts',async t=>{
+ t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:Date.parse('2026-12-05T12:00:00Z')});
+ const {bookingId,student}=booking();
+ const events=[];
+ const worker=controller({generate:async(job,signal)=>{
+  if(job.bookingId!==bookingId)throw Error('paused');
+  events.push(job.attempts);
+  if(job.attempts===1)await new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+   events.push('aborted');reject(signal.reason);
+  },{once:true}));
+  return {bundle:{},version:'b'.repeat(64),sources:[]};
+ }});
+ worker.queue();
+ for(let i=0;i<99;i++)t.mock.timers.tick(60_000);
+ assert.deepEqual(events,[1]);
+ t.mock.timers.tick(60_000);
+ await worker.settled();
+ const timedOut=J.getNativeLessonJob(bookingId);
+ assert.deepEqual(events,[1,'aborted']);
+ assert.equal(timedOut.errorCode,'native_lease_timeout');
+ assert.equal(timedOut.retryAt,null);
+ C.retryNativePreparation({bookingId,studentId:student.id,teacherId:null});
+ worker.queue();
+ await worker.settled();
+ assert.deepEqual(events,[1,'aborted',2]);
+ assert.equal(J.getNativeLessonJob(bookingId).state,'review');
+});
+test('W2 heartbeat cancels generation after its lease is reclaimed',async t=>{
+ t.mock.timers.enable({apis:['Date','setInterval'],now:Date.parse('2026-12-05T12:00:00Z')});
+ const {bookingId}=booking(),started=Promise.withResolvers();
+ const worker=controller({generate:async(job,signal)=>{
+  if(job.bookingId!==bookingId)throw Error('paused');
+  started.resolve(signal);
+  return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+ }});
+ worker.queue();
+ const signal=await started.promise;
+ handle().prepare("UPDATE native_lesson_jobs SET lease_until='2000-01-01T00:00:00.000Z' WHERE booking_id=?").run(bookingId);
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,2);
+ t.mock.timers.tick(60_000);
+ await worker.settled();
+ assert.equal(signal.aborted,true);
+ assert.equal(J.getNativeLessonJob(bookingId).state,'preparing');
+ assert.equal(J.getNativeLessonJob(bookingId).attempts,2);
 });

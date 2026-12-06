@@ -18,7 +18,7 @@ const statusLabels: Record<string, string> = {
   "needs-preparation": "נדרשת הכנת מורה",
 };
 
-function PreparationForm({ preparation }: { preparation: TutorDashboardPreparation }) {
+function PreparationForm({ preparation, retry = false }: { preparation: TutorDashboardPreparation; retry?: boolean }) {
   const router = useRouter();
   const [request, setRequest] = useState(preparation.brief?.request ?? "");
   const [knowledge, setKnowledge] = useState(preparation.brief?.priorKnowledge ?? "");
@@ -28,14 +28,13 @@ function PreparationForm({ preparation }: { preparation: TutorDashboardPreparati
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3) return;
+    if (busy || (!retry && (!confirmed || request.trim().length < 3 || knowledge.trim().length < 3))) return;
     setBusy(true);
     setMessage("");
     try {
-      await dashboardRequest(`/api/native-lessons/${preparation.bookingId}`, "POST", {
-        studentId: preparation.studentId,
-        preparation: { request, priorKnowledge: knowledge },
-      });
+      const studentId = preparation.studentId;
+      const body = retry ? { studentId, retryPreparation: true } : { studentId, preparation: { request, priorKnowledge: knowledge } };
+      await dashboardRequest(`/api/native-lessons/${preparation.bookingId}`, "POST", body);
       setConfirmed(false);
       setMessage("בקשת ההכנה נשמרה. מצב הטיוטה יתעדכן כאן אוטומטית.");
       router.refresh();
@@ -45,6 +44,13 @@ function PreparationForm({ preparation }: { preparation: TutorDashboardPreparati
       setBusy(false);
     }
   }
+
+  if (retry) return (
+    <form className="mt-2" onSubmit={submit}>
+      <Button type="submit" disabled={busy}>{busy ? "שומרים…" : "ניסיון נוסף להכנה"}</Button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  );
 
   return (
     <details className="mt-2 rounded-lg border border-border px-3">
@@ -112,6 +118,7 @@ export function Preparations({ items, authoring, reviewId }: {
                 </ul>
               </details>
             )}
+            {preparation.canRetry && authoring && <PreparationForm preparation={preparation} retry />}
             {preparation.canBind && authoring && <PreparationForm preparation={preparation} />}
             <div className="flex flex-wrap gap-3">
               {preparation.links?.slides && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת והערות למורה</a>}

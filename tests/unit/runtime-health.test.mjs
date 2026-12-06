@@ -57,7 +57,7 @@ test('native lesson job counts are aggregate only', async () => {
   const { handle } = await import('../../src/lib/server/db.ts');
   const db = handle();
   db.exec('PRAGMA foreign_keys = OFF');
-  db.exec(`CREATE TABLE IF NOT EXISTS native_lesson_jobs (id INTEGER PRIMARY KEY, booking_id INTEGER, student_id INTEGER, state TEXT, snapshot TEXT, attempts INTEGER, created_at TEXT, updated_at TEXT)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS native_lesson_jobs (id INTEGER PRIMARY KEY, booking_id INTEGER, student_id INTEGER, state TEXT, snapshot TEXT, attempts INTEGER, created_at TEXT, updated_at TEXT, error_code TEXT)`);
   db.prepare(`INSERT INTO native_lesson_jobs (booking_id, student_id, state, snapshot, attempts, created_at, updated_at) VALUES (1, 1, 'queued', '{}', 0, '2026-01-01', '2026-01-01')`).run();
   db.prepare(`INSERT INTO native_lesson_jobs (booking_id, student_id, state, snapshot, attempts, created_at, updated_at) VALUES (2, 2, 'queued', '{}', 0, '2026-01-01', '2026-01-01')`).run();
   db.prepare(`INSERT INTO native_lesson_jobs (booking_id, student_id, state, snapshot, attempts, created_at, updated_at) VALUES (3, 3, 'review', '{}', 0, '2026-01-01', '2026-01-01')`).run();
@@ -66,6 +66,35 @@ test('native lesson job counts are aggregate only', async () => {
   assert.equal(counts.total, 3);
   assert.equal(counts.byState.queued, 2);
   assert.equal(counts.byState.review, 1);
+  assert.equal(counts.leaseExpired,0);
+  db.exec("UPDATE native_lesson_jobs SET state='failed',error_code='native_lease_expired' WHERE booking_id=1");
+  db.exec("UPDATE native_lesson_jobs SET state='failed',error_code='fixture-sensitive-value' WHERE booking_id=2");
+  const withFailures=RH.nativeLessonJobCounts();
+  assert.equal(withFailures.byState.failed,2);
+  assert.equal(withFailures.leaseExpired,1);
+  assert.doesNotMatch(JSON.stringify(withFailures),/fixture-sensitive-value/);
+});
+test('questionnaire health reports only recent aggregate outcomes',async()=>{
+  const {handle}=await import('../../src/lib/server/db.ts');
+  const db=handle();
+  db.exec('PRAGMA foreign_keys=OFF');
+  const insert=db.prepare(`INSERT INTO booking_questionnaires
+    (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,created_at,generation_started_at,generation_finished_at,generation_failure)
+    VALUES(?,701,702,'{}','synthetic',?,?,?,?,?)`);
+  for(const [index,source,failure,at,started,finished,outcome] of [
+    [101,'skipped',null,'2026-11-30 16:00:00'],
+    [102,'model',null,'2026-11-30 16:00:00'],
+    [103,'fallback','engine-quota','2026-11-30 16:00:00'],
+    [104,'fallback','fixture-private-marker','2026-11-30 16:00:00'],
+    [105,'fallback','engine-quota','2026-11-28 16:00:00'],
+    [106,'fallback','in-progress','2026-11-30 16:00:00','2026-11-30 16:00:00'],
+    [107,'fallback','in-progress','2026-11-30 16:00:00','2026-11-30 16:00:00','2026-11-30 16:01:00','engine-timeout'],
+    [108,'fallback','in-progress','2026-11-30 16:59:00','2026-11-30 16:59:00'],
+    [109,'fallback','in-progress','2026-11-30 16:00:00'],
+  ])insert.run(index,JSON.stringify({source,failure}),at,started??null,finished??null,outcome??null);
+  const {questionnaires}=RH.sanitizedRuntimeHealth(new Date('2026-11-30T17:00:00Z'));
+  assert.deepEqual(questionnaires,{skipped:1,model:1,fallback:6,engineFallback:2,stalled:1});
+  assert.doesNotMatch(JSON.stringify(questionnaires),/fixture-private-marker|701|702/);
 });
 test('marketing reader rejects null and non-object state with a fixed unavailable result', async () => {
   const { writeFileSync } = await import('node:fs');
@@ -124,11 +153,11 @@ test('DB failure and unknown states never appear as an empty or arbitrary queue'
   const db = handle();
   db.exec("PRAGMA ignore_check_constraints=ON");
   db.prepare("UPDATE native_lesson_jobs SET state=? WHERE booking_id=1").run('private learner detail');
-  assert.deepEqual(RH.nativeLessonJobCounts(), {available: false, byState: null, total: null});
+  assert.deepEqual(RH.nativeLessonJobCounts(), {available: false, byState: null, total: null, leaseExpired: null});
   db.prepare("UPDATE native_lesson_jobs SET state='queued' WHERE booking_id=1").run();
   db.exec("PRAGMA ignore_check_constraints=OFF");
   db.exec('ALTER TABLE native_lesson_jobs RENAME TO unavailable_jobs');
-  try { assert.deepEqual(RH.nativeLessonJobCounts(), {available: false, byState: null, total: null}); }
+  try { assert.deepEqual(RH.nativeLessonJobCounts(), {available: false, byState: null, total: null, leaseExpired: null}); }
   finally { db.exec('ALTER TABLE unavailable_jobs RENAME TO native_lesson_jobs'); }
 });
 

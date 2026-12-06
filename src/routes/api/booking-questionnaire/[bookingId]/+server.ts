@@ -11,7 +11,7 @@ export const GET:RequestHandler=({locals,params})=>{
  if(!access?.canSeeParentView)return json({error:'אין גישה'},{status:401});
  const id=Number(params.bookingId);if(!Number.isSafeInteger(id)||id<1)return json({error:'אין גישה'},{status:404});
  try{
-  const questionnaire=savedQuestionnaire(id,access.account.id);
+  const questionnaire=savedQuestionnaire(id,access.account.id,true);
   const booking=handle().prepare('SELECT b.student_id,e.level FROM bookings_v2 b LEFT JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id WHERE b.id=?').get(id)!;
   return json({questionnaire,grade:typeof booking.level==='string'?booking.level:null,intake:getLearnerIntake(Number(booking.student_id))} satisfies QuestionnaireResponse,{headers:{'Cache-Control':'private, no-store'}});
  }catch{return json({error:'אין גישה'},{status:404});}

@@ -27,7 +27,7 @@ import {nativeWorkspace} from '$server/learning-archive.ts';
 import {listNativeLessonJobs} from '$server/native-learning/jobs.ts';
 import {describeNativePreparation} from '$server/native-learning/worker.ts';
 import {tutorNativeResults} from '$server/native-learning/tutor-results.ts';
-import {nativePreparationOpen} from '$server/native-learning/context.ts';
+import {nativePreparationCanRetry,nativePreparationOpen} from '$server/native-learning/context.ts';
 
 /** One guarded loader for the overview and the tutor's student detail page. */
 export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCode: string | null = null) {
@@ -81,6 +81,13 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
     nativeResults:selected?tutorNativeResults(selected.id,teacherId):null,
     nativeAuthoringEnabled:process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true',
     learningFeedbackEnabled:owner&&process.env.LEARNING_FEEDBACK_ENABLED==='true',
-    nativePreparations:listNativeLessonJobs({studentId:selected?.id,teacherId}).map(job=>({bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated:Boolean((job.snapshot as any).authored),validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canBind:nativePreparationOpen(job),...(()=>{const d=describeNativePreparation(job.state,job.reason);return {reason:d.reason,nextStep:d.nextStep};})(),error:job.errorCode?(job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null})),
+    nativePreparations:listNativeLessonJobs({studentId:selected?.id,teacherId}).map(job=>{
+     const canRetry=nativePreparationCanRetry(job);
+     const leaseExpired=job.errorCode==='native_lease_expired';
+     const timedOut=job.errorCode==='native_lease_timeout';
+     const hasGenerated=Boolean((job.snapshot as any).authored);
+     const status=leaseExpired?{reason:'ההכנה הופסקה כמה פעמים.',nextStep:'אפשר לנסות שוב מהמצב שנשמר.'}:timedOut?{reason:'הכנת השיעור ארכה יותר מהזמן שהוקצב לה.',nextStep:'אפשר לנסות שוב מהמצב שנשמר.'}:describeNativePreparation(job.state,job.reason);
+     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind:(!canRetry||!hasGenerated)&&nativePreparationOpen(job),...status,error:job.errorCode&&!leaseExpired&&!timedOut?(job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null};
+    }),
   };
 }

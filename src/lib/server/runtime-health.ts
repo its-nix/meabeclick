@@ -28,7 +28,8 @@ export interface SanitizedRuntimeHealth {
     learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
   };
   marketingWorker: SanitizedMarketingWorkerHealth;
-  nativeLessonJobs: { available: boolean; byState: Record<string, number> | null; total: number | null };
+  nativeLessonJobs: { available: boolean; byState: Record<string, number> | null; total: number | null; leaseExpired: number | null };
+  questionnaires: { skipped:number; model:number; fallback:number; engineFallback:number; stalled:number } | null;
 }
 
 // Process-local timer queue requests, including disabled/busy workers.
@@ -114,17 +115,39 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
 export function nativeLessonJobCounts(): SanitizedRuntimeHealth['nativeLessonJobs'] {
   const byState: Record<string, number> = {};
   let total = 0;
+  let leaseExpired = 0;
   try {
-    const rows = handle().prepare(`SELECT state, COUNT(*) AS n FROM native_lesson_jobs GROUP BY state LIMIT 7`).all() as Array<{ state: string; n: number }>;
+    const rows = handle().prepare(`SELECT state, COUNT(*) AS n,
+      COUNT(CASE WHEN state='failed' AND error_code='native_lease_expired' THEN 1 END) AS lease_expired
+      FROM native_lesson_jobs GROUP BY state LIMIT 7`).all() as Array<{ state: string; n: number; lease_expired: number }>;
     for (const row of rows) {
       if (!['queued', 'preparing', 'needs-preparation', 'review', 'failed', 'cancelled'].includes(row.state) || !Number.isSafeInteger(row.n) || row.n < 0) throw new Error();
       byState[row.state] = row.n;
       total += Number(row.n) || 0;
+      leaseExpired += row.lease_expired;
     }
   } catch {
-    return { available: false, byState: null, total: null };
+    return { available: false, byState: null, total: null, leaseExpired: null };
   }
-  return { available: true, byState, total };
+  return { available: true, byState, total, leaseExpired };
+}
+
+export function questionnaireCounts(now:Date,db=handle()):SanitizedRuntimeHealth['questionnaires']{
+  const since=new Date(now.getTime()-86_400_000).toISOString();
+  const stalledBefore=new Date(now.getTime()-5*60_000).toISOString();
+  try{
+    const row=db.prepare(`SELECT
+      COUNT(CASE WHEN json_extract(result_json,'$.source')='skipped' THEN 1 END) AS skipped,
+      COUNT(CASE WHEN json_extract(result_json,'$.source')='model' THEN 1 END) AS model,
+      COUNT(CASE WHEN json_extract(result_json,'$.source')='fallback' THEN 1 END) AS fallback,
+      COUNT(CASE WHEN json_extract(result_json,'$.source')='fallback'
+       AND COALESCE(generation_failure,json_extract(result_json,'$.failure')) IN ('engine-missing','engine-auth','engine-quota','engine-timeout','engine-failed') THEN 1 END) AS engine_fallback,
+      COUNT(CASE WHEN generation_finished_at IS NULL
+       AND julianday(generation_started_at)<=julianday(?) THEN 1 END) AS stalled
+      FROM booking_questionnaires WHERE julianday(created_at)>julianday(?) AND julianday(created_at)<=julianday(?)`)
+      .get(stalledBefore,since,now.toISOString())!;
+    return {skipped:Number(row.skipped),model:Number(row.model),fallback:Number(row.fallback),engineFallback:Number(row.engine_fallback),stalled:Number(row.stalled)};
+  }catch{return null;}
 }
 
 function siteOrigin(): string | null {
@@ -156,5 +179,6 @@ export function sanitizedRuntimeHealth(now: Date = new Date()): SanitizedRuntime
     },
     marketingWorker: readMarketingWorkerHealth(now),
     nativeLessonJobs: nativeLessonJobCounts(),
+    questionnaires: questionnaireCounts(now),
   };
 }

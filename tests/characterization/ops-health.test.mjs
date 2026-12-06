@@ -25,13 +25,14 @@ test('the ops check refuses anyone without the key, tutor included', async () =>
   } finally { await stop(); }
 });
 
-test('GET reports all four checks; missing mail and Drive logins are failures; POST with no channel is a 503', async () => {
+test('GET reports all ops checks; missing mail and Drive logins are failures; POST with no channel is a 503', async () => {
   const { baseUrl, stop } = await startServer({ env: { CRON_KEY } });
   try {
     const got = await call(baseUrl, 'GET', CRON_KEY);
     assert.equal(got.status, 200);
     const report = await got.json();
-    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar']);
+    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'lessonPreparation', 'bookingQuestionnaires']);
+    assert.equal(report.checks.at(-1).ok,true);
     const by = Object.fromEntries(report.checks.map(c => [c.name, c]));
     assert.equal(by.uptime.ok, true, `the site answered itself: ${by.uptime.problems}`);
     assert.equal(by.backups.ok, false);

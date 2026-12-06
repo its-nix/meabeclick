@@ -8,6 +8,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 
 process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'ops-health-')), 'results.db');
 const { handle, flagCalendarFailure, resolveCalendarFailure } = await import('../../src/lib/server/db.ts');
@@ -227,24 +228,24 @@ test('calendar: with no tutor calendar set, the robot is not probed', async () =
 /* ── the whole report and the one message ─────────────────────────── */
 
 const pass = (name) => async () => ({ name, ok: true, problems: [] });
+const healthyChecks = Object.fromEntries(['uptime','backups','mail','calendar','lessonPreparation','bookingQuestionnaires'].map(name=>[name,pass(name)]));
 
-test('opsHealth: all four pass → ok and no message; a check that throws is a failure, not a crash', async () => {
-  let h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
+test('opsHealth: healthy checks produce no message; a thrown probe is a reported failure', async () => {
+  let h = await O.opsHealth(NOW, healthyChecks);
   assert.equal(h.ok, true);
-  assert.deepEqual(h.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar']);
+  assert.deepEqual(h.checks.map(c => c.name), Object.keys(healthyChecks));
   assert.equal(O.formatOpsAlert(h), null, 'a healthy day says nothing');
 
-  h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: async () => { throw new Error('boom'); }, mail: pass('mail'), calendar: pass('calendar') });
+  h = await O.opsHealth(NOW, { ...healthyChecks, backups: async () => { throw new Error('boom'); } });
   assert.equal(h.ok, false);
   assert.match(h.checks[1].problems[0], /boom/);
 });
 
 test('formatOpsAlert: ONE message naming only the failing checks', async () => {
   const h = await O.opsHealth(NOW, {
-    uptime: pass('uptime'),
+    ...healthyChecks,
     backups: async () => ({ name: 'backups', ok: false, problems: ['last backup 30 hours ago'] }),
     mail: async () => ({ name: 'mail', ok: false, problems: ['Gmail refused the login'] }),
-    calendar: pass('calendar'),
   });
   const msg = O.formatOpsAlert(h);
   assert.equal(typeof msg, 'string');
@@ -256,9 +257,8 @@ test('formatOpsAlert: ONE message naming only the failing checks', async () => {
 
 test('runOpsHealthCheck: same never-silent rules as the generation check (shared deliverAlert)', async () => {
   const quiet = { error() {}, warn() {} };
-  const healthy = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
-  const failing = await O.opsHealth(NOW, { uptime: async () => ({ name: 'uptime', ok: false, problems: ['502'] }),
-    backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
+  const healthy = await O.opsHealth(NOW, healthyChecks);
+  const failing = await O.opsHealth(NOW, { ...healthyChecks, uptime: async () => ({ name: 'uptime', ok: false, problems: ['502'] }) });
   const slack = { kind: 'slack', webhookUrl: 'https://hooks.slack.com/services/T/B/x' };
   const sends = [];
   const okSend = async (t, c) => { sends.push(t); return { ok: true }; };
@@ -271,4 +271,57 @@ test('runOpsHealthCheck: same never-silent rules as the generation check (shared
   assert.equal(sends.length, 1, 'exactly one message');
   assert.equal((await O.runOpsHealthCheck({ health: failing, channels: { ok: true, channels: [slack] },
     send: async () => ({ ok: false, error: 'Slack answered 404' }), log: quiet })).status, 502);
+});
+
+test('upcoming terminal and stalled lesson jobs reach the existing ops alert without job details',async()=>{
+ const data=new DatabaseSync(':memory:');
+ try{
+  data.exec(`CREATE TABLE bookings_v2(id,student_id,start,status);
+   CREATE TABLE native_lesson_jobs(booking_id,student_id,state,error_code,retry_at,lease_until,snapshot,updated_at);
+   INSERT INTO bookings_v2 VALUES
+    (1,911,'2026-10-23T05:00:00Z','confirmed'),(2,912,'2026-10-23T05:00:00Z','confirmed'),
+    (3,913,'2026-10-23T05:00:00Z','confirmed'),(4,914,'2026-10-21T05:00:00Z','confirmed'),
+    (5,915,'2026-10-23T05:00:00Z','confirmed'),(6,916,'2099-10-23T05:00:00Z','confirmed');
+   INSERT INTO native_lesson_jobs VALUES
+    (1,911,'failed','native_lease_expired',NULL,NULL,'{}',NULL),
+    (2,912,'preparing',NULL,NULL,'2026-10-22T04:50:00.000Z','{}',NULL),
+    (3,913,'failed','fixture-private-code','2026-10-22T06:00:00Z',NULL,'{}',NULL),
+    (4,914,'failed','native_lease_expired',NULL,NULL,'{}',NULL),
+    (5,915,'queued',NULL,NULL,NULL,'{}','2026-10-22T04:20:00.000Z'),
+    (6,916,'queued',NULL,NULL,NULL,'{}','2026-10-22T04:20:00.000Z');`);
+  const check=()=>O.checkLessonPreparation({db:data,now:NOW,authoringEnabled:true});
+  const health=await O.opsHealth(NOW,{...healthyChecks,lessonPreparation:check});
+  assert.deepEqual(health.checks.find(check=>check.name==='lessonPreparation').info,{failed:1,leaseExpired:1,stalled:1,idleQueue:1});
+  const messages=[];
+  await O.runOpsHealthCheck({health,channels:{ok:true,channels:[{kind:'slack',webhookUrl:'https://example.test'}]},
+   send:async text=>{messages.push(text);return {ok:true};}});
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/native_lease_expired/);
+  assert.match(messages[0],/stalled preparation lease/);
+  assert.match(messages[0],/waited at least 10 minutes/);
+  assert.doesNotMatch(messages[0],/fixture-private-code|911|912/);
+  data.exec("UPDATE native_lesson_jobs SET lease_until='2026-10-22T05:05:00.000Z' WHERE booking_id=2");
+  assert.deepEqual((await check()).info,{failed:1,leaseExpired:1,stalled:0,idleQueue:0});
+ }finally{data.close();}
+});
+test('a sustained questionnaire engine problem reaches the ops alert without booking data',async()=>{
+ const data=new DatabaseSync(':memory:');
+ try{
+  data.exec('CREATE TABLE booking_questionnaires (result_json TEXT, created_at TEXT, generation_started_at TEXT, generation_finished_at TEXT, generation_failure TEXT)');
+  const insert=data.prepare('INSERT INTO booking_questionnaires (result_json,created_at) VALUES (?,?)');
+  for(const failure of ['engine-auth','engine-timeout','engine-failed'])
+   insert.run(JSON.stringify({source:'fallback',failure,detail:'fixture-private-question'}),NOW.toISOString());
+  const check=()=>O.checkBookingQuestionnaires({db:data,now:NOW});
+  const health=await O.opsHealth(NOW,{...healthyChecks,bookingQuestionnaires:check});
+  const message=O.formatOpsAlert(health);
+  assert.match(message,/3 booking questionnaires used an engine fallback/);
+  assert.doesNotMatch(message,/fixture-private-question/);
+  for(let index=0;index<4;index++)insert.run(JSON.stringify({source:'model'}),NOW.toISOString());
+  assert.equal((await check()).ok,true);
+  insert.run(JSON.stringify({source:'fallback',failure:'in-progress'}),'2026-10-22T04:50:00Z');
+  data.exec("UPDATE booking_questionnaires SET generation_started_at=created_at WHERE json_extract(result_json,'$.failure')='in-progress'");
+  assert.match((await check()).problems[0],/Families can use the saved questions/);
+  data.exec('DROP TABLE booking_questionnaires');
+  assert.deepEqual((await check()).problems,['questionnaire outcome counts unavailable']);
+ }finally{data.close();}
 });

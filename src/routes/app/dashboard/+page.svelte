@@ -68,11 +68,12 @@
   let nativeContextConfirmed = $state<Record<number,boolean>>({});
   let nativePreparationBusy = $state<number|null>(null);
   let nativePreparationMessage = $state('');
-  async function prepareNativeReview(bookingId:number,studentId:number) {
-    if(!nativeContextConfirmed[bookingId]||nativePreparationBusy!==null)return;
+  async function prepareNativeReview(bookingId:number,studentId:number,retryPreparation=false) {
+    if((!retryPreparation&&!nativeContextConfirmed[bookingId])||nativePreparationBusy!==null)return;
     nativePreparationBusy=bookingId;
     try{
-      const response=await api(`/api/native-lessons/${bookingId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({studentId,preparation:{request:nativeRequests[bookingId],priorKnowledge:nativeKnowledge[bookingId]}})});
+      const body=retryPreparation?{studentId,retryPreparation}:{studentId,preparation:{request:nativeRequests[bookingId],priorKnowledge:nativeKnowledge[bookingId]}};
+      const response=await api(`/api/native-lessons/${bookingId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       if(session.over)return;
       const result=await response.json();
       nativePreparationMessage=response.ok?'בקשת ההכנה נשמרה. מצב הטיוטה יתעדכן כאן אוטומטית.':result.error??'לא ניתן לשמור את בקשת ההכנה.';
@@ -1664,6 +1665,9 @@
       <ul>
         {#each pageData.nativePreparations as preparation (preparation.bookingId)}
           <li><strong>{preparation.studentName}</strong> · <span>{formatDateTime(preparation.start)}</span> · {({queued:'בתור להכנה',preparing:'בהכנה',review:'טיוטה לבדיקה — טרם אושרה לתלמיד/ה',failed:'ההכנה נכשלה',cancelled:'השיעור בוטל','needs-preparation':'נדרשת הכנת מורה'})[preparation.state]}{#if preparation.error}<p>{preparation.error} <strong>{preparation.nextStep}</strong></p>{:else if preparation.reason}<p>{preparation.reason} <strong>{preparation.nextStep}</strong></p>{/if}{#if preparation.validationFindings?.length}<details><summary>מה צריך לתקן בטיוטה?</summary><ul>{#each preparation.validationFindings as finding}<li><p>{finding.issue}</p><p>{finding.requestedChange}</p></li>{/each}</ul></details>{/if}
+            {#if preparation.canRetry && pageData.nativeAuthoringEnabled}
+              <button class="workspace-button" type="button" disabled={nativePreparationBusy!==null} onclick={()=>prepareNativeReview(preparation.bookingId,preparation.studentId,true)}>{nativePreparationBusy===preparation.bookingId?'שומרים…':'ניסיון נוסף להכנה'}</button>
+            {/if}
             {#if preparation.canBind && pageData.nativeAuthoringEnabled}
               <details><summary>הכנת שיעור מותאם לבדיקה</summary>
                 <p>ניצור טיוטה פרטית חדשה (מצגת, שיעורי בית ומשחקים) לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה, ולפי מטרת השיעור והידע הקודם שתתארו. הטיוטה נשארת פרטית עד לבדיקה ואישור שלכם.</p>

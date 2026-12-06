@@ -53,6 +53,8 @@ import { emailConfigured, verifyEmailTransport } from './email.ts';
 import { serviceAccount, getAccessToken, type ServiceAccount } from './lesson-calendar.ts';
 import { readConfig, accessToken, findFolder, listBackups } from '../../../server/drive/client.mjs';
 import { deliverAlert, type AlertChannel, type AlertChannels, type SendResult } from './ops-alert.ts';
+import { nativePreparationHorizonHours } from './native-learning/jobs.ts';
+import * as RuntimeHealth from './runtime-health.ts';
 
 /** The nightly backup timer fires once a day; 26h allows for its own
  *  timing drift and the check's, and catches a single missed night. */
@@ -62,7 +64,7 @@ export const CERT_MIN_DAYS = 14;
 const TIMEOUT_MS = 15_000;
 const LIST_MAX = 5;
 
-export type CheckName = 'uptime' | 'backups' | 'mail' | 'calendar';
+export type CheckName = 'uptime' | 'backups' | 'mail' | 'calendar' | 'lessonPreparation' | 'bookingQuestionnaires';
 export interface CheckResult {
   name: CheckName;
   ok: boolean;
@@ -239,21 +241,59 @@ export async function checkCalendar({
   return result('calendar', problems, { unresolved: open.length, newToday, tutorCalendars: tutors.length });
 }
 
+/** Aggregate upcoming blocked lessons for the existing ops alert channel. */
+export async function checkLessonPreparation({
+  db=handle(),now=new Date(),authoringEnabled=process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true',
+}={}):Promise<CheckResult>{
+  const stalledBefore=new Date(now.getTime()-120_000).toISOString();
+  const queuedBefore=new Date(now.getTime()-10*60_000).toISOString();
+  const at=now.toISOString();
+  const row=db.prepare(`SELECT
+    COUNT(CASE WHEN j.state='failed' AND j.retry_at IS NULL THEN 1 END) AS failed,
+    COUNT(CASE WHEN j.state='failed' AND j.error_code='native_lease_expired' THEN 1 END) AS lease_expired,
+    COUNT(CASE WHEN j.state='preparing' AND j.lease_until<=? THEN 1 END) AS stalled,
+    COUNT(CASE WHEN ? AND j.state='queued' AND j.updated_at<=? AND julianday(b.start)<=julianday(?)+?
+      AND NOT EXISTS(SELECT 1 FROM native_lesson_jobs active WHERE active.state='preparing' AND active.lease_until>?
+        AND json_type(active.snapshot,'$.reviewRecheck') IS NULL) THEN 1 END) AS idle_queue
+    FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+    WHERE b.status='confirmed' AND julianday(b.start)>julianday(?) AND json_type(j.snapshot,'$.reviewRecheck') IS NULL`)
+    .get(stalledBefore,Number(authoringEnabled),queuedBefore,at,nativePreparationHorizonHours()/24,at,at)!;
+  const failed=Number(row.failed),leaseExpired=Number(row.lease_expired),stalled=Number(row.stalled);
+  const idleQueue=Number(row.idle_queue);
+  const problems:string[]=[];
+  if(leaseExpired)problems.push(`${leaseExpired} upcoming lesson(s) reached native_lease_expired. Open the tutor dashboard to retry interrupted preparation.`);
+  if(failed>leaseExpired)problems.push(`${failed-leaseExpired} upcoming lesson(s) need tutor action. Open the tutor dashboard to review the preparation errors and prepare manually if needed.`);
+  if(stalled)problems.push(`${stalled} upcoming lesson(s) have a stalled preparation lease. Check the native lesson worker.`);
+  if(idleQueue)problems.push(`${idleQueue} upcoming lesson(s) have waited at least 10 minutes with no active preparation lease. Check the native lesson worker.`);
+  return result('lessonPreparation',problems,{failed,leaseExpired,stalled,idleQueue});
+}
+
 /* ── the report and the one message ───────────────────────────────── */
 
+/** Report a sustained engine problem without alerting on individual fallback questionnaires. */
+export async function checkBookingQuestionnaires({db=handle(),now=new Date()}={}):Promise<CheckResult>{
+  const counts=RuntimeHealth.questionnaireCounts(now,db);
+  if(!counts)return result('bookingQuestionnaires',['questionnaire outcome counts unavailable']);
+  const {model,engineFallback,stalled}=counts;
+  const degraded=engineFallback>=3&&engineFallback>=model;
+  const problems=degraded?[`${engineFallback} booking questionnaires used an engine fallback in 24 hours. Check Codex availability, credentials and quota.`]:[];
+  if(stalled)problems.push(`${stalled} booking questionnaire run(s) stopped before completion. Families can use the saved questions. Check the application logs for the interruption.`);
+  return result('bookingQuestionnaires',problems,counts);
+}
+
 type Checks = Record<CheckName, () => Promise<CheckResult>>;
-const ORDER: CheckName[] = ['uptime', 'backups', 'mail', 'calendar'];
+const ORDER: CheckName[] = ['uptime', 'backups', 'mail', 'calendar', 'lessonPreparation', 'bookingQuestionnaires'];
 
 export const defaultChecks = (now: Date): Checks => ({
   uptime: () => checkUptime({ now }),
   backups: () => checkBackups({ now }),
   mail: () => checkMail(),
   calendar: () => checkCalendar({ now }),
+  lessonPreparation: () => checkLessonPreparation({ now }),
+  bookingQuestionnaires: () => checkBookingQuestionnaires({ now }),
 });
 
-/** Runs all four, side by side. A check that throws is a failure of that
- *  check, never a crash of the report: one broken probe must not hide the
- *  other three. */
+/** Runs checks in parallel and reports a thrown probe as an individual failure. */
 export async function opsHealth(now: Date = new Date(), checks: Checks = defaultChecks(now)): Promise<OpsHealth> {
   const results = await Promise.all(ORDER.map(async (name) => {
     try { return await checks[name](); } catch (err) {
@@ -268,6 +308,8 @@ const TITLE: Record<CheckName, string> = {
   backups: 'גיבוי',
   mail: 'מייל',
   calendar: 'יומן',
+  lessonPreparation: 'הכנת שיעורים',
+  bookingQuestionnaires: 'שאלוני הזמנה',
 };
 
 /** The ONE summary for a day with failures. Null when all is well. */
@@ -282,7 +324,6 @@ export function formatOpsAlert(h: OpsHealth): string | null {
   return lines.join('\n');
 }
 
-import * as RuntimeHealth from './runtime-health.ts';
 export const sanitizedRuntimeHealth = RuntimeHealth.sanitizedRuntimeHealth;
 export const markNativeLessonWorkerRequest = RuntimeHealth.markNativeLessonWorkerRequest;
 export const markLearningFeedbackWorkerRequest = RuntimeHealth.markLearningFeedbackWorkerRequest;

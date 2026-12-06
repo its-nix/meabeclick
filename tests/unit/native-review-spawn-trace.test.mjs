@@ -2,7 +2,11 @@ import '../isolate-lesson-data.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
 import {spawnAgent} from '../../src/lib/server/lesson/spawn.ts';
+
+process.env.CODEX_HOME=mkdtempSync(join(tmpdir(),'native-spawn-home-'));
 
 test('opt-in lifecycle is bounded and exposes only exit signal timeout and allowlisted errors',async()=>{
  for(const mode of ['success','exit','signal','timeout','missing']){
@@ -20,4 +24,16 @@ test('opt-in lifecycle is bounded and exposes only exit signal timeout and allow
   for(const e of events){assert.match(e.time,/^\d{4}-\d\d-\d\dT/);assert.ok(Object.keys(e).every(k=>['time','event','exitCode','signal','timedOut','errorCode'].includes(k)));}
   assert.doesNotMatch(JSON.stringify(events),/PRIVATE|argv|prompt|stdout|stderr/);
  }
+});
+
+test('an abort in the spawn start callback closes the child with SIGKILL',async()=>{
+ const controller=new AbortController(),events=[];
+ const pending=spawnAgent(process.execPath,['-e','process.stdin.resume();setInterval(()=>{},1000)'],'fixture',tmpdir(),{
+  label:'codex',timeoutMs:4000,signal:controller.signal,onLifecycle(event){
+   events.push(event);
+   if(event.event==='start')controller.abort();
+  },
+ });
+ await assert.rejects(pending,error=>error.kind==='engine-timeout');
+ assert.equal(events.find(event=>event.event==='close')?.signal,'SIGKILL');
 });

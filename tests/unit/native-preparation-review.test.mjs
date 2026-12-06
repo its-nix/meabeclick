@@ -36,6 +36,22 @@ function report(input,status='pass'){return{version:1,status,model:input.model,p
 function dependencies(overrides={}){let authored=0,reviewed=0,rendered=0;const dirs=[];const deps={generate:(job,feedback)=>authorNativeLesson(job,async input=>{authored++;assert.doesNotMatch(JSON.stringify(input.context),/Private synthetic name/);const bundle=structuredClone(visualDeckFixture());if(feedback)bundle.title+=' · מתוקן';return bundle;},()=>({model:'same-model',cliVersion:'fixture'}),feedback),render:async(_bundle,dir)=>{rendered++;dirs.push(dir);const path=join(dir,'slide.png');const bytes=Buffer.from('synthetic rendered evidence');await writeFile(path,bytes);return[{name:'slide.png',path,sha256:hash(bytes)}];},review:async input=>{reviewed++;return report(input);},...overrides};return{deps,dirs,counts:()=>({authored,reviewed,rendered})};}
 function retry(job){J.failNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,code:'quota'});bindNativePreparation({bookingId:job.bookingId,studentId:job.studentId,request:job.snapshot.brief.request,priorKnowledge:job.snapshot.brief.priorKnowledge});return J.claimNativeLessonJob({bookingId:job.bookingId});}
 
+test('aborting an active independent review leaves the draft without a verdict or repair',async()=>{
+ const job=booking(),d=dependencies(),controller=new AbortController(),reviewing=Promise.withResolvers();
+ d.deps.review=async(_input,{signal})=>{
+  reviewing.resolve(signal);
+  return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+ };
+ const pending=prepareReviewedNativeLesson(job,{...d.deps,signal:controller.signal});
+ assert.equal(await reviewing.promise,controller.signal);
+ controller.abort(Error('paused'));
+ await assert.rejects(pending,/paused/);
+ const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.equal(snapshot.validation,undefined);
+ assert.equal(snapshot.reviewRepair,undefined);
+ assert.deepEqual(d.counts(),{authored:1,reviewed:0,rendered:1});
+});
+
 test('native preparation passes only reviewed exact content, preserves concurrent snapshot fields and cached pass on retry',async()=>{const job=booking(),d=dependencies();const original=d.deps.render;d.deps.render=async(bundle,dir)=>{handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.collectorMarker','preserved') WHERE id=?`).run(job.id);return original(bundle,dir);};const first=await prepareReviewedNativeLesson(job,d.deps);assert.equal(first.validation.status,'pass');assert.equal(first.validation.contentHash,first.version);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.collectorMarker,'preserved');assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.validation.status,'pass');assert.deepEqual(d.counts(),{authored:1,reviewed:1,rendered:1});for(const dir of d.dirs)await assert.rejects(access(dir));const restarted=retry(job);const second=await prepareReviewedNativeLesson(restarted,d.deps);assert.equal(second.version,first.version);assert.deepEqual(d.counts(),{authored:1,reviewed:1,rendered:1});});
 
 test('one creator repair uses the reviewer findings as data and preserves first candidate lineage',async()=>{const job=booking(),d=dependencies();let n=0;d.deps.review=async input=>report(input,n++===0?'revise':'pass');d.deps.generate=(current,feedback)=>authorNativeLesson(current,async input=>{const b=structuredClone(visualDeckFixture());if(feedback){const item=input.context.history.find(h=>h.kind==='independent-review-required-corrections');assert.equal(item.parentVersion,feedback.parentVersion);assert.deepEqual(item.findings,feedback.findings);assert.ok(item.parent.slides.length);b.title+=' · מתוקן';}return b;},()=>({model:'same-model',cliVersion:'fixture'}),feedback);const result=await prepareReviewedNativeLesson(job,d.deps);assert.equal(n,2);assert.equal(result.validation.status,'pass');const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;assert.equal(snapshot.reviewRepair.count,1);assert.equal(snapshot.authoredParent.version,snapshot.reviewRepair.parentVersion);assert.equal(snapshot.reviewParentValidation.status,'revise');assert.equal(snapshot.reviewParentValidation.contentHash,snapshot.authoredParent.version);assert.equal(snapshot.reviewParentValidationBinding.contentHash,snapshot.authoredParent.version);assert.notEqual(snapshot.authored.version,snapshot.authoredParent.version);assert.equal(snapshot.validation.contentHash,snapshot.authored.version);});
@@ -169,7 +185,22 @@ test('author writes merge current snapshot fields and are fenced if cancellation
 
 test('unpublished approval is invalidated by renderer or reviewer-policy upgrades without rerunning the creator',async()=>{for(const mode of ['renderer','policy']){const job=booking(),d=dependencies();const first=await prepareReviewedNativeLesson(job,d.deps);const old=J.getNativeLessonJob(job.bookingId).snapshot.validationBinding;assert.equal(old.contentHash,first.version);const changed={...d.deps,...(mode==='renderer'?{rendererHash:hash('new-renderer')}:{reviewRulesHash:hash('new-review-policy'),review:async input=>({...report(input),rulesHash:hash('new-review-policy')})})};await prepareReviewedNativeLesson(job,changed);const next=J.getNativeLessonJob(job.bookingId).snapshot.validationBinding;assert.equal(d.counts().authored,1);assert.equal(d.counts().rendered,2);assert.notEqual(mode==='renderer'?old.rendererHash:old.reviewRulesHash,mode==='renderer'?next.rendererHash:next.reviewRulesHash);}});
 
-test('a sealed exact publication retains its original bound pass across renderer upgrades',async()=>{const job=booking(),d=dependencies();const first=await prepareReviewedNativeLesson(job,d.deps);J.cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{receipt:{sourceHash:hash('sealed-files')},sourceVersion:first.version,archiveId:'synthetic'}});const again=await prepareReviewedNativeLesson(job,{...d.deps,rendererHash:hash('new-renderer'),reviewRulesHash:hash('new-review-policy'),review:async()=>{throw Error('must retain exact old reviewed files');}});assert.equal(again.version,first.version);assert.deepEqual(d.counts(),{authored:1,reviewed:1,rendered:1});});
+test('renderer and review policy upgrades preserve a sealed pending publication and the resulting review draft',async()=>{
+ const job=booking(),d=dependencies();
+ const first=await prepareReviewedNativeLesson(job,d.deps);
+ const receipt={sourceHash:hash('sealed-files'),slides:{id:'sealed-fixture-slide'}};
+ J.cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{receipt,sourceVersion:first.version,archiveId:'synthetic'}});
+ const original=J.getNativeLessonJob(job.bookingId);
+ const again=await prepareReviewedNativeLesson(job,{...d.deps,rendererHash:hash('new-renderer'),reviewRulesHash:hash('new-review-policy'),
+  generate:async()=>assert.fail('must retain the original candidate'),review:async()=>assert.fail('must retain the exact old reviewed files')});
+ assert.equal(again.version,first.version);
+ assert.deepEqual(d.counts(),{authored:1,reviewed:1,rendered:1});
+ assert.deepEqual(J.getNativeLessonJob(job.bookingId).bundle,original.bundle);
+ const reviewed=J.finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'review',bundle:receipt});
+ assert.equal(J.claimNativeLessonJob({bookingId:job.bookingId}),null);
+ assert.deepEqual(J.getNativeLessonJob(job.bookingId),reviewed);
+ assert.deepEqual(reviewed.snapshot.validationBinding,original.snapshot.validationBinding);
+});
 
 test('repair-child review context remains stable when a registration retry reuses its cached pass',async()=>{const job=booking(),d=dependencies();let n=0;d.deps.review=async input=>report(input,n++===0?'revise':'pass');const first=await prepareReviewedNativeLesson(job,d.deps);const restarted=retry(job);const cached=await prepareReviewedNativeLesson(restarted,d.deps);assert.equal(cached.version,first.version);assert.equal(n,2);assert.equal(d.counts().authored,2);assert.equal(d.counts().rendered,2);});
 

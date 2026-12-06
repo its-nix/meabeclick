@@ -28,7 +28,15 @@ test('Q1 HTTP booked family can use its owned questionnaire API; anonymous, chil
   const {questionnaire:q}=await generated.json();assert.equal(q.source,'fallback');assert.equal(q.failure,'engine-missing');assert.ok(q.receipt);
   const wrong=await post({action:'answer',receipt:'wrong',answers:{q1:'לא בטוח',q2:'לא בטוח'}});assert.equal(wrong.status,400);
   const saved=await post({action:'answer',receipt:q.receipt,answers:{q1:'לא בטוח',q2:'תרגול'}});assert.equal(saved.status,200);
-  const db=new DatabaseSync(dbPath);try{const row=db.prepare('SELECT * FROM booking_questionnaires WHERE booking_id=?').get(bookingId);assert.equal(JSON.parse(row.answers_json).q2,'תרגול');assert.equal(JSON.parse(row.evidence_json).bagrutUnits,5);assert.equal(JSON.parse(row.result_json).failure,'engine-missing');}finally{db.close();}
+  const db=new DatabaseSync(dbPath);try{
+   const row=db.prepare('SELECT * FROM booking_questionnaires WHERE booking_id=?').get(bookingId);
+   assert.equal(JSON.parse(row.answers_json).q2,'תרגול');assert.equal(JSON.parse(row.evidence_json).bagrutUnits,5);assert.equal(JSON.parse(row.result_json).failure,'engine-missing');
+   db.prepare('UPDATE booking_questionnaires SET result_json=?,answers_json=NULL,answered_at=NULL WHERE booking_id=?')
+    .run(JSON.stringify({version:2,source:'skipped',questions:[],model:null,failure:null}),bookingId);
+  }finally{db.close();}
+  const skipped=(await (await fetch(url,{headers:{Cookie:cookie}})).json()).questionnaire;
+  assert.equal(skipped.source,'skipped');
+  assert.equal((await post({action:'answer',receipt:skipped.receipt,answers:{}})).status,400);
   const foreign=await fetch(`${baseUrl}/api/booking-questionnaire/999999`,{headers});assert.equal(foreign.status,404);
  }finally{await stop();}
 });

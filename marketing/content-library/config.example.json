@@ -3,6 +3,7 @@
   "prepare_enabled": true,
   "paused": false,
   "auto_plan": true,
+  "performance_optimization_enabled": false,
   "launch_through": "2026-11-21",
   "snapshot_file": "/absolute/private/native-snapshot.json",
   "google_credentials": "/absolute/private/authorized-user.json",

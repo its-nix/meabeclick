@@ -13,6 +13,7 @@ class Queue:
     def __init__(self,path):
         self.db=sqlite3.connect(path,isolation_level=None);self.db.row_factory=sqlite3.Row
         self.db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,artifact TEXT,package TEXT,status TEXT,approval_sha TEXT,approver TEXT,listened INT,updated TEXT)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,job TEXT,action TEXT,detail TEXT,created TEXT)')
     @contextmanager
     def transaction(self):
         self.db.execute('BEGIN IMMEDIATE')
@@ -22,7 +23,8 @@ class Queue:
         r=self.db.execute('SELECT * FROM jobs WHERE id=?',(key,)).fetchone()
         if r is None:raise ValueError('Unknown job')
         r=dict(r);r['package']=json.loads(r['package']);return r
-    def event(self,*args):pass
+    def event(self,key,action,detail=''):
+        self.db.execute('INSERT INTO events(job,action,detail,created) VALUES(?,?,?,?)',(key,action,detail,feedback._now()))
     def add(self,key='original',status='approved'):
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)',(key,key+'-artifact',json.dumps({'artifact_id':key+'-artifact','media_sha256':key+'-sha'}),status,key if status=='approved' else None,None,int(status=='approved'),''))
 

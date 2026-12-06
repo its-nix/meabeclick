@@ -8,9 +8,9 @@
  *   node scripts/vision-metrics.mjs [--json]           # local, DATA_DIR/results.db
  *   ssh mea 'docker exec -i <container> node --input-type=module - --json' < scripts/vision-metrics.mjs
  *
- * Lesson preparation is not measured here: lessons are prepared as Drive-native
- * drafts (native_lesson_jobs) and approved by a person, so the old
- * generation-run share and clean-run streak no longer exist.
+ * Lesson automation follows taught bookings through native draft, tutor
+ * approval and homework publication. The headline uses delivery as a proxy
+ * because SQLite cannot establish that the entire bundle was untouched.
  *
  * Plan mix: bookings created in the last 30 days, by the plan they stored.
  * `bookings_v2.duration` is that plan — minutes, the same key `plans.ts`
@@ -50,12 +50,20 @@ export function measure(db, now) {
   const to = now.getTime();
   const from = to - 30 * DAY;
 
-  const taught = db.prepare(`SELECT student_id, "end" FROM bookings_v2 WHERE status != 'cancelled'`).all();
-  const activeStudents = new Set(taught.filter((b) => inWindow(b.end, from, to)).map((b) => b.student_id)).size;
+  const bookingColumns = columnSet(db, 'bookings_v2');
+  const taught = hasColumns(bookingColumns, 'id', 'student_id', 'end', 'status')
+    ? db.prepare(`SELECT id, student_id, "end" FROM bookings_v2 WHERE status != 'cancelled'`).all()
+      .filter((b) => inWindow(b.end, from, to))
+    : null;
+  const activeStudents = new Set(taught?.map((b) => b.student_id)).size;
+  const autogen = lessonAutomation(db, taught);
 
   const month = previousMonth(now);
   let paidAgorot = 0, owedAgorot = 0;
-  for (const p of db.prepare(`SELECT date, amount_agorot, status FROM payments`).all()) {
+  const payments = hasColumns(columnSet(db, 'payments'), 'date', 'amount_agorot', 'status')
+    ? db.prepare(`SELECT date, amount_agorot, status FROM payments`).all()
+    : [];
+  for (const p of payments) {
     if (!String(p.date).startsWith(month)) continue;
     if (p.status === 'paid') paidAgorot += p.amount_agorot;
     else if (p.status === 'owed') owedAgorot += p.amount_agorot;
@@ -63,9 +71,10 @@ export function measure(db, now) {
 
   /* Created (`at`), not taught (`end`): the mix is the choice a family made
      in the window, including a lesson that has not happened yet. */
-  const booked = db.prepare(
-    `SELECT duration, at FROM bookings_v2 WHERE status != 'cancelled'`
-  ).all().filter((b) => inWindow(b.at, from, to));
+  const booked = hasColumns(bookingColumns, 'duration', 'at', 'status')
+    ? db.prepare(`SELECT duration, at FROM bookings_v2 WHERE status != 'cancelled'`).all()
+      .filter((b) => inWindow(b.at, from, to))
+    : [];
   const counts = new Map(PLAN_LADDER.map((p) => [p.minutes, 0]));
   let other = 0;
   for (const b of booked) {
@@ -76,6 +85,7 @@ export function measure(db, now) {
 
   return {
     activeStudents,
+    autogen,
     revenue: { month, paidAgorot, owedAgorot },
     planMix: {
       total: booked.length,
@@ -84,6 +94,11 @@ export function measure(db, now) {
     },
     notes: [
       "active students counts only lessons booked through the site (bookings_v2); lessons arranged outside it are not counted.",
+      "lesson automation tracks non-cancelled bookings that ended in the last 30 days. Tutor report confirmation approves the homework version. Manual Sheet approval is counted once student publication is recorded. Publication history includes homework whose access was later withdrawn.",
+      "SQLite lacks a complete edit history for the plan, slides and homework, so untouched is unavailable.",
+      ...(autogen.approved === null || autogen.preparationNotEnabled === null
+        ? ['lesson automation shows n/a for stages with missing tables or columns.'] : []),
+      "preparation not enabled counts taught bookings whose native job records authoring_disabled.",
       "plan mix counts bookings created in the last 30 days (bookings_v2.at), not lessons taught. The plan is the stored duration in minutes; cancelled bookings are excluded, and a missing or unknown duration is other. A hold still in pending_bookings is not a booking yet.",
       "funnel steps are anonymous first-party events: a random visitor id, no name, phone, email or IP. A step counts distinct visitors, and a row with no visitor id counts on its own. Plan selections are counted per event, so one visitor can select more than one plan.",
     ],
@@ -115,6 +130,86 @@ function columnSet(db, table) {
   const exists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
   if (!exists) return new Set();
   return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+}
+
+const hasColumns = (columns, ...required) => required.every((name) => columns.has(name));
+
+function lessonAutomation(db, taught) {
+  const jobs = columnSet(db, 'native_lesson_jobs');
+  const hasJobs = taught !== null && hasColumns(jobs, 'id', 'booking_id', 'student_id', 'state', 'bundle');
+  const hasReason = hasJobs && jobs.has('reason');
+  const hasPublication = hasJobs
+    && hasColumns(columnSet(db, 'native_homework_documents'), 'material_id', 'student_id', 'doc_id');
+  const hasApproval = hasPublication
+    && hasColumns(columnSet(db, 'lesson_deliveries'), 'booking_id', 'report_id', 'materials');
+  let drafted = hasJobs ? 0 : null;
+  let approved = hasApproval ? 0 : null;
+  let delivered = hasPublication ? 0 : null;
+  let preparationNotEnabled = hasReason ? 0 : null;
+
+  if (hasJobs) {
+    // Migration 040 makes booking_id unique, including across job retries.
+    const jobFor = db.prepare(`
+      SELECT id, state, ${hasReason ? 'reason' : 'NULL AS reason'},
+        CASE WHEN json_valid(bundle) THEN bundle END AS bundle
+      FROM native_lesson_jobs WHERE booking_id = ? AND student_id = ?
+    `);
+    // Migration 057 keys the latest intent by booking_id. Report confirmation
+    // checks the homework token even if student delivery is disabled or fails.
+    const intentFor = hasApproval && db.prepare(`
+      SELECT materials FROM lesson_deliveries
+      WHERE booking_id = ? AND report_id IS NOT NULL AND json_valid(materials)
+    `);
+    const hasPractice = hasPublication && hasColumns(columnSet(db, 'native_practice_candidates'), 'booking_id', 'state', 'candidate');
+    // The reconciler writes publication history when it verifies the grant
+    // and creates the student's homework row, including for manual Sheet releases.
+    const published = hasPublication && db.prepare(`
+      SELECT 1 FROM native_homework_documents h
+      WHERE h.material_id = ? AND h.student_id = ?
+        AND (h.doc_id = ?${hasPractice ? ` OR EXISTS (
+          SELECT 1 FROM native_practice_candidates c
+          WHERE c.booking_id = ? AND c.state = 'approved'
+            AND CASE WHEN json_valid(c.candidate) THEN
+              json_extract(c.candidate, '$.replaceHomework') = 1
+              AND json_extract(c.candidate, '$.receipt.homework.id') = h.doc_id
+            END
+        )` : ''}) LIMIT 1
+    `);
+    for (const booking of taught) {
+      const job = jobFor.get(booking.id, booking.student_id);
+      // The native worker records authoring_disabled when its authoring flag is off.
+      if (hasReason && job?.state === 'needs-preparation' && job.reason === 'authoring_disabled') preparationNotEnabled++;
+      // The worker finishes at review, which the student portal also requires after publication.
+      if (job?.state !== 'review' || !job.bundle) continue;
+      const receipt = JSON.parse(job.bundle);
+      if (receipt?.state !== 'draft'
+        || typeof receipt.slides?.id !== 'string' || !receipt.slides.id.trim()
+        || typeof receipt.homework?.id !== 'string' || !receipt.homework.id.trim()) continue;
+      drafted++;
+      if (!hasPublication) continue;
+
+      // The same stable material ID that native-learning/register.ts writes.
+      const materialId = `native-${job.id}-homework`;
+      const args = [materialId, booking.student_id, receipt.homework.id];
+      if (hasPractice) args.push(booking.id);
+      if (published.get(...args)) {
+        if (hasApproval) approved++;
+        delivered++;
+        continue;
+      }
+      if (!hasApproval) continue;
+      const materials = JSON.parse(intentFor.get(booking.id)?.materials ?? '[]');
+      if (Array.isArray(materials) && materials.some((m) =>
+        m?.kind === 'homework' && m.materialId === materialId
+        && m.homeworkApproval?.docId === receipt.homework.id
+        && m.homeworkApproval.revision && m.homeworkApproval.token)) approved++;
+    }
+  }
+  return {
+    taught: taught?.length ?? null, drafted, approved, delivered, untouched: null,
+    share: taught?.length && delivered !== null ? delivered / taught.length : null,
+    shareBasis: 'delivered', preparationNotEnabled,
+  };
 }
 
 function emptyFunnel() {
@@ -212,7 +307,7 @@ function funnelSince(db, fromMs, toMs) {
   }
 
   const heardFrom = {};
-  if (bookings.has('heard_from')) {
+  if (hasColumns(bookings, 'heard_from', 'at')) {
     for (const r of db.prepare(`
       SELECT heard_from AS heardFrom, COUNT(*) AS n
       FROM bookings_v2
@@ -259,6 +354,10 @@ function main() {
   const m = measure(new DatabaseSync(path, { readOnly: true }), new Date());
   if (process.argv.includes('--json')) { console.log(JSON.stringify(m, null, 2)); return; }
   console.log(`active students (30d)     ${m.activeStudents} / 10`);
+  const { taught, drafted, approved, delivered, untouched, share, shareBasis, preparationNotEnabled } = m.autogen;
+  const count = (n) => n ?? 'n/a';
+  console.log(`lessons autogenerated (30d)  ${count(m.autogen[shareBasis])} / ${count(taught)} taught (${pctFunnel(share)}, proxy ${shareBasis} / taught) · drafted ${count(drafted)} · approved ${count(approved)} · delivered ${count(delivered)} · untouched ${count(untouched)} · target 80%`);
+  console.log(`preparation not enabled  ${count(preparationNotEnabled)} taught`);
   console.log(`revenue ${m.revenue.month}         paid ${ils(m.revenue.paidAgorot)} · owed ${ils(m.revenue.owedAgorot)} / ₪10,000`);
   const mix = m.planMix.plans.map((p) => `${p.name} ${p.count}`).join(' · ');
   console.log(`plan mix (30d bookings)   ${mix} · other ${m.planMix.other}`);

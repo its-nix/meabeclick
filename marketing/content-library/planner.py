@@ -92,11 +92,13 @@ def weekly_plan(snapshot, date_iso, observations=None, *, verified=False):
     experiment = ops.next_experiment(rows, verified=verified)
     refs = snapshot.get('references', [])
     if not isinstance(refs,list): raise ValueError('Native references must be a list')
+    outcome_note = ('Measured outcomes were withheld from this proposal.' if observations is None else
+                    f'{len(evidence["posts"])} closed-window post observations validated; missing conversions remain unknown.')
     notes = [
         'Proposed batch; every changed caption, media asset and CTA requires exact human approval.',
         'Sunday and Wednesday 19:30 Asia/Jerusalem are starting defaults, not a researched optimum.',
         f'{len(refs)} native editorial references available; their presence does not establish performance.',
-        f'{len(evidence["posts"])} closed-window post observations validated; missing conversions remain unknown.',
+        outcome_note,
         'Vary one opening question in a future comparison with matched observation windows; no winner is inferred.',
         'Booking CTAs still require fresh capacity; parent availability is not inferred from the plan.',
     ]

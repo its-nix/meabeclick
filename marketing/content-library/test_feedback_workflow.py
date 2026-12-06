@@ -1,4 +1,6 @@
 import copy
+import fcntl
+from datetime import timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -9,9 +11,13 @@ from unittest.mock import Mock,patch
 from urllib.parse import unquote
 
 import engine
+import autonomous
+import content_pipeline
 import feedback
 import feedback_workflow as workflow
 import machine
+import ops
+import planner
 import review_queue
 from test_creative_fixtures import tiny_video,attest
 
@@ -67,6 +73,11 @@ class WorkflowTests(unittest.TestCase):
         return {'bundle':str(bundle),'caption':'Caption','cta':'educational','scheduled_at':'2035-11-16T19:30:00+02:00','qa':{'artifact_id':bundle.name,'media_sha256':engine.sha(bundle/'asset.mp4'),'technical_pass':True,'listening_required':False},'creative_verification':attest(bundle,'Caption','educational'),'preview_url':'https://example.test/preview'}
     def candidate(self):
         p=self.package_for(self.new);return {**p,'artifact_id':self.new.name,'media_sha256':engine.sha(self.new/'asset.mp4'),'verification_status':'ready_for_human'}
+    def producer(self):
+        return Mock(return_value={'status':'ready_for_human','item':self.candidate(),'learnings':[],'summary':'Centered.'})
+    def withdraw_args(self,key,config,slot,post_id):
+        return ['machine.py','withdraw','--db',str(self.root/'queue.sqlite3'),'--id',key,'--config',str(config),
+                '--new-slot',slot,'--post-id',post_id]
     def receipt(self):
         return {'file_id':'canonical','id':'canonical','revision_id':'r2','md5Checksum':hashlib.md5((self.new/'asset.mp4').read_bytes()).hexdigest(),'sha256':engine.sha(self.new/'asset.mp4'),'needs_verification':False,'webViewLink':'https://drive.google.com/file/d/canonical/view'}
     def test_unchanged_empty_feedback_never_invokes_agent(self):
@@ -89,6 +100,275 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result['processed'],1);self.assertEqual(result['held'],[])
         self.assertEqual({j['network'] for j in self.q.rows()},{'instagram','facebook'})
         self.assertEqual({j['package'].get('review_batch_id') for j in self.q.rows()},{'review-2035-W46'})
+
+    def exercise_withdrawal(self, confirmed):
+        key=self.ids[0]
+        self.q.policy.update(credentials_healthy=True,daily_limit=1,content_review_sheet_id=2)
+        self.q.approve(key,'owner')
+        self.q.begin_submission(key,provider='buffer' if confirmed else '')
+        receipt={'provider':'buffer','id':'remote-post','package_sha256':key,'network':'instagram',
+                 'account':'ig','status':'scheduled','readback_verified':True}
+        if confirmed:self.q.receipt(key,receipt)
+        old_slot=ops.instant(self.package['scheduled_at'])
+        day=old_slot.astimezone(planner.CALENDAR_ZONE).date()
+        destinations=self.cfg['destinations'][:1]
+        if confirmed:
+            self.assertEqual(planner.publishing_gaps([day],self.q.rows(),destinations),[])
+            self.assertEqual([j['id'] for j in machine._due_buffer_jobs(self.q,old_slot+timedelta(hours=2))],[key])
+        native=NativeMemory(self.q,{'instagram':'Center the layout'})
+        workflow.ingest(native,self.cfg,self.q)
+        fresh_slot=(old_slot+timedelta(days=1)).isoformat()
+        with self.assertRaisesRegex(ValueError,'Confirm the provider post ID'):
+            self.q.withdraw(key,fresh_slot,'<verified-post-id-or-no-post-found>')
+        with self.assertRaisesRegex(ValueError,'Provider confirmation'):
+            self.q.withdraw(key,fresh_slot,'no-post-found' if confirmed else 'typo')
+        post_id=receipt['id'] if confirmed else 'manual/post-42'
+        if confirmed:
+            with self.assertRaisesRegex(ValueError,'Provider must match'):
+                self.q.withdraw(key,fresh_slot,post_id,provider='manual-provider')
+        config=self.root/'machine.json'
+        policy={'daily_limit':1,'content_review_sheet_id':2} if confirmed else {'auto_discover_publishers':True}
+        with patch('sys.argv',self.withdraw_args(key,config,fresh_slot,post_id)) as argv, patch('builtins.print'):
+            if not confirmed:
+                argv.extend(['--provider','manual-provider'])
+            config.write_text('{')
+            with self.assertRaisesRegex(SystemExit,'Cannot load withdrawal queue or config'):
+                machine.main()
+            config.write_text(json.dumps({'state_dir':str(self.root/'other')}))
+            with self.assertRaisesRegex(SystemExit,'does not match'):
+                machine.main()
+            config.write_text(json.dumps({'state_dir':str(self.root),**policy}))
+            with (self.root/'runner.lock').open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX)
+                with self.assertRaisesRegex(SystemExit,'worker is busy'):
+                    machine.main()
+            with patch('machine.datetime') as clock:
+                clock.now.return_value=old_slot+timedelta(hours=1)
+                with self.assertRaisesRegex(SystemExit,'--confirm-elapsed'):
+                    machine.main()
+                argv.append('--confirm-elapsed')
+                machine.main()
+            machine.main()
+        self.assertEqual(self.q.get(key)['status'],'withdrawn')
+        with self.assertRaisesRegex(ValueError,'No submission intent to reconcile'):
+            self.q.receipt(key,receipt)
+        self.assertEqual(self.q.get(key)['receipt'],receipt if confirmed else None)
+        self.assertEqual(planner.publishing_gaps([day],self.q.rows(),destinations),[day.isoformat()])
+        self.assertEqual(machine._due_buffer_jobs(self.q,old_slot+timedelta(hours=2)),[])
+        self.assertEqual(self.q.db.execute("SELECT COUNT(*) FROM events WHERE job=? AND action='submission_withdrawn'",(key,)).fetchone()[0],1)
+        unrelated=engine.freeze({'post':{'id':'P004'}},self.root/'source',self.root/'video.mp4',self.root/'artifacts')
+        unrelated_key=self.q.enqueue(dict(self.package_for(unrelated),network='instagram',account='ig'))
+        self.q.approve(unrelated_key,'owner')
+        self.q.submission_package(unrelated_key)
+        native.rows.extend(row for row in review_queue.release_rows(self.q)[1:] if row[0]==unrelated_key)
+        producer=self.producer()
+        sync_learnings=workflow.sync_learnings
+        def check_pending_approval(*args):
+            if feedback.resolved(self.q):
+                for job in self.q.rows():
+                    if job['artifact']==self.new.name:
+                        with self.assertRaisesRegex(ValueError,'Unresolved owner feedback'):
+                            self.q.approve(job['id'],'owner')
+            return sync_learnings(*args)
+        discovered=[*self.cfg['destinations'],{'network':'instagram','account':'newly discovered'}]
+        cfg={**self.cfg,'destinations':discovered,'auto_discover_publishers':not confirmed}
+        with patch('drive_assets.store',return_value=self.receipt()),patch('feedback_workflow.sync_learnings',side_effect=check_pending_approval):
+            result=workflow.run(native,cfg,self.q,self.root,processor=producer)
+        self.assertEqual(result['processed'],1)
+        replacement=[j for j in self.q.rows() if j['artifact']==self.new.name]
+        self.assertEqual({(j['network'],j['account']) for j in replacement},{('instagram','ig'),('facebook','fb')})
+        self.assertTrue(all(j['status']=='review' and j['approval_sha'] is None for j in replacement))
+        self.assertEqual({j['package']['scheduled_at'] for j in replacement},{fresh_slot})
+        self.q.withdraw(key,fresh_slot.replace('+00:00','Z'),post_id+' ')
+        with self.assertRaisesRegex(ValueError,'verified correction'):
+            self.q.enqueue(dict(self.package,network='instagram',account='ig'))
+
+    def test_confirmed_withdrawal_frees_slot_and_restarts_verified_repair(self):
+        self.exercise_withdrawal(confirmed=True)
+
+    def test_uncertain_withdrawal_unblocks_writes_and_restarts_verified_repair(self):
+        self.exercise_withdrawal(confirmed=False)
+
+    def mixed_feedback(self,first_status):
+        instagram,facebook=self.ids
+        self.q.policy.update(credentials_healthy=True,content_review_sheet_id=2,daily_limit=1)
+        for key,network,account,status in ((instagram,'instagram','ig',first_status),(facebook,'facebook','fb','scheduled')):
+            self.q.approve(key,'owner')
+            self.q.begin_submission(key,provider='buffer')
+            self.q.receipt(key,{'provider':'buffer','id':account,'package_sha256':key,'status':status,
+                                'network':network,'account':account})
+        native=NativeMemory(self.q,{'instagram':'Center the layout'})
+        for row in native.rows[1:]:row[11]=True
+        workflow.ingest(native,self.cfg,self.q)
+        slot=(ops.instant(self.package['scheduled_at'])+timedelta(days=1)).isoformat()
+        return instagram,facebook,native,slot
+
+    def test_mixed_copy_correction_recovers_without_reposting_published_channel(self):
+        instagram,facebook,native,slot=self.mixed_feedback('published')
+        self.q.withdraw(facebook,slot,'fb')
+        producer=self.producer()
+        with patch('drive_assets.store',return_value=self.receipt()),patch('feedback.complete',side_effect=ValueError('Interrupted ledger commit')):
+            with self.assertRaises(workflow.InterruptedReplacement):
+                workflow.run(native,self.cfg,self.q,self.root,processor=producer)
+        workflow.run(native,self.cfg,self.q,self.root,processor=producer)
+        self.assertEqual(self.q.get(instagram)['status'],'published')
+        corrected=[(j['network'],j['status']) for j in self.q.rows() if j['artifact']==self.new.name]
+        self.assertEqual(corrected,[('facebook','review')])
+        self.assertFalse(feedback.blocked(self.q,instagram))
+        with self.assertRaisesRegex(ValueError,'retired for correction'):
+            self.q.withdraw(facebook,(ops.instant(slot)+timedelta(days=1)).isoformat(),'fb')
+
+    def test_published_incident_stays_open_after_sibling_correction(self):
+        instagram,facebook,native,slot=self.mixed_feedback('scheduled')
+        retired=next(row for row in native.rows[1:] if row[0]==facebook)
+        retired[13]='Use a larger heading'
+        workflow.ingest(native,self.cfg,self.q)
+        self.q.withdraw(facebook,slot,'fb')
+        receipt=self.q.get(instagram)['receipt']
+        self.q.receipt(instagram,{**receipt,'status':'published'},publication_readback=True)
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+
+        with patch('drive_assets.store',return_value=self.receipt()):
+            result=workflow.run(native,self.cfg,self.q,self.root,processor=self.producer())
+        self.assertEqual(result['processed'],1)
+        [replacement]=[job for job in self.q.rows() if job['artifact']==self.new.name]
+        self.assertEqual((replacement['network'],replacement['status']),('facebook','review'))
+        original=next(row for row in native.rows[1:] if row[0]==instagram)
+        self.assertEqual(original[13],'Center the layout')
+        retired=next(row for row in native.rows[1:] if row[0]==facebook)
+        self.assertEqual((retired[13],retired[14]),('Use a larger heading','Archived'))
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        self.assertIsNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='published_feedback_acknowledged'",(instagram,)).fetchone())
+
+        incident=self.q.db.execute("SELECT id,detail FROM events WHERE job=? AND action='published_despite_feedback'",(instagram,)).fetchone()
+        self.q.db.execute("UPDATE events SET detail='{' WHERE id=?",(incident['id'],))
+        workflow.ingest(native,self.cfg,self.q)
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('published_despite_feedback')]
+        self.assertIn('Incident evidence is missing or unreadable',message)
+        self.q.db.execute('UPDATE events SET detail=? WHERE id=?',(incident['detail'],incident['id']))
+
+        self.q.db.execute('DELETE FROM feedback_sources WHERE release_id=?',(instagram,))
+        feedback.acknowledge_resolved_incidents(self.q)
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('published_despite_feedback')]
+        self.assertIn('Incident evidence is missing or unreadable',message)
+        original[13]=''
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        retired[13]=''
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertNotIn('published_despite_feedback',machine.tick(cfg)['blocker_codes'])
+        self.assertIsNotNone(self.q.db.execute("SELECT 1 FROM events WHERE job=? AND action='published_feedback_acknowledged'",(instagram,)).fetchone())
+
+    def test_sibling_withdrawals_share_retimed_slot(self):
+        instagram,facebook,_,slot=self.mixed_feedback('scheduled')
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        self.assertEqual(machine.tick(cfg)['blocker_codes'].count('feedback_after_scheduling'),2)
+        self.assertEqual(self.q.withdraw(facebook,slot,'fb')[0]['status'],'held')
+        with self.assertRaisesRegex(ValueError,'shared correction slot'):
+            self.q.withdraw(instagram,(ops.instant(slot)+timedelta(days=1)).isoformat(),'ig')
+        [pending]=self.q.withdraw(instagram,slot,'ig')
+        self.assertEqual(pending['status'],'pending')
+        later=(ops.instant(slot)+timedelta(days=1)).isoformat()
+        self.q.withdraw(facebook,later,'fb')
+        with self.assertRaisesRegex(ValueError,'shared correction slot'):
+            self.q.withdraw(instagram,slot,'ig')
+        self.q.withdraw(instagram,later,'ig')
+        self.assertEqual(len(feedback.withdrawals(self.q,self.old.name)),3)
+        feedback.claim(self.q,feedback.pending(self.q)[0]['id'])
+        with self.assertRaisesRegex(ValueError,'before replacement'):
+            self.q.withdraw(facebook,slot,'fb')
+
+    def uncertain_with_feedback(self,provider='buffer'):
+        self.q.policy['credentials_healthy']=True
+        key=self.ids[0]
+        self.q.approve(key,'owner')
+        self.q.begin_submission(key,provider=provider)
+        native=NativeMemory(self.q,{'instagram':'Center the layout'})
+        workflow.ingest(native,self.cfg,self.q)
+        return key,native,ops.instant(self.package['scheduled_at'])
+
+    def test_withdrawal_validates_and_reserves_replacement_capacity(self):
+        self.q.policy.update(content_review_sheet_id=2,daily_limit=1)
+        key,native,old_slot=self.uncertain_with_feedback('Manual-Provider')
+        occupied=(old_slot+timedelta(days=1)).isoformat()
+        art=engine.freeze({'post':{'id':'P004'}},self.root/'source',self.root/'video.mp4',self.root/'artifacts')
+        self.q.enqueue(dict(self.package_for(art),network='instagram',account='ig',scheduled_at=occupied))
+        with self.assertRaisesRegex(ValueError,'no delivery capacity'):
+            self.q.withdraw(key,occupied,'no-post-found')
+        self.assertEqual(self.q.get(key)['status'],'uncertain')
+        available=old_slot+timedelta(days=2)
+        self.q.withdraw(key,available.isoformat(),'manual/post-42',provider='manual-provider')
+        with self.assertRaisesRegex(ValueError,'recorded withdrawal: .*manual/post-42'):
+            self.q.withdraw(key,available.isoformat(),'wrong-id')
+        slots=feedback.reserved_replacements(self.q)
+        self.assertEqual(slots,{self.old.name:available.isoformat()})
+        store=content_pipeline.Store(self.root/'calendar.sqlite3')
+        try:
+            calendar=autonomous.daily_calendar(store,old_slot,self.q.rows(),reserved_slots=slots.values())
+            date=available.astimezone(planner.CALENDAR_ZONE).date().isoformat()
+            row=next(row for row in calendar if row['date']==date)
+            self.assertEqual(row['state'],'reserved for correction')
+        finally:
+            store.close()
+        self.q.enqueue(dict(self.package_for(art),network='facebook',account='fb',scheduled_at=available.isoformat()))
+        producer=Mock(side_effect=AssertionError('Correction must wait for capacity'))
+        workflow.run(native,self.cfg,self.q,self.root,processor=producer)
+        producer.assert_not_called()
+        [held]=feedback.withdrawn_feedback(self.q)
+        self.assertEqual((held['status'],held['summary'],held['attempts']),('held',feedback.FULL_REPLACEMENT_SLOT,0))
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_correction_held')]
+        self.assertIn('--post-id manual/post-42',message)
+        self.q.db.execute("UPDATE events SET detail=NULL WHERE job=? AND action='submission_withdrawn'",(key,))
+        cfg.write_text(json.dumps({**self.cfg,'state_dir':str(self.root),'google_credentials':'fixture',
+                                    'autonomous_content_enabled':True,'daily_calendar_enabled':True}))
+        with patch('google_sync.load_credentials'),patch('google_sync.GoogleSync') as google, \
+                patch('feedback_workflow.run') as repair,patch('autonomous.run') as prepare, \
+                patch('buffer_scheduler.schedule') as submit:
+            google.return_value.snapshot.return_value={}
+            google.return_value._release_values.return_value=native.rows
+            report=machine.tick(cfg)
+        repair.assert_not_called()
+        prepare.assert_not_called()
+        submit.assert_not_called()
+        self.assertIn('feedback_correction_held',report['blocker_codes'])
+        self.assertIn('Withdrawal audit record is unreadable. Restore the retained record before resuming scheduling.',report['problems'])
+        self.assertIn(f'Withdrawal record missing or unreadable for {key}. Inspect private worker state before choosing a new slot.',report['problems'])
+        self.q.db.execute("DELETE FROM events WHERE job=? AND action='submission_withdrawn'",(key,))
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True}))
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_correction_held')]
+        self.assertIn('Withdrawal record missing',message)
+        self.assertIn('paused',report['blocker_codes'])
+
+    def test_failed_correction_is_visible_and_retime_reports_held_status(self):
+        key,native,original=self.uncertain_with_feedback()
+        self.q.withdraw(key,(original+timedelta(days=1)).isoformat(),'no-post-found')
+        workflow.run(native,self.cfg,self.q,self.root,processor=lambda *_,**__: {'status':'held','summary':'Critics rejected'})
+        [held]=feedback.withdrawn_feedback(self.q)
+        self.q.db.execute('UPDATE feedback_jobs SET attempts=? WHERE release_id=?',(feedback.MAX_ATTEMPTS,held['release_id']))
+        cfg=self.root/'machine.json'
+        cfg.write_text(json.dumps({'state_dir':str(self.root),'paused':True,'daily_calendar_enabled':True}))
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_correction_held')]
+        self.assertIn('clear it to abandon',message)
+        [returned]=self.q.withdraw(key,(original+timedelta(days=2)).isoformat(),'no-post-found')
+        self.assertEqual((returned['status'],returned['summary']),('held','Critics rejected'))
+        self.assertEqual(feedback.reserved_replacements(self.q),{})
+        row=next(r for r in native.rows[1:] if r[2]=='instagram')
+        row[13]='Use a smaller title'
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertEqual(feedback.pending(self.q)[0]['comment'],row[13])
+        row[13]=''
+        workflow.ingest(native,self.cfg,self.q)
+        self.assertEqual(feedback.withdrawn_feedback(self.q),[])
 
     def test_started_journal_blocks_before_any_model_or_native_write(self):
         native=NativeMemory(self.q,{});directory=self.root/'feedback-replacements';directory.mkdir();(directory/'interrupted.json').write_text(json.dumps({'status':'started'}))

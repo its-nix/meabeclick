@@ -29,20 +29,21 @@ def _media_ready(package, checked):
     return checked[identity]
 
 
-def _row(queue,key,*,checked=None):
+def _row(queue,key,notes,*,checked=None):
     job=queue.validate(key);package=job['package'];qa=package.get('qa') or {}
     preview=package.get('preview_url')
     if not isinstance(preview,str) or not preview.strip():raise ValueError('Exact queued package needs an actual preview_url before human review')
     if not isinstance(package.get('account'),str) or not package['account'].strip():raise ValueError('Verified destination account missing')
-    technical=(not feedback.blocked(queue,key) and not feedback.stale_rules(queue,package) and qa.get('technical_pass') is True and qa.get('artifact_id')==package['artifact_id'] and qa.get('media_sha256')==package['media_sha256'])
+    technical=(job['status']!='withdrawn' and not feedback.blocked(queue,key) and not feedback.stale_rules(queue,package) and qa.get('technical_pass') is True and qa.get('artifact_id')==package['artifact_id'] and qa.get('media_sha256')==package['media_sha256'])
     # Missing/ambiguous listening requirement cannot silently mean silent.
     listening=qa.get('listening_required')
     technical = technical and type(listening) is bool and _media_ready(package, checked if checked is not None else {})
     title=engine.verify(package['bundle'])['payload']['job'].get('post',{}).get('title')
     version=title if isinstance(title,str) and title.strip() else package['artifact_id'].split('-')[0]
-    worker=feedback.status_rows(queue).get(key,['',''])
+    worker=notes.get(key,['',''])
     delivery={'approved':('Approved','Waiting for Buffer scheduling.'),'uncertain':('Needs reconciliation','Buffer outcome is uncertain; automatic retry is blocked.'),'scheduled':('Scheduled','Buffer confirmed this channel schedule.'),'published':('Published','Provider confirmed publication.'),'failed':('Failed','Provider reported failure; inspect the retained receipt.')}
-    if job['status'] in delivery:
+    delivery['withdrawn']=('Withdrawn','Operator confirmed removal or no submission. The prior slot is released.')
+    if job['status'] in delivery and worker[0]!=feedback.SCHEDULED_HOLD_STATUS:
         state,message=delivery[job['status']]
         if job['status']=='failed' and not job.get('receipt'):
             message='The slot elapsed before any Buffer submission.'
@@ -60,7 +61,8 @@ def release_rows(queue, excluded=()):
     """
     # Reuse only within this export. Approval and submission recheck independently.
     checked = {}
-    return [HEADERS.copy()]+[_row(queue,job['id'],checked=checked) for job in sorted(queue.rows(),key=lambda r:r['id']) if job['id'] not in excluded]
+    notes = feedback.status_rows(queue)
+    return [HEADERS.copy()]+[_row(queue,job['id'],notes,checked=checked) for job in sorted(queue.rows(),key=lambda r:r['id']) if job['id'] not in excluded]
 
 
 def import_decisions(queue,rows):
@@ -74,14 +76,15 @@ def import_decisions(queue,rows):
     if not isinstance(rows,list) or not rows or rows[0]!=HEADERS:raise ValueError('Releases headers must match exact review schema')
     if len(rows)>201:raise ValueError('Review import exceeds bounded 200 releases')
     seen=set();approvals=[];holds=[]
+    notes = feedback.status_rows(queue)
     for supplied in rows[1:]:
         if not isinstance(supplied,list) or len(supplied)!=len(HEADERS):raise ValueError('Expected complete release review row')
         key=supplied[0]
         if not isinstance(key,str) or key in seen:raise ValueError('Missing or duplicate release ID')
         seen.add(key)
-        expected=_row(queue,key)
+        expected=_row(queue,key,notes)
         if supplied[:IMMUTABLE_COLUMNS]!=expected[:IMMUTABLE_COLUMNS]:raise ValueError('Release changed since human review; refresh exact package')
-        if queue.get(key)['status']=='failed':continue
+        if queue.get(key)['status'] in ('failed','withdrawn'):continue
         decision=supplied[11]
         if type(decision) is bool:
             approved=decision

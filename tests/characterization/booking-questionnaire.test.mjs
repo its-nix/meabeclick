@@ -59,7 +59,7 @@ if(!existsSync(${JSON.stringify(release)}))process.exit(1);
 writeFileSync(process.argv[process.argv.indexOf('-o')+1],JSON.stringify({questions:[{id:'q1',text:'מה תרצו לחזק באלגברה?',skillId:null,skillRef:null}]}));
 `,{mode:0o755});
  const {baseUrl,dbPath,stop}=await startServer({env:{CODEX_BIN:bin}});
- const db=new DatabaseSync(dbPath);
+ const db=new DatabaseSync(dbPath,{timeout:5000});
  try{
   const booked=await fetch(`${baseUrl}/api/book`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(booking)});
   assert.equal(booked.status,200);

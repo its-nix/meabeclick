@@ -98,10 +98,10 @@ export default function HomePage() {
       <header id="header" className="sticky top-0 z-30 border-b border-border bg-card">
         <div className={`${container} flex min-h-16 items-center justify-between gap-2`}>
           <PublicBrand />
-          <nav aria-label="ניווט מהיר" className="hidden items-center gap-1 rounded-xl border border-border bg-muted p-1 text-sm font-semibold lg:flex">
-            <a href="#features-showcase" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">מה תקבלו</a>
-            <a href="#pricing" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">מחירים</a>
-            <a href="#how-it-works" className="inline-flex min-h-11 items-center rounded-lg px-4 hover:bg-card hover:text-primary">איך זה עובד</a>
+          <nav aria-label="ניווט מהיר" className="hidden items-center gap-1 rounded-full border border-border bg-muted p-1 text-sm font-semibold lg:flex">
+            <a href="#features-showcase" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">מה תקבלו</a>
+            <a href="#pricing" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">מחירים</a>
+            <a href="#how-it-works" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">איך זה עובד</a>
           </nav>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <a href="/portal" className={cn(buttonVariants({ variant: "ghost" }), "px-1.5 sm:px-4")}>כניסה</a>

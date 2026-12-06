@@ -17,6 +17,10 @@ from zoneinfo import ZoneInfo
 DOCUMENT_SOURCES={'mea-beclick-kb/content-library.md','mea-beclick-kb/creative-video-machine.md','mea-beclick-kb/gtm-operating-model.md','marketing/content-library/AUDIO-WORKFLOW.md','marketing/content-library/AUTOMATION-ROADMAP.md','marketing/content-library/MACHINE.md','marketing/content-library/GOOGLE-SYNC.md'}
 
 def now():return datetime.now(timezone.utc).isoformat()
+
+def outcome_optimization(cfg):
+    return cfg.get('performance_optimization_enabled') is True
+
 def digest(value):return hashlib.sha256(engine.canonical(value)).hexdigest()
 
 def require_preview_binding(package):
@@ -43,6 +47,7 @@ class Queue:
         CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, job TEXT, action TEXT, detail TEXT, created TEXT);
         CREATE TABLE IF NOT EXISTS observations (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
         ''')
+        # Submission and health read this schema before the first feedback poll.
         feedback.init(self)
     def close(self):
         if getattr(self,'db',None) is not None:self.db.close();self.db=None
@@ -78,6 +83,8 @@ class Queue:
             if existing:
                 if existing['id']!=key:raise ValueError('Artifact already queued with a different package; cancel explicitly first')
                 return key
+            if feedback.withdrawals(self,package['artifact_id']):
+                raise ValueError('Withdrawn content requires a verified correction before requeueing')
             self.db.execute('INSERT INTO jobs(id,artifact,network,account,package,status,updated) VALUES(?,?,?,?,?,?,?)',(key,package['artifact_id'],package['network'],package['account'],json.dumps(package,ensure_ascii=False),'review',now()))
             self.event(key,'enqueued')
         return key
@@ -100,13 +107,75 @@ class Queue:
             if type(report.get('listening_required')) is not bool or (mode!='silent' and report['listening_required'] is not True):raise ValueError('Audio listening gate disagrees with frozen manifest')
             if report and report.get('listening_required') and not listened:raise ValueError('Human listening required')
             self.db.execute('UPDATE jobs SET status=?,approval_sha=?,approver=?,listened=?,updated=? WHERE id=?',('approved',key,approver,int(listened),now(),key));self.event(key,'approved',approver)
-    def cancel(self,key,reason):
+    def cancel(self,key,reason,*,replacement=False):
         if not reason.strip():raise ValueError('Cancellation reason required')
         with self.transaction():
             job=self.get(key)
-            if job['status'] not in ('review','approved'):raise ValueError('Submitted releases require provider cancellation and reconciliation')
+            if job['status'] not in ('review','approved') and not (replacement and job['status']=='withdrawn'):
+                raise ValueError('Submitted releases require provider cancellation and reconciliation')
             self.event(key,'cancelled',json.dumps({'reason':reason,'archived_job':job},ensure_ascii=False))
             self.db.execute('DELETE FROM jobs WHERE id=?',(key,))
+
+    def withdraw(self,key,new_slot,post_id,*,confirm_elapsed=False,provider=None):
+        """Record confirmed withdrawal and retain provider evidence."""
+        slot = ops.instant(new_slot)
+        post_id=post_id.strip()
+        provider=(provider or '').strip().lower() or None
+        if not post_id or post_id.startswith('<'):
+            raise ValueError('Confirm the provider post ID or enter no-post-found')
+        with self.transaction():
+            previous = self.db.execute("SELECT detail FROM events WHERE job=? AND action='submission_withdrawn' ORDER BY id DESC LIMIT 1",
+                                       (key,)).fetchone()
+            if previous:
+                saved=json.loads(previous['detail'])
+                if saved['post_id']!=post_id:
+                    raise ValueError('Post ID must match the recorded withdrawal')
+                # A sibling may have changed the shared slot.
+                planned=feedback.withdrawals(self,saved['artifact'])[0]['new_slot']
+                if ops.instant(planned)==slot:
+                    feedback.resume_withdrawn(self,saved['artifact'])
+                    return feedback.withdrawn_feedback(self,saved['artifact'])
+                if not self.db.execute('SELECT 1 FROM jobs WHERE id=?',(key,)).fetchone():
+                    raise ValueError(f'Release was retired for correction at {planned}.')
+                if ops.instant(saved['new_slot'])==slot:
+                    raise ValueError(f'Use the shared correction slot: {planned}')
+                corrections=feedback.withdrawn_feedback(self,saved['artifact'])
+                if not corrections or any(row['status'] in ('running','resolved') for row in corrections):
+                    raise ValueError('Change the slot only for pending or held feedback before replacement')
+            job = self.get(key)
+            failed_submission=job['status']=='failed' and self.db.execute("SELECT 1 FROM events WHERE job=? AND action IN ('submission_intent','provider_receipt')",(key,)).fetchone()
+            if job['status'] not in ('scheduled','uncertain','withdrawn') and not failed_submission:
+                raise ValueError('Withdrawal requires an unpublished submission')
+            if job['status']!='withdrawn' and not feedback.late_feedback(self,key):
+                raise ValueError('Active owner feedback is required for withdrawal')
+            recorded_provider=feedback.submission_provider(self,job) or (saved.get('provider') if previous else None)
+            if recorded_provider:
+                recorded_provider=recorded_provider.strip().lower()
+            if provider and recorded_provider and provider!=recorded_provider:
+                raise ValueError('Provider must match the recorded submission')
+            provider=recorded_provider or provider
+            known_id=(job['receipt'] or {}).get('id') or feedback.saved_post_id(self,job)
+            if known_id and str(known_id)!=post_id:
+                raise ValueError('Provider confirmation must match the known post ID')
+            if (not known_id and post_id!='no-post-found' and not feedback.BUFFER_ID.fullmatch(post_id)
+                    and provider in (None,'buffer')):
+                raise ValueError('Provider confirmation requires a Buffer ID or no-post-found')
+            original_slot = job['package']['scheduled_at']
+            current=datetime.now(timezone.utc)
+            if job['status'] in ('scheduled','uncertain') and ops.instant(original_slot)<=current and not confirm_elapsed:
+                raise ValueError('Verify no publication with the provider, then use --confirm-elapsed')
+            if slot <= current or slot == ops.instant(original_slot):
+                raise ValueError('Choose a different future slot for the correction')
+            reserved=feedback.replacement_slot(self,job['artifact'])
+            if reserved and job['status']!='withdrawn' and slot!=ops.instant(reserved):
+                raise ValueError(f'Use the shared correction slot: {reserved}')
+            if not self.replacement_has_capacity(job['artifact'],slot):
+                raise ValueError('Replacement slot has no delivery capacity. Choose another slot.')
+            self.db.execute("UPDATE jobs SET status='withdrawn',updated=? WHERE id=?", (now(),key))
+            self.event(key,'submission_withdrawn',json.dumps({'artifact':job['artifact'],'original_slot':original_slot,
+                'new_slot':slot.isoformat(),'post_id':post_id,'provider':provider}))
+            feedback.resume_withdrawn(self,job['artifact'])
+            return feedback.withdrawn_feedback(self,job['artifact'])
 
     def expire_unsent(self, current):
         """Terminally record elapsed slots with no provider submission intent."""
@@ -123,6 +192,40 @@ class Queue:
                 self.db.execute('UPDATE jobs SET status=?,approval_sha=NULL,approver=NULL,listened=0,updated=? WHERE id=?',('review',now(),key));self.event(key,'approval_revoked',reason)
             elif job['status'] not in ('review','failed'):raise ValueError('Already submitted release requires provider reconciliation/cancellation')
 
+    def delivery_limits(self):
+        daily = self.policy.get('daily_calendar_enabled')
+        return self.policy.get('daily_limit',1 if daily else 2),self.policy.get('monthly_limit',31 if daily else 20)
+
+    def replacement_has_capacity(self,artifact,slot):
+        queued=[row for row in self.rows() if row['status'] in ('review','approved','uncertain','scheduled','published')
+                and (row['artifact']!=artifact or row['status']=='published')]
+        daily,monthly=self.delivery_counts(slot,queued,exclude_reservation=artifact)
+        daily_limit,monthly_limit=self.delivery_limits()
+        needed=self.replacement_delivery_count(artifact)
+        return daily+needed<=daily_limit and monthly+needed<=monthly_limit
+
+    def replacement_delivery_count(self,artifact):
+        if self.policy.get('content_review_sheet_id') is not None:
+            return 1
+        copies=[job for job in self.rows() if job['artifact']==artifact]
+        return max(1,len(feedback.replacement_destinations(copies,self.policy)))
+
+    def delivery_counts(self,slot,jobs,*,exclude_content=None,exclude_reservation=None):
+        zone=ZoneInfo('Asia/Jerusalem')
+        slot=slot.astimezone(zone)
+        occupied=[job['package']['scheduled_at'] for job in jobs]
+        if self.policy.get('content_review_sheet_id') is not None:
+            from content_review import content_id
+            copies={content_id(job['package']):job['package']['scheduled_at'] for job in jobs}
+            copies.pop(exclude_content,None)
+            occupied=list(copies.values())
+        for artifact,value in feedback.reserved_replacements(self).items():
+            if artifact!=exclude_reservation:
+                occupied.extend([value]*self.replacement_delivery_count(artifact))
+        dates=[ops.instant(value).astimezone(zone).date() for value in occupied]
+        return (sum(day==slot.date() for day in dates),
+                sum((day.year,day.month)==(slot.year,slot.month) for day in dates))
+
     def submission_package(self,key):
         """Read-only preflight before public staging; begin_submission rechecks it."""
         job=self.validate(key)
@@ -133,19 +236,19 @@ class Queue:
         slot=ops.instant(job['package']['scheduled_at']).astimezone(ZoneInfo('Asia/Jerusalem'))
         if slot<=datetime.now(ZoneInfo('Asia/Jerusalem')):raise ValueError('Scheduled time has passed; create a newly reviewed package')
         active=[r for r in self.rows() if r['status'] in ('uncertain','scheduled','published')]
-        dates=[ops.instant(r['package']['scheduled_at']).astimezone(ZoneInfo('Asia/Jerusalem')) for r in active]
+        current=None
         if self.policy.get('content_review_sheet_id') is not None:
             from content_review import content_id
             current=content_id(job['package'])
-            copies={content_id(r['package']):r['package']['scheduled_at'] for r in active if content_id(r['package'])!=current}
-            dates=[ops.instant(value).astimezone(ZoneInfo('Asia/Jerusalem')) for value in copies.values()]
-        gate=ops.submission_gate(paused=self.policy.get('paused',False),credentials_healthy=self.policy.get('credentials_healthy',False),approved=True,reconciliation_clear=not any(r['status']=='uncertain' for r in active),daily_deliveries=sum(d.date()==slot.date() for d in dates),monthly_deliveries=sum((d.year,d.month)==(slot.year,slot.month) for d in dates),daily_limit=self.policy.get('daily_limit',1 if self.policy.get('daily_calendar_enabled') else 2),monthly_limit=self.policy.get('monthly_limit',31 if self.policy.get('daily_calendar_enabled') else 20),cta=job['package']['cta'],capacity=self.policy.get('capacity'))
+        daily,monthly=self.delivery_counts(slot,active,exclude_content=current)
+        daily_limit,monthly_limit=self.delivery_limits()
+        gate=ops.submission_gate(paused=self.policy.get('paused',False),credentials_healthy=self.policy.get('credentials_healthy',False),approved=True,reconciliation_clear=not any(r['status']=='uncertain' for r in active),daily_deliveries=daily,monthly_deliveries=monthly,daily_limit=daily_limit,monthly_limit=monthly_limit,cta=job['package']['cta'],capacity=self.policy.get('capacity'))
         if not gate['allowed']:raise ValueError('Submission blocked: '+','.join(gate['reasons']))
         return job['package']
-    def begin_submission(self,key):
+    def begin_submission(self,key,*,provider=''):
         with self.transaction():
             package=self.submission_package(key)
-            self.db.execute('UPDATE jobs SET status=?,updated=? WHERE id=?',('uncertain',now(),key));self.event(key,'submission_intent')
+            self.db.execute('UPDATE jobs SET status=?,updated=? WHERE id=?',('uncertain',now(),key));self.event(key,'submission_intent',provider)
         return package
     def receipt(self,key,receipt,*,publication_readback=False):
         if receipt.get('status') not in ('scheduled','published','failed') or not receipt.get('id') or not receipt.get('provider'):raise ValueError('Verified provider receipt required')
@@ -166,6 +269,12 @@ class Queue:
                     return
             self.db.execute('UPDATE jobs SET status=?,receipt=?,updated=? WHERE id=?',(receipt['status'],json.dumps(receipt),now(),key));self.event(key,'provider_receipt',receipt['status'])
             if publication_readback and receipt['status']=='published':self.event(key,'verified_publication',digest(receipt))
+            if receipt['status']=='published' and job['status']!='published':
+                objections = [row['feedback_id'] for row in feedback.late_feedback(self,key)]
+                if objections:
+                    self.event(key,'published_despite_feedback',json.dumps(objections))
+            if receipt['status'] in ('published','failed'):
+                feedback.resume_withdrawn(self,job['artifact'])
     def rows(self):return [self.get(r[0]) for r in self.db.execute('SELECT id FROM jobs ORDER BY updated')]
 
 
@@ -187,7 +296,8 @@ def _due_buffer_jobs(queue, current, limit=4):
     cutoff = current - timedelta(hours=1)
     eligible = []
     for job in queue.rows():
-        if job['status'] != 'scheduled' or ops.instant(job['package']['scheduled_at']) > cutoff:
+        if (job['status'] != 'scheduled' or (job['receipt'] or {}).get('provider')!='buffer'
+                or ops.instant(job['package']['scheduled_at']) > cutoff):
             continue
         last = queue.db.execute(
             "SELECT created FROM events WHERE action='buffer_delivery_poll' AND job=? ORDER BY id DESC LIMIT 1",
@@ -203,18 +313,25 @@ def _due_buffer_jobs(queue, current, limit=4):
 def tick(config):
     """Run bounded preparation and report real external readiness under one process lock."""
     import fcntl
+    import feedback_workflow
     import google_sync
-    config_path=Path(config).resolve();cfg=json.loads(config_path.read_text());root=Path(cfg['state_dir']).expanduser().resolve();root.mkdir(parents=True,exist_ok=True)
+    config_path=Path(config).resolve()
+    cfg=json.loads(config_path.read_text());root=Path(cfg['state_dir']).expanduser().resolve();root.mkdir(parents=True,exist_ok=True)
     with (root/'runner.lock').open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return {'ready':False,'blocker_codes':['runner_busy'],'problems':['Another preparation run holds the lock']}
-        import feedback_workflow
         cfg=feedback_workflow.configure(cfg,root)
         problems=[];codes=[];prepared=None;google=None;snapshot={};feedback_report=None;content_reviews=None;autonomous_report=None
         q=Queue(root/'queue.sqlite3',policy=cfg)
         if cfg.get('daily_calendar_enabled'):
             q.expire_unsent(datetime.now(timezone.utc))
         def blocked(code,message):codes.append(code);problems.append(message)
+        def rate_limited(retry_at):
+            message = ('Buffer rate limit reached. Buffer checks resume after ' + retry_at.isoformat()
+                       + '. Review and rendering can continue during the cooldown.')
+            if q.db.execute("SELECT 1 FROM jobs WHERE status='uncertain'").fetchone():
+                message += ' Reconcile the uncertain submission before scheduling resumes.'
+            blocked('buffer_rate_limited', message)
         if cfg.get('paused',False):blocked('paused','Paused by owner')
         if cfg.get('google_credentials'):
             try:
@@ -237,8 +354,7 @@ def tick(config):
                 cfg['prepare_enabled']=False;blocked('fresh_catalog_required','Next weekly batch waits for a fresh native catalog; launch seeds will not be recycled with past dates.')
             else:
                 import planner
-                previous=Queue(root/'queue.sqlite3')
-                observations=accepted_observations(previous);previous.close()
+                observations=accepted_observations(q) if outcome_optimization(cfg) else None
                 weekly=planner.weekly_plan(snapshot,str(today),observations,verified=True)
                 (root/'weekly-proposal.json').write_text(json.dumps(weekly,ensure_ascii=False,indent=2)+'\n')
                 snapshot['batch']=weekly['batch'];path.write_text(json.dumps(snapshot,ensure_ascii=False,indent=2)+'\n')
@@ -267,7 +383,7 @@ def tick(config):
             retry_at = ops.instant(json.loads(pause_file.read_text())['retry_at'])
             if retry_at > datetime.now(timezone.utc):
                 check_buffer = False
-                blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                rate_limited(retry_at)
         if check_buffer:
             try:
                 import buffer_scheduler
@@ -286,7 +402,7 @@ def tick(config):
             except Exception as exc:
                 retry_at = _buffer_cooldown(pause_file, exc)
                 if retry_at:
-                    blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                    rate_limited(retry_at)
                 else:
                     blocked('publisher_unverified','Buffer destination authorization failed ('+type(exc).__name__+'); inspect the configured accounts.')
         expected_destinations={(i['network'],i['account']) for i in publisher_identities}
@@ -303,7 +419,22 @@ def tick(config):
                 cfg['held_work_items']=[engine.verify(j['package']['bundle'])['payload']['job']['post']['id']+'@'+j['package']['scheduled_at'] for j in q.rows() if feedback.blocked(q,j['id']) or feedback.stale_rules(q,j['package'])]
             except Exception as exc:
                 cfg['prepare_enabled']=False
-                blocked('feedback_sync_failed','Feedback workflow requires attention ('+type(exc).__name__+'); retained jobs and write intents are preserved.')
+                message = f'Feedback workflow requires attention ({type(exc).__name__}). Retained jobs and write intents are preserved.'
+                interrupted = isinstance(exc, feedback_workflow.InterruptedReplacement)
+                if interrupted or isinstance(exc, google_sync.UncertainWrite) or isinstance(exc.__cause__, google_sync.UncertainWrite):
+                    message += (' For a Sheet write, open Review and check whether the last feedback or status change appears. '
+                                'For a Drive write, check the exact file revision. Then reconcile the retained intent '
+                                'in feedback-intents, google-intents or asset-intents before retrying.')
+                if interrupted:
+                    message += ' Reconcile the feedback-replacements journal as part of that check.'
+                blocked('feedback_sync_failed', message)
+        withdrawals = feedback.withdrawals(q)
+        planned_slots={*cfg.get('slots', []),*(seed.get('scheduled_at') for seed in cfg.get('seed_bundles', []))}
+        cfg['held_work_items'] = [*cfg.get('held_work_items', []),
+                                  *(record['artifact'].partition('-')[0]+'@'+record['original_slot'] for record in withdrawals
+                                    if record['original_slot'] in planned_slots)]
+        current=datetime.now(timezone.utc)
+        cfg['withdrawn_artifacts'] = sorted({record['artifact'] for record in withdrawals if ops.instant(record['original_slot'])>current})
         if cfg.get('feedback_enabled'):
             # Local preparation and ideation keep the active policy when Drive is unavailable.
             cfg['creative_preferences'] = [dict(row) for row in q.db.execute(
@@ -381,7 +512,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                         break
         submissions=[]
         if publisher_verified and any(r['status']=='uncertain' for r in q.rows()):blocked('reconciliation_required','A Buffer submission is uncertain; reconcile its retained response before any further write.')
@@ -410,7 +541,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                     blocked('submission_attention','Buffer submission needs attention ('+type(exc).__name__+'); inspect retained state before any retry.')
                     break
         deliveries = []
@@ -430,7 +561,7 @@ def tick(config):
                 except Exception as exc:
                     retry_at = _buffer_cooldown(pause_file, exc)
                     if retry_at:
-                        blocked('buffer_rate_limited', 'Buffer retry after '+retry_at.isoformat())
+                        rate_limited(retry_at)
                         break
                     blocked('buffer_delivery_unverified', 'Buffer delivery readback failed ('+type(exc).__name__+').')
         if google and has_release_tab and (submissions or deliveries or reconciliations):
@@ -441,6 +572,14 @@ def tick(config):
         if publisher_verified:
             if 'reconciliation_required' not in codes and any(r['status']=='uncertain' for r in q.rows()):blocked('reconciliation_required','A Buffer submission is uncertain; reconcile its retained response before any further write.')
             if any(r['status']=='review' for r in q.rows()):blocked('approval_missing','Exact content versions await owner approval; nothing unapproved is scheduled.')
+        for job, post_id in feedback.scheduled_holds(q):
+            if not q.db.execute("SELECT 1 FROM events WHERE job=? AND action='feedback_hold'", (job['id'],)).fetchone():
+                q.event(job['id'], 'feedback_hold', 'Owner feedback after submission.')
+            code='published_despite_feedback' if job['status']=='published' else 'feedback_after_scheduling'
+            blocked(code,feedback.scheduled_hold_message(q,job,post_id,root/'queue.sqlite3',config_path))
+        for row in feedback.withdrawn_feedback(q):
+            if row['status']=='held':
+                blocked('feedback_correction_held',feedback.held_correction_message(row,root/'queue.sqlite3',config_path))
         if autonomous_report and cfg.get('daily_calendar_enabled'):
             import planner
             days = planner.upcoming_days(datetime.now(timezone.utc))
@@ -452,7 +591,10 @@ def tick(config):
                                                gaps, root/'google-intents')
                 except Exception as exc:
                     blocked('calendar_sync_failed', 'Daily Calendar sync failed ('+type(exc).__name__+')')
-            if gaps:blocked('daily_calendar_gaps', 'Missing verified Buffer slots: ' + ', '.join(gaps))
+            if gaps:
+                blocked('daily_calendar_gaps', 'Missing verified Buffer slots for ' + ', '.join(gaps)
+                        + '. Approve any waiting videos for these dates in Review → Content. '
+                        'If no video is waiting, check the preparation and feedback blockers in this report.')
             for problem in (prepared or {}).get('problems', []):blocked('preparation_attention', problem)
         document_sync=[]
         if google and cfg.get('document_mirrors'):
@@ -662,6 +804,9 @@ def main():
     p=sub.add_parser('approve');p.add_argument('--db',required=True);p.add_argument('--id',action='append',required=True);p.add_argument('--approver',required=True);p.add_argument('--listened',action='store_true')
     p=sub.add_parser('import-decisions');p.add_argument('--db',required=True);p.add_argument('--rows',required=True)
     p=sub.add_parser('cancel');p.add_argument('--db',required=True);p.add_argument('--id',required=True);p.add_argument('--reason',required=True)
+    p=sub.add_parser('withdraw');p.add_argument('--db',required=True);p.add_argument('--config',required=True);p.add_argument('--id',required=True);p.add_argument('--new-slot',required=True);p.add_argument('--post-id',required=True)
+    p.add_argument('--provider',help='Actual provider name for an untagged manual submission')
+    p.add_argument('--confirm-elapsed',action='store_true',help='Confirm the provider shows no publication for an elapsed slot')
     p=sub.add_parser('receipt');p.add_argument('--db',required=True);p.add_argument('--id',required=True);p.add_argument('--file',required=True)
     p=sub.add_parser('results');p.add_argument('--db',required=True);p.add_argument('--file',required=True)
     args=parser.parse_args()
@@ -683,6 +828,31 @@ def main():
         result={'approved':review_queue.import_decisions(Queue(args.db),json.loads(Path(args.rows).read_text()))}
     elif args.command=='cancel':
         Queue(args.db).cancel(args.id,args.reason);result={'cancelled':args.id}
+    elif args.command=='withdraw':
+        import fcntl
+        import feedback_workflow
+        try:
+            db_path=Path(args.db).resolve(strict=True)
+            policy=json.loads(Path(args.config).read_text())
+        except (OSError,ValueError) as exc:
+            raise SystemExit(f'Cannot load withdrawal queue or config: {exc}') from None
+        state_dir=policy.get('state_dir') if isinstance(policy,dict) else None
+        if not isinstance(state_dir,str) or not state_dir or (Path(state_dir).expanduser().resolve()/'queue.sqlite3')!=db_path:
+            raise SystemExit('Withdrawal config does not match the queue path')
+        with (db_path.parent/'runner.lock').open('a') as lock:
+            try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:raise SystemExit('Content worker is busy. Retry when worker-health.json reports ok or error.') from None
+            policy=feedback_workflow.configure(policy,db_path.parent)
+            queue=Queue(db_path,policy=policy)
+            try:
+                corrections=queue.withdraw(args.id,args.new_slot,args.post_id,confirm_elapsed=args.confirm_elapsed,provider=args.provider)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from None
+            finally:
+                queue.close()
+        for row in corrections:
+            if row['status']=='held':row['next_step']=feedback.held_correction_message(row,db_path,args.config)
+        result={'withdrawn':args.id,'feedback':corrections}
     elif args.command=='receipt':
         import publisher
         publisher.import_receipt(Queue(args.db),args.id,json.loads(Path(args.file).read_text()));result={'reconciled':args.id}

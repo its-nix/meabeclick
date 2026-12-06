@@ -2,6 +2,8 @@
 
 The image packages only the explicitly listed worker modules, three accepted source templates, and seven workflow documents. Build from the generated context, never from the repository root. The builder never traverses student, pricing, website, output or credential trees, and rejects selected symlinks before writing any context. Optional Buffer/outbox modules are copied only when present. New source assets require a deliberate allowlist change.
 
+The pure Buffer response parser is required even when the Buffer transport is absent.
+
 ```sh
 python3 marketing/content-library/vps/build-context.py --output /tmp/content-machine-context
 docker build -t meabeclick-content-machine:20261114 -f /tmp/content-machine-context/marketing/content-library/vps/Dockerfile /tmp/content-machine-context

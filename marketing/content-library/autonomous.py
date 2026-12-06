@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import machine
 import creative_verification
 import content_pipeline
+import feedback
 import idea_generation
 import planner
 import ops
@@ -18,25 +19,7 @@ def _now(value=None):
     return current.astimezone(timezone.utc).isoformat()
 
 
-def _idea_context(cfg,snapshot,weekly_target,store,queue):
-    context=dict(cfg.get('ideation_context') or {})
-    context['ready_per_week']=weekly_target
-    recent = [json.loads(row['payload_json']) for row in store.db.execute(
-        "SELECT payload_json FROM concepts WHERE status IN ('production_ready','selected','producing','produced','held') "
-        "ORDER BY created_at DESC,id DESC LIMIT 40")]
-    retained = [concept.get('hook_he') for concept in recent]
-    context['recent_hooks'] = list(dict.fromkeys(
-        hook for hook in [*context.get('recent_hooks', []), *retained] if isinstance(hook, str) and hook
-    ))[-40:]
-    fields = ('audience', 'format', 'hook_he', 'premise', 'payoff')
-    context['recent_concepts'] = [
-        {field: concept[field][:240] for field in fields if isinstance(concept.get(field), str)}
-        for concept in recent[:20]
-    ]
-    rows=snapshot.get('ideas',[])
-    context['historical_ideas']=[{'hook_he':str(row[2])[:100]} for row in rows if isinstance(row,list) and len(row)>2 and row[2]]
-    context['active_rules'] = creative_verification._public_rules(
-        cfg.get('creative_preferences', context.get('active_rules', [])))
+def _outcome_summary(store, queue):
     evidence = dict(store.db.execute('SELECT artifact_id,concept_id FROM content_items WHERE artifact_id IS NOT NULL'))
     observations=[]
     for record in machine.accepted_observations(queue,limit=40):
@@ -58,7 +41,32 @@ def _idea_context(cfg,snapshot,weekly_target,store,queue):
                              'premise':str(concept.get('premise', ''))[:240],
                              'artifact_id':observed['artifact_id'],'window_start':observed['window_start'],'window_end':observed['window_end'],
                              'metrics':observed['metrics'],'conversion_attribution':observed['conversion_attribution'],'analytics_provenance':observed['analytics_provenance'],'gaps':observed['gaps']})
-    context['outcome_summary']=observations
+    return observations
+
+
+def _idea_context(cfg,snapshot,weekly_target,store,queue):
+    context=dict(cfg.get('ideation_context') or {})
+    context['ready_per_week']=weekly_target
+    recent = [json.loads(row['payload_json']) for row in store.db.execute(
+        "SELECT payload_json FROM concepts WHERE status IN ('production_ready','selected','producing','produced','held') "
+        "ORDER BY created_at DESC,id DESC LIMIT 40")]
+    retained = [concept.get('hook_he') for concept in recent]
+    context['recent_hooks'] = list(dict.fromkeys(
+        hook for hook in [*context.get('recent_hooks', []), *retained] if isinstance(hook, str) and hook
+    ))[-40:]
+    fields = ('audience', 'format', 'hook_he', 'premise', 'payoff')
+    context['recent_concepts'] = [
+        {field: concept[field][:240] for field in fields if isinstance(concept.get(field), str)}
+        for concept in recent[:20]
+    ]
+    rows=snapshot.get('ideas',[])
+    context['historical_ideas']=[{'hook_he':str(row[2])[:100]} for row in rows if isinstance(row,list) and len(row)>2 and row[2]]
+    context['active_rules'] = creative_verification._public_rules(
+        cfg.get('creative_preferences', context.get('active_rules', [])))
+    if machine.outcome_optimization(cfg):
+        context['outcome_summary'] = _outcome_summary(store, queue)
+    else:
+        context.pop('outcome_summary', None)
     try:
         rows=queue.db.execute("SELECT scope,format_id,count(*) AS n FROM feedback_rules WHERE state='active' GROUP BY scope,format_id ORDER BY scope,format_id").fetchall()
         context['completed_feedback_summary']=[{'scope':row['scope'],'format':row['format_id'],'active_rule_count':row['n']} for row in rows]
@@ -96,15 +104,16 @@ def _batch_records(store,queue,now,*,held_artifacts=()):
     return records
 
 
-def daily_calendar(store, now, jobs, *, held_artifacts=(), review_days=()):
+def daily_calendar(store, now, jobs, *, held_artifacts=(), review_days=(), reserved_slots=(), withdrawn_artifacts=()):
     """Retain assignments across ticks and keep a stable concept per upcoming day."""
     days = planner.upcoming_days(now)
     zone = planner.CALENDAR_ZONE
+    reserved_days = {ops.instant(slot).astimezone(zone).date() for slot in reserved_slots}
     active = set()
-    held_posts = set()
+    held_posts = {artifact.partition('-')[0] for artifact in withdrawn_artifacts}
     for job in jobs:
         slot = ops.instant(job['package']['scheduled_at']).astimezone(zone)
-        if job['status'] in ('review', 'approved') and job['artifact'] in held_artifacts:
+        if job['artifact'] in held_artifacts and job['status'] in ('review', 'approved'):
             held_posts.add(job['artifact'].partition('-')[0])
         elif job['status'] in ('review', 'approved', 'uncertain', 'scheduled', 'published'):
             active.add(slot.date())
@@ -134,6 +143,9 @@ def daily_calendar(store, now, jobs, *, held_artifacts=(), review_days=()):
             slot = planner.daily_slot(day)
             if day in active:
                 calendar[day] = {'date': day.isoformat(), 'scheduled_at': slot, 'state': 'queued'}
+                continue
+            if day in reserved_days:
+                calendar[day] = {'date': day.isoformat(), 'scheduled_at': slot, 'state': 'reserved for correction'}
                 continue
             previous = assigned.get(slot)
             candidate = None
@@ -192,7 +204,9 @@ def run(cfg,root,google,snapshot,queue,*,now=None,ideator=None,project_runner=No
         holds = queue.db.execute("SELECT artifact_id,kind FROM feedback_jobs WHERE status='held'").fetchall() if daily else []
         held_artifacts = {row['artifact_id'] for row in holds}
         policy_holds = {row['artifact_id'] for row in holds if row['kind']=='policy'}
-        calendar = daily_calendar(store, local, queue.rows(), held_artifacts=policy_holds, review_days=review_days) if daily else []
+        withdrawn_artifacts = cfg.get('withdrawn_artifacts', [])
+        reserved_slots = list(feedback.reserved_replacements(queue).values())
+        calendar = daily_calendar(store, local, queue.rows(), held_artifacts=policy_holds, review_days=review_days,reserved_slots=reserved_slots,withdrawn_artifacts=withdrawn_artifacts) if daily else []
         review_dates = {day.isoformat() for day in review_days}
         assignments = [(slot['concept_id'], slot['scheduled_at'])
                        for slot in calendar if slot['date'] in review_dates and slot.get('concept_id')]
@@ -202,7 +216,7 @@ def run(cfg,root,google,snapshot,queue,*,now=None,ideator=None,project_runner=No
         prepared=[];receipts=[]
         if cfg.get('prepare_enabled') is True and (assignments if daily else not batch_exists and ready):
             selected=ready[:target]
-            occupied=[job['package']['scheduled_at'] for job in queue.rows()]
+            occupied=[job['package']['scheduled_at'] for job in queue.rows() if job['status']!='withdrawn']+reserved_slots
             if not daily:
                 slots=planner.concept_slots(len(selected),local,occupied)
                 assignments=[(concept['id'], slot) for concept, slot in zip(selected, slots)]
@@ -246,7 +260,7 @@ def run(cfg,root,google,snapshot,queue,*,now=None,ideator=None,project_runner=No
             if reviewed and not batch_exists:
                 store.record_review(batch_id,None,False,current,planned_count=target if daily else len(reviewed),backlog=sum(j['status']=='review' for j in queue.rows()))
         if daily:
-            calendar = daily_calendar(store, local, queue.rows(), held_artifacts=policy_holds, review_days=review_days)
+            calendar = daily_calendar(store, local, queue.rows(), held_artifacts=policy_holds, review_days=review_days,reserved_slots=reserved_slots,withdrawn_artifacts=withdrawn_artifacts)
         log_sync={'status':'not_configured'}
         if google:
             batches=_batch_records(store,queue,current,held_artifacts=held_artifacts)

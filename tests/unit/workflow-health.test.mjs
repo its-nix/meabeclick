@@ -343,6 +343,9 @@ test('W5 and W6 split marketing blockers; benign holds and a stale heartbeat are
   h = health({ ...healthyMarketing, blockerCodes: ['learning_review_held', 'reconciliation_required', 'schedule_expired', 'submission_attention'] });
   assert.deepEqual(byId(h, 'W6').codes, { learning_review_held: 1, reconciliation_required: 1, schedule_expired: 1, submission_attention: 1 });
   assert.deepEqual(h.alerts, ['W6_MARKETING_PUBLISHING_BLOCKED']);
+  h = health({ ...healthyMarketing, blockerCodes: ['feedback_after_scheduling', 'feedback_correction_held', 'published_despite_feedback'] });
+  assert.deepEqual(byId(h, 'W6').codes, { feedback_after_scheduling: 1, feedback_correction_held: 1, published_despite_feedback: 1 });
+  assert.deepEqual(h.alerts, ['W6_MARKETING_PUBLISHING_BLOCKED']);
   h = health({ ...healthyMarketing, status: 'error', healthy: false });
   assert.equal(byId(h, 'W5').stalled, 0, 'a current error heartbeat is a failure, not a stall');
   h = health({ ...healthyMarketing, ageSeconds: 7200, healthy: false });

@@ -2,13 +2,12 @@
 from datetime import datetime, timezone
 import hashlib
 import json
-import re
 from urllib.request import Request, build_opener
 
-from buffer_mcp import BufferMCP, BufferError, _NoRedirect, result_data
+from buffer_mcp import BufferMCP, _NoRedirect
+from buffer_response import BUFFER_ID as _ID, BufferError, post_data, result_data, saved_response
 import media_outbox
 
-_ID = re.compile(r'[a-f0-9]{24}')
 MAX_MEDIA = 100 * 1024 * 1024
 
 
@@ -113,10 +112,8 @@ def _metadata_matches(metadata, network, expected):
 
 
 def _receipt(result, package, key, payload, *, allow_terminal=False):
-    data = result_data(result)
     # An unrecognized response stays uncertain; never synthesize a post record.
-    if isinstance(data, dict) and set(data) == {'post'}:
-        data = data['post']
+    data = post_data(result)
     status = data.get('status') if isinstance(data, dict) else None
     allowed = ('scheduled', 'sending', 'sent', 'error') if allow_terminal else ('scheduled',)
     if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not _ID.fullmatch(data['id'])
@@ -153,10 +150,7 @@ def reconcile_saved_post(queue, key, cfg, *, client=None):
         raise BufferError('A submitted exact approval is required for reconciliation')
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Reconciliation destination mismatch')
-    event = queue.db.execute(
-        "SELECT detail FROM events WHERE job=? AND action='buffer_response' ORDER BY id DESC LIMIT 1",
-        (key,),
-    ).fetchone()
+    event = saved_response(queue, key)
     if event is None:
         raise BufferError('No saved create response to reconcile')
     package = job['package']
@@ -180,9 +174,7 @@ def verify_delivery(queue, key, cfg, *, client=None):
     if (job['account'], job['network']) != (cfg['channel_id'], _network(cfg)):
         raise BufferError('Delivery lookup destination mismatch')
     live = _client(cfg, client).get_post(receipt['id'])
-    result = result_data(live)
-    if isinstance(result, dict) and set(result) == {'post'}:
-        result = result['post']
+    result = post_data(live)
     package = job['package']
     if (not isinstance(result, dict) or result.get('id') != receipt['id']
             or result.get('channelId') != job['account'] or result.get('text') != package['caption']
@@ -227,7 +219,7 @@ def schedule(queue, key, cfg, *, client=None, public_fetch=None):
         raise BufferError('Public asset verification failed') from None
     payload = _payload(package, url)
     client.validate_create(payload)
-    queue.begin_submission(key)
+    queue.begin_submission(key, provider='buffer')
     try:
         result = client._write('create_post', payload)
         # Private durable evidence is preserved even when normalization fails.

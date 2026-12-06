@@ -17,18 +17,12 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
+from buffer_response import BufferError, result_data
+
 ENDPOINT = 'https://mcp.buffer.com/mcp'
 PROTOCOL = '2025-06-18'
 MAX_RESPONSE = 8 * 1024 * 1024
 READ_TOOLS = frozenset({'get_account', 'list_channels', 'get_channel', 'get_post'})
-
-
-class BufferError(ValueError):
-    """Sanitized transport/protocol error; never contains provider bodies."""
-    def __init__(self, message, *, status=None, retry_after=None):
-        super().__init__(message)
-        self.status = status
-        self.retry_after = retry_after
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -266,32 +260,6 @@ class BufferMCP:
 
     def get_post(self, post_id):
         return self.call('get_post', {'postId': post_id})
-
-
-def result_data(result):
-    """Decode one data object; quota blocks are never publication evidence."""
-    if not isinstance(result, dict) or result.get('isError'):
-        raise BufferError('Invalid Buffer tool result')
-    candidates = []
-    structured = result.get('structuredContent')
-    if isinstance(structured, dict) and set(structured) != {'rateLimit'}:
-        candidates.append(structured)
-    for block in result.get('content', []):
-        if not isinstance(block, dict) or block.get('type') != 'text':
-            continue
-        try:
-            value = json.loads(block.get('text', ''))
-        except (ValueError, TypeError):
-            raise BufferError('Unrecognized Buffer tool text') from None
-        if isinstance(value, dict) and set(value) == {'rateLimit'}:
-            continue
-        if not isinstance(value, (dict, list)):
-            raise BufferError('Buffer data must be an object or array')
-        if value not in candidates:
-            candidates.append(value)
-    if len(candidates) != 1:
-        raise BufferError('Missing or ambiguous Buffer tool data')
-    return candidates[0]
 
 
 def _schema_valid(value, schema):

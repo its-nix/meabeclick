@@ -1,11 +1,14 @@
 """Real Queue/outbox fixtures; no credentials or external writes."""
 import copy
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import engine
+import feedback
 import machine
 from test_creative_fixtures import tiny_video, attest
 import buffer_mcp
@@ -77,6 +80,22 @@ class SchedulerTests(unittest.TestCase):
         return (self.root / 'public' / (self.sha + '.mp4')).read_bytes()
     def run_schedule(self):
         return buffer_scheduler.schedule(self.q, self.key, self.cfg, client=self.client, public_fetch=self.fetch)
+
+    def submit_late_feedback(self, comment='Center the title'):
+        header = [''] * 14
+        header[0], header[8], header[13] = 'release_id', 'media_sha256', 'feedback'
+        row = [''] * 14
+        row[0], row[8], row[13] = self.key, self.sha, comment
+        jobs = feedback.scan(self.q, [header, row])
+        if comment:
+            job, = jobs
+            self.assertEqual(job['status'], 'held')
+
+    def health_config(self):
+        config = self.root / 'config.json'
+        config.write_text(json.dumps({'state_dir': str(self.root), 'paused': True,
+                                      'feedback_enabled': True, 'daily_calendar_enabled': True}))
+        return config
     def test_schedules_exact_approved_reel_once_with_verified_receipt(self):
         receipt = self.run_schedule()
         self.assertEqual(receipt['id'], POST)
@@ -88,6 +107,80 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_schedule()
         self.assertEqual(len(self.client.writes), 1)
+
+    def test_feedback_after_buffer_acceptance_holds_for_manual_removal(self):
+        self.run_schedule()
+        self.q.db.execute("DELETE FROM events WHERE job=? AND action='submission_intent'",(self.key,))
+        config = self.health_config()
+        self.assertNotIn('feedback_after_scheduling', machine.tick(config)['blocker_codes'])
+
+        self.submit_late_feedback()
+        for _ in range(2):
+            report = machine.tick(config)
+            self.assertIn('feedback_after_scheduling', report['blocker_codes'])
+            message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+            for expected in (POST, 'instagram', self.package['scheduled_at'], 'delete the post in Buffer'):
+                self.assertIn(expected, message)
+        events = self.q.db.execute("SELECT id FROM events WHERE job=? AND action='feedback_hold'", (self.key,)).fetchall()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(self.q.get(self.key)['status'], 'scheduled')
+        self.assertEqual(len(self.client.writes), 1)
+        future = datetime(2100, 1, 1, tzinfo=timezone.utc)
+        with patch.object(machine,'datetime',wraps=datetime) as clock:
+            clock.now.side_effect=lambda zone: future.astimezone(zone)
+            self.assertIn('feedback_after_scheduling',machine.tick(config)['blocker_codes'])
+        self.submit_late_feedback('')
+        self.assertNotIn('feedback_after_scheduling',machine.tick(config)['blocker_codes'])
+        new_slot='2099-11-16T19:30:00+02:00'
+        with self.assertRaisesRegex(ValueError,'Active owner feedback'):
+            self.q.withdraw(self.key,new_slot,POST)
+        self.assertEqual(self.q.get(self.key)['status'],'scheduled')
+        self.submit_late_feedback()
+        self.assertIn('feedback_after_scheduling',machine.tick(config)['blocker_codes'])
+
+    def test_published_despite_feedback_survives_restart_until_acknowledged(self):
+        self.run_schedule()
+        self.submit_late_feedback()
+        self.client.readback_change = {'status':'sent','sentAt':self.package['scheduled_at']}
+        buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        self.q.close()
+        self.q=machine.Queue(self.root/'queue.sqlite3')
+        config=self.health_config()
+        report=machine.tick(config)
+        self.assertIn('published_despite_feedback',report['blocker_codes'])
+        self.assertNotIn('feedback_after_scheduling',report['blocker_codes'])
+        self.submit_late_feedback('Center the title and leave the logo')
+        self.assertIn('published_despite_feedback',machine.tick(config)['blocker_codes'])
+        self.submit_late_feedback('')
+        self.assertNotIn('published_despite_feedback',machine.tick(config)['blocker_codes'])
+        self.submit_late_feedback('Separate feedback after acknowledgement')
+        self.assertNotIn('published_despite_feedback',machine.tick(config)['blocker_codes'])
+        self.assertEqual(self.q.db.execute("SELECT COUNT(*) FROM events WHERE job=? AND action='published_despite_feedback'",
+                                          (self.key,)).fetchone()[0],1)
+
+    def test_failed_delivery_with_feedback_stays_visible_until_withdrawn(self):
+        self.run_schedule()
+        self.client.readback_change={'status':'error','error':'fixture failure'}
+        receipt=buffer_scheduler.verify_delivery(self.q,self.key,self.cfg,client=self.client)
+        self.assertEqual(receipt['status'],'failed')
+        self.submit_late_feedback()
+        self.assertEqual(feedback.pending(self.q),[])
+        cfg=self.health_config()
+        report=machine.tick(cfg)
+        message=report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+        self.assertIn('failed delivery',message)
+        self.assertIn('machine.py withdraw',message)
+        self.assertIn(f"--post-id {receipt['id']}",message)
+        without_id=feedback.scheduled_hold_message(self.q,self.q.get(self.key),None)
+        self.assertIn('Confirm the failure in Buffer',without_id)
+        self.assertNotIn('post None',without_id)
+        with patch('sys.argv',['machine.py','withdraw','--db',str(self.root/'queue.sqlite3'),'--config',str(cfg),
+                              '--id',self.key,'--new-slot','2099-11-16T19:30:00+02:00','--post-id',receipt['id']]), patch('builtins.print'):
+            machine.main()
+        self.assertEqual(self.q.get(self.key)['receipt'],receipt)
+        self.assertEqual(len(feedback.pending(self.q)),1)
+        self.assertNotIn('feedback_after_scheduling',machine.tick(cfg)['blocker_codes'])
 
     def test_due_delivery_confirms_sent_post_and_retains_same_buffer_identity(self):
         original = self.run_schedule()
@@ -153,6 +246,12 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_schedule()
         self.assertEqual(len(self.client.writes), 1)
         self.assertIsNone(self.q.get(self.key)['receipt'])
+        self.submit_late_feedback()
+        report = machine.tick(self.health_config())
+        message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+        self.assertIn('Check Buffer for the matching channel, time and video', message)
+        self.assertIn('All Buffer submissions remain blocked until this submission is reconciled', message)
+        self.assertNotIn(POST, message)
 
     def test_successful_create_without_matching_readback_is_uncertain(self):
         self.client.readback_change = {'text': 'Different caption'}
@@ -161,6 +260,18 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.q.get(self.key)['status'], 'uncertain')
         self.assertIsNone(self.q.get(self.key)['receipt'])
         self.assertEqual(self.client.post_reads, [POST])
+        self.assertEqual(len(self.client.writes), 1)
+        self.q.db.execute("UPDATE events SET detail='' WHERE job=? AND action='submission_intent'", (self.key,))
+        self.submit_late_feedback()
+        with self.assertRaisesRegex(ValueError,'Provider must match'):
+            self.q.withdraw(self.key,'2099-11-16T19:30:00+02:00',POST,provider='manual-provider')
+        report = machine.tick(self.health_config())
+        message = report['problems'][report['blocker_codes'].index('feedback_after_scheduling')]
+        self.assertIn(f'Buffer post {POST}', message)
+        self.assertIn('delete the post in Buffer', message)
+        self.assertIn('All Buffer submissions remain blocked until this submission is reconciled', message)
+        self.assertNotIn('prepare a new item', message)
+        self.assertEqual(self.q.get(self.key)['status'], 'uncertain')
         self.assertEqual(len(self.client.writes), 1)
 
     def test_read_only_reconciliation_after_restart_recovers_an_already_published_post(self):

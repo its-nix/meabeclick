@@ -96,9 +96,9 @@ export const WORKFLOW_ALERT_ACTIONS: Record<string, string> = {
 // A held learning inference is an exception or interrupted run in feedback_learning.py.
 // Expired schedules and submission exceptions occur after approval in machine.py.
 const PUBLISHING_BLOCKERS = new Set(['buffer_delivery_failed', 'buffer_delivery_unverified',
-  'destination_mismatch', 'feedback_refresh_failed', 'feedback_sync_failed', 'post_status_sync_failed',
-  'learning_review_held', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'schedule_expired',
-  'submission_attention']);
+  'destination_mismatch', 'feedback_after_scheduling', 'feedback_correction_held', 'feedback_refresh_failed',
+  'feedback_sync_failed', 'post_status_sync_failed', 'learning_review_held', 'preview_mismatch',
+  'published_despite_feedback', 'publisher_unverified', 'reconciliation_required', 'schedule_expired', 'submission_attention']);
 // Calendar coverage includes future slots awaiting approval or publishing.
 const INFORMATIONAL_BLOCKERS = new Set(['paused', 'runner_busy', 'approval_missing', 'daily_calendar_gaps',
   'buffer_rate_limited', 'fresh_catalog_required']);
@@ -396,9 +396,10 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
   const fresh = ageSeconds !== null && ageSeconds <= marketingMaxAge(status) &&
     now.getTime() - checked <= MARKETING_HEARTBEAT_MAX_SECONDS * 1000;
   const ready = status === 'ok' && fresh && typeof raw.ready === 'boolean' ? raw.ready : null;
-  const allowedCodes = new Set(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'schedule_expired', 'submission_attention', 'runner_busy']);
+  const allowedCodes = new Set(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_after_scheduling', 'feedback_correction_held', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'published_despite_feedback', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'schedule_expired', 'submission_attention', 'runner_busy']);
+  // Keep the 32-code limit aligned with the worker. Check headroom before adding codes.
   const blockerCodes = Array.isArray(raw.blocker_codes)
-    ? [...new Set(raw.blocker_codes.slice(0, 32).map(x => typeof x === 'string' && allowedCodes.has(x) ? x : 'unknown'))]
+    ? [...new Set(raw.blocker_codes.map(x => typeof x === 'string' && allowedCodes.has(x) ? x : 'unknown'))].slice(0, 32)
     : [];
   const healthy = (status === 'ok' || status === 'running') && fresh;
 

@@ -195,7 +195,7 @@ class Review:
         return review_queue.import_decisions(self.queue,[rows[0],*active])
 
     def status(self,jobs):
-        labels={'review':'Awaiting approval','approved':'Ready to schedule','uncertain':'Needs reconciliation','scheduled':'Scheduled','published':'Published','failed':'Failed'}
+        labels={'review':'Awaiting approval','approved':'Ready to schedule','uncertain':'Needs reconciliation','scheduled':'Scheduled','published':'Published','failed':'Failed','withdrawn':'Withdrawn'}
         details=[];states={j['status'] for j in jobs};blocked=False;expired=False
         notes=feedback.status_rows(self.queue)
         for job in sorted(jobs,key=lambda j:(j['network'],j['account'])):
@@ -209,8 +209,9 @@ class Review:
         if blocked:state='Feedback held'
         elif 'uncertain' in states:state='Needs reconciliation'
         elif expired:state='Needs new time'
-        elif states <= {'published'}:state='Published'
-        elif states <= {'published','failed'}:state='Failed'
+        elif states <= {'withdrawn'}:state='Withdrawn'
+        elif states <= {'published','withdrawn'}:state='Published'
+        elif states <= {'published','failed','withdrawn'}:state='Failed'
         elif states <= {'scheduled','published'}:state='Scheduled'
         elif states & {'scheduled','published'}:state='Partly scheduled'
         elif 'failed' in states:state='Failed'

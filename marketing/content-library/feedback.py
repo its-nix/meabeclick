@@ -6,12 +6,21 @@ readback, then supplies the freshly read owner comment to complete().
 from datetime import datetime, timezone
 import hashlib
 import json
+import shlex
 import sqlite3
 from pathlib import Path
 import unicodedata
 
+from buffer_response import BUFFER_ID, saved_post_id, saved_response
+import ops
+
 MAX_COMMENT = 12000
 MAX_ATTEMPTS = 2
+SCHEDULED_HOLD_STATUS = 'Feedback held'
+SUBMISSION_HOLD = 'Submitted or archived release requires reconciliation'
+SUBMITTED_REPLACEMENT_BLOCK = 'Submitted versions cannot be replaced'
+EXPIRED_REPLACEMENT_SLOT = 'Replacement slot elapsed.'
+FULL_REPLACEMENT_SLOT = 'Replacement slot no longer has delivery capacity.'
 
 
 def _now():
@@ -135,9 +144,9 @@ def scan(queue, rows):
             if db.execute('SELECT 1 FROM feedback_aliases WHERE release_id=? AND digest=?', (key, digest)).fetchone():
                 continue
             fid = _hash([key, artifact, digest])
-            submitted = queued is None or queued['status'] not in ('review', 'approved', 'failed')
+            submitted = queued is None or has_submitted_copy(queue, artifact)
             status = 'held' if submitted else 'pending'
-            reason = 'Submitted or archived release requires reconciliation' if submitted else ''
+            reason = SUBMISSION_HOLD if submitted else ''
             cursor = db.execute('INSERT OR IGNORE INTO feedback_jobs(id,release_id,artifact_id,media_sha256,comment,digest,status,summary,created,updated,kind,source_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (fid,key,artifact,sha,comment,digest,status,reason,_now(),_now(),'owner',digest))
             if not cursor.rowcount:
                 old = get(queue, fid)
@@ -149,6 +158,7 @@ def scan(queue, rows):
             _revoke_artifact(queue,artifact,'Owner feedback '+fid)
             if cursor.rowcount:
                 created.append(get(queue, fid))
+        acknowledge_resolved_incidents(queue)
     return created
 
 
@@ -163,6 +173,156 @@ def blocked(queue, release_id):
         if 'no such table: feedback_jobs' in str(exc):
             return False
         raise
+
+
+def has_submitted_copy(queue, artifact):
+    """Keep published siblings as history when repairing a withdrawn copy."""
+    return queue.db.execute('''SELECT 1 FROM jobs WHERE artifact=?
+        AND (status IN ('uncertain','scheduled') OR ((status='published' OR (status='failed' AND EXISTS (
+            SELECT 1 FROM events WHERE job=jobs.id AND action IN ('submission_intent','provider_receipt')
+        ))) AND NOT EXISTS (SELECT 1 FROM jobs retired WHERE retired.artifact=jobs.artifact AND retired.status='withdrawn')))''',
+        (artifact,)).fetchone() is not None
+
+
+def resume_withdrawn(queue, artifact):
+    """Resume feedback after the last live copy clears."""
+    if not queue.db.execute("SELECT 1 FROM jobs WHERE artifact=? AND status='withdrawn'",(artifact,)).fetchone() or has_submitted_copy(queue, artifact):
+        return
+    queue.db.execute('''UPDATE feedback_jobs SET status='pending', summary='', updated=?
+        WHERE artifact_id=? AND kind='owner' AND status='held' AND attempts<?
+        AND summary IN (?, ?, ?, ?)
+        AND EXISTS (SELECT 1 FROM feedback_sources s WHERE s.release_id=feedback_jobs.release_id
+                    AND s.digest=feedback_jobs.digest)''', (_now(), artifact, MAX_ATTEMPTS, SUBMISSION_HOLD, EXPIRED_REPLACEMENT_SLOT, FULL_REPLACEMENT_SLOT, SUBMITTED_REPLACEMENT_BLOCK))
+
+
+def withdrawals(queue, artifact=None):
+    rows=queue.db.execute("SELECT detail FROM events WHERE action='submission_withdrawn' ORDER BY id DESC")
+    records=map(lambda row:json.loads(row['detail']),rows)
+    return [record for record in records if artifact is None or record['artifact']==artifact]
+
+
+def replacement_slot(queue, artifact):
+    if queue.db.execute("SELECT 1 FROM jobs WHERE artifact=? AND status='withdrawn'", (artifact,)).fetchone():
+        records=withdrawals(queue,artifact)
+        if not records:
+            raise ValueError('Withdrawn release is missing its withdrawal record')
+        return records[0]['new_slot']
+    return None
+
+
+def replacement_destinations(affected, config):
+    configured=None if config.get('auto_discover_publishers') else config.get('destinations')
+    eligible={(job['network'],job['account']) for job in affected if job['status']!='published'}
+    destinations=configured or [{'network':job['network'],'account':job['account']} for job in affected]
+    return [dest for dest in destinations if (dest['network'],dest['account']) in eligible]
+
+
+def reserved_replacements(queue):
+    artifacts = {row['artifact'] for row in queue.db.execute('''SELECT DISTINCT j.artifact FROM jobs j
+        JOIN feedback_jobs f ON f.artifact_id=j.artifact WHERE j.status='withdrawn'
+        AND f.kind='owner' AND (f.status IN ('pending','running','resolved') OR (f.status='held' AND f.summary=?))''',
+        (SUBMISSION_HOLD,))}
+    slots = {}
+    for record in withdrawals(queue):
+        if record['artifact'] in artifacts:
+            slots.setdefault(record['artifact'],record['new_slot'])
+    current=datetime.now(timezone.utc)
+    return {artifact:slot for artifact,slot in slots.items() if ops.instant(slot)>current}
+
+
+def withdrawn_feedback(queue, artifact=None):
+    return [dict(row) for row in queue.db.execute('''SELECT f.release_id, f.status, f.summary, f.attempts,
+        (SELECT j.id FROM jobs j WHERE j.artifact=f.artifact_id AND j.status='withdrawn'
+         ORDER BY j.updated DESC, j.id LIMIT 1) AS withdrawn_id
+        FROM feedback_jobs f WHERE (? IS NULL OR f.artifact_id=?) AND f.kind='owner'
+        AND f.status IN ('pending','running','held','resolved') AND withdrawn_id IS NOT NULL
+        ORDER BY f.release_id, f.id''',(artifact,artifact))]
+
+
+def late_feedback(queue, key=None):
+    """Return active objections on submitted copies."""
+    return queue.db.execute('''
+        SELECT DISTINCT j.id AS release_id, f.id AS feedback_id FROM jobs j
+        JOIN feedback_jobs f ON f.release_id=j.id OR f.artifact_id=j.artifact
+        WHERE (? IS NULL OR j.id=?) AND j.status IN ('scheduled','uncertain','published','failed') AND f.kind='owner'
+        AND f.status IN ('pending','running','held','resolved')
+        AND (j.status!='failed' OR EXISTS (
+            SELECT 1 FROM events WHERE job=j.id AND action IN ('submission_intent','provider_receipt')))
+        ORDER BY j.id, f.id
+    ''', (key, key)).fetchall()
+
+
+def acknowledge_resolved_incidents(queue):
+    rows = queue.db.execute('''SELECT e.job FROM events e WHERE e.action='published_despite_feedback'
+        AND NOT EXISTS (SELECT 1 FROM events ack WHERE ack.job=e.job AND ack.action='published_feedback_acknowledged')''')
+    for row in rows.fetchall():
+        if not late_feedback(queue,row['job']):
+            queue.event(row['job'],'published_feedback_acknowledged')
+
+
+def submission_provider(queue, job):
+    provider = (job['receipt'] or {}).get('provider')
+    if provider:
+        return provider
+    row = queue.db.execute("SELECT detail FROM events WHERE job=? AND action='submission_intent' ORDER BY id LIMIT 1", (job['id'],)).fetchone()
+    if row and row[0]:
+        return row[0]
+    return 'buffer' if saved_response(queue,job['id']) else ''
+
+
+def scheduled_holds(queue):
+    """Hold submitted copies until their objection or submission is resolved."""
+    holds = []
+    for key in dict.fromkeys(row['release_id'] for row in late_feedback(queue)):
+        job = queue.get(key)
+        if job['status'] == 'published':
+            incident = queue.db.execute("SELECT action FROM events WHERE job=? AND action IN ('published_despite_feedback','published_feedback_acknowledged') ORDER BY id DESC LIMIT 1", (key,)).fetchone()
+            if incident is None or incident['action']!='published_despite_feedback':
+                continue
+        holds.append((job, (job['receipt'] or {}).get('id') or saved_post_id(queue, job)))
+    return holds
+
+
+def withdrawal_command(key, db_path, config_path, post_id=None):
+    args=['python3',str(Path(__file__).with_name('machine.py')),'withdraw','--db',str(db_path),'--id',key,
+          '--config',str(config_path or '<worker-config-path>')]
+    return shlex.join(args)+' --new-slot "<future-ISO-8601-time>" --post-id '+shlex.quote(str(post_id or '<verified-post-id-or-no-post-found>'))
+
+
+def held_correction_message(row, db_path, config_path):
+    if row['summary'] in (EXPIRED_REPLACEMENT_SLOT,FULL_REPLACEMENT_SLOT) and row['attempts']<MAX_ATTEMPTS:
+        return f"{row['summary']} Choose an available future slot and run {withdrawal_command(row['withdrawn_id'],db_path,config_path)}."
+    if row['summary']==SUBMISSION_HOLD:
+        return f"Correction for {row['release_id']} awaits reconciliation of submitted copies. See their alerts."
+    return (f"Correction for {row['release_id']} is held. Reconcile retained intents first. "
+            'Edit the comment in Review → Content to request a new correction, or clear it to abandon.')
+
+
+def scheduled_hold_message(queue, job, post_id, db_path=None, config_path=None):
+    slot = f"the {job['network']} slot at {job['package']['scheduled_at']}"
+    if job['status'] == 'published':
+        return (f'The post for {slot} (post {post_id}) published despite held feedback. '
+                'Review the published post and clear the original feedback comment to acknowledge this incident.')
+    provider = submission_provider(queue,job)
+    provider = 'Buffer' if (post_id and not provider) or provider == 'buffer' else provider
+    provider = 'the publishing provider' if provider in ('','handoff') else provider
+    if job['status']=='failed':
+        identity=f' (post {post_id})' if post_id else ''
+        action=f'Feedback is held for {slot} after a failed delivery{identity}. Confirm the failure in {provider}.'
+    elif post_id:
+        action = f'Feedback is held for {slot} ({provider} post {post_id}). Verify and delete the post in {provider} if scheduled.'
+    else:
+        action = (f'Feedback is held for {slot}. Check {provider} for the matching channel, time and video. '
+                  'If scheduled, remove the post there and retain its ID and status.')
+    elapsed=job['status'] in ('scheduled','uncertain') and ops.instant(job['package']['scheduled_at'])<=datetime.now(timezone.utc)
+    command = withdrawal_command(job['id'],db_path,config_path,post_id) if db_path else 'the withdrawal command shown in private worker health'
+    action += f' After confirming removal, failure or absence, run {command}. Keep the comment for correction.'
+    if job['status'] == 'uncertain':
+        scope='All Buffer submissions remain' if provider=='Buffer' else 'Further scheduling is'
+        action += f' {scope} blocked until this submission is reconciled.'
+    if elapsed:
+        action += ' Add --confirm-elapsed after verifying the provider shows no publication.'
+    return action
 
 
 def claim(queue, feedback_id):
@@ -361,6 +521,7 @@ def complete(queue, feedback_id, *, replacement_ids, current_feedback, summary, 
             db.execute('INSERT OR REPLACE INTO feedback_aliases VALUES(?,?,?)',(key,_owner_digest(job),feedback_id))
         status='resolved' if defer_visible else 'completed'
         db.execute('UPDATE feedback_jobs SET status=?,summary=?,updated=? WHERE id=?',(status,summary,_now(),feedback_id))
+        if not defer_visible:acknowledge_resolved_incidents(queue)
     if state_dir is not None:export_rules(queue,state_dir)
     return get(queue,feedback_id)
 
@@ -423,6 +584,7 @@ def finish(queue, feedback_id):
         if source is None or source['digest'] != _owner_digest(job):
             raise ValueError('Owner feedback changed during synchronization')
         db.execute("UPDATE feedback_jobs SET status='completed',updated=? WHERE id=?",(_now(),feedback_id))
+        acknowledge_resolved_incidents(queue)
     return get(queue,feedback_id)
 
 
@@ -437,6 +599,8 @@ def status_rows(queue):
     for release in queue.db.execute('SELECT id,artifact FROM jobs').fetchall():
         blocking=queue.db.execute("SELECT j.status,j.summary FROM feedback_jobs j WHERE j.status IN ('pending','running','held','resolved') AND (j.artifact_id=? OR (j.status='resolved' AND EXISTS (SELECT 1 FROM feedback_aliases a WHERE a.feedback_id=j.id AND a.release_id=?))) ORDER BY j.created DESC,j.id DESC LIMIT 1",(release['artifact'],release['id'])).fetchone()
         if blocking:result[release['id']]=[labels[blocking['status']],blocking['summary']]
+    for job, post_id in scheduled_holds(queue):
+        result[job['id']]=[SCHEDULED_HOLD_STATUS,scheduled_hold_message(queue,job,post_id)]
     return result
 
 

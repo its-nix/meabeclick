@@ -139,6 +139,7 @@ try {
     if (evidence) await studentPage.screenshot({ path: join(evidence, `student-homework-${width}.png`) });
     await studentPage.getByRole('link', { name: 'משחקים', exact: true }).click();
     await studentPage.getByRole('heading', { level: 1, name: 'המשחקים שלי' }).waitFor();
+    assert.equal(await studentPage.getByRole('link', { name: 'חזרה לדף שלי', exact: true }).count(), 0);
     const ask = studentPage.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
     await ask.focus();
     await studentPage.keyboard.press('Enter');
@@ -160,6 +161,8 @@ try {
     await studentPage.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await studentPage.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'פתיחת העוזר ללמידה');
+    await studentPage.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('link', { name: 'בית', exact: true }).click();
+    await studentPage.getByRole('heading', { level: 1, name: 'היום שלי' }).waitFor();
     await studentPage.goto(`${base}/app/parent`);
     assert.equal(new URL(studentPage.url()).pathname, '/app/student');
 

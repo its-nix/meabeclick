@@ -4,7 +4,7 @@ import { backendPage } from "@/lib/backend"
 import { StudentChat } from "@/lib/family-chat"
 import { SignOut } from "@/lib/family-client"
 import { familyPortal } from "@/lib/family-server"
-import { FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, boardHref, familyPanel, muted } from "@/lib/family-ui"
+import { FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, familyPanel, muted } from "@/lib/family-ui"
 import type { StudentGames } from "../../../../../src/lib/family-frontend"
 
 export const metadata: Metadata = { title: "המשחקים שלי", robots: { index: false, follow: false } }
@@ -17,7 +17,7 @@ export default async function GamesPage() {
   return <div className="flex min-h-dvh flex-col">
     <FamilyHeader><SignOut /></FamilyHeader>
     <FamilyMain student>
-      <FamilyTitle actions={<a href={boardHref(data.code)} className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline-offset-4 hover:underline">חזרה לדף שלי</a>}>המשחקים שלי</FamilyTitle>
+      <FamilyTitle>המשחקים שלי</FamilyTitle>
       {data.lessons.length ? <ul className="grid gap-4 sm:grid-cols-2 sm:gap-6">
         {data.lessons.flatMap(lesson => lesson.games.map(game => <li key={`${lesson.bookingId}-${game.id}`} className="min-w-0">
           <a className={`group grid h-full gap-3 ${familyPanel} hover:border-primary/50`} href={`/app/student/games/${lesson.bookingId}/${encodeURIComponent(game.id)}`}>

@@ -10,7 +10,12 @@ const Q=await import('../../src/lib/server/booking-questionnaire.ts');
 const account=E.createAccount({name:'Synthetic family',credential:'q-family'});
 const stranger=E.createAccount({name:'Other synthetic family',credential:'q-other'});
 let serial=0;
-function fixture(){const student=E.createStudent({code:`q-${++serial}`,name:'Synthetic learner',accountId:account.id,credential:`q-${serial}`});const bookingId=E.reserveBooking({studentId:student.id,start:`2027-01-${String(serial+1).padStart(2,'0')}T12:00:00Z`,end:`2027-01-${String(serial+1).padStart(2,'0')}T13:30:00Z`,durationMin:90});return {student,bookingId};}
+function fixture(){
+ const student=E.createStudent({code:`q-${++serial}`,name:'Synthetic learner',accountId:account.id,credential:`q-${serial}`});
+ const bookingId=E.reserveBooking({studentId:student.id,start:`2027-01-${String(serial+1).padStart(2,'0')}T12:00:00Z`,end:`2027-01-${String(serial+1).padStart(2,'0')}T13:30:00Z`,durationMin:90});
+ assert.ok(bookingId,`fixture could not reserve a lesson for ${student.code}`);
+ return {student,bookingId};
+}
 const payload=(text='איזה שלב במשוואה דורש עזרה?')=>({questions:[{id:'q1',text,skillId:null,skillRef:null}]});
 test('Q1 invokes a structured model with contrasting evidence and preserves provenance',async()=>{
  assert.equal(typeof Q.generateQuestionnaire,'function','static intake has no diagnostic generation boundary');
@@ -161,10 +166,14 @@ const day=n=>new Date(Date.now()+n*86400000).toISOString();
 function skipFixture({request='לתרגל משוואות',reportDaysAgo=3,accountId=skipAccount.id}={}){
  const student=E.createStudent({code:`q-skip-${++serial}`,name:'Synthetic learner',accountId,credential:`q-skip-${serial}`});
  const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'כיתה ח',teacherId:null});
- // Space the fixtures across the shared tutor calendar.
- const at=n=>{const start=day(n);return {start,end:new Date(Date.parse(start)+90*60000).toISOString()};};
- const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(5+serial),durationMin:90});
- const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(-reportDaysAgo-serial/10),durationMin:90});
+ const at=start=>({start,end:new Date(Date.parse(start)+90*60000).toISOString()});
+ // Keep the upcoming lesson clear of fixture()'s noon UTC slot.
+ const upcoming=new Date(day(5+serial));
+ upcoming.setUTCHours(6,0,0,0);
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(upcoming.toISOString()),durationMin:90});
+ assert.ok(bookingId,`skipFixture could not reserve an upcoming lesson for ${student.code}`);
+ const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(day(-reportDaysAgo-serial/10)),durationMin:90});
+ assert.ok(previous,`skipFixture could not reserve a previous lesson for ${student.code}`);
  const db=handle(),report=db.prepare("INSERT INTO lesson_reports(booking_id,student_id,enrollment_id,created_at,updated_at) VALUES(?,?,?,?,?)").run(previous,student.id,enrollment.id,day(-reportDaysAgo),day(-reportDaysAgo));
  db.prepare("INSERT INTO lesson_report_notes(report_id,at,teaching_coverage) VALUES(?,?,?)").run(report.lastInsertRowid,day(-reportDaysAgo),JSON.stringify({schema:'drive-report-v1',coverage:{source:'manual',topics:[{title:'משוואות',covered:true}]}}));
  if(request)db.prepare("INSERT INTO lesson_requests(booking_id,student_id,source,text,at) VALUES(?,?,'parent',?,?)").run(bookingId,student.id,request,day(0));

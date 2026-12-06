@@ -114,6 +114,7 @@ test('a fenced answer is unwrapped before a child ever sees it', () => {
 
 test('a student question run receives only level-5 governed guidance', async t => {
   const feedback = await import('../../src/lib/server/learning-feedback/store.ts');
+  const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
   const rule = 'APPROVED_TUTOR_ONLY_RULE';
   const { fileId } = feedback.registerFeedbackArtifact({
     fileId: 'ask-policy-fixture', title: 'Synthetic', kind: 'slides',
@@ -130,7 +131,7 @@ test('a student question run receives only level-5 governed guidance', async t =
   });
   const applying = feedback.beginFeedbackApply({ id: claimed.id, sourceRevision: 'fixture-revision', contentHash });
   feedback.finishFeedbackApply({ id: applying.id, attempt: applying.attempts, result: { verified: true } });
-  feedback.approveFeedbackPolicy(applying.id);
+  approveReplayedRule(applying.id);
   assert.deepEqual(feedback.acceptedFeedbackRules().guidance, [rule]);
   const { handle } = await import('../../src/lib/server/db.ts');
   const chatGuidance = 'APPROVED_GENERAL_CHAT_RULE';

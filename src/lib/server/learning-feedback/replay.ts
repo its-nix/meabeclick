@@ -60,6 +60,11 @@ function proposalHash(run: FeedbackRun, rule: FeedbackRule) {
  const active = feedbackRules(true).filter(activeRule => activeRule.runId !== run.id);
  return fingerprint([run.fingerprint, rule, feedbackPolicyHash(active), authoringManifest.fingerprint, rendererManifest.rendererHash]);
 }
+/** Binding a receipt must carry for this proposal under the current active rules, or null without a scoped rule. */
+export function replayInputHash(run: FeedbackRun) {
+ const rule = proposedRule(run);
+ return rule ? proposalHash(run, rule) : null;
+}
 const jobSource = `FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
  WHERE b.status='confirmed' AND j.state<>'cancelled'`;
 
@@ -161,26 +166,26 @@ function readReplayState(run: FeedbackRun, raw: string | null) {
  })) return { status: 'stale', attempt, retryable } as const;
  if (!receipt.result) return { status: running ? 'running' : 'interrupted', attempt, retryable } as const;
  return { status: 'complete', result: receipt.result, token: fingerprint(receipt).slice(0, 16),
-  attempt, retryable: retryable && !receipt.result.candidates.some(candidate => candidate.after !== 'unavailable') } as const;
+  attempt, retryable: retryable && (receipt.result.timedOut || !receipt.result.candidates.some(candidate => candidate.after !== 'unavailable')) } as const;
 }
 
 export function replayApprovalToken(state: ReturnType<typeof replayState>) {
  if (state.status === 'off') return '';
- if (state.status === 'complete' && state.result.candidates.some(candidate => candidate.after !== 'unavailable')) return '.r' + state.token;
+ if (state.status === 'complete' && !state.result.timedOut && state.result.candidates.some(candidate => candidate.after !== 'unavailable')) return '.r' + state.token;
  return state.attempt > 1 ? '.p' + state.attempt : '.pending';
 }
 
 export function replayText(run: FeedbackRun, state = replayState(run), { retryReplay = state.retryable } = {}) {
  if (state.status === 'off') return 'replay not run';
- const retry = retryReplay ? ' · בחרו בדיקה חוזרת' : state.attempt >= MAX_ATTEMPTS ? ' · replay attempt limit reached' : '';
+ const retry = retryReplay ? ' · בחרו בדיקה חוזרת' : state.attempt >= MAX_ATTEMPTS ? ' · replay attempt limit reached · עדכנו את המשוב ובחרו מוכן לסוכן כדי לפתוח בדיקה חדשה.' : '';
  if (state.status === 'stale') return 'replay stale' + retry;
  if (state.status === 'interrupted') return 'replay interrupted' + retry;
  if (state.status !== 'complete') return 'replay pending';
  const r = state.result, compared = r.candidates.filter(c => c.after !== 'unavailable').length;
- if (!r.candidates.length) return 'replay unavailable · no matching candidates' + retry;
+ if (!r.candidates.length) return 'replay unavailable · no matching candidates · המתינו לשיעור מתאים ואז הפעילו בדיקה חוזרת.' + retry;
  const label = r.sample ? 'sample' : 'replay';
  return `would pass ${r.wouldPass}, newly fail ${r.newlyFail} (${label} of ${compared}) · pass→revise ${r.passToRevise}, revise→pass ${r.reviseToPass}, blocked ${r.blocked}` +
-  (compared < r.candidates.length ? ` · unavailable ${r.candidates.length - compared}` : '') + (r.timedOut ? ' · time limit reached' : '') + (compared === 0 ? retry : '');
+  (compared < r.candidates.length ? ` · unavailable ${r.candidates.length - compared}` : '') + (r.timedOut ? ' · time limit reached' : '') + (compared === 0 || r.timedOut ? retry : '');
 }
 
 async function replayCandidate(candidate: Candidate, rule: FeedbackRule, deps: ReplayDependencies, signal: AbortSignal) {

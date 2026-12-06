@@ -4,12 +4,13 @@ import {engineBin} from '../lesson/engine.ts';
 import {visualAuthoringRules} from '../../learning/deck/rules.ts';
 import authoringManifest from './authoring-manifest.json' with {type:'json'};
 import rendererManifest from './renderer-manifest.json' with {type:'json'};
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {handle,inTransaction} from '../db.ts';
-import {visualLessonProblems,GAME_MIN_ROUNDS,type VisualLesson} from '../../learning/deck/model.ts';
+import {visualLessonProblems,GAME_MIN_ROUNDS,GAME_MAX_ROUNDS,type VisualLesson} from '../../learning/deck/model.ts';
+import {officialQuestion} from '../lesson/official-questions.ts';
 import {generateVisualLesson} from '../lesson/visual-generation.ts';
 import {reviewNativeCandidate,type NativeValidation,type ReviewImage} from './validation.ts';
 import {nativeReviewRules} from '../../learning/deck/review-rules.ts';
@@ -69,7 +70,7 @@ function folderMatches(policy:PracticePolicy,folderHash:string|undefined,ids:num
 }
 /** homeworkFolderId: the actual Drive parent of a retained original Doc when it differs from reviewFolderId. */
 export type PracticeReceipt = NativeBundleReceipt & {homeworkFolderId?:string};
-export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:PracticeReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
+export interface CoveragePractice {policies?:PracticePolicies;bundle:VisualLesson;version:string;model:string;contextHash:string;rulesHash:string;review:NativeValidation;receipt:PracticeReceipt;games:GamesFileReceipt|null;homeworkApproval:HomeworkApproval;token:string;replaceHomework:boolean;replaceGames:boolean;retainedPractice?:true;coverage:{taughtObjectives:VisualLesson['objectives'];diagnosticObjectives:VisualLesson['objectives'];provenance:string};docReviews?:Array<{approval:HomeworkApproval;review:NativeValidation|null;error?:string;snapshotHash?:string;contextHash?:string;images?:Array<{name:string;sha256:string}>}>;generation?:{kind:string;cliVersion:string;authoringFingerprint:string;rendererHash:string;runFolder?:CompiledRunFolder}}
 export interface CoveragePracticeDeps {
  generate?:typeof generateVisualLesson;
  render?:(bundle:VisualLesson,directory:string)=>Promise<ReviewImage[]>;
@@ -154,7 +155,18 @@ export function practiceHomework(bookingId:number,docId:string,sourceHash?:strin
  }
  return found;
 }
+/** Same contract as publication and independent review: official source blocks are checked against their official answers. */
+export function practiceBundleProblems(bundle:VisualLesson):string[]{
+ const sourceAnswers:Record<string,Record<string,string>>={};
+ for(const id of new Set(bundle.slides.flatMap(s=>s.blocks.flatMap(b=>b.sourceId?[b.sourceId]:[])))){
+  const answers=officialQuestion(id)?.answers;if(!answers)return ['practice_source_unverified'];sourceAnswers[id]=answers;
+ }
+ return visualLessonProblems(bundle,{sourceAnswers});
+}
+const HOMEWORK_MAX_ITEMS=6; // visualLessonProblems: lesson.homework holds 1–6 items.
 const suitable=(tasks:Array<{objectiveId:string}>,covered:Set<string>)=>tasks.length>0&&tasks.every(t=>covered.has(t.objectiveId));
+const suitablePractice=(bundle:VisualLesson,covered:Set<string>)=>suitable(bundle.homework,covered)&&bundle.games.every(game=>suitable(game.rounds,covered));
+const scopeMatches=(bundle:VisualLesson,allowed:Set<string>)=>[...bundle.objectives.map(o=>o.id),...[...bundle.slides,...bundle.tasks,...bundle.homework,...bundle.games.flatMap(g=>g.rounds)].map(t=>t.objectiveId)].every(id=>allowed.has(id));
 /** Keep suitable task/round IDs. Only the missing work comes from the normal structured generator. */
 export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,proposal?:VisualLesson,diagnostic:Set<string>=new Set()):VisualLesson{
  const allowed=new Set([...covered,...diagnostic]);
@@ -162,15 +174,27 @@ export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,pr
  const result=structuredClone(proposal??parent);
  result.objectives=parent.objectives.filter(o=>allowed.has(o.id));
  const homework=parent.homework.filter(t=>reusable.has(t.objectiveId));
+ if(homework.length+diagnostic.size>HOMEWORK_MAX_ITEMS||
+   parent.games.some(game=>game.rounds.filter(t=>reusable.has(t.objectiveId)).length+diagnostic.size>GAME_MAX_ROUNDS))throw Error('practice_item_limit');
  const missingHomework=Math.max(0,parent.homework.length-homework.length);
  if(missingHomework&&!proposal)throw Error('practice_generation_required');
- result.homework=[...homework,...(proposal?.homework??[]).filter(t=>allowed.has(t.objectiveId)).slice(0,missingHomework).map((t,n)=>({...t,id:`coverage-homework-${n+1}`}))];
+ // Generated diagnostic questions take the free slots first, so a diagnostic choice does not push practice past its limits.
+ const diagnosticFirst=<T extends {objectiveId:string}>(tasks:T[])=>{
+  const first=new Map<string,T>(),remaining:T[]=[];
+  for(const task of tasks){
+   if(!allowed.has(task.objectiveId))continue;
+   if(diagnostic.has(task.objectiveId)&&!first.has(task.objectiveId))first.set(task.objectiveId,task);
+   else remaining.push(task);
+  }
+  return [...first.values(),...remaining];
+ };
+ result.homework=[...homework,...diagnosticFirst(proposal?.homework??[]).slice(0,missingHomework).map((t,n)=>({...t,id:`coverage-homework-${n+1}`}))];
  if(result.homework.length<parent.homework.length)throw Error('practice_generation_required');
  result.games=parent.games.map((g,i)=>{
   const rounds=g.rounds.filter(t=>reusable.has(t.objectiveId));
   const missing=Math.max(0,GAME_MIN_ROUNDS-rounds.length);
   if(missing&&!proposal)throw Error('practice_generation_required');
-  const extras=(proposal?.games[i]?.rounds??[]).filter(t=>allowed.has(t.objectiveId)).slice(0,missing)
+  const extras=diagnosticFirst(proposal?.games[i]?.rounds??[]).slice(0,missing)
    .map((t,n)=>({...t,id:`practice-${hash([g.id,n,t]).slice(0,24)}`}));
   return {...(missing?proposal!.games[i]:g),id:g.id,rounds:[...rounds,...extras].sort((a,b)=>(a.difficulty??0)-(b.difficulty??0))};
  });
@@ -192,50 +216,111 @@ export function coveredPracticeBundle(parent:VisualLesson,covered:Set<string>,pr
   const questions=tasks.filter(t=>t.objectiveId===id);
   if(!questions.length||questions.some(t=>!t.prompt?.trim()||!t.givens?.trim()||t.support!=='guided'||!t.hints?.some(h=>h.trim())||ordinary.some(old=>question(old)===question(t))))throw Error('practice_diagnostic_unsuitable');
  }
- if(visualLessonProblems(result).length)throw Error('practice_generation_required');
+ if(result.homework.length>HOMEWORK_MAX_ITEMS||result.games.some(g=>g.rounds.length>GAME_MAX_ROUNDS))throw Error('practice_item_limit');
+ // Retained slides and in-class tasks are part of the practice bundle; none may teach or assign an omitted objective.
+ if(!scopeMatches(result,allowed))throw Error(proposal?'practice_coverage_mismatch':'practice_generation_required');
+ if(practiceBundleProblems(result).length)throw Error('practice_generation_required');
  return result;
 }
 const running=new Map<string,Promise<CoveragePractice>>();
-export function prepareCoveragePractice(input:{bookingId:number;releaseId:string;parent:VisualLesson;covered:string[];diagnosticObjectiveIds?:string[];subject:string;level:string;originalReceipt?:PracticeReceipt;reviewExistingHomework?:boolean;assertCurrent:()=>void},deps:CoveragePracticeDeps={}):Promise<CoveragePractice>{
+/** A live preparation renews its lease every minute; a lease left to expire belongs to a crashed process. */
+export const PRACTICE_LEASE_MS=5*60_000,PRACTICE_MAX_ATTEMPTS=3;
+const leaseUntil=()=>new Date(Date.now()+PRACTICE_LEASE_MS).toISOString();
+const STALE=`state='preparing' AND candidate IS NULL AND COALESCE(lease_until,'')<=?`;
+/** Claim a release durably. A live lease held elsewhere refuses; an expired one is reclaimed up to the attempt cap. */
+function claimPreparation(releaseId:string,bookingId:number,{recovery,tutorRetry}:{
+ recovery?:{claimToken:string|null};tutorRetry?:boolean;
+}):string{
+ const token=randomUUID();
+ const outcome=inTransaction(()=>{
+  const now=new Date().toISOString();
+  if(recovery&&!handle().prepare(`SELECT 1 FROM native_practice_candidates WHERE release_id=? AND claim_token IS ? AND ${STALE}`)
+   .get(releaseId,recovery.claimToken,now))return 'practice_lease_lost';
+  if(!tutorRetry&&handle().prepare(`UPDATE native_practice_candidates SET state='failed',error='practice_attempts_exhausted',lease_until=NULL,claim_token=NULL
+   WHERE release_id=? AND attempts>=? AND ((${STALE}) OR (state='failed' AND candidate IS NULL))`)
+   .run(releaseId,PRACTICE_MAX_ATTEMPTS,now).changes)return 'practice_attempts_exhausted';
+  const claim=handle().prepare(`INSERT INTO native_practice_candidates(release_id,booking_id,state,lease_until,attempts,claim_token) VALUES (?,?,'preparing',?,1,?)
+   ON CONFLICT(release_id) DO UPDATE SET state='preparing',error=NULL,lease_until=excluded.lease_until,claim_token=excluded.claim_token,
+    attempts=CASE WHEN ? THEN 1 ELSE attempts+1 END
+   WHERE candidate IS NULL AND NOT (state='preparing' AND COALESCE(lease_until,'')>?)`).run(releaseId,bookingId,leaseUntil(),token,Number(!!tutorRetry),now);
+  if(claim.changes)return null;
+  return handle().prepare("SELECT 1 FROM native_practice_candidates WHERE release_id=? AND state='preparing' AND candidate IS NULL").get(releaseId)?'practice_in_progress':'practice_approval_changed';
+ },'immediate');
+ if(outcome)throw Error(outcome);
+ return token;
+}
+/** Worker pass after a restart: a stale preparation resumes once through its delivery, which re-derives every input. */
+export async function resumeStalePracticePreparations(deliver:(bookingId:number,releaseId:string,recovery:{claimToken:string|null})=>Promise<unknown>,limit=1):Promise<number>{
+ const db=handle(),now=new Date().toISOString();
+ inTransaction(()=>{
+  for(const row of db.prepare(`UPDATE native_practice_candidates SET state='failed',error='practice_attempts_exhausted',lease_until=NULL,claim_token=NULL
+   WHERE ${STALE} AND attempts>=? RETURNING release_id,booking_id`).all(now,PRACTICE_MAX_ATTEMPTS))
+   db.prepare("UPDATE lesson_deliveries SET status='failed',last_error='practice_attempts_exhausted',updated_at=? WHERE booking_id=? AND release_id=? AND status IN ('pending','failed')").run(now,row.booking_id,row.release_id);
+  db.prepare(`UPDATE native_practice_candidates SET state='failed',error='practice_resume_failed',lease_until=NULL,claim_token=NULL
+   WHERE ${STALE} AND NOT EXISTS(SELECT 1 FROM lesson_deliveries d WHERE d.booking_id=native_practice_candidates.booking_id
+    AND d.release_id=native_practice_candidates.release_id AND d.status IN ('pending','failed'))`).run(now);
+ },'immediate');
+ const stale=db.prepare(`SELECT p.release_id,p.booking_id,p.claim_token FROM native_practice_candidates p
+  JOIN lesson_deliveries d ON d.booking_id=p.booking_id AND d.release_id=p.release_id
+  WHERE p.state='preparing' AND p.candidate IS NULL AND COALESCE(p.lease_until,'')<=? AND p.attempts<? AND d.status IN ('pending','failed') ORDER BY p.rowid LIMIT ?`).all(now,PRACTICE_MAX_ATTEMPTS,limit);
+ for(const row of stale){
+  if(!db.prepare(`SELECT 1 FROM native_practice_candidates WHERE release_id=? AND claim_token IS ? AND ${STALE}`).get(row.release_id,row.claim_token,new Date().toISOString()))continue;
+  await deliver(Number(row.booking_id),String(row.release_id),{claimToken:row.claim_token as string|null});
+  // A delivery that stopped before claiming leaves the row untouched; close it so it is not retried every cycle.
+  db.prepare(`UPDATE native_practice_candidates SET state='failed',error='practice_resume_failed',lease_until=NULL,claim_token=NULL WHERE release_id=? AND claim_token IS ? AND ${STALE}`)
+   .run(row.release_id,row.claim_token,new Date().toISOString());
+ }
+ return stale.length;
+}
+export function prepareCoveragePractice(input:{bookingId:number;releaseId:string;parent:VisualLesson;covered:string[];diagnosticObjectiveIds?:string[];subject:string;level:string;originalReceipt?:PracticeReceipt;reviewExistingHomework?:boolean;recovery?:{claimToken:string|null};tutorRetry?:boolean;assertCurrent:()=>void},deps:CoveragePracticeDeps={}):Promise<CoveragePractice>{
  const existing=running.get(input.releaseId);if(existing)return existing;
+ let claim:string|null=null,lost=false,beat:ReturnType<typeof setInterval>|undefined;
+ const liveClaim="release_id=? AND claim_token=? AND state='preparing' AND candidate IS NULL AND lease_until>?";
+ const claimArgs=()=>[input.releaseId,claim,new Date().toISOString()] as const;
+ const renew=()=>!!handle().prepare(`UPDATE native_practice_candidates SET lease_until=? WHERE ${liveClaim}`).run(leaseUntil(),...claimArgs()).changes;
  const run=(async()=>{
   input.assertCurrent();
   const diagnostic=new Set(input.diagnosticObjectiveIds??[]),covered=new Set(input.covered.filter(id=>!diagnostic.has(id))),allowed=new Set([...covered,...diagnostic]),model=process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra';
   const policies=practicePolicies(input.bookingId,allowed);
+  // The original slides and in-class tasks are reviewer context when both actual practice files are retained.
+  const retain=!!input.originalReceipt&&!!input.reviewExistingHomework&&!diagnostic.size&&suitablePractice(input.parent,covered);
+  const validBundle=(bundle:VisualLesson)=>((retain&&hash(bundle)===hash(input.parent))||scopeMatches(bundle,allowed))&&!practiceBundleProblems(bundle).length;
   const assertCurrent=()=>{
    input.assertCurrent();
    if(!samePolicies(policies,practicePolicies(input.bookingId,allowed)))throw Error('practice_policy_changed');
+   if(claim!==null&&(lost||!renew()))throw Error('practice_lease_lost');
   };
   const cached=coveragePractice(input.releaseId);
   if(cached?.candidate){
-   if(cached.state==='approved'||samePolicies(cached.candidate.policies,policies))return cached.candidate;
+   if(cached.state==='approved'||samePolicies(cached.candidate.policies,policies)&&validBundle(cached.candidate.bundle))return cached.candidate;
    clearPrivateCandidate(input.bookingId,input.releaseId,cached.candidate,policies);
   }
+  claim=claimPreparation(input.releaseId,input.bookingId,input);
+  beat=setInterval(()=>{try{if(!renew())lost=true;}catch{/* The next renewal still has to prove the lease is live. */}},60_000);beat.unref?.();
   const saved=handle().prepare('SELECT preparation FROM native_practice_candidates WHERE release_id=?').get(input.releaseId);
   const prior=saved?.preparation?JSON.parse(String(saved.preparation)):null;
-  handle().prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state) VALUES (?,?,'preparing') ON CONFLICT(release_id) DO UPDATE SET state='preparing',error=NULL WHERE candidate IS NULL").run(input.releaseId,input.bookingId);
   const context={purpose:'booking' as const,subject:input.subject,level:input.level,durationMin:input.parent.durationMin,
    request:'Prepare replacement practice for the supplied taught objectives and explicitly selected diagnostic objectives only. Retain exact IDs, game kinds and order. Reuse suitable TAUGHT questions only. For EACH diagnostic objective generate NEW short guided readiness questions with givens, helpful hints and prerequisite scaffolding for UNKNOWN readiness; ordinary advanced independent questions are unsuitable even when relabelled diagnostic. Do not require omitted objectives. Diagnostic choice proves neither teaching nor a gap. Fill only missing/inappropriate work.',
    readiness:'Tutor confirmed coverage, not mastery. Other readiness is unassessed.',history:[{kind:'tutor-confirmed-coverage-and-explicit-diagnostic-choice',diagnosticObjectiveIds:input.diagnosticObjectiveIds??[],diagnosticProvenance:'tutor-selected, not taught or confirmed gap',objectives:input.parent.objectives.filter(o=>allowed.has(o.id)),taughtObjectives:input.parent.objectives.filter(o=>covered.has(o.id)),diagnosticObjectives:input.parent.objectives.filter(o=>diagnostic.has(o.id)),
     reuseHomework:input.parent.homework.filter(t=>covered.has(t.objectiveId)),reuseGames:input.parent.games.map(g=>({...g,rounds:g.rounds.filter(t=>covered.has(t.objectiveId))}))}]};
   const contextHash=hash(context);
-  const preparation=prior?.contextHash===contextHash&&prior.model===model&&samePolicy(prior.policies?.generator,policies.generator)?prior:null;
+  const preparation=prior?.bundle&&prior.contextHash===contextHash&&prior.model===model&&samePolicy(prior.policies?.generator,policies.generator)&&
+   validBundle(prior.bundle)?prior:null;
   const cachedReview=preparation?.review&&samePolicy(preparation.policies.reviewer,policies.reviewer)
    &&passingReview(preparation.review,preparation.bundle,model,preparation.images,context,policies.reviewer)?preparation.review:null;
   const generation:NonNullable<CoveragePractice['generation']>=preparation?.generation??{kind:'coverage-practice-generation',
-   cliVersion:deps.generate?'test-double':process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true'
-    ?execFileSync(engineBin(),['--version'],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']}).trim().slice(0,120):'',
+   cliVersion:'',
    authoringFingerprint:authoringManifest.fingerprint,rendererHash:rendererManifest.rendererHash};
-  const persist=(value:unknown)=>{assertCurrent();handle().prepare("UPDATE native_practice_candidates SET preparation=? WHERE release_id=? AND state='preparing' AND candidate IS NULL").run(JSON.stringify(value),input.releaseId);};
+  const persist=(value:unknown)=>{assertCurrent();if(!handle().prepare(`UPDATE native_practice_candidates SET preparation=? WHERE ${liveClaim}`).run(JSON.stringify(value),...claimArgs()).changes)throw Error('practice_lease_lost');};
   let bundle:VisualLesson;
   if(preparation?.bundle){
-   if(preparation.contextHash!==hash(context)||preparation.model!==model||visualLessonProblems(preparation.bundle).length)throw Error('practice_approval_changed');
    bundle=preparation.bundle;
-  }else if(input.reviewExistingHomework&&!diagnostic.size&&suitable(input.parent.homework,covered)&&
-   input.parent.games.every(game=>suitable(game.rounds,covered))){
+  }else if(retain&&!practiceBundleProblems(input.parent).length){
    bundle=input.parent;
-  }else try{bundle=coveredPracticeBundle(input.parent,covered,undefined,diagnostic);}catch{
+  }else try{bundle=coveredPracticeBundle(input.parent,covered,undefined,diagnostic);}catch(error){
+   if((error as Error).message==='practice_item_limit')throw error;
    if(process.env.NATIVE_LESSON_AUTHORING_ENABLED!=='true'&&!deps.generate)throw Error('authoring_disabled');
+   generation.cliVersion=deps.generate?'test-double':execFileSync(engineBin(),['--version'],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']}).trim().slice(0,120);
    const proposal=await(deps.generate??generateVisualLesson)({context,sourceIds:[],model,rules:policies.generator.rules,
     ruleContext:policies.generator.context,onRunFolder:folder=>{generation.runFolder=folder;}});
    assertCurrent();
@@ -261,8 +346,9 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
     const {learningService}=await import('../learning-google.ts');const {centralDriveApi}=await import('../central-drive/api.ts');
     const access=learningService().syncAccess();const {nativeWorkspace}=await import('../learning-archive.ts');const workspace=nativeWorkspace();if(!workspace)throw Error('workspace_unavailable');
     const api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});
-    const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(practiceActivityPath(input.bookingId,input.releaseId,hash(bundle)),process.env.SITE_URL).href},{access,workspace});
-    assertCurrent();await api.prepare();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
+   assertCurrent();
+   const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(practiceActivityPath(input.bookingId,input.releaseId,hash(bundle)),process.env.SITE_URL).href},{access,workspace});
+   await api.prepare();assertCurrent();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
    });
    const replaceHomework=diagnostic.size>0||!suitable(input.parent.homework,covered),replaceGames=diagnostic.size>0||!input.parent.games.every(g=>suitable(g.rounds,covered));
    const published:{receipt:PracticeReceipt;games:GamesFileReceipt|null}=!replaceHomework&&!replaceGames&&input.originalReceipt?{receipt:structuredClone(input.originalReceipt),games:null}:await publish(bundle,input.releaseId);assertCurrent();
@@ -272,16 +358,20 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
     homeworkFolderId:input.originalReceipt.homeworkFolderId??input.originalReceipt.reviewFolderId};
    const homeworkApproval=await(deps.readDoc??readHomeworkApproval)(published.receipt.homework.id);assertCurrent();
    const candidate:CoveragePractice={coverage:{taughtObjectives:input.parent.objectives.filter(o=>covered.has(o.id)),diagnosticObjectives:input.parent.objectives.filter(o=>diagnostic.has(o.id)),provenance:'tutor-confirmed actual coverage; diagnostic choice is unassessed, not taught or confirmed gap'},bundle,version,model,contextHash,rulesHash:hash({base:visualAuthoringRules(context),acceptedFeedback:policies.generator.hash}),generation,policies,review,...published,homeworkApproval,
-    replaceHomework:replaceHomework||!!input.reviewExistingHomework,replaceGames,token:''};
+    replaceHomework:replaceHomework||!!input.reviewExistingHomework,replaceGames,...(retain&&hash(bundle)===hash(input.parent)?{retainedPractice:true}:{}),token:''};
    await reviewPracticeHomework(candidate,policies.homeworkReviewer,assertCurrent,deps);
    candidate.token=hash(candidate);
    assertCurrent();
-   const saved=handle().prepare("UPDATE native_practice_candidates SET state='review',candidate=?,error=NULL WHERE release_id=? AND state='preparing' AND candidate IS NULL").run(JSON.stringify(candidate),input.releaseId);
-   if(!saved.changes)throw Error('practice_approval_changed');
+   const saved=handle().prepare(`UPDATE native_practice_candidates SET state='review',candidate=?,error=NULL,lease_until=NULL,claim_token=NULL WHERE ${liveClaim}`).run(JSON.stringify(candidate),...claimArgs());
+   if(!saved.changes)throw Error('practice_lease_lost');
    return candidate;
   }finally{await rm(directory,{recursive:true,force:true});}
- })().catch(e=>{handle().prepare("UPDATE native_practice_candidates SET state='failed',error=? WHERE release_id=? AND candidate IS NULL").run(String(e.message).replace(/[^\w.-]/g,'').slice(0,80),input.releaseId);throw e;});
- running.set(input.releaseId,run);return run.finally(()=>running.delete(input.releaseId));
+ })().catch(e=>{
+  // Only the holder of the claim records the failure; a refused claim leaves another process's preparation alone.
+  if(claim!==null&&!handle().prepare(`UPDATE native_practice_candidates SET state='failed',error=?,lease_until=NULL,claim_token=NULL WHERE ${liveClaim}`).run(String(e.message).replace(/[^\w.-]/g,'').slice(0,80),...claimArgs()).changes)throw Error('practice_lease_lost');
+  throw e;
+ });
+ running.set(input.releaseId,run);return run.finally(()=>{running.delete(input.releaseId);clearInterval(beat);});
 }
 async function nativeApi(){
  const {learningService}=await import('../learning-google.ts');const {centralDriveApi}=await import('../central-drive/api.ts');
@@ -348,7 +438,8 @@ export async function approveCoveragePractice(releaseId:string,token:string,asse
  const bookingId=Number(row.booking_id);
  const ids=policyObjectives(c);
  const policies=practicePolicies(bookingId,ids);
- if(!samePolicies(c.policies,policies)){
+ const retained=c.retainedPractice&&!c.replaceGames&&!c.coverage.diagnosticObjectives.length&&suitablePractice(c.bundle,new Set(ids));
+ if(!samePolicies(c.policies,policies)||!retained&&!scopeMatches(c.bundle,new Set(ids))||practiceBundleProblems(c.bundle).length){
   clearPrivateCandidate(bookingId,releaseId,c,policies);
   return false;
  }

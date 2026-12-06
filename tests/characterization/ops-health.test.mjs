@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
 
 const CRON_KEY = 'test-cron-key';
@@ -76,5 +77,63 @@ test('observer key reads sanitized runtime only and cannot POST or authorize oth
     }
     assert.equal((await call(baseUrl, 'GET', observer)).status, 401);
     assert.equal((await call(baseUrl, 'GET', CRON_KEY)).status, 200);
+  } finally { await stop(); }
+});
+
+test('W1 and W2 share the six-workflow signal in the observer and cron reports', async () => {
+  const observer = 'test-observer-only-key';
+  const { baseUrl, stop, dbPath } = await startServer({ env: { CRON_KEY, OPS_OBSERVER_KEY: observer } });
+  try {
+    const db = new DatabaseSync(dbPath, { enableForeignKeyConstraints: false });
+    try {
+      db.exec(`INSERT INTO booking_questionnaires
+        (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,created_at,generation_started_at)
+        VALUES (911,1,1,'{}','fixture','{"source":"fallback","failure":"in-progress","detail":"private-fixture"}',
+          datetime('now','-5 minutes'),datetime('now','-5 minutes'));
+        INSERT INTO native_lesson_jobs (booking_id,student_id,state,snapshot,error_code,created_at,updated_at)
+        VALUES (912,1,'failed','{}','native_lease_expired',datetime('now'),datetime('now'));`);
+    } finally { db.close(); }
+    const observed = await fetch(`${baseUrl}/api/health/ops`, { headers: { 'X-Ops-Observer-Key': observer } });
+    assert.equal(observed.status, 200);
+    const { runtime } = await observed.json();
+    const [w1, w2] = runtime.workflowHealth.workflows;
+    assert.deepEqual(w1.codes, { interrupted: 1 });
+    assert.equal(w1.stalled, 1);
+    assert.deepEqual(w2.codes, { native_lease_expired: 1 });
+    const cron = await call(baseUrl, 'GET', CRON_KEY);
+    assert.equal(cron.status, 200);
+    const report = await cron.json();
+    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'workflows']);
+    const workflows = report.checks.find(c => c.name === 'workflows');
+    assert.deepEqual(workflows.problems.filter(p => /^W[12]_/.test(p)).map(p => p.split(':', 1)[0]),
+      ['W1_QUESTIONNAIRE_FALLBACKS', 'W2_LESSON_JOB_FAILED']);
+    assert.doesNotMatch(JSON.stringify(report.runtime), /private-fixture/);
+  } finally { await stop(); }
+});
+
+test('replay off keeps a pending rule informational in the built ops route', async () => {
+  const env = { CRON_KEY, LEARNING_FEEDBACK_ENABLED: 'true', LEARNING_RULE_REPLAY_ENABLED: 'false' };
+  const { baseUrl, stop, dbPath } = await startServer({ env });
+  const read = async () => (await call(baseUrl, 'GET', CRON_KEY)).json();
+  const reason = report => report.runtime.workers.learningFeedback.ruleActivationBlockedReason;
+  try {
+    const db = new DatabaseSync(dbPath);
+    const add = (id, proposal) => {
+      db.prepare(`INSERT INTO learning_feedback_artifacts
+        (file_id,title,mime_type,kind,source_version,feedback_hash,created_at,updated_at)
+        VALUES (?,'Fixture','slides','slides','v','h',datetime('now'),datetime('now'))`).run(id);
+      db.prepare(`INSERT INTO learning_feedback_runs
+        (file_id,state,source_revision,content_hash,source_version,feedback_hash,fingerprint,comments,proposal,created_at,updated_at)
+        VALUES (?,'awaiting-review','r','c','v','h','f','[]',?,datetime('now'),datetime('now'))`).run(id, proposal);
+    };
+    try {
+      add('malformed-rule', '{');
+      const baseline = await read();
+      assert.equal(reason(baseline), null);
+      add('pending-rule', '{"policySuggestion":"Show a worked example."}');
+      const pending = await read();
+      assert.equal(reason(pending), 'feedback_policy_replay_disabled');
+      assert.deepEqual(pending.checks.find(c => c.name === 'workflows'), baseline.checks.find(c => c.name === 'workflows'));
+    } finally { db.close(); }
   } finally { await stop(); }
 });

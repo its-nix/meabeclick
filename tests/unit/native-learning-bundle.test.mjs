@@ -4,6 +4,14 @@ import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 import {provider,config} from '../central-drive-fixture.mjs';
 import {exportNativeBundle,publishNativeReviewBundle} from '../../src/lib/server/native-learning/bundle.ts';
 
+test('native export stops when its caller aborts during export',async()=>{
+ const controller=new AbortController(),reason=Error('fixture paused');
+ const pending=exportNativeBundle({bundle:visualDeckFixture(),activityBaseUrl:'https://example.test/app/native-review-activities'},
+  {signal:controller.signal});
+ controller.abort(reason);
+ await assert.rejects(pending,error=>error===reason);
+});
+
 test('native export creates real editable packages with separate private answers and question-only homework',async()=>{
  const bundle=visualDeckFixture();bundle.slides[0].presenterNotes.expectedAnswer='PRIVATE_EXPECTED_9';bundle.homework[0].solution='PRIVATE_SOLUTION_9';
  const out=await exportNativeBundle({bundle,activityBaseUrl:'https://meabeclick.com/app/native-review-activities'});

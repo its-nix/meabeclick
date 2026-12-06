@@ -163,6 +163,8 @@ function runAgent(
     });
 
     child.stdin!.on('error', () => {}); // the child may exit before reading it all
+    // The lifecycle callback can cancel synchronously before the abort listener is installed.
+    if (abortSignal?.aborted) { abort(); child.stdin!.end(); return; }
     child.stdin!.write(prompt);
     child.stdin!.end();
   });

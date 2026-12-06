@@ -3,7 +3,7 @@ import {accessToken} from '../../../../server/drive/client.mjs';
 import type {LearningGoogleConfig} from '../learning-google.ts';
 import type {CentralArtifact,CentralStudent} from './source.ts';
 
-export interface CentralAccess {config:LearningGoogleConfig['workspace'];credentials:{clientId:string;clientSecret:string;refreshToken:string};epoch:string;assertCurrent:()=>void}
+export interface CentralAccess {config:LearningGoogleConfig['workspace'];credentials:{clientId:string;clientSecret:string;refreshToken:string};epoch:string;assertCurrent:()=>void;signal?:AbortSignal}
 export interface CentralFile {id:string;name:string;mimeType:string;parents?:string[];owners?:Array<{emailAddress:string}>;permissions?:Array<{type:string}>;trashed?:boolean;appProperties?:Record<string,string>;md5Checksum?:string;size?:string}
 export interface UploadCheckpoint {key:string;id:string;url?:string}
 export interface CheckpointStore {read:()=>UploadCheckpoint|null;write:(value:UploadCheckpoint|null)=>void}
@@ -24,6 +24,10 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
  const scope=hash(JSON.stringify(['meabeclick-central-v1',access.config.ownerEmail,access.config.learningFolderId]));
  const files=new Map<string,CentralFile[]>();let prepared=false,token:{value:string;until:number}|null=null;
  const marker=(key:string)=>hash(key),props=(key:string)=>({meaCentralScope:scope,meaCentralKey:marker(key)});
+ const requestSignal=(timeout:number)=>{
+  const limit=AbortSignal.timeout(timeout);
+  return access.signal?AbortSignal.any([access.signal,limit]):limit;
+ };
  async function parse(response:Response){
   const text=await response.text();if(text.length>2*1024*1024)fail('google_response');
   try{return JSON.parse(text);}catch{fail('google_response');}
@@ -33,7 +37,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   if(target.username||target.password||!['https://www.googleapis.com','https://sheets.googleapis.com','https://slides.googleapis.com','https://docs.googleapis.com'].includes(target.origin)||target.origin==='https://www.googleapis.com'&&!/^\/(drive\/v3\/|upload\/drive\/v3\/files)/.test(target.pathname)||target.origin==='https://sheets.googleapis.com'&&!target.pathname.startsWith('/v4/spreadsheets/')||target.origin==='https://slides.googleapis.com'&&!/^\/v1\/presentations\/[\w-]+(?:$|\/|:)/.test(target.pathname)||target.origin==='https://docs.googleapis.com'&&!/^\/v1\/documents\/[\w-]+(?:$|\/|:)/.test(target.pathname))fail('google_response');
   access.assertCurrent();
   if(!token||token.until<Date.now()){
-   try{const value=await accessToken(access.credentials,(input,body)=>{access.assertCurrent();return fetchImpl(input,{...body,redirect:'manual',signal:AbortSignal.timeout(20000)});});if(typeof value!=='string'||!value||value.length>8192)fail('authorization');token={value,until:Date.now()+45*60*1000};}
+   try{const value=await accessToken(access.credentials,(input,body)=>{access.assertCurrent();return fetchImpl(input,{...body,redirect:'manual',signal:requestSignal(20000)});});if(typeof value!=='string'||!value||value.length>8192)fail('authorization');token={value,until:Date.now()+45*60*1000};}
    catch(e){if(e instanceof Error&&e.message==='paused')throw e;fail('authorization');}
   }
   access.assertCurrent(); // Consent/policy may change while token renewal is awaited.
@@ -43,7 +47,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
    access.assertCurrent();
   }
   let response:Response;
-  try{response=await fetchImpl(url,{...init,redirect:'manual',headers:{...Object.fromEntries(new Headers(init.headers)),Authorization:`Bearer ${token.value}`},signal:AbortSignal.timeout(45000)});}catch{fail('google');}
+  try{response=await fetchImpl(url,{...init,redirect:'manual',headers:{...Object.fromEntries(new Headers(init.headers)),Authorization:`Bearer ${token.value}`},signal:requestSignal(45000)});}catch{fail('google');}
   if(!response.ok&&!allowed.includes(response.status)){
    if(response.status===401)fail('authorization');if(response.status===429)fail('quota');
    if(response.status===403){const body=await parse(response);if(body.error?.details?.some((d:{reason?:string})=>d.reason==='SERVICE_DISABLED'))fail('api_setup');fail('permissions');}

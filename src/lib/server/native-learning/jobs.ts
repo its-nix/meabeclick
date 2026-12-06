@@ -73,15 +73,27 @@ function refreshClaimedSnapshot(job: NativeLessonJob): NativeLessonJob {
  .get(JSON.stringify(fresh),new Date().toISOString(),job.id,job.attempts));
  return updated??job;
 }
-/** One atomic UPDATE claims the next item inside the preparation horizon, including a lease lost
- * on restart, then refreshes its evidence in the same transaction. */
+const MAX_RETRY_FAILURES=3;
+const MAX_LEASE_EXPIRIES=3;
+const MAX_QUOTA_WAITS=8;
+/** Claims the next item inside the preparation horizon, recovers expired leases and refreshes
+ * evidence in the same transaction. In production the lesson worker is the caller and renews
+ * this lease while running. */
 export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: number} = {}): NativeLessonJob | null {
  const horizonDays=nativePreparationHorizonHours()/24;
  const leaseMs=input.leaseMs ?? 10*60_000;
  if (!Number.isFinite(leaseMs) || leaseMs<=0) throw new Error('invalid native lesson lease');
  function claimNext(){
   const now=new Date().toISOString();
+  // Review-only rechecks recover through their own path.
+  handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code='native_lease_expired',
+  lease_expiries=lease_expiries+1,lease_until=NULL,retry_at=NULL,updated_at=?
+  WHERE state='preparing' AND lease_until<=? AND lease_expiries>=?
+  AND json_type(snapshot,'$.reviewRecheck') IS NULL AND (? IS NULL OR booking_id=?)
+  AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=native_lesson_jobs.booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`)
+  .run(now,now,MAX_LEASE_EXPIRIES-1,input.bookingId??null,input.bookingId??null);
   const claimed=decode(handle().prepare(`UPDATE native_lesson_jobs SET state='preparing',attempts=attempts+1,
+  lease_expiries=lease_expiries+CASE WHEN state='preparing' THEN 1 ELSE 0 END,
   lease_until=?,retry_at=NULL,updated_at=? WHERE id=(
   SELECT j.id FROM native_lesson_jobs j JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
   WHERE b.status='confirmed' AND json_type(j.snapshot,'$.reviewRecheck') IS NULL AND (? IS NULL OR j.booking_id=?)
@@ -90,8 +102,8 @@ export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: numbe
   WHERE active.student_id=j.student_id AND active.id<>j.id
   AND active.state='preparing' AND active.lease_until>?)
   AND (j.state='queued' OR (j.state='failed' AND j.retry_at IS NOT NULL AND j.retry_at<=?)
-  OR (j.state='preparing' AND j.lease_until<=?)) ORDER BY julianday(b.start),j.id LIMIT 1) RETURNING *`)
-  .get(new Date(Date.now()+leaseMs).toISOString(),now,input.bookingId??null,input.bookingId??null,now,horizonDays,now,now,now));
+  OR (j.state='preparing' AND j.lease_until<=? AND j.lease_expiries<?)) ORDER BY julianday(b.start),j.id LIMIT 1) RETURNING *`)
+  .get(new Date(Date.now()+leaseMs).toISOString(),now,input.bookingId??null,input.bookingId??null,now,horizonDays,now,now,now,MAX_LEASE_EXPIRIES-1));
   if(!claimed)return null;
   try{return refreshClaimedSnapshot(claimed);}
   catch{
@@ -106,6 +118,14 @@ export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: numbe
   if(result!=='refresh-failed')return result;
   if(input.bookingId!==undefined)return null;
  }
+}
+/** Only the live ordinary attempt can extend its lease. Expired leases cannot be revived. */
+export function renewNativeLessonLease(job:Pick<NativeLessonJob,'id'|'attempts'>,leaseUntil:string):boolean{
+ const now=new Date().toISOString();
+ return handle().prepare(`UPDATE native_lesson_jobs SET lease_until=? WHERE id=? AND attempts=?
+ AND state='preparing' AND lease_until>? AND lease_until<? AND json_type(snapshot,'$.reviewRecheck') IS NULL
+ AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`)
+ .run(leaseUntil,job.id,job.attempts,now,leaseUntil).changes===1;
 }
 /** Only the current unexpired worker may store a review draft. Never releases to a student. */
 export function finishNativeLessonJob(input: {
@@ -132,21 +152,31 @@ export function failNativeLessonJob(input: {bookingId:number;attempt:number;code
 function recordFailure(input:{bookingId:number;attempt:number;code:string;retryable?:boolean;quota?:{reset:string|null;lessonStart:string}},now:string): NativeLessonJob | null {
  if (!/^[a-z0-9_-]{1,80}$/.test(input.code)) throw new Error('invalid native lesson error code');
  const time=Date.parse(now);
+ const row=handle().prepare(`SELECT retry_failures,quota_waits,json_type(snapshot,'$.reviewRecheck') IS NOT NULL AS review_recheck FROM native_lesson_jobs
+  WHERE booking_id=? AND attempts=? AND state='preparing' AND lease_until>?`).get(input.bookingId,input.attempt,now);
+ if(!row)return null;
  const quota=input.quota;
  const reset=Date.parse(quota?.reset??'');
+ const providerWait=!!quota&&reset>time;
+ const retryable=Boolean(quota||input.retryable);
+ const failures=Number(row.retry_failures)+Number(retryable&&!providerWait&&!row.review_recheck);
+ // Review-only rechecks retain their historical backoff and stay out of the ordinary queue.
+ const retryOrdinal=row.review_recheck?input.attempt:failures;
+ const quotaWaits=Number(row.quota_waits);
  let next:number|undefined;
- if(quota && reset>time)next=reset;
- else if((quota||input.retryable)&&input.attempt<3)next=time+60_000*2**(input.attempt-1);
+ if(providerWait){if(row.review_recheck||quotaWaits<MAX_QUOTA_WAITS)next=reset;}
+ else if(retryable&&retryOrdinal<MAX_RETRY_FAILURES)next=time+60_000*2**(retryOrdinal-1);
  // Both provider-directed and fallback retries must still be useful for this lesson.
  const retryAt=next!==undefined&&(!quota||next<Date.parse(quota.lessonStart))?new Date(next).toISOString():null;
  // A refresh failure must release its lease even if snapshot writes are failing.
  const repairUpdate=input.code==='engine-quota' ? `snapshot=CASE WHEN bundle IS NULL
  AND json_extract(snapshot,'$.reviewRepair.parentVersion')=json_extract(snapshot,'$.authored.version')
  THEN json_remove(snapshot,'$.reviewRepair') ELSE snapshot END,` : '';
- return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=?,lease_until=NULL,
+ const waits=quotaWaits+Number(providerWait&&retryAt!==null&&!row.review_recheck);
+ return decode(handle().prepare(`UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=?,retry_failures=?,quota_waits=?,lease_until=NULL,
  ${repairUpdate} updated_at=? WHERE booking_id=? AND attempts=? AND state='preparing' AND lease_until>?
  AND EXISTS (SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed') RETURNING *`)
- .get(input.code,retryAt,now,input.bookingId,input.attempt,now));
+ .get(input.code,retryAt,failures,waits,now,input.bookingId,input.attempt,now));
 }
 export function listNativeLessonJobs(input: {studentId?: number; teacherId?: number | null} = {}): NativeLessonJob[] {
  return handle().prepare(`SELECT j.* FROM native_lesson_jobs j

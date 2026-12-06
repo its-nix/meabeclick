@@ -39,7 +39,7 @@ interface Services {
  propose:typeof proposeFeedbackFix;review:typeof reviewNativeCandidate;replay?:typeof replayProposal;
  evidence:(source:FeedbackSource,snapshot:G.FeedbackSnapshot,directory:string,targetIds?:string[])=>Promise<ReviewImage[]>;
  assertEditable?:(source:FeedbackSource)=>Promise<void>;
- apply:(snapshot:G.FeedbackSnapshot,patches:G.FeedbackPatch[])=>Promise<G.FeedbackSnapshot>;
+ apply:(snapshot:G.FeedbackSnapshot,patches:G.FeedbackPatch[],beforeWrite?:()=>void,restoreFrom?:G.FeedbackSnapshot)=>Promise<G.FeedbackSnapshot>;
  reply:(source:FeedbackSource,comment:S.FeedbackComment,run:S.FeedbackRun,text:string,resolve:boolean,phase:string)=>Promise<unknown>;
  /** Reviewer findings as comments on the tutor-private deck. Absent: findings stay in the Sheet only. */
  findingComments?:{read:(deck:FeedbackSource,commentIds:string[])=>Promise<{threads:S.FeedbackComment[];tutorEmails:ReadonlySet<string>}>;list:(deck:FeedbackSource)=>Promise<FG.AgentFindingComment[]>;create:(deck:FeedbackSource,content:string,anchor:F.FindingAnchor)=>Promise<string>};
@@ -52,10 +52,28 @@ const quoteOnly=(kind:S.FeedbackArtifact['kind'])=>kind==='sheet'||kind==='guide
 const modelName=()=>process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra';
 const baseApprovalToken=(run:S.FeedbackRun)=>run.id+'.'+run.attempts;
 const hasReplayablePolicy=(proposal:S.FeedbackProposal|undefined|null)=>Boolean(proposal?.policySuggestion&&checkedPolicyScope(proposal));
-const approvalToken=(run:S.FeedbackRun)=>baseApprovalToken(run)+(hasReplayablePolicy(run.proposal)?replayApprovalToken(replayState(run)):'');
+const approvalToken=(run:S.FeedbackRun)=>run.state==='stale'?'':baseApprovalToken(run)+(hasReplayablePolicy(run.proposal)?replayApprovalToken(replayState(run)):'');
 function latest(fileId:string){return S.listFeedbackReviews(fileId)[0]??null;}
 const humanError=(code:string)=>code==='feedback_policy_owner'?'רק בעל הגיליון יכול לאשר כללים. יש להסיר הרשאות עריכה מחשבונות אחרים.':code==='feedback_policy_replay_required'?'כדי לאשר את הכלל נדרשת בדיקה חוזרת עדכנית.':code==='native_feedback_policy_limit'?'הכלל לא אושר כי ההנחיות המצטברות חורגות ממגבלת 32,000 בתים או 100 כללים. בטלו כלל קיים ונסו שוב.':code==='feedback_assigned_material'?'החומר אושר או הוקצה לתלמיד. לתיקון חומר שנמסר יש להשתמש בגרסה חדשה. אם השיתוף עדיין ממתין לבדיקה, החזירו את החומר וההקצאה לטיוטה ובקשו בדיקה מחדש.':code==='api_setup'?'יש להפעיל את ממשקי Google הנדרשים.':code==='feedback_stale_approval'?'האישור התייחס לבדיקה קודמת. יש לעיין בהצעה המעודכנת ולבחור אישור מחדש.':code==='feedback_conflict'?'הקובץ השתנה במהלך הבדיקה. יש להגיש את הגרסה המעודכנת לבדיקה.':code==='engine-quota'?'מכסת המנוע נוצלה. הבקשה נשמרה לניסיון נוסף.':code==='feedback_validation'?'הבודק ביקש תיקונים נוספים; השינוי טרם אושר.':'הטיפול לא הושלם. הבקשה נשמרה לבדיקה נוספת.';
-function verificationText(run:S.FeedbackRun|null){if(!run)return '';const final=run.result as any,validation=final?.validation??run.validation,outcome=final?.finalOutcome??validation?.status;return[(outcome==='pass'?'עבר בדיקה עצמאית':outcome==='blocked'||outcome==='revise'?'נדרשים תיקונים':'טרם אומת'),...(run.errorCode?[humanError(run.errorCode)]:[]),...(validation?.findings??[]).map((f:any)=>[f.issue,f.requestedChange].filter(Boolean).join(' — '))].join('\n');}
+const restoredMessage='הנוסח שנבדק שוחזר והאישור הקודם אינו תקף. בחרו מוכן לסוכן לבדיקה חדשה.';
+const reviewMessage=(code:string)=>code==='feedback_restored'?restoredMessage:
+ code==='feedback_policy_replay_disabled'?'הכלל ממתין: בדיקה חוזרת כבויה בשרת, ולכן לא ניתן להפעיל כללים חדשים.':
+ code==='feedback_policy_replay_regression'?'הכלל לא אושר: בבדיקה החוזרת שיעורים שעברו בדיקה נכשלו איתו. יש לנסח את הכלל מחדש.':
+ code==='feedback_restore_failed'?'התיקון לא אומת ולא ניתן היה לשחזר את הנוסח הקודם. יש לבדוק את הקובץ ידנית.':
+ code==='feedback_attempts_exhausted'?'הבדיקה נקטעה שוב ושוב ונעצרה. לבדיקה חוזרת בחרו מוכן לסוכן.':
+ code==='feedback_apply_attempts_exhausted'?'יישום התיקון הופסק לאחר שלושה ניסיונות. בחרו מוכן לסוכן לבדיקה חדשה.':
+ code==='feedback_changed'?'המשוב הפתוח השתנה מאז הבדיקה. יש לבדוק את המשוב המעודכן.':
+ code==='feedback_apply_pending'?'יישום התיקון עדיין בטיפול. בחרו מוכן לסוכן לאחר סיום הטיפול.':
+ code==='feedback_apply_paused_too_long'?'יישום התיקון מושהה יותר מיממה. בדקו את הקובץ והחיבור לפני ניסיון נוסף.':
+ code==='feedback_source_unavailable'?'קובץ המקור אינו זמין. בדקו שהוא במרחב הבדיקה לפני ניסיון נוסף.':
+ code==='paused'||code==='disabled'?'בדיקת התיקון מושהית ותתחדש כשהקובץ והחיבור יהיו זמינים.':humanError(code);
+function runMessage(run:S.FeedbackRun){
+ const result=run.result as {restoreReason?:string;restored?:{failed?:string}}|null;
+ if(result?.restored?.failed==='feedback_assigned_material')return 'השחזור נעצר כי החומר נמסר. יש לבדוק את הקובץ ידנית.';
+ const cause=result?.restoreReason;
+ return run.errorCode==='feedback_restored'&&cause?`${restoredMessage} ${reviewMessage(cause)}`:run.errorCode?reviewMessage(run.errorCode):'';
+}
+function verificationText(run:S.FeedbackRun|null){if(!run)return '';const final=run.result as any,validation=final?.validation??run.validation,outcome=final?.finalOutcome??validation?.status;return[(outcome==='pass'?'עבר בדיקה עצמאית':outcome==='blocked'||outcome==='revise'?'נדרשים תיקונים':'טרם אומת'),...(run.errorCode?[reviewMessage(run.errorCode)]:[]),...(validation?.findings??[]).map((f:any)=>[f.issue,f.requestedChange].filter(Boolean).join(' — '))].join('\n');}
 const commentSignature=(c:S.FeedbackComment)=>hash([c.content,c.findingDecision??'',c.quotedText??'',c.location??'',c.author??'',(c.replies??[]).filter(r=>!r.agent).map(r=>({id:r.id,content:r.content,author:r.author??'',deleted:!!r.deleted})).sort((a,b)=>a.id.localeCompare(b.id))]);
 function policyText({level,scopeKey,target,artifactType}:PolicyScope){
  return `רמה ${level} · תחולה ${scopeKey??'כללי'} · יעד ${target} · סוג חומר ${artifactType}`;
@@ -67,17 +85,20 @@ function proposalPolicyText(proposal:S.FeedbackProposal|undefined|null){
 function rows(sources:FeedbackSource[],errors:Map<string,string>=new Map()){
  const policies=S.listFeedbackPolicies(),adopted=new Set(policies.map(policy=>policy.runId));
  const artifacts:G.FeedbackArtifactRow[]=sources.map(source=>{
-  const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId);
+  const artifact=S.getFeedbackArtifact(source.fileId)!,run=latest(source.fileId),error=errors.get(source.fileId);
   const replay=run&&hasReplayablePolicy(run.proposal)?replayState(run):undefined;
   const suffix=replay?replayApprovalToken(replay):'';
-  const token=run?baseApprovalToken(run)+suffix:'';
+  const token=run?approvalToken(run):'';
   const unadopted=run&&!adopted.has(run.id);
   const retryReplay=Boolean(unadopted&&['awaiting-review','accepted'].includes(run.state)&&replay?.retryable);
+  const policyPending=unadopted&&run.state==='accepted'&&replay;
+  const policyNote=policyPending&&replay.status==='off'?reviewMessage('feedback_policy_replay_disabled'):
+   policyPending&&suffix.startsWith('.r')?`לאישור הכלל, יש להוסיף מחשבון הבעלים הערה חדשה בגיליון: accept-policy ${token} ואז לבחור אישור כלל להמשך.`:'';
   return{fileId:source.fileId,title:source.title,url:centralFileUrl({id:D.feedbackDriveId(source.fileId),name:source.title,mimeType:source.mimeType}),
-   kind:source.kind,sourceVersion:source.version,state:errors.has(source.fileId)&&errors.get(source.fileId)!=='feedback_stale_approval'?'blocked':artifact.state,
-   summary:[errors.has(source.fileId)?humanError(errors.get(source.fileId)!):run?.errorCode?humanError(run.errorCode):'',run?.proposal?.summary??'',
+   kind:source.kind,sourceVersion:source.version,state:error&&error!=='feedback_stale_approval'&&!error.startsWith('feedback_policy_')?'blocked':artifact.state,
+   summary:[error&&run?.errorCode!=='feedback_restored'?reviewMessage(error):run?runMessage(run):'',run?.proposal?.summary??'',
     proposalPolicyText(run?.proposal),run&&replay?replayText(run,replay,{retryReplay}):'',
-    unadopted&&run.state==='accepted'&&replay&&(!suffix||suffix.startsWith('.r'))?`לאישור הכלל, יש להוסיף מחשבון הבעלים הערה חדשה בגיליון: accept-policy ${token} ואז לבחור אישור כלל להמשך.`:''].filter(Boolean).join(' · '),
+    error==='feedback_policy_replay_disabled'?'':policyNote].filter(Boolean).join(' · '),
    runId:token,retryReplay,updatedAt:artifact.updatedAt};
  });
  for(const policy of policies){const run=S.getFeedbackReview(policy.runId),source=run&&(sources.find(s=>s.fileId===run.fileId)??S.getFeedbackArtifact(run.fileId));if(run&&source)artifacts.push({fileId:'policy:'+run.id,title:'כלל לשיעורים עתידיים · '+source.title,url:centralFileUrl({id:D.feedbackDriveId(source.fileId),name:source.title,mimeType:source.mimeType}),kind:'policy',sourceVersion:run.sourceVersion,state:policy.revokedAt?'revoked':'accepted',summary:`${policy.guidance} · ${policyText(policy)}`,runId:baseApprovalToken(run),updatedAt:run.updatedAt});}
@@ -105,12 +126,13 @@ export async function assertFeedbackPolicyApproval(api:G.FeedbackGoogleApi,index
 }
 export function feedbackWorkflow(services:Services){
  let active:Promise<void>|null=null;let cursor=0;
- let lastCycle:{finishedAt:string;status:'ok'|'partial'|'failed';errors:Record<string,number>}|null=null;
+ let lastCycle:{finishedAt:string;status:'ok'|'partial'|'failed';errors:Record<string,number>;ruleActivationBlockedReason?:'feedback_policy_replay_disabled'}|null=null;
  const stamp=()=>new Date().toISOString();
  const enabled=()=>{services.assertCurrent();if(!services.enabled())throw Error('disabled');};
- function fence(run:S.FeedbackRun,state:'working'|'applying'){
+ function fence(run:S.FeedbackRun,state:'working'|'applying',allowChangedFeedback=false){
   enabled();const current=S.getFeedbackReview(run.id),artifact=S.getFeedbackArtifact(run.fileId);
-  if(!current||current.state!==state||current.attempts!==run.attempts||!current.leaseUntil||Date.parse(current.leaseUntil)<=Date.now()||artifact?.feedbackHash!==run.feedbackHash||artifact.sourceVersion!==run.sourceVersion||artifact.state==='cancelled')throw Error('paused');
+  if(!current||current.state!==state||current.attempts!==run.attempts||!current.leaseUntil||Date.parse(current.leaseUntil)<=Date.now()||!artifact||artifact.sourceVersion!==run.sourceVersion||artifact.state==='cancelled')throw Error('paused');
+  if(!allowChangedFeedback&&artifact.feedbackHash!==run.feedbackHash)throw Error('feedback_changed');
  }
  function relatedDeck(source:FeedbackSource,sources:FeedbackSource[]){
   if(quoteOnly(source.kind))return;
@@ -215,35 +237,168 @@ export function feedbackWorkflow(services:Services){
    return await services.review({bundle:source.bundle,model:source.model,images,feedback:comments,context:{stage,...extra,...(unverifiedHomework.length?{unverifiedHomework}:{}),...(instruction?{instruction}:{}),nativeSnapshot:snapshot,proposedPatches:proposal.patches,policySuggestion:proposal.policySuggestion??null,policyMetadata:proposal.policySuggestion?checkedPolicyScope(proposal):null,scope:quoteOnly(source.kind)?'future-guidance-only; comment-quotes-not-current-sheet-values; image-is-feedback-context-not-sheet-layout; no-sheet-data-edits':'wording-only-no-quantity-or-diagram-changes'}});
   }finally{await rm(dir,{recursive:true,force:true});}
  }
+ const MAX_APPLY_ATTEMPTS=3;
+ const retryableApplyErrors=new Set(['engine-quota','engine-auth','engine-timeout','engine-missing','engine-home-guidance','quota','google_response','feedback_failed','disconnected']);
+ const isPaused=(code:string)=>code==='paused'||code==='disabled';
+ const canWaitForApply=(run:S.FeedbackRun,code:string,budget:number)=>isPaused(code)?
+  Date.now()-Date.parse(run.acceptedAt??'')<24*60*60_000:run.applyAttempts<budget&&retryableApplyErrors.has(code);
+ type ApplyProof={stage:'preparing-native-feedback'|'writing-native-feedback'|'applied-native-feedback'|'restoring-native-feedback';revision:string;contentHash:string;finalOutcome:string;validation:Awaited<ReturnType<typeof validate>>|null;restoreReason?:string};
+ function checkpointApply(run:S.FeedbackRun,proof:ApplyProof){
+  fence(run,'applying',true);
+  if(!S.recordFeedbackEvidence({id:run.id,attempt:run.attempts,result:proof}))throw Error('paused');
+  return proof;
+ }
+ // Preparing can write once. Writing reconciles readback. Applied verifies or restores. A final inverse failure requires manual review.
  async function apply(source:FeedbackSource,run:S.FeedbackRun,sources:FeedbackSource[],recordError:(code:string)=>void,command?:G.FeedbackSheetCommand){
-  let current=run;let proof:Record<string,unknown>|null=null;
+  let current:S.FeedbackRun|null=run;
+  let proof:ApplyProof|null=null;
+  let original:G.FeedbackSnapshot|null=null;
+  let unchanged=false;
   try{
-   await refresh(source,sources);
-   if(run.proposal?.patches.length)await services.assertEditable?.(source);
-   current=S.beginFeedbackApply({id:run.id,sourceRevision:run.sourceRevision,contentHash:run.contentHash,leaseMs:30*60_000})!;
+   let preflightError:unknown;
+   if(run.state!=='applying'){
+    try{
+     await refresh(source,sources);
+     if(run.proposal?.patches.length)await services.assertEditable?.(source);
+    }catch(error){
+     if(!retryableApplyErrors.has(safeCode(error)))throw error;
+     preflightError=error;
+    }
+   }
+   current=S.beginFeedbackApply({id:run.id,sourceRevision:run.sourceRevision,contentHash:run.contentHash,leaseMs:30*60_000});
    if(!current){if(command&&run.state==='accepted')await services.ack(command);return;}
+   const applying=current;
    if(command)await services.ack(command);
-   fence(current,'applying');const proposal=current.proposal!,snapshot=proposal.sourceSnapshot as G.FeedbackSnapshot;
+   if(preflightError)throw preflightError;
+   fence(current,'applying',true);const proposal=current.proposal!,snapshot=proposal.sourceSnapshot as G.FeedbackSnapshot;
    if(!snapshot||snapshot.fileId!==source.fileId||snapshot.revision!==current.sourceRevision||snapshot.contentHash!==current.contentHash)throw Error('feedback_conflict');
    const {sourceSnapshot:_snapshot,reviewBundle:_bundle,...proposalFields}=proposal;
    checkedFeedbackProposal(proposalFields,snapshot);
-   const after=proposal.patches.length?await services.apply(snapshot,proposal.patches):await services.read(source);
-   if(!proposal.patches.length&&(after.revision!==snapshot.revision||after.contentHash!==snapshot.contentHash))throw Error('feedback_conflict');
-   fence(current,'applying');
-   proof={stage:'applied-native-feedback',revision:after.revision,contentHash:after.contentHash,finalOutcome:'unverified',validation:null};
-   const prior=source.kind==='homework'&&proposal.patches.length?S.pendingHomeworkReviews(source.fileId).filter(r=>r.id!==current.id):[];
-   const validation=await validate(source,after,proposal,current.comments,'applied-native-feedback',prior);proof={...proof,validation,finalOutcome:validation.status};
-   S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result:proof});
-   await refresh(source,sources);const verified=await services.read(source);if(verified.revision!==after.revision||verified.contentHash!==after.contentHash)throw Error('feedback_conflict');fence(current,'applying');
+   const pending=current.result as ApplyProof|null;
+   let after:G.FeedbackSnapshot;
+   if(proposal.patches.length){
+    original=snapshot;
+    proof=pending;
+    if(pending?.stage==='restoring-native-feedback')throw Error(pending.restoreReason??'feedback_validation');
+    const observed=await services.read(source);
+    const state=G.feedbackPatchState(snapshot,observed,proposal.patches);
+    // Only legacy claims can lack a journal once they reached a write.
+    const mayHaveWritten=pending?pending.stage!=='preparing-native-feedback':run.state==='applying'||run.state==='blocked'&&run.applyAttempts===0;
+    if(state==='applied'&&mayHaveWritten){
+     if(pending?.stage==='applied-native-feedback'&&(pending.revision!==observed.revision||pending.contentHash!==observed.contentHash))throw Error('feedback_conflict');
+     after=observed;
+    }else{
+     if(state!=='original'||pending?.stage==='applied-native-feedback'){
+      unchanged=pending?.stage==='preparing-native-feedback';
+      throw Error('feedback_conflict');
+     }
+     unchanged=true;
+     await refresh(source,sources);fence(applying,'applying');
+     if(applying.applyAttempts>MAX_APPLY_ATTEMPTS)throw Error('feedback_apply_attempts_exhausted');
+     if(run.state==='applying')await services.assertEditable?.(source);
+     let writeStarted=false;
+     try{
+      after=await services.apply(snapshot,proposal.patches,()=>{
+       fence(applying,'applying');
+       proof=checkpointApply(applying,{stage:'writing-native-feedback',revision:snapshot.revision,contentHash:snapshot.contentHash,finalOutcome:'unverified',validation:null});
+       writeStarted=true;unchanged=false;
+      });
+      unchanged=false;
+     }
+     catch(error){
+      if(!writeStarted){
+       if(safeCode(error)==='conflict')throw Error('feedback_conflict');
+       throw error;
+      }
+      const live=await services.read(source);
+      const outcome=G.feedbackPatchState(snapshot,live,proposal.patches);
+      if(outcome==='conflict')throw Error('feedback_conflict');
+      unchanged=outcome==='original';
+      if(unchanged)throw error;
+      after=live;
+     }
+    }
+   }else{
+    after=await services.read(source);
+    if(after.revision!==snapshot.revision||after.contentHash!==snapshot.contentHash)throw Error('feedback_conflict');
+   }
+   const priorValidation=pending?.stage==='applied-native-feedback'?pending.validation:null;
+   const applied:ApplyProof={stage:'applied-native-feedback',revision:after.revision,contentHash:after.contentHash,finalOutcome:priorValidation?.status??'unverified',validation:priorValidation};
+   proof=checkpointApply(applying,applied);
+   await refresh(source,sources);
+   fence(current,'applying',true);S.applicationFeedbackHash(current);
+   const prior=source.kind==='homework'&&proposal.patches.length?S.pendingHomeworkReviews(source.fileId).filter(r=>r.id!==applying.id):[];
+   if(!priorValidation&&applying.applyAttempts>MAX_APPLY_ATTEMPTS)throw Error('feedback_apply_attempts_exhausted');
+   const validation=priorValidation??await validate(source,after,proposal,current.comments,'applied-native-feedback',prior);
+   proof=checkpointApply(applying,{...applied,validation,finalOutcome:validation.status});
    if(validation.status!=='pass')throw Error('feedback_validation');
-   const accepted=S.finishFeedbackApply({id:current.id,attempt:current.attempts,reviewedHomework:prior,result:{revision:after.revision,contentHash:after.contentHash,validation,editorialParent:current.sourceVersion,policyActive:false,unchangedSheetData:source.kind==='sheet'}});
+   await refresh(source,sources);const verified=await services.read(source);if(verified.revision!==after.revision||verified.contentHash!==after.contentHash)throw Error('feedback_conflict');fence(current,'applying',true);
+   const feedbackHash=S.applicationFeedbackHash(current);
+   const accepted=S.finishFeedbackApply({id:current.id,attempt:current.attempts,feedbackHash,reviewedHomework:prior,result:{revision:after.revision,contentHash:after.contentHash,validation,editorialParent:current.sourceVersion,policyActive:false,unchangedSheetData:source.kind==='sheet'}});
    if(!accepted)throw Error('paused');
    try{await notify(source,accepted,proposal.patches.length?'השינוי שאושר הוחל ונבדק בידי סוכן בודק חדש. הערות המציג והקישור נשמרו.':'הצעת ההנחיה נבדקה ונשמרה. לא שונו נתוני הקובץ. הפעלת ההנחיה בשיעורים עתידיים דורשת אישור נפרד בגיליון.',sources,proposal.patches.length>0,'accepted-'+accepted.attempts);}catch(e){recordError(safeCode(e));/* Delivery retries never downgrade successful native validation. */}
   }catch(e){if(command&&safeCode(e)==='feedback_assigned_material'&&current?.state!=='applying'){
     S.failFeedbackReview({id:run.id,attempt:run.attempts,code:'feedback_assigned_material'});
     await services.ack(command);throw e;
    }
-   recordError(safeCode(e));if(current){if(proof)S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result:{...proof,finalOutcome:'blocked',errorCode:safeCode(e)}});S.failFeedbackReview({id:current.id,attempt:current.attempts,code:safeCode(e)});}}
+   let code=safeCode(e),restored:{revision:string;contentHash:string}|{failed:string}|undefined;
+   const journal=proof as ApplyProof|null;
+   const defer=(reason:string)=>{
+    if(current)S.deferFeedbackApply({id:current.id,attempt:current.attempts,code:reason});
+    recordError(reason);
+   };
+   if(current?.state==='applying'&&(isPaused(code)||journal?.stage!=='restoring-native-feedback')&&
+      canWaitForApply(current,code,MAX_APPLY_ATTEMPTS)){
+    defer(code);return;
+   }
+   if(original&&journal?.stage==='writing-native-feedback'&&!unchanged&&current&&code!=='feedback_conflict'){
+    code='feedback_restore_failed';
+   }
+   if(current?.state==='applying'&&current.applyAttempts>=MAX_APPLY_ATTEMPTS&&(!journal||journal.stage==='preparing-native-feedback'||unchanged)&&retryableApplyErrors.has(code)){
+    recordError(code);code='feedback_apply_attempts_exhausted';
+   }
+   if(original&&journal&&(journal.stage==='applied-native-feedback'||journal.stage==='restoring-native-feedback')&&current&&code!=='paused'&&code!=='disabled'){
+    try{
+     const applying=current,assertCurrent=()=>fence(applying,'applying',true);
+     const restoring:ApplyProof={...journal,stage:'restoring-native-feedback',restoreReason:journal.restoreReason??code,finalOutcome:'blocked'};
+     proof=checkpointApply(applying,restoring);
+     const back=await restore(source,original,restoring,current.proposal!.patches,assertCurrent,current.applyAttempts<=MAX_APPLY_ATTEMPTS+1);
+     restored={revision:back.revision,contentHash:back.contentHash};
+     proof={...restoring,stage:'applied-native-feedback'};code='feedback_restored';
+    }catch(restoreError){
+     const failure=safeCode(restoreError);
+     if(canWaitForApply(current,failure,MAX_APPLY_ATTEMPTS+1)){defer(failure);return;}
+     restored={failed:failure};code='feedback_restore_failed';
+    }
+   }
+   if(current?.state==='applying'&&isPaused(code))code='feedback_apply_paused_too_long';
+   recordError(code==='feedback_restored'&&proof?.restoreReason?proof.restoreReason:code);
+   if(current){
+    const result=proof?{...proof,finalOutcome:'blocked',errorCode:code,...(restored?{restored}:{})}:undefined;
+    const failed=S.failFeedbackReview({id:current.id,attempt:current.attempts,code,result,restoredHomework:source.kind==='homework'&&(unchanged||code==='feedback_restored')});
+    if(!failed&&result&&proof?.stage!=='restoring-native-feedback')S.recordFeedbackEvidence({id:current.id,attempt:current.attempts,result});
+   }
+  }
+ }
+ /** Resume the recorded inverse, or confirm the original text after a lost response. */
+ async function restore(source:FeedbackSource,before:G.FeedbackSnapshot,proof:ApplyProof,patches:G.FeedbackPatch[],assertCurrent:()=>void,allowWrite:boolean){
+  const original=new Map(before.targets.map(target=>[target.id,target.text]));
+  const matches=(snapshot:G.FeedbackSnapshot)=>snapshot.targets.length===original.size&&snapshot.targets.every(target=>target.text===original.get(target.id));
+  const after=await services.read(source);
+  assertCurrent();
+  if(matches(after))return after;
+  if(after.revision!==proof.revision||after.contentHash!==proof.contentHash)throw Error('feedback_conflict');
+  if(!allowWrite)throw Error('feedback_apply_attempts_exhausted');
+  try{
+   const back=await services.apply(after,patches.map(p=>({targetId:p.targetId,oldText:p.newText,newText:p.oldText})),assertCurrent,before);
+   if(!matches(back))throw Error('feedback_restore_failed');
+   return back;
+  }catch(e){
+   assertCurrent();
+   const back=await services.read(source).catch(()=>null);
+   if(back&&matches(back))return back;
+   throw e;
+  }
  }
  /** Re-review only the sealed proposal, with the current verified disputes. */
  async function disputedRechecks(sources:FeedbackSource[],recordError:(code:string)=>void){
@@ -342,7 +497,7 @@ export function feedbackWorkflow(services:Services){
    const source=sources.find(s=>s.fileId===command.fileId);if(!source)continue;
    try{
     enabled();const run=latest(source.fileId);
-    if(command.command!=='ready'&&(!run||command.reviewToken!==approvalToken(run)))throw Error('feedback_stale_approval');
+    if(command.command!=='ready'&&(!run||!command.reviewToken||command.reviewToken!==approvalToken(run)))throw Error('feedback_stale_approval');
     if(command.command==='ready'){
      const snapshot=await services.read(source);await refresh(source,sources);S.queueFeedbackReview(source.fileId,snapshot.revision,snapshot.contentHash,{retry:true});await services.ack(command);
     }else if(command.command==='changes'){
@@ -357,15 +512,14 @@ export function feedbackWorkflow(services:Services){
      await services.ack(command);
     }else if(command.command==='accept-policy'){
      if(!run)continue;
-     if(replayEnabled()||source.kind==='guide'){
-      await refresh(source,sources);
-      const snapshot=await services.read(source),applied=run.result as {revision?:string;contentHash?:string}|null;
-      const current=latest(source.fileId);
-      if(current?.id!==run.id||current.state!=='accepted'||current.sourceVersion!==source.version||
-         (source.kind==='guide'&&S.getFeedbackArtifact(source.fileId)?.feedbackHash!==current.feedbackHash)||
-         snapshot.revision!==(applied?.revision??run.sourceRevision)||snapshot.contentHash!==(applied?.contentHash??run.contentHash)||
-         command.reviewToken!==approvalToken(current))throw Error('feedback_stale_approval');
-     }
+     await refresh(source,sources);
+     const snapshot=await services.read(source),applied=run.result as {revision?:string;contentHash?:string}|null;
+     const current=latest(source.fileId);
+     if(current?.id!==run.id||current.state!=='accepted'||current.sourceVersion!==source.version||
+        (source.kind==='guide'&&S.getFeedbackArtifact(source.fileId)?.feedbackHash!==current.feedbackHash)||
+        snapshot.revision!==(applied?.revision??run.sourceRevision)||snapshot.contentHash!==(applied?.contentHash??run.contentHash)||
+        command.reviewToken!==approvalToken(current))throw Error('feedback_stale_approval');
+     if(!replayEnabled())throw Error('feedback_policy_replay_disabled');
      enabled();
      if(!services.assertPolicyApproval)throw Error('feedback_stale_approval');
      await services.assertPolicyApproval(command);enabled();
@@ -378,12 +532,17 @@ export function feedbackWorkflow(services:Services){
    }catch(e){
     const code=safeCode(e);errors.set(source.fileId,code);
     // Clear rejected commands so the Sheet can display the error on their row.
-    if(['feedback_stale_approval','feedback_policy_replay_required','feedback_policy_owner','native_feedback_policy_limit'].includes(code))await services.ack(command);
+    if(['feedback_apply_pending','feedback_stale_approval','feedback_policy_replay_required','feedback_policy_replay_disabled','feedback_policy_replay_regression','feedback_policy_owner','native_feedback_policy_limit'].includes(code))await services.ack(command);
    }
   }
-  // Resume a crashed, already human-accepted application; provider failures require an explicit retry.
-  for(const pending of S.listFeedbackReviews().filter(r=>r.state==='applying'&&r.leaseUntil&&Date.parse(r.leaseUntil)<=Date.now()&&r.attempts<4)){
-   const source=sources.find(s=>s.fileId===pending.fileId);if(source)await apply(source,pending,sources,recordError);
+  // The first three attempts can apply or verify. A final recovery can restore or confirm an inverse write.
+  for(const pending of S.listFeedbackReviews().filter(r=>r.state==='applying'&&r.leaseUntil&&Date.parse(r.leaseUntil)<=Date.now())){
+   const source=sources.find(s=>s.fileId===pending.fileId);
+   if(source)await apply(source,pending,sources,recordError);
+   else{
+    S.markFeedbackApplySourceUnavailable({id:pending.id,attempt:pending.attempts});
+    recordError('feedback_source_unavailable');
+   }
   }
   F.recoverFindingRechecks();
   for(let count=0;count<5;count++){
@@ -412,18 +571,20 @@ export function feedbackWorkflow(services:Services){
    if(policy&&(run.state!=='accepted'||S.listFeedbackPolicies().find(p=>p.runId===run.id)?.revokedAt)||!policy&&!accepted&&!['awaiting-review','blocked'].includes(run.state)||accepted&&run.state!=='accepted'){const obsolete=S.claimFeedbackNotification(run.id,delivery.phase);if(obsolete)S.finishFeedbackNotification(run.id,delivery.phase,obsolete.attempt);continue;}
    try{await notify(source,run,policy?'ההנחיה אושרה בנפרד לשיעורים עתידיים.':accepted?'השינוי שאושר הוחל ואומת בידי סוכן חדש.':`הצעה מאומתת ממתינה לאישור בגיליון. ${run.proposal?.summary??''}`,sources,policy||accepted&&Boolean(run.proposal?.patches.length),delivery.phase);}catch(e){recordError(safeCode(e));/* Retain the delivery claim for bounded retry after lease expiry. */}
   }
-  if(replayEnabled()&&!replayUsed){
-   const adopted=new Set(S.listFeedbackPolicies().map(policy=>policy.runId));
-   const pending=sources.map(source=>latest(source.fileId))
+  const adopted=new Set(S.listFeedbackPolicies().map(policy=>policy.runId));
+  const pendingRules=sources.map(source=>latest(source.fileId))
     .filter(run=>run&&['awaiting-review','accepted'].includes(run.state)&&hasReplayablePolicy(run.proposal)&&!adopted.has(run.id))
-    .sort((a,b)=>a!.id-b!.id)
-    .find(run=>run&&!hasReplayReceipt(run.id));
+    .sort((a,b)=>a!.id-b!.id);
+  if(replayEnabled()&&!replayUsed){
+   const pending=pendingRules.find(run=>run&&!hasReplayReceipt(run.id));
    if(pending){enabled();await (services.replay??replayProposal)(pending);}
   }
   const after=rows(sources,errors);await services.sheet(after.artifacts,after.items);
   await board();await surface(()=>services.guide?.());
-  for(const code of errors.values())recordError(code);
-  lastCycle={finishedAt:stamp(),status:Object.keys(categories).length?'partial':'ok',errors:categories};
+  for(const code of errors.values())if(code!=='feedback_policy_replay_disabled')recordError(code);
+  const rulesBlocked=!replayEnabled()&&pendingRules.length>0;
+  lastCycle={finishedAt:stamp(),status:Object.keys(categories).length?'partial':'ok',errors:categories,
+   ...(rulesBlocked?{ruleActivationBlockedReason:'feedback_policy_replay_disabled'}:{})};
  }
  return{status(){return {running:active!==null,lastCycle};},queue(){if(active)return;active=observeOperation('feedback.collect', cycle, () => lastCycle?.status !== 'partial').catch(e=>{lastCycle={finishedAt:stamp(),status:'failed',errors:{[S.feedbackFailureCategory(safeCode(e))!]:1}};}).finally(()=>{active=null;});},async settled(){while(active)await active;}};
 }
@@ -533,9 +694,10 @@ export function learningFeedbackWorker(){
    const {grids}=await googleApprovalSheet(api,workspace.indexId).read();
    assertEditableBookingMaterial(grids,job.id,source.kind,source.fileId);
   },
-  async apply(snapshot,patches){const source=(await registeredSources(workspace,api)).find(s=>s.fileId===snapshot.fileId);if(!source)throw Error('feedback_assigned_material');await verify(source);return G.applyFeedbackPatches(api,snapshot,patches,()=>{
+  async apply(snapshot,patches,beforeWrite,restoreFrom){const source=(await registeredSources(workspace,api)).find(s=>s.fileId===snapshot.fileId);if(!source)throw Error('feedback_assigned_material');await verify(source);return G.applyFeedbackPatches(api,snapshot,patches,()=>{
+   beforeWrite?.();
    if(homeworkDeliveryStarted(source.fileId))throw Error('feedback_assigned_material');
-  });},
+  },restoreFrom);},
   async reply(source,comment,run,text,resolve,phase){await verify(source);return G.appendReplyOnce(api,D.feedbackDriveId(source.fileId),comment.id,String(run.id)+'.'+phase,text,{resolve});},
   findingComments:{
    async read(deck,commentIds){

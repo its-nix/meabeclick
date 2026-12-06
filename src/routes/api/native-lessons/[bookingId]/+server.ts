@@ -3,7 +3,7 @@ import { teacherFilter } from '$server/tutor-scope.ts';
 import {apiAuthDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
 import {getNativeLessonJob} from '$server/native-learning/jobs.ts';
-import {bindNativePreparation} from '$server/native-learning/context.ts';
+import {bindNativePreparation,retryNativePreparation} from '$server/native-learning/context.ts';
 import {queueNativeLessonWork} from '$server/native-learning/worker.ts';
 import type {RequestHandler} from './$types';
 export const GET:RequestHandler=event=>{
@@ -23,7 +23,12 @@ export const POST:RequestHandler=async event=>{
  const input=body as Record<string,unknown>,studentId=input.studentId;
  if(typeof studentId!=='number'||!Number.isSafeInteger(studentId))return json({error:'בקשה לא תקינה'},{status:400});
  const preparation=input.preparation;
- if(!preparation||typeof preparation!=='object'||Array.isArray(preparation))return json({error:'בקשה לא תקינה'},{status:400});
- try{const job=bindNativePreparation({bookingId,studentId,request:(preparation as Record<string,unknown>).request,priorKnowledge:(preparation as Record<string,unknown>).priorKnowledge});queueNativeLessonWork();return json({job},{headers:{'Cache-Control':'private, no-store'}});}
+ const retry=input.retryPreparation===true;
+ if(!retry&&(!preparation||typeof preparation!=='object'||Array.isArray(preparation)))return json({error:'בקשה לא תקינה'},{status:400});
+ try{
+  const job=retry?retryNativePreparation({bookingId,studentId,teacherId}):
+   bindNativePreparation({bookingId,studentId,request:(preparation as Record<string,unknown>).request,priorKnowledge:(preparation as Record<string,unknown>).priorKnowledge});
+  queueNativeLessonWork();return json({job},{headers:{'Cache-Control':'private, no-store'}});
+ }
  catch{return json({error:'מצב השיעור או פרטי ההזמנה אינם מאפשרים הכנה כעת.'},{status:409});}
 };

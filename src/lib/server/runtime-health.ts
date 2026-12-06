@@ -9,6 +9,8 @@ import { handle } from './db.ts';
 import { engineDown } from './lesson/engine-health.ts';
 import { nativePreparationHorizonHours } from './native-learning/jobs.ts';
 import { CURRENT_FEEDBACK_RUN_SQL } from './learning-feedback/current-run.ts';
+import { replayEnabled } from './learning-feedback/replay.ts';
+import { checkedPolicyScope } from './learning-feedback/rules.ts';
 
 export interface SanitizedMarketingWorkerHealth {
   available: boolean;
@@ -29,7 +31,7 @@ export interface SanitizedRuntimeHealth {
   siteUrl: string | null;
   workers: {
     nativeLesson: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
-    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null };
+    learningFeedback: { enabled: boolean; intervalSeconds: number; lastQueueRequestedAt: string | null; ruleActivationBlockedReason: ReturnType<typeof ruleActivationBlockedReason> };
   };
   marketingWorker: SanitizedMarketingWorkerHealth;
   nativeLessonJobs: { available: boolean; byState: Record<string, number> | null; total: number | null };
@@ -47,7 +49,7 @@ export const WORKFLOW_HEALTH = {
   questionnaireFallbackLimit: 3,
   /** One 25 s model call plus request overhead and whole-second claim timestamps. */
   questionnaireClaimGraceSeconds: 60,
-  /** W2 worker leases a job for 60 min and ticks every 30 s. */
+  /** Grace after W2's persisted lease expires or queued work becomes eligible. */
   lessonLeaseGraceSeconds: 5 * 60,
   /** W3 delivery runs in-process; practice preparation can take 2×15 min generation + 5 min review + Drive. */
   deliveryPendingSeconds: 2 * 60 * 60,
@@ -110,13 +112,14 @@ const ENGINE_KINDS = ['engine-missing', 'engine-home-guidance', 'engine-auth', '
 
 // Match known producer codes before returning any rows. In particular, delivery
 // errors can contain provider text or identifiers that look like machine codes.
-const QUESTIONNAIRE_CODES = [...ENGINE_KINDS, 'invalid-model', 'context-limit', 'invalid-output', 'interrupted'];
+const QUESTIONNAIRE_CODES = [...ENGINE_KINDS, 'invalid-model', 'context-limit', 'invalid-output', 'insufficient-evidence', 'interrupted'];
 const PROVIDER_CODES = [...ENGINE_KINDS, 'authorization', 'permissions', 'ownership', 'privacy',
   'conflict', 'api_setup', 'quota', 'disconnected', 'disabled', 'paused', 'source_limit'];
 // The worker uses paused for a superseded claim and disabled for owner-disabled Drive sync.
 // native_review_blocked/revise are independent verification failures, before tutor review.
 const LESSON_HOLD_CODES = ['paused', 'disabled'];
 const LESSON_CODES = [...PROVIDER_CODES, 'bad-output', 'native_preparation_failed', 'native_register_schema', 'native_evidence_refresh',
+  'native_lease_expired', 'native_lease_timeout',
   'native_authoring_invalid', 'native_authoring_locked', 'native_feedback_policy_limit', 'native_text_overflow',
   'native_review_revise', 'native_review_blocked', 'native_review_invalid', 'native_review_repair_limit',
   'native_review_failed', 'native_review_evidence', 'native_review_input', 'native_player_controls',
@@ -125,15 +128,16 @@ const LESSON_CODES = [...PROVIDER_CODES, 'bad-output', 'native_preparation_faile
 // Delivery stops safely when tutor input or a current approval is required.
 const DELIVERY_HOLD_CODES = ['practice_review_required', 'practice_diagnostic_review_required',
   'practice_native_review_required', 'practice_coverage_required', 'practice_objective_required',
-  'report_approval_changed', 'practice_approval_changed'];
+  'report_approval_changed', 'practice_approval_changed', 'practice_in_progress', 'practice_lease_lost'];
 const DELIVERY_CODES = ['lesson_unavailable', 'workspace_unavailable', 'practice_coverage_mismatch',
   'practice_diagnostic_already_taught', 'practice_diagnostic_unsuitable', 'practice_generation_required',
-  'practice_policy_changed'];
+  'practice_policy_changed', 'practice_item_limit', 'practice_attempts_exhausted', 'practice_resume_failed'];
 // Superseded decisions and protected student material require an owner action.
 // A recheck that lost its lease is an interrupted run and still alerts.
 const FEEDBACK_HOLD_CODES = ['feedback_stale_approval', 'feedback_changed', 'feedback_assigned_material', 'paused', 'disabled'];
 const FEEDBACK_CODES = [...PROVIDER_CODES, 'feedback_failed', 'feedback_validation',
   'feedback_proposal_invalid', 'feedback_source_unavailable', 'feedback_recheck_expired', 'feedback_conflict',
+  'feedback_restore_failed', 'feedback_apply_paused_too_long', 'feedback_attempts_exhausted', 'feedback_apply_attempts_exhausted',
   'native_review_invalid', 'native_review_evidence', 'native_feedback_policy_limit', 'google_response'];
 
 function count(value: unknown): number {
@@ -204,20 +208,31 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
   const feedbackWorker = process.env.LEARNING_FEEDBACK_ENABLED === 'true';
 
   const w1 = workflow('W1', () => {
-    const codes = failureCounts("CASE WHEN failure='in-progress' THEN 'interrupted' ELSE failure END", `FROM (
-      SELECT created_at, answers_json IS NULL AS unanswered,
-        CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.failure') END AS failure
+    const recent = `julianday(created_at) BETWEEN julianday(?) AND julianday(?)`;
+    const overdue = `generation_finished_at IS NULL AND julianday(generation_started_at)<julianday(?)`;
+    const start = iso(nowMs - T.questionnaireWindowHours * 3_600_000);
+    const bound = iso(nowMs - T.questionnaireClaimGraceSeconds * 1000);
+    const codes = failureCounts('failure', `FROM (
+      SELECT CASE
+        WHEN generation_finished_at IS NOT NULL THEN generation_failure
+        WHEN ${overdue} THEN 'interrupted'
+        WHEN json_extract(result_json,'$.failure')='in-progress' THEN
+          CASE WHEN generation_started_at IS NULL AND answers_json IS NULL
+            AND julianday(created_at)<julianday(?) THEN 'interrupted' END
+        ELSE json_extract(result_json,'$.failure')
+      END AS failure
       FROM booking_questionnaires
       WHERE CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.source') END = 'fallback'
-      AND julianday(created_at)>=julianday(?)
-    ) WHERE failure IS NOT NULL AND failure<>'rate-limit'
-      AND (failure<>'in-progress' OR (unanswered AND julianday(created_at)<julianday(?)))`,
-      QUESTIONNAIRE_CODES, iso(nowMs - T.questionnaireWindowHours * 3_600_000),
-      iso(nowMs - T.questionnaireClaimGraceSeconds * 1000));
+      AND ${recent}
+    ) WHERE failure IS NOT NULL AND failure<>'rate-limit'`,
+      QUESTIONNAIRE_CODES, bound, bound, start, nowIso);
+    const s = stalls(`SELECT COUNT(*) AS n,
+      strftime('%Y-%m-%dT%H:%M:%fZ', MIN(julianday(generation_started_at))) AS oldest
+      FROM booking_questionnaires WHERE ${recent} AND ${overdue}`, [start, nowIso, bound], nowMs);
     const failedRecent = sum(codes);
-    // After the claim expires, its stored fallback is the settled result unless the family already answered.
-    return { failedRecent, stalled: null, oldestStalledSeconds: null, codes,
-      alerts: failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : [] };
+    // Keep an interrupted claim visible through the daily check even though its fallback is usable.
+    return { failedRecent, ...s, codes,
+      alerts: s.stalled || failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : [] };
   });
 
   const w2 = workflow('W2', () => {
@@ -227,6 +242,8 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       LESSON_CODES, since, ...LESSON_HOLD_CODES);
     const failedRecent = sum(codes);
     const bound = iso(nowMs - T.lessonLeaseGraceSeconds * 1000);
+    // Use the same lease deadline the claim reads, including heartbeats and the run cap.
+    // A third expiry becomes terminal on the next worker claim and then counts above.
     // Unreadable snapshots and missing lease timestamps can strand eligible work.
     // native-learning/worker.ts awaits each job before claiming the next, across students.
     // workflow-health.test.mjs checks queue eligibility against claimNativeLessonJob.
@@ -275,7 +292,8 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
 
   const w4 = workflow('W4', () => {
     const codes = failureCounts('error_code', `FROM learning_feedback_runs
-      WHERE state='blocked' AND julianday(updated_at)>=julianday(?)
+      WHERE (state='blocked' OR (state='stale' AND error_code='feedback_apply_attempts_exhausted'))
+      AND julianday(updated_at)>=julianday(?)
       AND COALESCE(error_code,'') NOT IN (${FEEDBACK_HOLD_CODES.map(() => '?').join(',')})
       AND (CASE WHEN json_valid(validation) THEN json_extract(validation,'$.kind') END) IS NOT 'requires-owner-decision'`,
       FEEDBACK_CODES, since, ...FEEDBACK_HOLD_CODES);
@@ -330,6 +348,31 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
 // These do not establish work started, completed, or made progress.
 let nativeLessonLastQueueRequestedAt: string | null = null;
 let learningFeedbackLastQueueRequestedAt: string | null = null;
+
+function ruleActivationBlockedReason() {
+  if (process.env.LEARNING_FEEDBACK_ENABLED !== 'true' || replayEnabled()) return null;
+  let pending;
+  try {
+    pending = handle().prepare(`SELECT r.proposal
+      FROM learning_feedback_artifacts a JOIN learning_feedback_runs r
+      ON r.id=(SELECT MAX(id) FROM learning_feedback_runs WHERE file_id=a.file_id)
+      WHERE r.source_version=a.source_version AND a.state<>'cancelled'
+        AND r.state IN ('awaiting-review','accepted')
+        AND r.proposal IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM learning_feedback_policies WHERE run_id=r.id)`).all();
+  } catch {
+    return 'feedback_status_unavailable';
+  }
+  for (const row of pending) {
+    try {
+      const proposal = JSON.parse(String(row.proposal));
+      if (typeof proposal?.policySuggestion === 'string' && proposal.policySuggestion && checkedPolicyScope(proposal)) {
+        return 'feedback_policy_replay_disabled';
+      }
+    } catch { continue; }
+  }
+  return null;
+}
 
 function safeStamp(at: string): string | null {
   const time = at.length <= 40 ? Date.parse(at) : NaN;
@@ -456,6 +499,7 @@ export function sanitizedRuntimeHealth(now: Date = new Date()): SanitizedRuntime
         enabled: process.env.LEARNING_FEEDBACK_ENABLED === 'true',
         intervalSeconds: 300,
         lastQueueRequestedAt: learningFeedbackLastQueueRequestedAt,
+        ruleActivationBlockedReason: ruleActivationBlockedReason(),
       },
     },
     marketingWorker,

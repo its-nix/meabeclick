@@ -57,6 +57,7 @@ function nativeEngineInfo(){
  return{model:process.env.NATIVE_LESSON_MODEL??'gpt-5.6-terra',cliVersion};
 }
 export function authoringPolicyNeedsRefresh(job:NativeLessonJob):boolean {
+ // The current manifest is provenance for a new candidate. Only revoked guidance invalidates a saved candidate's policy.
  const {authoringPolicy}=job.snapshot as typeof job.snapshot&PolicySnapshot;
  if(job.bundle||!authoringPolicy)return false;
  if('guidance' in authoringPolicy)return hasRevokedFeedbackGuidance(authoringPolicy.guidance);
@@ -153,7 +154,8 @@ export function memoryForPreparation(job:NativeLessonJob):CompiledMemory{
  return compileStudentMemory(job.studentId,'tutor');
 }
 
-export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback):Promise<AuthoredLesson>{
+export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback,signal?:AbortSignal):Promise<AuthoredLesson>{
+ signal?.throwIfAborted();
  const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation};
  const brief=snapshot.brief;
  const cached=snapshot.authored;
@@ -201,7 +203,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  }
  const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
  let runFolder:CompiledRunFolder|undefined;
- const proposal=await generate({context,sourceIds:sources.map(source=>source.id),model,rules,ruleContext,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{
+ const proposal=await generate({context,sourceIds:sources.map(source=>source.id),model,rules,ruleContext,signal,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{
   rejections.push({attempt,diagnostic});
   const now=new Date().toISOString();
   const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
@@ -212,6 +214,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
    .run(JSON.stringify(diagnostics),now,job.id,job.attempts,now);
   if(!saved.changes)throw Error('paused');
  }});
+ signal?.throwIfAborted();
  if(hash(JSON.stringify(bookingGenerationContext(currentAuthoringJob(job).snapshot.brief)))!==instructionalHash)throw Error('paused');
  // Keep the full response schema, but only take replacements at trusted parent slide IDs.
  const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;

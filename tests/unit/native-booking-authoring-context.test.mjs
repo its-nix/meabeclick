@@ -296,6 +296,7 @@ test('worker fences inherited tutor and booking identity across generate/publish
 
 test('approved scoped division guidance compiles into the actual creator folder with exact governed receipts',async t=>{
  const F=await import('../../src/lib/server/learning-feedback/store.ts');
+ const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
  const {teachingGuidanceHash}=await import('../../src/lib/server/native-learning/run-folder.ts');
  const {visualAuthoringRules}=await import('../../src/lib/learning/deck/rules.ts');
  const {feedbackPolicyHash}=await import('../../src/lib/server/learning-feedback/rules.ts');
@@ -309,7 +310,7 @@ test('approved scoped division guidance compiles into the actual creator folder 
  // Real approval/replay remains outside this synthetic fixture; the approval gate must still refuse it.
  process.env.LEARNING_RULE_REPLAY_ENABLED='1';
  try{assert.throws(()=>F.approveFeedbackPolicy(claimed.id),/feedback_policy_replay_required/);}finally{delete process.env.LEARNING_RULE_REPLAY_ENABLED;}
- F.approveFeedbackPolicy(claimed.id);t.after(()=>F.revokeFeedbackPolicy(claimed.id));
+ approveReplayedRule(claimed.id);t.after(()=>F.revokeFeedbackPolicy(claimed.id));
  const f=booking({intake:false});saveLearnerIntake(f.student.id,{grade:'כיתה ח',goals:'משוואות לינאריות',difficulties:'חילוק שני האגפים'});snapshotIntakeForBooking(f.bookingId,f.student.id);
  const job=J.claimNativeLessonJob({bookingId:f.bookingId});
  const authored=await authorNativeLesson(job),prompt=await readFile(join(dir,'prompt.txt'),'utf8'),data=JSON.parse(prompt.match(/<<<DATA-[^\n]+\n([^\n]+)\n<<<END_DATA-/)[1]);

@@ -1,4 +1,10 @@
 import { sql as sql078 } from './078_learning_rule_replay.ts';
+import { sql as sql079 } from './079_native_lesson_lease_expiries.ts';
+import { sql as sql080, apply as apply080 } from './080_native_lesson_retry_failures.ts';
+import { sql as sql081 } from './081_native_lesson_quota_waits.ts';
+import { sql as sql082 } from './082_booking_questionnaire_receipt.ts';
+import { sql as sql083 } from './083_booking_questionnaire_outcome.ts';
+import { sql as sql084 } from './084_workflow_recovery.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
 import { sql as sql070 } from './070_report_retained_material.ts';
@@ -175,4 +181,10 @@ export const MIGRATIONS: Migration[] = [
   { version: 74, name: '074_student_memory', sql: sql074 },
   { version: 75, name: '075_expire_recurring_booking_holds', sql: sql075 },
   { version: 78, name: '078_learning_rule_replay', sql: sql078 },
+  { version: 79, name: '079_native_lesson_lease_expiries', sql: sql079 },
+  { version: 80, name: '080_native_lesson_retry_failures', sql: sql080, apply: apply080 },
+  { version: 81, name: '081_native_lesson_quota_waits', sql: sql081 },
+  { version: 82, name: '082_booking_questionnaire_receipt', sql: sql082 },
+  { version: 83, name: '083_booking_questionnaire_outcome', sql: sql083 },
+  { version: 84, name: '084_workflow_recovery', sql: sql084 },
 ];

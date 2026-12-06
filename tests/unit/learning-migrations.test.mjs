@@ -4,6 +4,39 @@ import {DatabaseSync} from 'node:sqlite';
 import {MIGRATIONS} from '../../src/lib/server/migrations/list.ts';
 import {migrate} from '../../src/lib/server/migrations/index.ts';
 
+test('native retry counts upgrade installations with either development shape of migration 079',()=>{
+ for(const alreadyHasRetryFailures of [false,true]){
+  const db=new DatabaseSync(':memory:');
+  try{
+   const registry=MIGRATIONS.filter(m=>m.version===79||m.version===80);
+   db.exec('CREATE TABLE native_lesson_jobs (id INTEGER PRIMARY KEY)');
+   migrate(db,registry.slice(0,1));
+   db.exec('INSERT INTO native_lesson_jobs (id,lease_expiries) VALUES (1,2)');
+   if(alreadyHasRetryFailures){db.exec(registry[1].sql);db.exec('UPDATE native_lesson_jobs SET retry_failures=1');}
+   migrate(db,registry);
+   migrate(db,registry);
+   const job=db.prepare('SELECT lease_expiries,retry_failures FROM native_lesson_jobs').get();
+   assert.equal(job.lease_expiries,2);
+   assert.equal(job.retry_failures,alreadyHasRetryFailures?1:0);
+  }finally{db.close();}
+ }
+});
+
+test('questionnaire tracking migrations preserve legacy receipts and do not invent a model start',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec(`CREATE TABLE booking_questionnaires (result_json TEXT, answers_json TEXT);
+   INSERT INTO booking_questionnaires VALUES ('{"source":"fallback","failure":"in-progress"}',NULL);`);
+  const registry=MIGRATIONS.filter(m=>m.version===82||m.version===83);
+  migrate(db,registry);
+  migrate(db,registry);
+  const row=db.prepare('SELECT * FROM booking_questionnaires').get();
+  assert.equal(row.result_json,'{"source":"fallback","failure":"in-progress"}');
+  for(const field of ['fallback_presented_at','generation_started_at','generation_finished_at','generation_failure'])
+   assert.equal(row[field],null);
+ }finally{db.close();}
+});
+
 for(const from of [34,35]) test(`learning migration upgrades schema ${from} without altering existing material or student records`,()=>{
   const db=new DatabaseSync(':memory:');
   try {

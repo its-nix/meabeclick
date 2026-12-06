@@ -6,8 +6,10 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 
@@ -88,6 +90,39 @@ class RunnerTests(unittest.TestCase):
             self.assertFalse(runner.healthy(state))
             (state/'worker-health.json').write_text(json.dumps({'status':'ok','checked_at':(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()}))
             self.assertFalse(runner.healthy(state))
+
+    def test_running_tick_retains_completed_blockers_and_ages_from_start(self):
+        runner=module('run-worker')
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); state=root/'state'; shared=root/'shared'; shared.mkdir()
+            cfg=root/'config.json'; cfg.write_text(json.dumps({'state_dir':str(state)}))
+            with patch.dict(os.environ, {'CONTENT_MACHINE_HEALTH_DIR':str(shared)}):
+                self.assertEqual(runner.run_once(cfg,tick=lambda _: {
+                    'blocker_codes':['reconciliation_required','private-test-message']}),0)
+                def next_tick(_):
+                    path=shared/'worker-health.json'
+                    running=json.loads(path.read_text())
+                    self.assertEqual(running['status'],'running')
+                    self.assertEqual(running['blocker_codes'],['reconciliation_required','unknown'])
+                    self.assertNotIn('private-test-message',path.read_text())
+                    self.assertTrue(runner.healthy(shared))
+                    self.assertLessEqual(running['tick_started_at'],running['checked_at'])
+                    start=(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()
+                    for _ in range(2):
+                        runner.heartbeat(state,status='running',tick_started_at=start,blocker_codes=running['blocker_codes'])
+                        self.assertEqual(json.loads(path.read_text())['tick_started_at'],start)
+                    self.assertTrue(runner.healthy(shared))
+                    self.assertFalse(runner.healthy(shared,max_age=60))
+                    stopped=json.loads(path.read_text())
+                    stopped['checked_at']=(datetime.now(timezone.utc)-timedelta(minutes=66)).isoformat()
+                    path.write_text(json.dumps(stopped))
+                    self.assertFalse(runner.healthy(shared))
+                    running['tick_started_at']=(datetime.now(timezone.utc)-timedelta(hours=16,minutes=1)).isoformat()
+                    path.write_text(json.dumps(running))
+                    self.assertFalse(runner.healthy(shared))
+                    return {}
+                self.assertEqual(runner.run_once(cfg,tick=next_tick),0)
+                self.assertEqual(json.loads((shared/'worker-health.json').read_text())['blocker_codes'],[])
 
     def test_once_cli_does_not_loop(self):
         runner=module('run-worker')

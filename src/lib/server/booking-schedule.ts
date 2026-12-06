@@ -276,7 +276,7 @@ export async function moveBooking(input: MoveRequest): Promise<MoveOutcome> {
       UPDATE native_lesson_jobs
       SET snapshot = CASE state WHEN 'queued' THEN json_set(snapshot, '$.start', ?, '$.teacherId', ?)
                                 ELSE json_set(snapshot, '$.start', ?) END,
-          updated_at = ?
+          updated_at = CASE WHEN state = 'failed' AND retry_at IS NULL THEN updated_at ELSE ? END
       WHERE booking_id = ? AND state != 'cancelled'
     `).run(start, tutor.id, start, new Date().toISOString(), bookingId);
     return { ok: true, bookingId, start, teacherId: tutor.id };

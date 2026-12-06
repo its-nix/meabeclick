@@ -228,13 +228,13 @@ test('calendar: with no tutor calendar set, the robot is not probed', async () =
 
 const pass = (name) => async () => ({ name, ok: true, problems: [] });
 
-test('opsHealth: all four pass → ok and no message; a check that throws is a failure, not a crash', async () => {
-  let h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
+test('opsHealth: all five pass → ok and no message; a check that throws is a failure, not a crash', async () => {
+  let h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar'), workflows: pass('workflows') });
   assert.equal(h.ok, true);
-  assert.deepEqual(h.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar']);
+  assert.deepEqual(h.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'workflows']);
   assert.equal(O.formatOpsAlert(h), null, 'a healthy day says nothing');
 
-  h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: async () => { throw new Error('boom'); }, mail: pass('mail'), calendar: pass('calendar') });
+  h = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: async () => { throw new Error('boom'); }, mail: pass('mail'), calendar: pass('calendar'), workflows: pass('workflows') });
   assert.equal(h.ok, false);
   assert.match(h.checks[1].problems[0], /boom/);
 });
@@ -245,6 +245,7 @@ test('formatOpsAlert: ONE message naming only the failing checks', async () => {
     backups: async () => ({ name: 'backups', ok: false, problems: ['last backup 30 hours ago'] }),
     mail: async () => ({ name: 'mail', ok: false, problems: ['Gmail refused the login'] }),
     calendar: pass('calendar'),
+    workflows: pass('workflows'),
   });
   const msg = O.formatOpsAlert(h);
   assert.equal(typeof msg, 'string');
@@ -256,9 +257,9 @@ test('formatOpsAlert: ONE message naming only the failing checks', async () => {
 
 test('runOpsHealthCheck: same never-silent rules as the generation check (shared deliverAlert)', async () => {
   const quiet = { error() {}, warn() {} };
-  const healthy = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
+  const healthy = await O.opsHealth(NOW, { uptime: pass('uptime'), backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar'), workflows: pass('workflows') });
   const failing = await O.opsHealth(NOW, { uptime: async () => ({ name: 'uptime', ok: false, problems: ['502'] }),
-    backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar') });
+    backups: pass('backups'), mail: pass('mail'), calendar: pass('calendar'), workflows: pass('workflows') });
   const slack = { kind: 'slack', webhookUrl: 'https://hooks.slack.com/services/T/B/x' };
   const sends = [];
   const okSend = async (t, c) => { sends.push(t); return { ok: true }; };
@@ -271,4 +272,33 @@ test('runOpsHealthCheck: same never-silent rules as the generation check (shared
   assert.equal(sends.length, 1, 'exactly one message');
   assert.equal((await O.runOpsHealthCheck({ health: failing, channels: { ok: true, channels: [slack] },
     send: async () => ({ ok: false, error: 'Slack answered 404' }), log: quiet })).status, 502);
+});
+
+test('checkWorkflows: a stalled feedback lease becomes one coded problem with its first action', async t => {
+  for (const key of ['LEARNING_FEEDBACK_ENABLED', 'CONTENT_MACHINE_HEALTH_DIR']) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  process.env.LEARNING_FEEDBACK_ENABLED = 'true';
+  process.env.CONTENT_MACHINE_HEALTH_DIR = await mkdtemp(join(tmpdir(), 'ops-marketing-'));
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(process.env.CONTENT_MACHINE_HEALTH_DIR, 'worker-health.json'),
+    JSON.stringify({ checked_at: hoursAgo(0.1), status: 'ok', ready: true, blocker_codes: [] }));
+  let r = await O.checkWorkflows({ now: NOW });
+  assert.equal(r.ok, true, r.problems.join());
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.prepare(`INSERT INTO learning_feedback_artifacts (file_id,title,mime_type,kind,source_version,state,feedback_hash,created_at,updated_at)
+    VALUES ('fileAAAAAAAAAA','Private title','application/vnd.google-apps.presentation','slides','v1','collecting','h',?,?)`).run(hoursAgo(2), hoursAgo(2));
+  db.prepare(`INSERT INTO learning_feedback_runs (file_id,state,attempts,lease_until,source_revision,content_hash,source_version,feedback_hash,fingerprint,comments,created_at,updated_at)
+    VALUES ('fileAAAAAAAAAA','working',1,?,'r','c','v1','h','f','[]',?,?)`).run(hoursAgo(1), hoursAgo(2), hoursAgo(2));
+  db.exec('PRAGMA foreign_keys = ON');
+  r = await O.checkWorkflows({ now: NOW });
+  assert.equal(r.ok, false);
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /^W4_FEEDBACK_STALLED: .*worker/);
+  assert.ok(!JSON.stringify(r).includes('Private title'));
+  assert.ok(!JSON.stringify(r).includes('fileAAAAAAAAAA'));
 });

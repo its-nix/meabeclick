@@ -126,7 +126,7 @@ attribution evidence or source identity require explicit reconciliation.
 
 ## Operation and limits
 
-The worker uses a read-only image, private persistent SQLite/evidence/intent state, bounded CPU/memory, isolated reviewer authorization, and no host Docker socket or site database access. Active ticks refresh a heartbeat every30seconds. Read private `health.json` for actual blockers; container health alone does not prove posting readiness.
+The worker uses a read-only image, private persistent SQLite/evidence/intent state, bounded CPU/memory, isolated reviewer authorization, and no host Docker socket or site database access. Running ticks publish a fixed start time and retain the previous blocker codes. Read private `health.json` for current blockers and provider readiness.
 
 Core modules: `feedback.py`, `feedback_workflow.py`, `feedback_repair.py`, `feedback_learning.py`, `creative_verification.py`, `preparation.py`, `factory.py`, `google_sync.py`, `content_review.py`, `drive_assets.py`, `drive_versions.py`, `buffer_scheduler.py`. Build only with `vps/build-context.py`. Unsupported edits or uncertain operations hold rather than silently weaken verification. The first owner-approved Facebook submissions are confirmed in Buffer. New templates, arbitrary audio and automatic publication/metric retrieval remain separate acceptance work; no full marketing-learning roadmap completion is implied.
 

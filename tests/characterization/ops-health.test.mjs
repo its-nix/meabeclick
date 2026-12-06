@@ -5,6 +5,9 @@
 // the ones production must never give quietly.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startServer, login } from './harness.mjs';
 
 const CRON_KEY = 'test-cron-key';
@@ -25,14 +28,22 @@ test('the ops check refuses anyone without the key, tutor included', async () =>
   } finally { await stop(); }
 });
 
-test('GET reports all four checks; missing mail and Drive logins are failures; POST with no channel is a 503', async () => {
-  const { baseUrl, stop } = await startServer({ env: { CRON_KEY } });
+test('GET reports all five checks; missing marketing export is unavailable; POST with no channel is a 503', async t => {
+  const missingExport = await mkdtemp(join(tmpdir(), 'ops-without-marketing-'));
+  t.after(() => rm(missingExport, { recursive: true, force: true }));
+  const { baseUrl, stop } = await startServer({ env: { CRON_KEY, CONTENT_MACHINE_HEALTH_DIR: missingExport } });
   try {
     const got = await call(baseUrl, 'GET', CRON_KEY);
     assert.equal(got.status, 200);
     const report = await got.json();
-    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar']);
+    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'workflows']);
+    assert.equal(report.runtime.workflowHealth.workflows.length, 6);
     const by = Object.fromEntries(report.checks.map(c => [c.name, c]));
+    assert.equal(by.workflows.ok, true);
+    assert.deepEqual(by.workflows.problems, []);
+    assert.equal(report.runtime.marketingWorker.available, false);
+    assert.deepEqual(report.runtime.workflowHealth.workflows.slice(4).map(w => [w.id, w.status, w.alerts]),
+      [['W5', 'unavailable', []], ['W6', 'unavailable', []]]);
     assert.equal(by.uptime.ok, true, `the site answered itself: ${by.uptime.problems}`);
     assert.equal(by.backups.ok, false);
     assert.match(by.backups.problems[0], /GOOGLE_OAUTH/);
@@ -58,6 +69,7 @@ test('observer key reads sanitized runtime only and cannot POST or authorize oth
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const report = await response.json();
     assert.deepEqual(Object.keys(report), ['runtime']);
+    assert.deepEqual(report.runtime.workflowHealth.workflows.map(w => w.id), ['W1', 'W2', 'W3', 'W4', 'W5', 'W6']);
     for (const headers of [{'X-Ops-Observer-Key': observer}, {'X-Cron-Key': observer}]) {
       assert.equal((await fetch(`${baseUrl}/api/health/ops`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);
       assert.equal((await fetch(`${baseUrl}/api/reports/prompt`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);

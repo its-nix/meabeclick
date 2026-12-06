@@ -161,8 +161,10 @@ try {
       assert.ok(await link.evaluate((element, center) => element.contains(document.elementFromPoint(...center)), [x + width / 2, y + height / 2]));
     }
     assert.equal(await mathHero.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
+    await page.waitForLoadState('networkidle');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await waitForRippleSurface();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const die = await mathHero.locator('[data-ripple-icon="game-die"]').boundingBox();
     const heroPoint = { x: die.x + die.width / 2 + 24, y: die.y + die.height / 2 };
     const ripple = page.waitForFunction(() => {
@@ -352,14 +354,29 @@ try {
               range.selectNode(node);
               return [...range.getClientRects()];
             }));
-          return [...section.querySelectorAll('[data-ripple-icon]')]
-            .every(icon => {
-              const bounds = icon.firstElementChild.firstElementChild.getBoundingClientRect();
-              return getComputedStyle(icon).opacity === '1' &&
-                lines.every(line => bounds.right <= line.left || bounds.left >= line.right ||
-                bounds.bottom <= line.top || bounds.top >= line.bottom);
-            });
-        }), `All six icons retain their full colors and leave the hero copy clear at ${width}px`);
+          const stage = section.querySelector('[data-math-hero]');
+          const icons = [...stage.querySelectorAll('[data-ripple-icon]')];
+          const centers = icons.map(icon => {
+            const { x, y, width, height } = icon.getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          }).sort((a, b) => a.y - b.y);
+          const stageBounds = stage.getBoundingClientRect();
+          const samePosition = (a, b) => Math.abs(a - b) <= 1;
+          const paired = [0, 2, 4].every(index =>
+            samePosition(centers[index].y, centers[index + 1].y) &&
+            samePosition(centers[index].x + centers[index + 1].x, stageBounds.left + stageBounds.right)
+          );
+          const balanced = paired &&
+            samePosition(centers[0].y + centers[4].y, 2 * centers[2].y) &&
+            Math.abs(centers[2].x - centers[3].x) > Math.abs(centers[0].x - centers[1].x) &&
+            Math.abs(centers[2].x - centers[3].x) > Math.abs(centers[4].x - centers[5].x);
+          return balanced && icons.every(icon => {
+            const bounds = icon.firstElementChild.firstElementChild.getBoundingClientRect();
+            return getComputedStyle(icon).opacity === '1' &&
+              lines.every(line => bounds.right <= line.left || bounds.left >= line.right ||
+              bounds.bottom <= line.top || bounds.top >= line.bottom);
+          });
+        }), `Six full-color icons form a balanced ring around unobstructed hero copy at ${width}px`);
       }
     }
 

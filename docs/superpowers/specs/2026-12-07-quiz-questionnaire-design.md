@@ -36,9 +36,11 @@ quiz each time. Instead:
   receives. Each starting point is reviewed once, not every path.
 - **Model role at booking time is selection only.** It may choose which
   approved tree fits the booking context (grade, Bagrut track, stated topic,
-  plan). If selection fails, a deterministic rule picks the tree
-  from the booked topic. The model never writes or edits questions at
-  booking time.
+  plan). Booking currently stores a free-text request. If model selection
+  fails, a deterministic rule may select an approved tree only when the
+  request unambiguously matches a curriculum topic, such as an exact match
+  to a normalized topic label. Otherwise use the generic quiz. The model
+  never writes or edits questions at booking time.
 
 ## Tree format
 
@@ -71,7 +73,7 @@ on load.
     {
       "id": "basics-sign-errors",
       "label": "<tutor-facing starting point>",
-      "when": "<deterministic rule over collected signals>",
+      "when": "<structured predicates on per-skill signal counts>",
       "lessonFocus": ["<skill refs>"],
       "level": "foundation"
     }
@@ -85,32 +87,49 @@ on load.
 - Every node has exactly four options with distinct text, and every option has a `signal`
   of `correct` or `misconception:<code>`.
 - No cycles. Every path from `start` asks exactly five questions, including
-  paths that use "לא יודע/ת".
+  paths that use "לא יודע/ת". Every answer before question five points to an
+  existing node. Every answer to question five terminates the path.
 - Every complete path matches exactly one outcome. The validator enumerates all
   paths, so overlapping and unmatched rules are caught.
 - `skillRef` and `topicRefs` resolve to the curriculum. Hebrew text only, no
   links, HTML or worked solutions in prompts or options.
-- The runtime refuses a tree whose canonical hash differs from its approved hash.
+- The runtime refuses a tree whose canonical content hash differs from its
+  approved hash. The hash excludes the `approval` metadata.
 
 ## Runtime
 
-- **Who plays.** The quiz goes to the student, with game language and visuals. The
-  parent can open the same link and answer on the student's behalf.
+- **Who plays.** The quiz is for the student, with game language and visuals.
+  A parent can open it through the existing account link and let the student
+  play or answer on the student's behalf. Today the quiz page requires parent
+  access. If direct student delivery is approved, access must be scoped to
+  the authorized student and that student's specific booking. The player
+  receives quiz prompts, choices and progress. Stored diagnostic evidence,
+  outcomes and booking history stay server-side.
 - **One question per screen.** A progress indicator of five dots, points
   or stars for each answer, and a neutral "נשמר!" after every choice. The quiz
   never reveals correctness. It rewards taking part, not being right.
-- **Persistence.** Each answer is stored as it is chosen, so a reload resumes
-  at the same node. Storage reuses `booking_questionnaires`: a new
-  `result_json` version records `{source: 'tree' | 'generic', treeId, treeVersion,
-  treeHash}`. `answers_json` records the path
-  `[{node, option | 'unsure'}]`, the matched `outcome` and the optional note.
+- **Persistence.** Keep in-progress answers separate from completed
+  `answers_json` in `booking_questionnaires`. Versioned `result_json`
+  records the quiz source and the assigned tree or generic quiz version,
+  including the tree ID and approval hash for a tree. A reload resumes at the next
+  unanswered node of the same quiz version. Each save validates the
+  booking-bound quiz receipt and expected node. Retrying a saved choice is
+  idempotent. Saved choices are final. After the fifth save, atomically
+  publish the completed path to `answers_json`, set `answered_at` and store
+  the derived outcome for a tree quiz alongside its version in `result_json`. The
+  receipt remains bound to the immutable quiz version and booking when the
+  outcome is recorded. The optional note can be saved afterward. A draft
+  abandoned before question five contributes no evidence to W2 or to later
+  questionnaire history. Existing completed answers remain readable.
 - **Lesson input.** W2 receives the matched outcome, the per-skill signals and the note.
   Signals are family-reported diagnostic evidence, not mastery. The
   existing rule still applies: "participation is not mastery".
-- **Generic quiz.** Used for a topic without an approved tree. It is a fixed, approved,
-  five-question quiz: which part of the topic, a self-rated confidence scale, the
-  last thing practised, the type of help wanted, and upcoming tests. It uses the same four answers plus
-  "לא יודע/ת" and the same UI.
+- **Generic quiz.** Used when no approved tree can be selected. It is a fixed,
+  approved sequence of five questions about which part of the topic, confidence,
+  the last thing practised, the type of help wanted, and upcoming tests. All
+  choices at each step lead to the same next question. It uses the same UI and
+  four answers plus "לא יודע/ת", which records that the player was unsure how
+  to answer that question.
 - **Skip rule.** Unchanged: skip when the booking context is already sufficient.
   Booking never waits on the quiz.
 
@@ -130,12 +149,15 @@ their tree is approved.
 
 ## Monitoring
 
-W1 health keeps its current shape. Fallback counting becomes "generic quiz
-used because tree selection failed". This excludes topics that have no tree,
-which is an expected coverage gap and is reported as information. A tree that
-fails hash verification at runtime raises an alert.
+W1 health counts model-selection failures that activate the deterministic
+fallback, whether that fallback finds an approved tree or serves the generic
+quiz. Generic use due to a known topic without an approved tree is a coverage
+metric. A tree that fails hash verification at runtime raises an alert. Update
+`docs/operations/reliability-monitoring.md` when the quiz monitoring ships.
 
 ## Open items
 
 - The list of first topics is chosen from booking history at implementation time.
+- Direct delivery through student links requires an owner decision on the
+  booking-scoped access described above.
 - The visual design of the game screen needs a design pass before implementation.

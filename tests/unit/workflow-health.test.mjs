@@ -3,8 +3,8 @@
 // codes, never names, IDs or content.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -281,20 +281,54 @@ test('W4 queued backlog stays quiet when the worker is making progress between b
   assert.equal(byId(stopped, 'W4').stalled, 1);
 });
 
-test('engine quota alerts only before its reset, while auth failures still alert', t => {
+test('engine quota alerts until its reset or for 24 hours when no reset was recorded', t => {
   t.after(() => db.exec('DELETE FROM engine_status'));
   db.prepare(`INSERT INTO engine_status (engine,kind,until,at) VALUES ('codex','engine-quota','2026-12-05T19:38:00Z',?)`).run(ago(10));
   const h = health();
   assert.deepEqual(h.engine, { available: true, down: true, kind: 'engine-quota', retryAt: '2026-12-05T19:38:00.000Z' });
   assert.deepEqual(h.alerts, ['ENGINE_CODEX_DOWN']);
-  for (const until of [ago(0), ago(1), null]) {
+  for (const until of [ago(0), ago(1)]) {
     db.prepare("UPDATE engine_status SET until=? WHERE engine='codex'").run(until);
     const reset = health();
     assert.equal(reset.engine.down, false);
     assert.deepEqual(reset.alerts, []);
   }
+  const limit = db.prepare("UPDATE engine_status SET until=NULL, at=? WHERE engine='codex'");
+  limit.run(ago(24 * 60 - 1));
+  assert.equal(health().engine.retryAt, null);
+  assert.deepEqual(health().alerts, ['ENGINE_CODEX_DOWN']);
+  limit.run(ago(24 * 60).replace('T', ' ').slice(0, 19));
+  assert.deepEqual(health().alerts, []);
+  limit.run('invalid timestamp');
+  assert.deepEqual(health().alerts, ['ENGINE_STATE_UNREADABLE']);
+  db.prepare("UPDATE engine_status SET until='invalid reset' WHERE engine='codex'").run();
+  assert.deepEqual(health().alerts, ['ENGINE_STATE_UNREADABLE']);
   db.prepare("UPDATE engine_status SET kind='engine-auth' WHERE engine='codex'").run();
   assert.deepEqual(health().alerts, ['ENGINE_CODEX_DOWN']);
+});
+
+test('a missing marketing export is silent while invalid and unreadable exports alert', async t => {
+  const previous = process.env.CONTENT_MACHINE_HEALTH_DIR;
+  const dir = await mkdtemp(join(tmpdir(), 'workflow-invalid-marketing-'));
+  process.env.CONTENT_MACHINE_HEALTH_DIR = dir;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.CONTENT_MACHINE_HEALTH_DIR;
+    else process.env.CONTENT_MACHINE_HEALTH_DIR = previous;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const path = join(dir, 'worker-health.json');
+  const report = () => RH.workflowHealth(NOW);
+  const alerts = ['W5_MARKETING_WORKER_UNHEALTHY', 'W6_MARKETING_WORKER_UNHEALTHY'];
+  assert.deepEqual(report().alerts, []);
+  for (const content of ['{', JSON.stringify({ checked_at: ago(-1), status: 'ok' })]) {
+    writeFileSync(path, content);
+    const health = report();
+    assert.deepEqual(health.alerts, alerts);
+    assert.deepEqual(health.workflows.slice(4).map(workflow => workflow.status), ['degraded', 'degraded']);
+  }
+  unlinkSync(path);
+  symlinkSync(join(dir, 'unreadable'), path);
+  assert.deepEqual(report().alerts, alerts);
 });
 
 test('W5 and W6 split marketing blockers; benign holds and a stale heartbeat are handled', () => {

@@ -87,9 +87,9 @@ export const WORKFLOW_ALERT_ACTIONS: Record<string, string> = {
   W3_DELIVERY_STALLED: 'A lesson delivery stayed pending past its bound; the app likely restarted mid-run. Retry from the report.',
   W4_FEEDBACK_BLOCKED: 'A content-improvement run was blocked; open teaching review and check the error code.',
   W4_FEEDBACK_STALLED: 'An eligible feedback run or expired lease was not picked up; check the learning feedback worker.',
-  W5_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is stale or in error; check its timer on the VPS.',
+  W5_MARKETING_WORKER_UNHEALTHY: 'Marketing heartbeat or export failed. Check the timer and marketingWorker.reason for mount or permission errors.',
   W5_MARKETING_PREPARATION_BLOCKED: 'Marketing preparation reports blockers; check the blocker codes in the worker status export.',
-  W6_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is stale or in error; check the publishing worker.',
+  W6_MARKETING_WORKER_UNHEALTHY: 'Publishing heartbeat or export failed. Check the worker and marketingWorker.reason for mount or permission errors.',
   W6_MARKETING_PUBLISHING_BLOCKED: 'Marketing publishing or analytics reports blockers; check Buffer and feedback sync codes.',
 };
 
@@ -177,14 +177,16 @@ function marketingWorkflow(id: 'W5' | 'W6', m: SanitizedMarketingWorkerHealth, n
   const mine = m.blockerCodes.filter(code => !INFORMATIONAL_BLOCKERS.has(code) &&
     (id === 'W6') === PUBLISHING_BLOCKERS.has(code));
   const alerts: string[] = [];
-  if (m.available && !m.healthy) alerts.push(`${id}_MARKETING_WORKER_UNHEALTHY`);
+  if ((m.available && !m.healthy) || m.reason === 'invalid_export' || m.reason === 'unreadable_export') {
+    alerts.push(`${id}_MARKETING_WORKER_UNHEALTHY`);
+  }
   if (m.available && mine.length) alerts.push(id === 'W5' ? 'W5_MARKETING_PREPARATION_BLOCKED' : 'W6_MARKETING_PUBLISHING_BLOCKED');
   const pulseAge = ageSeconds(nowMs, m.checkedAt);
   const stalledAge = m.ageSeconds !== null && m.ageSeconds > marketingMaxAge(m.status) ? m.ageSeconds
     : pulseAge !== null && pulseAge > MARKETING_HEARTBEAT_MAX_SECONDS ? pulseAge : null;
   return {
     id,
-    status: !m.available ? 'unavailable' : alerts.length ? 'degraded' : 'ok',
+    status: alerts.length ? 'degraded' : m.available ? 'ok' : 'unavailable',
     failedRecent: null,
     stalled: stalledAge !== null ? 1 : m.ageSeconds === null ? null : 0,
     oldestStalledSeconds: stalledAge,
@@ -303,9 +305,13 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
   try {
     const row = engineDown();
     const retryAt = typeof row?.until === 'string' ? safeStamp(row.until) : null;
+    const recordedAt = row?.kind === 'engine-quota' && row.until === null
+      ? safeStamp(row.at.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z')) : null;
+    const quotaUntil = retryAt !== null ? Date.parse(retryAt)
+      : recordedAt !== null ? Date.parse(recordedAt) + 24 * 3_600_000 : NaN;
     engine = {
-      available: true,
-      down: !!row && (row.kind !== 'engine-quota' || (retryAt !== null && Date.parse(retryAt) > nowMs)),
+      available: row?.kind !== 'engine-quota' || Number.isFinite(quotaUntil),
+      down: !!row && (row.kind !== 'engine-quota' || quotaUntil > nowMs),
       kind: row ? (ENGINE_KINDS.includes(row.kind) ? row.kind : 'other') : null,
       retryAt,
     };

@@ -138,8 +138,8 @@ test.describe('tutor configuration', () => {
         .run(JSON.stringify(Object.fromEntries([0, 1, 2, 3, 4, 5].map(day => [day, ['09:00', '18:00']]))));
     } finally { db.close(); }
     const before = await anonymousSlots();
-    expect(before.some(slot => minutes(slot.timeLabel) >= minutes('11:00')), 'default hours offer late slots').toBe(true);
-    expect(before.some(slot => israelWeekday(slot.start) === 'Fri'), 'default hours offer Fridays').toBe(true);
+    expect(before.some(slot => minutes(slot.timeLabel) >= minutes('11:00')), 'pinned hours offer late slots').toBe(true);
+    expect(before.some(slot => israelWeekday(slot.start) === 'Fri'), 'pinned hours offer Fridays').toBe(true);
 
     const tutorName = qa.row('SELECT name FROM teachers WHERE id = 1').name;
     const page = await qa.page('tutor');

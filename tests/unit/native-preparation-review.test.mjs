@@ -2,8 +2,9 @@ import '../isolate-lesson-data.mjs';
 import{test}from'node:test';
 import assert from'node:assert/strict';
 import{createHash}from'node:crypto';
-import{writeFile,access,readFile}from'node:fs/promises';
+import{writeFile,access,readFile,mkdtemp,rm}from'node:fs/promises';
 import{join}from'node:path';
+import{tmpdir}from'node:os';
 import*as E from'../../src/lib/server/entities.ts';
 import{handle}from'../../src/lib/server/db.ts';
 import*as J from'../../src/lib/server/native-learning/jobs.ts';
@@ -504,21 +505,82 @@ test('links in a schema-allowed nested text field and extra metadata both stop b
  assert.deepEqual(rejected.counts(),{authored:0,rendered:0,reviewed:0});
 });
 
-test('authoring records both rejected outputs on the active lease and excludes raw provider data',async()=>{
+test('authoring persists bounded diagnostics for both rejected Codex outputs after the job fails',async t=>{
  const job=booking();
- await assert.rejects(authorNativeLesson(job,async({onRejected})=>{
-  for(const attempt of [1,2])await onRejected({attempt,diagnostic:{kind:'invalid_json'},issues:['private parse error'],response:'private response'});
-  throw Error('bad-output');
- },()=>({model:'fixture',cliVersion:'fixture'})),/bad-output/);
- const diagnostic=J.getNativeLessonJob(job.bookingId).snapshot.authoringDiagnostics;
- assert.deepEqual(diagnostic,{jobAttempt:job.attempts,phase:'initial',rejections:[1,2].map(attempt=>({attempt,diagnostic:{kind:'invalid_json'}}))});
+ const invalid=visualDeckFixture();
+ invalid.slides[0].blocks[0].type='equation';
+ invalid.slides[0].blocks[0].text='\\privateFormula{private-lesson-body}';
+ invalid.tasks[0].prompt='';
+ invalid.tasks[0].hints=[];
+ for(const game of invalid.games)for(const round of game.rounds)round.hints=[];
+ const dir=await mkdtemp(join(tmpdir(),'native-rejected-output-'));
+ const previousEnv={CODEX_BIN:process.env.CODEX_BIN,CODEX_HOME:process.env.CODEX_HOME};
+ t.after(async()=>{
+  for(const [key,value] of Object.entries(previousEnv)){
+   if(value===undefined)delete process.env[key];
+   else process.env[key]=value;
+  }
+  await rm(dir,{recursive:true,force:true});
+ });
+ const cli=join(dir,'codex-stub.mjs');
+ await writeFile(cli,[
+  '#!/usr/bin/env node',
+  "import {copyFileSync} from 'node:fs';",
+  'for await (const chunk of process.stdin) {}',
+  "copyFileSync(new URL('./candidate.json',import.meta.url),process.argv[process.argv.indexOf('-o')+1]);",
+ ].join('\n'),{mode:0o700});
+ await writeFile(join(dir,'candidate.json'),JSON.stringify(invalid));
+ process.env.CODEX_BIN=cli;
+ process.env.CODEX_HOME=dir;
+ const model='gpt-5.6-terra',cliVersion='codex-cli 0.149.0';
+ await assert.rejects(authorNativeLesson(job,undefined,()=>({model,cliVersion})),error=>error.kind==='bad-output');
+ const failed=J.failNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,code:'bad-output'});
+ assert.equal(failed.state,'failed');
+ const record=J.getNativeLessonJob(job.bookingId).snapshot.authoringDiagnostics;
+ assert.equal(record.jobAttempt,job.attempts);
+ assert.deepEqual(record.rejections.map(item=>item.attempt),[1,2]);
+ for(const item of record.rejections){
+  assert.equal(item.model,model);
+  assert.equal(item.cliVersion,cliVersion);
+  assert.equal(item.phase,'initial');
+  assert.ok(Number.isInteger(item.elapsedMs)&&item.elapsedMs>=0);
+  assert.equal(item.diagnostic.kind,'lesson_contract');
+  const findings=item.diagnostic.violations;
+  assert.equal(findings.length,20);
+  assert.ok(findings.every(f=>f.reason.length<=160&&f.path.length<=160));
+  assert.deepEqual(findings.slice(0,3),[
+   {rule:'slide_formula',path:'slides[0].blocks[0].text',reason:'KaTeX ParseError: invalid or unsupported TeX'},
+   {rule:'task_field',path:'tasks[0].prompt',reason:'Text is required'},
+   {rule:'task_hints',path:'tasks[0].hints',reason:'Expected 1–3 hints'},
+  ]);
+ }
+ const serialized=JSON.stringify(record);
+ assert.doesNotMatch(serialized,/private-|privateFormula|received|KaTeX parse error:/);
+ assert.ok(!serialized.includes(job.snapshot.brief.request)&&!serialized.includes(job.snapshot.brief.priorKnowledge));
+});
+
+test('an expired generation lease cannot write authoring diagnostics',async()=>{
  const stale=booking();
  await assert.rejects(authorNativeLesson(stale,async({onRejected})=>{
   handle().prepare("UPDATE native_lesson_jobs SET lease_until='2000-01-01' WHERE id=?").run(stale.id);
-  await onRejected({attempt:1,diagnostic:{kind:'empty_output'},issues:[],response:''});
+  await onRejected({attempt:1,elapsedMs:42,diagnostic:{kind:'empty_output',path:'$',reason:'Return a nonempty JSON object'},issues:[],response:''});
   assert.fail('expired lease accepted a diagnostic');
  },()=>({model:'fixture',cliVersion:'fixture'})),/paused/);
  assert.equal(J.getNativeLessonJob(stale.bookingId).snapshot.authoringDiagnostics,undefined);
+});
+
+test('a rejected review repair keeps the initial rejections from the same lease',async()=>{
+ const job=booking(),d=dependencies();
+ await assert.rejects(prepareReviewedNativeLesson(job,{
+  ...d.deps,review:async input=>report(input,'revise'),
+  generate:(current,feedback)=>authorNativeLesson(current,async({onRejected})=>{
+   await onRejected({attempt:1,elapsedMs:25,diagnostic:{kind:'empty_output',path:'$',reason:'Return a nonempty JSON object'},issues:[],response:''});
+   if(feedback)throw Object.assign(Error('bad-output'),{kind:'bad-output'});
+   return visualDeckFixture();
+  },()=>({model:'fixture',cliVersion:'codex-cli 0.149.0'}),feedback),
+ }),/bad-output/);
+ const {rejections}=J.getNativeLessonJob(job.bookingId).snapshot.authoringDiagnostics;
+ assert.deepEqual(rejections.map(({phase,attempt})=>[phase,attempt]),[['initial',1],['review-repair',1]]);
 });
 
 test('a quota refusal during repair preserves the reviewed parent and permits a later repair', async t => {

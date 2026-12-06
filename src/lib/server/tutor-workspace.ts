@@ -28,6 +28,7 @@ import {listNativeLessonJobs} from '$server/native-learning/jobs.ts';
 import {describeNativePreparation} from '$server/native-learning/worker.ts';
 import {tutorNativeResults} from '$server/native-learning/tutor-results.ts';
 import {nativePreparationCanRetry,nativePreparationOpen} from '$server/native-learning/context.ts';
+import type {NativeAuthoringDiagnostics} from '../native-authoring-diagnostics.ts';
 
 /** One guarded loader for the overview and the tutor's student detail page. */
 export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCode: string | null = null) {
@@ -90,13 +91,39 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
      const hasGenerated=Boolean((job.snapshot as any).authored);
      const canBind=(!hasGenerated||(!canRetry&&!interrupted))&&nativePreparationOpen(job);
      const status={...describeNativePreparation(job.state,job.reason)};
+     const diagnostics=(job.snapshot as {authoringDiagnostics?:NativeAuthoringDiagnostics}).authoringDiagnostics;
+     const authoringRejections=job.state==='failed'&&diagnostics?.version===1&&diagnostics.jobAttempt===job.attempts&&Array.isArray(diagnostics.rejections)
+      ? diagnostics.rejections.slice(0,4).flatMap<NativeAuthoringDiagnostics['rejections'][number]>(rejection=>{
+        if(!rejection||(rejection.attempt!==1&&rejection.attempt!==2)
+         ||(rejection.phase!=='initial'&&rejection.phase!=='review-repair')
+         ||typeof rejection.model!=='string'||rejection.model.length>120
+         ||typeof rejection.cliVersion!=='string'||rejection.cliVersion.length>64
+         ||!Number.isSafeInteger(rejection.elapsedMs)||rejection.elapsedMs<0) return [];
+        const diagnostic=rejection.diagnostic;
+        if(!diagnostic) return [];
+        if(diagnostic.kind==='lesson_contract'){
+         if(!Array.isArray(diagnostic.violations)) return [];
+         const violations=diagnostic.violations.slice(0,20);
+         return violations.every(finding=>finding
+          &&typeof finding.rule==='string'&&finding.rule.length<=160
+          &&typeof finding.path==='string'&&finding.path.length<=160
+          &&typeof finding.reason==='string'&&finding.reason.length<=160)
+          ? [{...rejection,diagnostic:{...diagnostic,violations}}] : [];
+        }
+        return typeof diagnostic.kind==='string'&&diagnostic.kind.length<=20&&diagnostic.path==='$'
+         &&typeof diagnostic.reason==='string'&&diagnostic.reason.length<=160 ? [rejection] : [];
+       })
+      : [];
+     if(job.errorCode==='bad-output')status.nextStep=authoringRejections.length
+      ? 'בדקו את פרטי הניסיונות או הכינו את השיעור ידנית.'
+      : 'הכינו את השיעור ידנית לפי הצורך.';
      if(interrupted){
       status.reason=leaseExpired?'ההכנה הופסקה כמה פעמים.':'הכנת השיעור ארכה יותר מהזמן שהוקצב לה.';
       status.nextStep='בדקו את פרטי ההזמנה והכינו את השיעור ידנית לפי הצורך.';
       if(nativeAuthoringEnabled&&canRetry)status.nextStep='אפשר לנסות שוב מהמצב שנשמר.';
       else if(nativeAuthoringEnabled&&canBind)status.nextStep=describeNativePreparation('needs-preparation','missing_brief').nextStep;
      }
-     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:job.errorCode&&!interrupted?(job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null};
+     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,authoringRejections,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:job.errorCode&&!interrupted?(job.errorCode==='bad-output'?'תוצר היצירה נדחה בבדיקת התקינות.':job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null};
     }),
   };
 }

@@ -9,7 +9,8 @@ import{engineBin}from'../lesson/engine.ts';
 import{engineDown}from'../lesson/engine-health.ts';
 import manifest from './authoring-manifest.json' with{type:'json'};
 import{handle}from'../db.ts';
-import{generateVisualLesson,type VisualOutputDiagnostic}from'../lesson/visual-generation.ts';
+import{generateVisualLesson}from'../lesson/visual-generation.ts';
+import type{NativeAuthoringDiagnostics}from'../../native-authoring-diagnostics.ts';
 import{visualAuthoringRules}from'../../learning/deck/rules.ts';
 import{visualLessonProblems,type VisualLesson}from'../../learning/deck/model.ts';
 import{feedbackPolicyHash,feedbackRules,selectRunRules,type FeedbackRule,type RunRuleContext}from'../learning-feedback/rules.ts';
@@ -156,7 +157,7 @@ export function memoryForPreparation(job:NativeLessonJob):CompiledMemory{
 
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback,signal?:AbortSignal):Promise<AuthoredLesson>{
  signal?.throwIfAborted();
- const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation};
+ const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation;authoringDiagnostics?:NativeAuthoringDiagnostics};
  const brief=snapshot.brief;
  const cached=snapshot.authored;
  const refresh=Boolean(cached&&!reviewFeedback&&authoringPolicyNeedsRefresh(current));
@@ -201,12 +202,18 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   context.history.push({kind:'independent-review-required-corrections',parentVersion:cached!.version,
    parent:cached!.bundle,findings:reviewFeedback.findings,...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})});
  }
- const rejections:Array<{attempt:number;diagnostic:VisualOutputDiagnostic}>=[];
+ const prior=snapshot.authoringDiagnostics;
+ const rejections=reviewFeedback&&prior?.version===1&&prior.jobAttempt===job.attempts
+  ? prior.rejections.filter(rejection=>rejection.phase==='initial').slice(0,2) : [];
+ const phase=reviewFeedback?'review-repair':'initial';
+ const diagnosticModel=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(model)?model:'unknown';
+ const diagnosticCliVersion=/^(?:codex(?:-cli)? )?\d{1,4}\.\d{1,4}\.\d{1,4}(?:[-+][a-zA-Z0-9.-]{1,32})?$/.test(cliVersion)?cliVersion:'unknown';
  let runFolder:CompiledRunFolder|undefined;
- const proposal=await generate({context,sourceIds:sources.map(source=>source.id),model,rules,ruleContext,signal,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic})=>{
-  rejections.push({attempt,diagnostic});
+ const proposal=await generate({context,sourceIds:sources.map(source=>source.id),model,rules,ruleContext,signal,onRunFolder:folder=>{runFolder=folder;},onRejected:({attempt,diagnostic,elapsedMs})=>{
+  signal?.throwIfAborted();
+  rejections.push({attempt,phase,model:diagnosticModel,cliVersion:diagnosticCliVersion,elapsedMs,diagnostic});
   const now=new Date().toISOString();
-  const diagnostics={jobAttempt:job.attempts,phase:reviewFeedback?'review-repair':'initial',rejections};
+  const diagnostics:NativeAuthoringDiagnostics={version:1,jobAttempt:job.attempts,rejections};
   const saved=handle().prepare(`UPDATE native_lesson_jobs
    SET snapshot=json_set(snapshot,'$.authoringDiagnostics',json(?)),updated_at=?
    WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL

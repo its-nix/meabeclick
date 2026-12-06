@@ -1,9 +1,9 @@
 {
   "version": 1,
   "files": {
-    "src/lib/learning/deck/model.ts": "005f12a0b410a1bb4bb457c92b8c65f2c6bfa676986b59c9c261f5cb89a35bfd",
+    "src/lib/learning/deck/model.ts": "e3da774d22804027fcfeeec314694365b25883fd9a67a40a2589037f24ba3643",
     "src/lib/learning/deck/review-rules.ts": "d90cabb6277e11734c20ad96317812adee2305e7a816b5c95915a29283c2053e",
-    "src/lib/learning/deck/rules.ts": "316ad9b4f7eccd12234814aa0111ee8337409f07bf4c42281af6c30107a44c08",
+    "src/lib/learning/deck/rules.ts": "5c23993d11fe9eb5ffe22f789fc181b9599b19e37b09ae01c545ffdeb6465c8e",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
     "src/lib/server/booking-questionnaire.ts": "be2f5ae05f4741fad26320d54c71dc6ac61852b9e35461360dae6a4c838e006a",
     "src/lib/server/learning-feedback/rules.ts": "2c3493bc5415e51b53caa0ac5193559af2c5e35b89f5a31ad820806cea9c73f9",
@@ -11,8 +11,8 @@
     "src/lib/server/lesson/prompt.ts": "1b876cda3f21139d64426e39df92f9b711af534f444eacc45da9e3faae9dbfe3",
     "src/lib/server/lesson/spawn.ts": "ac4a8363808466036b35db247a297a058f33c8106fe7c21114ee4d30460b71d7",
     "src/lib/server/lesson/structured-output.ts": "288b1f716e7cca075fe0509306ce178b9afa6f5a136a80fdeb14e01ff8a869f5",
-    "src/lib/server/lesson/visual-generation.ts": "dfe2e491724cdcb52abdcba4a3076424299850d60b90f31f3bd2f12ea0fb8e95",
-    "src/lib/server/native-learning/authoring.ts": "bda835f13f766a015995df2e2f7e200a85ff72972d04c895b7810f8bb0735bb7",
+    "src/lib/server/lesson/visual-generation.ts": "790fc2c54bf365bc670cbf53f71129edd04a4313bb5cc7249556aaf09ca0808c",
+    "src/lib/server/native-learning/authoring.ts": "c700e539b33a643dab59334b36d061a6ca28f98a4704992db0715379ee3b3258",
     "src/lib/server/native-learning/context.ts": "6d7b219f2823800e23fc527035e6c8090ce9a7c0e638b6964adac38cf3c88c6d",
     "src/lib/server/native-learning/coverage-practice.ts": "03ac3d206470e8ce497327a2505a63f9b34d362bdb97e379841355da9e3aefd9",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
@@ -28,5 +28,5 @@
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "bece8e12dea33a28ceb83d4662fa4d022958ec2954204cc9b697047d07c22bf2"
+  "fingerprint": "bd300c07bc225553ceefbcc38e3ceda7e280a92ba803071cd01b253ae361eb47"
 }

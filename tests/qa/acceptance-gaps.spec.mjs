@@ -293,6 +293,8 @@ test.describe('lesson changes', () => {
 
     await tutor.reload();
     await expect(upcoming.getByRole('listitem').filter({ hasText: name })).toHaveCount(0);
+    // Let the dashboard's calendar check finish; WebKit reports a fetch aborted by navigation as a page error.
+    await tutor.waitForLoadState('networkidle');
     await tutor.goto(`/app/students/${code}?tab=payments`);
     const ledger = tutor.locator('section').filter({ has: tutor.getByRole('heading', { name: 'תשלומים', exact: true }) });
     await expect(ledger.getByRole('listitem').filter({ hasText: 'בוטל' })).toHaveCount(1);

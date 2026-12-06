@@ -165,6 +165,7 @@ test('L1 diagnostic guards reject ordinary relabelled, unsupported and absent di
 });
 
 const Feedback=await import('../../src/lib/server/learning-feedback/store.ts');
+const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
 function homeworkEdit(f){
  const docId=f.receipt.homework.id;
  Feedback.registerFeedbackArtifact({fileId:docId,title:'Synthetic homework',kind:'homework',mimeType:'application/vnd.google-apps.document',bookingId:f.bookingId,sourceVersion:'synthetic-v1'});
@@ -227,7 +228,7 @@ test('replacement and native Doc runs pin only applicable approved guidance', as
   Feedback.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{patches:[],summary:label,policySuggestion:label,level,scopeKey,target,artifactType},validation:{status:'pass'}});
   const applying=Feedback.beginFeedbackApply({id:run.id,sourceRevision:label,contentHash:sha(label)});
   Feedback.finishFeedbackApply({id:applying.id,attempt:applying.attempts,result:{verified:true}});
-  Feedback.approveFeedbackPolicy(run.id);t.after(()=>Feedback.revokeFeedbackPolicy(run.id));
+  approveReplayedRule(run.id);t.after(()=>Feedback.revokeFeedbackPolicy(run.id));
   return Feedback.listFeedbackPolicies().find(rule=>rule.runId===run.id).id;
  };
  const creator=policy('PRACTICE_CREATOR','generator','homework');
@@ -307,7 +308,8 @@ writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.str
  assert.notEqual(await readFile(guidance,'utf8'),creatorGuidance,'creator revocation invalidates the preparation cache');
  assert.equal(await approve(candidate.token),true);
  const lateReviewer=policy('LATE_REVIEWER','reviewer','homework');
- assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
+ const revision=D.publicDelivery(D.lessonDelivery(f.bookingId)).revision;
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice},revision)).lastError,'practice_review_required');
  assert.deepEqual(visible(f),{games:0,homework:0},'new rules after approval invalidate an unpublished replacement');
  candidate=P.coveragePractice(first.releaseId).candidate;
  assert.ok(candidate.docReviews.at(-1).review.feedbackPolicyIds.includes(lateReviewer));
@@ -430,6 +432,7 @@ function placementDouble(f,parents){
 async function gamesOnlyReplacement(suffix,{beforeDelivery,deliver=true}={}){
  const f=lesson(suffix,{editBundle:bundle=>{
   bundle.objectives.push({id:'omitted',title:'Omitted objective'});
+  bundle.tasks.push({...structuredClone(bundle.tasks[0]),id:'omitted-task',objectiveId:'omitted',support:'independent'});
   bundle.games[0].rounds[0].objectiveId='omitted';
  }});
  const reportId=fileNative(f,['area']);
@@ -466,6 +469,29 @@ test('games-only replacement keeps the re-reviewed original Doc pinned to its ac
  const {f,releaseId}=await gamesOnlyReplacement('-games-folder');
  assert.equal(P.coveragePractice(releaseId).candidate.receipt.homeworkFolderId,FOLDER,'the candidate pins the actual parent');
  assert.equal(J.getNativeLessonJob(f.bookingId).bundle.homework.id,f.receipt.homework.id);
+});
+test('edited homework and suitable games are reused without generation when only tutor materials cover another objective',async t=>{
+ const originalFlag=process.env.NATIVE_LESSON_AUTHORING_ENABLED;
+ process.env.NATIVE_LESSON_AUTHORING_ENABLED='false';
+ t.after(()=>{if(originalFlag===undefined)delete process.env.NATIVE_LESSON_AUTHORING_ENABLED;else process.env.NATIVE_LESSON_AUTHORING_ENABLED=originalFlag;});
+ const f=lesson('-retain-with-extra-slides',{editBundle:bundle=>{
+  bundle.objectives.push({id:'omitted',title:'Omitted objective'});
+  bundle.slides.at(-1).objectiveId='omitted';
+  bundle.tasks.push({...structuredClone(bundle.tasks[0]),id:'omitted-task',objectiveId:'omitted',support:'independent'});
+ }});
+ const reportId=fileNative(f,['area']);
+ const proof={...f.hw.approval,revision:'edited-doc',contentHash:sha('edited homework'),token:sha('edited homework token')};
+ f.hw.approval=proof;
+ const {recordDeliveryIntent}=await import('../../src/lib/server/native-learning/delivery.ts');
+ recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file'],homeworkApproval:proof});
+ const practice=nativePracticeDouble(f,proof);delete practice.generate;
+ practice.publish=async()=>assert.fail('both original artifacts must be retained');
+ const held=await D.deliverLesson(f.bookingId,{context:f.context,practice});
+ assert.equal(held.lastError,'practice_review_required');
+ const candidate=P.coveragePractice(held.releaseId).candidate;
+ assert.equal(candidate.receipt.homework.id,f.receipt.homework.id);assert.equal(candidate.replaceGames,false);
+ assert.equal(await P.approveCoveragePractice(held.releaseId,candidate.token,()=>D.assertDeliveryCurrent(f.bookingId,held.releaseId),practice.readDoc,proof.token,practice),true);
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'applied');
 });
 test('an approved games-only candidate stored before the folder pin still places the original Doc from its actual folder',async()=>{
  await gamesOnlyReplacement('-games-unpinned',{beforeDelivery:releaseId=>{
@@ -517,4 +543,186 @@ test('a Doc delivered under an earlier release stays delivered when a later rele
  assert.equal(visible(f).homework,1,'the delivered Doc stays delivered');
  assert.ok(handle().prepare('SELECT count(*) n FROM native_homework_grants WHERE doc_id=?').get(docId).n>0);
  assert.ok(first.placed.length&&first.placed.every(p=>p.from===FOLDER),'every pass names the original folder, never a replacement folder');
+});
+
+// --- Practice validation scope (acceptance case L1-open) ---
+const {officialQuestion}=await import('../../src/lib/server/lesson/official-questions.ts');
+const {visualLessonProblems}=await import('../../src/lib/learning/deck/model.ts');
+function twoObjectives(){
+ const b=visualDeckFixture();
+ b.objectives.push({id:'b-objective',title:'Untaught B'});
+ b.tasks.push({...structuredClone(b.tasks[0]),id:'task-b'.padEnd(6,'x'),objectiveId:'b-objective',support:'independent'});
+ return b;
+}
+const guided=(t,id,objectiveId='b-objective')=>({...structuredClone(t),id,objectiveId,support:'guided',prompt:'Readiness check with a hint: '+t.prompt,hints:['Start from the picture']});
+const homeworkOf=(b,count,objective='area')=>Array.from({length:count},(_,i)=>({...structuredClone(b.homework[0]),id:`homework-${i+1}`,objectiveId:objective,prompt:`${b.homework[0].prompt} (${i+1})`}));
+
+test('practice validation uses the official source answers, as publication and review do',()=>{
+ const id='moe-2025a-35372-3',answers=officialQuestion(id).answers,parent=visualDeckFixture();
+ const slide=parent.slides.find(s=>!s.taskId&&s.blocks.length<5);
+ slide.blocks.push({type:'source',text:'Official question',model:null,sourceId:id,reveal:0});
+ parent.sourceSolutions=Object.entries(answers).map(([part,answer])=>({questionId:id,part,slideId:slide.id,answer}));
+ assert.ok(visualLessonProblems(parent).length,'without official answers a sourced lesson cannot validate');
+ assert.deepEqual(P.practiceBundleProblems(parent),[]);
+ assert.equal(P.coveredPracticeBundle(parent,new Set(['area'])).sourceSolutions.length,parent.sourceSolutions.length,'fully taught sourced practice is reused without a model call');
+ parent.sourceSolutions[0].answer+=' (altered)';
+ assert.ok(P.practiceBundleProblems(parent).length,'an altered official answer is still rejected');
+});
+
+test('retained slides or in-class tasks for an omitted objective are never accepted as narrowed practice',()=>{
+ const parent=twoObjectives();parent.slides[1].objectiveId='b-objective';
+ assert.throws(()=>P.coveredPracticeBundle(parent,new Set(['area'])),/practice_generation_required/,'without a proposal the gap goes to generation');
+ const proposal=structuredClone(parent);
+ assert.throws(()=>P.coveredPracticeBundle(parent,new Set(['area']),proposal),/practice_coverage_mismatch/,'a proposal slide for an omitted objective');
+ proposal.slides[1].objectiveId='area';
+ assert.throws(()=>P.coveredPracticeBundle(parent,new Set(['area']),proposal),/practice_coverage_mismatch/,'an in-class task for an omitted objective');
+});
+
+test('diagnostic questions fill free homework slots first and stay guided',()=>{
+ const parent=twoObjectives();parent.homework=[...homeworkOf(parent,5),{...homeworkOf(parent,1,'b-objective')[0],id:'homework-6'}];
+ const proposal=structuredClone(parent);
+ proposal.homework=[{...homeworkOf(parent,1)[0],id:'new-area',prompt:'Another taught question'},guided(parent.homework[0],'new-b')];
+ for(const g of proposal.games)g.rounds.push(guided(g.rounds[0],g.id+'-b'));
+ const result=P.coveredPracticeBundle(parent,new Set(['area']),proposal,new Set(['b-objective']));
+ assert.equal(result.homework.length,6,'the homework limit holds');
+ const diagnostic=result.homework.filter(t=>t.objectiveId==='b-objective');
+ assert.equal(diagnostic.length,1);assert.equal(diagnostic[0].support,'guided');assert.ok(diagnostic[0].hints.length);
+ assert.ok(!result.homework.some(t=>t.id==='homework-6'),'the ordinary untaught question is not reused');
+ for(const g of result.games)assert.equal(g.rounds.filter(t=>t.objectiveId==='b-objective'&&t.support==='guided').length,1);
+});
+
+test('a diagnostic choice that would exceed the homework or game item limits stops with a clear reason',()=>{
+ const parent=twoObjectives();parent.homework=homeworkOf(parent,6);
+ const proposal=structuredClone(parent);proposal.homework.push(guided(parent.homework[0],'new-b'));
+ for(const g of proposal.games)g.rounds.push(guided(g.rounds[0],g.id+'-b'));
+ assert.throws(()=>P.coveredPracticeBundle(parent,new Set(['area']),proposal,new Set(['b-objective'])),/practice_item_limit/,'six taught homework items leave no room');
+ assert.throws(()=>P.coveredPracticeBundle(parent,new Set(['area']),undefined,new Set(['b-objective'])),/practice_item_limit/,'the cap is known before generation');
+ const games=twoObjectives(),gameProposal=structuredClone(games);
+ for(const g of games.games)g.rounds=Array.from({length:12},(_,i)=>({...structuredClone(g.rounds[i%g.rounds.length]),id:`${g.id}-r${i}`}));
+ gameProposal.homework.push(guided(games.homework[0],'new-b'));
+ for(const g of gameProposal.games)g.rounds.push(guided(g.rounds[0],g.id+'-b'));
+ assert.throws(()=>P.coveredPracticeBundle(games,new Set(['area']),gameProposal,new Set(['b-objective'])),/practice_item_limit/,'twelve taught rounds leave no room');
+});
+
+// --- Durable preparation claim ---
+function leasedLesson(suffix){
+ const f=lesson(suffix,{editBundle:bundle=>{bundle.objectives.push({id:'b',title:'Untaught B'});bundle.homework[1].objectiveId='b';bundle.games[0].rounds[0].objectiveId='b';}});
+ const reportId=fileNative(f,['area']);
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[`${f.prefix}-homework`,`${f.prefix}-games-file`]});
+ const proof={docId:'leasedDoc'+suffix.replace(/\W/g,''),revision:'r1',contentHash:sha('leased'),token:sha('leased-token')};
+ const calls={generate:0};
+ const practice=nativePracticeDouble(f,proof);
+ practice.generate=async()=>{calls.generate++;return visualDeckFixture();};
+ const releaseId=D.lessonDelivery(f.bookingId).releaseId;
+ const row=()=>handle().prepare('SELECT state,error,attempts,lease_until FROM native_practice_candidates WHERE release_id=?').get(releaseId);
+ const seed=(attempts,leaseMs)=>handle().prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state,attempts,lease_until) VALUES (?,?,'preparing',?,?)").run(releaseId,f.bookingId,attempts,leaseMs===null?null:new Date(Date.now()+leaseMs).toISOString());
+ const deliver=(practiceRecovery,retryRevision)=>D.deliverLesson(f.bookingId,{context:f.context,practice,practiceRecovery},retryRevision);
+ const retry=()=>deliver(undefined,D.publicDelivery(D.lessonDelivery(f.bookingId)).revision);
+ return {f,practice,calls,releaseId,row,seed,deliver,retry};
+}
+
+test('a live preparation claim held by another process is not generated twice or overwritten',async()=>{
+ const t=leasedLesson('-lease-live');t.seed(1,P.PRACTICE_LEASE_MS);
+ const out=await t.retry();
+ assert.equal(out.lastError,'practice_in_progress');assert.equal(t.calls.generate,0);
+ assert.equal(t.row().state,'preparing');assert.equal(t.row().attempts,1);
+});
+
+test('the worker resumes a preparation whose process crashed, and the candidate reaches review',async()=>{
+ const t=leasedLesson('-lease-stale');t.seed(1,-1000);
+ assert.equal(await P.resumeStalePracticePreparations((_bookingId,_releaseId,recovery)=>t.deliver(recovery)),1);
+ assert.equal(t.calls.generate,1);
+ assert.equal(t.row().state,'review');assert.equal(t.row().attempts,2);assert.equal(t.row().lease_until,null);
+ assert.equal(await P.resumeStalePracticePreparations(()=>assert.fail('nothing left to resume')),0);
+});
+
+test('a legacy preparing row without a lease is resumed instead of staying stuck',async()=>{
+ const t=leasedLesson('-lease-legacy');t.seed(0,null);
+ await P.resumeStalePracticePreparations(()=>t.deliver());
+ assert.equal(t.row().state,'review');
+});
+
+test('repeated crashes stop at the attempt cap with a clear failure, and a tutor retry starts afresh',async()=>{
+ const t=leasedLesson('-lease-cap');t.seed(P.PRACTICE_MAX_ATTEMPTS,-1000);
+ assert.equal(await P.resumeStalePracticePreparations(()=>assert.fail('exhausted work is not resumed')),0);
+ assert.deepEqual([t.row().state,t.row().error],['failed','practice_attempts_exhausted']);
+ assert.equal(D.lessonDelivery(t.f.bookingId).lastError,'practice_attempts_exhausted');
+ assert.equal((await t.deliver()).lastError,'practice_attempts_exhausted');
+ assert.equal(t.row().attempts,P.PRACTICE_MAX_ATTEMPTS);
+ assert.equal(t.calls.generate,0);
+ const retry=await t.retry();
+ assert.equal(retry.lastError,'practice_review_required');assert.equal(t.row().state,'review');assert.equal(t.row().attempts,1);
+});
+
+test('a tutor retry gives an expired preparation a fresh attempt budget',async()=>{
+ for(const attempts of [P.PRACTICE_MAX_ATTEMPTS-1,P.PRACTICE_MAX_ATTEMPTS]){
+  const t=leasedLesson('-lease-tutor-retry-'+attempts);t.seed(attempts,-1000);
+  const retry=await t.retry();
+  assert.equal(retry.lastError,'practice_review_required');
+  assert.equal(t.calls.generate,1);
+  assert.deepEqual([t.row().state,t.row().attempts],['review',1]);
+ }
+});
+
+test('non-tutor re-entry uses the remaining attempts of a failed preparation',async()=>{
+ const t=leasedLesson('-lease-reentry');t.seed(1,-1000);
+ t.practice.generate=async()=>{throw Error('fixture');};
+ await t.deliver();
+ assert.deepEqual([t.row().state,t.row().attempts],['failed',2]);
+ await t.deliver();
+ assert.deepEqual([t.row().state,t.row().attempts],['failed',3]);
+ assert.equal((await t.deliver()).lastError,'practice_attempts_exhausted');
+});
+
+test('an old claim cannot write after a tutor retry reuses its attempt number',async()=>{
+ const t=leasedLesson('-lease-lost');
+ t.practice.generate=async()=>{t.calls.generate++;handle().prepare("UPDATE native_practice_candidates SET claim_token='new-holder',lease_until=? WHERE release_id=?").run(new Date(Date.now()+P.PRACTICE_LEASE_MS).toISOString(),t.releaseId);return visualDeckFixture();};
+ const out=await t.deliver();
+ assert.equal(out.lastError,'practice_lease_lost');
+ assert.deepEqual([t.row().state,t.row().attempts],['preparing',1],'the other holder keeps its claim');
+});
+
+test('a preparation cannot renew an expired claim even before another process takes it',async()=>{
+ const t=leasedLesson('-lease-expired');
+ t.practice.generate=async()=>{
+  handle().prepare('UPDATE native_practice_candidates SET lease_until=? WHERE release_id=?').run(new Date(Date.now()-1000).toISOString(),t.releaseId);
+  return visualDeckFixture();
+ };
+ assert.equal((await t.deliver()).lastError,'practice_lease_lost');
+ assert.equal(t.row().state,'preparing','the recovery worker can still reclaim the row');
+ handle().prepare('DELETE FROM native_practice_candidates WHERE release_id=?').run(t.releaseId);
+});
+
+test('a lost claim reports failure if the new holder already failed and delivery is still pending',async()=>{
+ const t=leasedLesson('-lease-new-holder-failed');
+ t.practice.generate=async()=>{
+  handle().prepare("UPDATE native_practice_candidates SET state='failed',claim_token=NULL WHERE release_id=?").run(t.releaseId);
+  return visualDeckFixture();
+ };
+ assert.equal((await t.deliver()).status,'failed');
+});
+
+test('a resumed delivery that stops before claiming closes the stale row instead of retrying it every cycle',async()=>{
+ const t=leasedLesson('-lease-noop');t.seed(1,-1000);
+ await P.resumeStalePracticePreparations(async()=>{});
+ assert.deepEqual([t.row().state,t.row().error],['failed','practice_resume_failed']);
+});
+
+test('a recovery pass closes orphaned claims and resumes at most one valid preparation',async()=>{
+ const orphan=leasedLesson('-orphan'),first=leasedLesson('-first'),second=leasedLesson('-second');
+ for(const t of [orphan,first,second])t.seed(1,-1000);
+ handle().prepare("UPDATE lesson_deliveries SET status='applied' WHERE release_id=?").run(orphan.releaseId);
+ assert.equal(await P.resumeStalePracticePreparations(bookingId=>first.f.bookingId===bookingId?first.deliver():assert.fail('only one per pass')),1);
+ assert.equal(orphan.row().error,'practice_resume_failed');assert.equal(second.row().state,'preparing');
+ await P.resumeStalePracticePreparations(()=>second.deliver());
+});
+
+test('a stale worker selection cannot turn a terminal preparation into a tutor retry',async()=>{
+ const t=leasedLesson('-lease-resume-race');t.seed(1,-1000);
+ await P.resumeStalePracticePreparations(async(_bookingId,_releaseId,recovery)=>{
+  handle().prepare("UPDATE native_practice_candidates SET state='failed',error='practice_attempts_exhausted' WHERE release_id=?").run(t.releaseId);
+  await t.deliver(recovery);
+ });
+ assert.equal(t.calls.generate,0);
+ assert.deepEqual([t.row().state,t.row().error],['failed','practice_attempts_exhausted']);
 });

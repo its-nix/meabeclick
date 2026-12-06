@@ -5,6 +5,15 @@ import {migrate} from '../../src/lib/server/migrations/index.ts';
 import {MIGRATIONS} from '../../src/lib/server/migrations/list.ts';
 import {CANDIDATE_MIGRATIONS} from '../candidate-migration-lineage.mjs';
 
+test('084 seeds budgets from in-flight states without copying approval attempts',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec("CREATE TABLE native_practice_candidates(id); CREATE TABLE learning_feedback_runs(state,attempts); INSERT INTO learning_feedback_runs VALUES('working',8),('applying',8)");
+  db.exec(MIGRATIONS.find(m=>m.version===84).sql);
+  assert.deepEqual(db.prepare('SELECT review_attempts,apply_attempts FROM learning_feedback_runs ORDER BY rowid').all().map(Object.values),[[1,0],[0,1]]);
+ }finally{db.close();}
+});
+
 function beforeUpgrade(lineage) {
  const db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON');
@@ -50,7 +59,7 @@ for(const lineage of ['released-main','candidate'])test(`071 preserves practice 
   migrate(db);migrate(db);
   assert.equal(db.prepare('PRAGMA table_info(homework)').all().filter(r=>r.name==='assigned_by_teacher_id').length,1);
   assert.deepEqual({...db.prepare('SELECT id,task,assigned_by_teacher_id FROM homework WHERE id=1').get()},{id:1,task:'Retained task',assigned_by_teacher_id:null});
-  if(lineage==='candidate')assert.deepEqual({...db.prepare('SELECT * FROM native_practice_candidates WHERE release_id=?').get(candidate.release_id)},candidate);
+  if(lineage==='candidate')assert.deepEqual({...db.prepare('SELECT * FROM native_practice_candidates WHERE release_id=?').get(candidate.release_id)},{...candidate,lease_until:null,attempts:0,claim_token:null},'084 adds an empty preparation claim');
   else assert.equal(db.prepare('SELECT count(*) n FROM native_practice_candidates').get().n,0);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{db.close();}

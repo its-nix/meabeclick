@@ -1,4 +1,5 @@
 import {replayEnabled,replayState} from './replay.ts';
+import {CURRENT_FEEDBACK_RUN_SQL as CURRENT} from './current-run.ts';
 import{compileTeachingGuidance}from'../native-learning/run-folder.ts';
 import {createHash} from 'node:crypto';
 import {homeworkDeliveryStarted} from '../native-learning/homework-share.ts';
@@ -83,7 +84,6 @@ export function queueFeedbackReview(id:string,sourceRevision:string,contentHash:
   return getFeedbackReview(Number(r.lastInsertRowid))!;
  });
 }
-const CURRENT=`EXISTS(SELECT 1 FROM learning_feedback_artifacts a WHERE a.file_id=learning_feedback_runs.file_id AND a.source_version=learning_feedback_runs.source_version AND a.feedback_hash=learning_feedback_runs.feedback_hash AND a.state<>'cancelled' AND (a.booking_id IS NULL OR EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=a.booking_id AND b.status='confirmed')))`;
 function stateArtifact(r:FeedbackRun){handle().prepare('UPDATE learning_feedback_artifacts SET state=?,updated_at=? WHERE file_id=?').run(r.state,r.updatedAt,r.fileId);return r;}
 export function claimFeedbackReview(input:{id?:number;leaseMs?:number}={}):FeedbackRun|null {
  const now=stamp(),until=lease(input.leaseMs);

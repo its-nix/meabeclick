@@ -33,6 +33,8 @@ def atomic_health(directory, value, *, shared=False):
 def heartbeat(directory, **fields):
     directory.mkdir(parents=True, exist_ok=True)
     value={**fields, 'checked_at':datetime.now(timezone.utc).isoformat()}
+    if fields.get('status')=='running':
+        value['tick_started_at']=value['checked_at']
     atomic_health(directory,value)
     shared=os.environ.get('CONTENT_MACHINE_HEALTH_DIR')
     if shared:
@@ -45,6 +47,7 @@ def heartbeat(directory, **fields):
             codes=codes if isinstance(codes,list) else []
             atomic_health(shared,{
                 'checked_at':value['checked_at'],
+                **({'tick_started_at':value['tick_started_at']} if 'tick_started_at' in value else {}),
                 'status':fields.get('status') if fields.get('status') in ('ok','running','error') else 'error',
                 'ready':fields.get('ready') if type(fields.get('ready')) is bool else None,
                 'blocker_codes':list(dict.fromkeys(c if isinstance(c,str) and c in HEALTH_CODES else 'unknown' for c in codes[:32])),
@@ -55,26 +58,27 @@ def heartbeat(directory, **fields):
 
 def run_once(config, tick=None):
     directory=Path(os.environ.get('CONTENT_MACHINE_STATE','/state'))
-    pulse_stop=threading.Event();pulse=None
+    previous_codes=[]
     try:
         cfg=json.loads(Path(config).read_text())
         directory=Path(cfg['state_dir']).expanduser()
-        heartbeat(directory,status='running')
+        try:
+            previous=json.loads((directory/'worker-health.json').read_text())
+            if isinstance(previous,dict) and isinstance(previous.get('blocker_codes'),list):
+                previous_codes=previous['blocker_codes']
+        except (OSError,ValueError):
+            pass
+        heartbeat(directory,status='running',blocker_codes=previous_codes)
         if tick is None:
             import machine
             tick=machine.tick
-        def keep_alive():
-            while not pulse_stop.wait(30):heartbeat(directory,status='running')
-        pulse=threading.Thread(target=keep_alive,daemon=True);pulse.start()
-        try:report=tick(config)
-        finally:
-            pulse_stop.set();pulse.join()
+        report=tick(config)
         heartbeat(directory,status='ok',ready=bool(report.get('ready',False)),
                   blocker_codes=report.get('blocker_codes',[]))
         return 0
     except Exception as exc:
         # Exception strings can contain credential values or private remote responses.
-        heartbeat(directory,status='error',error_type=type(exc).__name__)
+        heartbeat(directory,status='error',error_type=type(exc).__name__,blocker_codes=previous_codes)
         print('Worker tick failed ('+type(exc).__name__+'); inspect private state and configuration.',file=sys.stderr,flush=True)
         return 1
 
@@ -82,8 +86,10 @@ def run_once(config, tick=None):
 def healthy(directory, max_age=3900):
     try:
         value=json.loads((Path(directory)/'worker-health.json').read_text())
-        age=time.time()-datetime.fromisoformat(value['checked_at']).timestamp()
-        return value['status'] in ('ok','running') and 0<=age<=max_age
+        checked=datetime.fromisoformat(value['checked_at']).timestamp()
+        progress=datetime.fromisoformat(value['tick_started_at']).timestamp() if value['status']=='running' else checked
+        now=time.time()
+        return value['status'] in ('ok','running') and progress<=checked<=now and now-progress<=max_age
     except (OSError,ValueError,KeyError,TypeError):return False
 
 

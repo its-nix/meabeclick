@@ -16,5 +16,12 @@ export default {
     tests: ['monitoring/supercheck/public.pw.ts'],
     jobType: 'playwright',
     cronSchedule: '*/15 * * * *',
+  }, {
+    // Reads the protected runtime report with the project secret
+    // OPS_OBSERVER_KEY (set in Supercheck, never in this file).
+    name: 'MVP workflow health',
+    tests: ['monitoring/supercheck/ops-workflows.pw.ts'],
+    jobType: 'playwright',
+    cronSchedule: '*/10 * * * *',
   }],
 };

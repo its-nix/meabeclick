@@ -1,6 +1,6 @@
 /**
  * The daily ops health check (Todoist 6hmX5rXVh6J636HH): uptime, backup
- * success, mail credentials and calendar write failures. One message to
+ * success, mail credentials, calendar write failures and workflow stalls. One message to
  * Lior on any failure, silent otherwise.
  *
  * PRODUCT.md's reliability floor says backups must actually restore, and a
@@ -62,7 +62,7 @@ export const CERT_MIN_DAYS = 14;
 const TIMEOUT_MS = 15_000;
 const LIST_MAX = 5;
 
-export type CheckName = 'uptime' | 'backups' | 'mail' | 'calendar';
+export type CheckName = 'uptime' | 'backups' | 'mail' | 'calendar' | 'workflows';
 export interface CheckResult {
   name: CheckName;
   ok: boolean;
@@ -242,18 +242,27 @@ export async function checkCalendar({
 /* ── the report and the one message ───────────────────────────────── */
 
 type Checks = Record<CheckName, () => Promise<CheckResult>>;
-const ORDER: CheckName[] = ['uptime', 'backups', 'mail', 'calendar'];
+const ORDER: CheckName[] = ['uptime', 'backups', 'mail', 'calendar', 'workflows'];
+
+/** The six MVP workflows' failure and stall signals (runtime-health.ts),
+ *  as codes with their first action. Counts and codes only, no names. */
+export async function checkWorkflows({ now = new Date() }: { now?: Date } = {}): Promise<CheckResult> {
+  const h = RuntimeHealth.workflowHealth(now);
+  return result('workflows', h.alerts.map(code => `${code}: ${RuntimeHealth.WORKFLOW_ALERT_ACTIONS[code] ?? 'Check the workflow state table and app migrations.'}`),
+    { workflows: h.workflows.map(w => ({ id: w.id, status: w.status, failedRecent: w.failedRecent, stalled: w.stalled, oldestStalledSeconds: w.oldestStalledSeconds })) });
+}
 
 export const defaultChecks = (now: Date): Checks => ({
   uptime: () => checkUptime({ now }),
   backups: () => checkBackups({ now }),
   mail: () => checkMail(),
   calendar: () => checkCalendar({ now }),
+  workflows: () => checkWorkflows({ now }),
 });
 
-/** Runs all four, side by side. A check that throws is a failure of that
+/** Runs all five, side by side. A check that throws is a failure of that
  *  check, never a crash of the report: one broken probe must not hide the
- *  other three. */
+ *  others. */
 export async function opsHealth(now: Date = new Date(), checks: Checks = defaultChecks(now)): Promise<OpsHealth> {
   const results = await Promise.all(ORDER.map(async (name) => {
     try { return await checks[name](); } catch (err) {
@@ -268,6 +277,7 @@ const TITLE: Record<CheckName, string> = {
   backups: 'גיבוי',
   mail: 'מייל',
   calendar: 'יומן',
+  workflows: 'תהליכי סוכנים',
 };
 
 /** The ONE summary for a day with failures. Null when all is well. */

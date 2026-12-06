@@ -25,13 +25,14 @@ test('the ops check refuses anyone without the key, tutor included', async () =>
   } finally { await stop(); }
 });
 
-test('GET reports all four checks; missing mail and Drive logins are failures; POST with no channel is a 503', async () => {
+test('GET reports all five checks; missing mail and Drive logins are failures; POST with no channel is a 503', async () => {
   const { baseUrl, stop } = await startServer({ env: { CRON_KEY } });
   try {
     const got = await call(baseUrl, 'GET', CRON_KEY);
     assert.equal(got.status, 200);
     const report = await got.json();
-    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar']);
+    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'workflows']);
+    assert.equal(report.runtime.workflowHealth.workflows.length, 6);
     const by = Object.fromEntries(report.checks.map(c => [c.name, c]));
     assert.equal(by.uptime.ok, true, `the site answered itself: ${by.uptime.problems}`);
     assert.equal(by.backups.ok, false);
@@ -58,6 +59,7 @@ test('observer key reads sanitized runtime only and cannot POST or authorize oth
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const report = await response.json();
     assert.deepEqual(Object.keys(report), ['runtime']);
+    assert.deepEqual(report.runtime.workflowHealth.workflows.map(w => w.id), ['W1', 'W2', 'W3', 'W4', 'W5', 'W6']);
     for (const headers of [{'X-Ops-Observer-Key': observer}, {'X-Cron-Key': observer}]) {
       assert.equal((await fetch(`${baseUrl}/api/health/ops`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);
       assert.equal((await fetch(`${baseUrl}/api/reports/prompt`, {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}})).status, 401);

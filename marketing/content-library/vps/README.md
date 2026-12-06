@@ -25,7 +25,7 @@ docker compose -p content-machine up -d worker
 docker compose -p content-machine ps
 ```
 
-The wrapper calls machine.tick every 900 seconds after the previous tick finishes. Existing machine.tick owns the process lock; blocked external readiness remains explicit in `state/health.json`. Runtime heartbeat is separate in `state/worker-health.json`. Exceptions write a sanitized error class and return nonzero for `--once`; daemon failures remain visible and the next periodic tick may recover. An active tick refreshes its heartbeat every 30 seconds, including during renders and reviewer calls. Healthcheck accepts recent successful or running ticks (up to 3900 seconds), while a failed tick becomes unhealthy. Docker does not restart an unhealthy container automatically; inspect state and restore its dependency/configuration. Stop the Mac timer only after a real Linux generated render, full FFmpeg decode and Google sync pass, and confirmation that the host scheduler owns a single writer.
+The wrapper calls `machine.tick` every 900 seconds after the previous tick finishes. The tick owns the process lock and records blocked external readiness in `state/health.json`. The separate `state/worker-health.json` records a fixed start time and retains the previous blocker codes during a running tick. The healthcheck uses the tick's start or completion time, with a 65-minute limit. A failed tick records a sanitized error class and returns nonzero with `--once`. The daemon can recover on its next scheduled tick. Docker leaves an unhealthy container running for inspection. Stop the Mac timer only after a real Linux generated render, full FFmpeg decode and Google sync pass, and confirmation that the host scheduler owns a single writer.
 
 Useful runtime checks:
 

@@ -9,7 +9,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from './harness.mjs';
 
-const STEPS = ['קובעים שיעור', 'מבינים את הרמה והקושי', 'בונים תכנית אישית', 'מתרגלים ומתקדמים', 'עוקבים אחרי ההתקדמות'];
+const NEXT = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+const STEPS = NEXT
+  ? ['קובעים שיעור', 'מכירים', 'בונים תכנית', 'לומדים ומתרגלים', 'רואים את ההתקדמות']
+  : ['קובעים שיעור', 'מבינים את הרמה והקושי', 'בונים תכנית אישית', 'מתרגלים ומתקדמים', 'עוקבים אחרי ההתקדמות'];
 
 test('the home page explains how it works, in five steps, then answers three questions', async () => {
   const { baseUrl, stop } = await startServer();
@@ -31,7 +34,7 @@ test('the home page explains how it works, in five steps, then answers three que
     }
 
     const questions = [...html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
-    assert.deepEqual(questions.map(q => q.replace(/\s*\+$/, '')), ['מה משך השיעור?', 'איך מתבצע התשלום?', 'השיעורים פנים מול פנים או אונליין?']);
+    assert.deepEqual(questions.map(q => q.replace(/\s*\+$/, '')), ['מה משך השיעור?', NEXT ? 'איך משלמים?' : 'איך מתבצע התשלום?', 'השיעורים פנים מול פנים או אונליין?']);
     assert.doesNotMatch(html, /שאלות נפוצות/, 'the old section title is gone');
   } finally { await stop(); }
 });

@@ -17,7 +17,7 @@ import { homeworkState } from "../../../../src/lib/family-homework"
 import type { FamilyPortal, ParentBoard } from "../../../../src/lib/family-frontend"
 import { formatAgorot } from "../../../../src/lib/plans"
 
-export const metadata: Metadata = { title: "פורטל הורים", robots: { index: false, follow: false } }
+export const metadata: Metadata = { title: "דף ההורים", robots: { index: false, follow: false } }
 
 const contactHref = `https://wa.me/${TUTOR_PHONE}`
 
@@ -39,7 +39,7 @@ function FamilyOverview({ board, upcoming }: { board: ParentBoard; upcoming: Awa
     <FamilyTitle actions={<BookAndContact />}>{overview.children.some(child => child.name === overview.accountName) ? "התלמידים שלי" : overview.accountName}</FamilyTitle>
     <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:gap-6">
       {overview.children.map(child => <article key={child.code} className={familyPanel}>
-        <a href={boardHref(child.code, "home", true)} className="group flex min-h-12 items-center gap-3" aria-label={`לפורטל של ${child.name}`}>
+        <a href={boardHref(child.code, "home", true)} className="group flex min-h-12 items-center gap-3" aria-label={`פתיחת הדף של ${child.name}`}>
           <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-xl">{child.emoji}</span>
           <div className="min-w-0">
             <h2 className="text-xl font-extrabold leading-tight [overflow-wrap:anywhere] group-hover:text-primary">{child.name}</h2>
@@ -51,7 +51,7 @@ function FamilyOverview({ board, upcoming }: { board: ParentBoard; upcoming: Awa
           {child.nextLesson && <div className="grid gap-y-1 py-2 min-[360px]:flex min-[360px]:justify-between min-[360px]:gap-x-3"><dt>השיעור הבא</dt><dd className="font-semibold">{formatDateHe(child.nextLesson.date)} · <bdi>{child.nextLesson.time}</bdi></dd></div>}
           <div className="flex justify-between gap-2 py-2"><dt>שיעורי בית פתוחים</dt><dd className="font-semibold tabular-nums">{child.openHomework}</dd></div>
           {child.dueAgorot > 0 && <div className="flex justify-between gap-2 py-2"><dt>לתשלום</dt><dd className="font-semibold"><bdi>{formatAgorot(child.dueAgorot)}</bdi></dd></div>}
-          {child.dueAgorot <= 0 && child.upcomingAgorot > 0 && <div className="flex justify-between gap-2 py-2"><dt>מתוכנן</dt><dd className="font-semibold"><bdi>{formatAgorot(child.upcomingAgorot)}</bdi></dd></div>}
+          {child.dueAgorot <= 0 && child.upcomingAgorot > 0 && <div className="flex justify-between gap-2 py-2"><dt>לשיעורים הבאים</dt><dd className="font-semibold"><bdi>{formatAgorot(child.upcomingAgorot)}</bdi></dd></div>}
         </dl>
         <Location place={child.nextLesson?.place} />
       </article>)}
@@ -80,7 +80,7 @@ function ParentProgress({ portal }: { portal: FamilyPortal }) {
           </div>
           <div><HomeworkBadge homework={item} /></div>
         </li>)}
-      </ul> : <p className={muted}>אין שיעורי בית להצגה.</p>}
+      </ul> : <p className={muted}>עוד אין שיעורי בית. כשיהיו, הם יופיעו כאן.</p>}
     </Section>
   </>
 }
@@ -97,7 +97,7 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
   }
   if (!current) {
     return <div className="flex min-h-dvh flex-col"><PageHeader board={board} /><FamilyMain>
-      <FamilyTitle description="אם כבר הזמנתם שיעור, ניצור איתכם קשר לאישור המועד. הדף ייפתח לאחר מכן." actions={<BookAndContact />}>הדף האישי עדיין בהכנה</FamilyTitle>
+      <FamilyTitle description="אם כבר הזמנתם שיעור, נאשר איתכם את המועד, ואז הדף ייפתח." actions={<BookAndContact />}>הדף האישי עדיין בהכנה</FamilyTitle>
       <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next="/app/parent" />
     </FamilyMain></div>
   }
@@ -110,7 +110,7 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
     <PageHeader board={board} view={active} />
     <FamilyMain>
       <FamilyTitle
-        description={portal && [portal.subject, portal.level, portal.tutor && `מורה · ${portal.tutor}`].filter(Boolean).join(" · ")}
+        description={portal && [portal.subject, portal.level, portal.tutor && `עם ${portal.tutor}`].filter(Boolean).join(" · ")}
         actions={active === "home" && portal && <BookAndContact />}>
         <span className="student-header flex min-w-0 items-center gap-3">
           <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-2xl sm:size-14">{current.emoji}</span>
@@ -128,8 +128,8 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
           </div>}
           <UpcomingLessons initial={upcoming} studentId={current.id} />
           {!portal.lessons?.some(lesson => !lesson.upcoming) && !portal.homework?.length && <p className="px-1 text-sm leading-6">
-            <strong>הכל מוכן, {portal.name} רשום/ה</strong><br />
-            <span className={muted}>סיכומים ושיעורי בית יופיעו אחרי השיעור הראשון.</span>
+            <strong>הכל מוכן לשיעור הראשון של {portal.name}</strong><br />
+            <span className={muted}>סיכום השיעור ושיעורי הבית יופיעו כאן אחרי השיעור הראשון.</span>
           </p>}
           <StudentInvitation key={current.code} code={current.code} name={portal.name} googleEnabled={board.googleEnabled} />
           <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next={boardHref(current.code, "home", true)} />

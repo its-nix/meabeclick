@@ -57,13 +57,13 @@ function SlotPicker({ results, selectSlot, reload }: {
   selectSlot: (slot: BookingSlot, event: MouseEvent<HTMLButtonElement>) => void;
   reload: () => void;
 }) {
-  if (results.state === 'loading') return <p role="status" className={cardClass}>בודקים זמינות…</p>;
+  if (results.state === 'loading') return <p role="status" className={cardClass}>בודקים אילו שעות פנויות…</p>;
   if (results.state === 'error' || results.state === 'empty') {
     return (
       <div role="status" className={cardClass}>
-        <p className="font-semibold">{results.state === 'error' ? 'לא הצלחנו לטעון את השעות כרגע.' : 'אין שעות פנויות בשבוע הקרוב.'}</p>
+        <p className="font-semibold">{results.state === 'error' ? 'לא הצלחנו לטעון את השעות הפנויות. נסו שוב, או תאמו איתנו בוואטסאפ.' : 'השבוע הקרוב כבר מלא. כתבו לנו בוואטסאפ ונמצא זמן אחר.'}</p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4">
-          {results.state === 'error' && <Button type="button" variant="outline" onClick={reload}>נסו שוב</Button>}
+          {results.state === 'error' && <Button type="button" variant="outline" onClick={reload}>לנסות שוב</Button>}
           <WhatsAppLink>תיאום בוואטסאפ</WhatsAppLink>
         </div>
       </div>
@@ -82,7 +82,7 @@ function SlotPicker({ results, selectSlot, reload }: {
       {results.degraded && (
         <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
           <strong>לא הצלחנו לבדוק את היומן כרגע</strong>
-          <p>מוצגות שעות שעדיין פנויות באתר. אפשר לבחור שעה ונחזור אליכם לאישור.</p>
+          <p>אלה השעות שפנויות אצלנו באתר. בחרו שעה, ונאשר אותה מולכם לפני השיעור.</p>
           <WhatsAppLink>תיאום בוואטסאפ</WhatsAppLink>
         </div>
       )}
@@ -295,7 +295,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     if (fields.isSelf === null) next.isSelf = 'בחרו מי לומד';
     if (!fields.mode) next.mode = 'בחרו אונליין או פנים מול פנים';
     if (!knownFamily || editDetails || chosen) {
-      if (!fields.name.trim()) next.name = fields.isSelf ? 'צריך את השם שלך' : 'צריך את שם התלמיד/ה';
+      if (!fields.name.trim()) next.name = fields.isSelf ? 'כתבו את השם שלכם' : 'כתבו את השם של מי שלומד';
       if (!fields.level) {
         next.level = 'בחרו כיתה או רמה';
         setEditDetails(true);
@@ -318,8 +318,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     const next: FieldErrors = {};
     const email = fields.email.trim();
     const phone = fields.phone.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = email ? 'הכתובת לא נראית תקינה' : 'צריך מייל כדי לשלוח את הקישור לדף האישי';
-    if (!/^0\d{8,9}$/.test(phone.replace(/[\s-]/g, ''))) next.phone = phone ? 'הזינו מספר טלפון ישראלי, למשל 0541234567' : 'צריך מספר טלפון';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = email ? 'כתובת המייל חסרה משהו. בדקו שיש בה @ ונקודה, למשל name@gmail.com' : 'כתבו מייל. לשם נשלח את הקישור לדף האישי.';
+    if (!/^0\d{8,9}$/.test(phone.replace(/[\s-]/g, ''))) next.phone = phone ? 'כתבו מספר טלפון ישראלי, למשל 0541234567' : 'כתבו מספר טלפון, כדי שנוכל לתאם איתכם את השיעור';
     if (Object.keys(next).length) {
       setEditContact(true);
       announceErrors(next);
@@ -353,10 +353,10 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
       } else if (response.status === 409 && reply.code === 'TUTOR_BUSY' && typeof reply.tutorId === 'number' && Number.isInteger(reply.tutorId)) {
         setTutor(reply.tutorId);
         setSlot(null);
-        setNotice(reply.error || 'השעה הזאת לא פנויה אצל המורה שלכם');
+        setNotice(reply.error || 'השעה הזאת כבר לא פנויה אצל המורה שלכם.');
         void loadSlots(plan, reply.tutorId);
       } else if (response.status === 409) {
-        setSubmitError(reply.error || 'השעה הזו כבר נתפסה. בחרו מועד אחר.');
+        setSubmitError(reply.error || 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.');
         void loadSlots(plan, tutor);
       } else if (reply.awaitingConfirmation || reply.ok || reply.fallback) {
         setOutcome({ reply, slot, unconfirmed: unconfirmed || !!reply.fallback });
@@ -367,7 +367,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
         throw new Error();
       }
     } catch {
-      setSubmitError('לא הצלחנו לשמור את ההזמנה. נסו שוב, או שלחו לנו הודעה בוואטסאפ.');
+      setSubmitError('ההזמנה לא נשמרה. נסו שוב, או כתבו לנו בוואטסאפ ונקבע את השיעור ישירות.');
       setSubmitFailed(true);
     } finally {
       submission.current = false;
@@ -431,11 +431,11 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="slots-heading" className="text-xl font-bold">מתי נוח לכם?</h2>
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => { availability.current?.abort(); setStep('duration'); }}>
-              <ArrowRight aria-hidden="true" className="size-4" /> החלף סוג שיעור
+              <ArrowRight aria-hidden="true" className="size-4" /> שינוי סוג השיעור
             </Button>
           </div>
           <p className="flex items-center gap-2 text-sm text-muted-foreground"><Clock3 aria-hidden="true" className="size-4" /> {plan.name} · {plan.minutes} דקות · <bdi>{formatPrice(plan.shekels)}</bdi></p>
-          {notice && <p role="status" className="rounded-xl bg-muted p-3">{notice} אלה השעות הפנויות אצל המורה שלכם.</p>}
+          {notice && <p role="status" className="rounded-xl bg-muted p-3">{notice} בחרו אחת מהשעות הפנויות כאן.</p>}
           <SlotPicker results={results} selectSlot={selectSlot} reload={() => void loadSlots(plan, tutor)} />
         </section>
       )}
@@ -454,8 +454,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                 {pane === 2 && (
                   <div className="sheet-assignment mt-2 text-sm" role="status">
                     {previewLoading ? 'בודקים מי פנוי ללמד…' : assignment ? (
-                      <><span>{assignment.continuity ? 'המורה הקבוע/ה שלכם' : sameAccount ? 'המורה לשיעור' : 'המורה הצפוי/ה לשיעור'}</span>{' '}<b dir="auto">{assignment.teacherName}</b></>
-                    ) : 'השיבוץ ייבדק בשליחת ההזמנה.'}
+                      <><span>{assignment.continuity ? 'ממשיכים עם' : sameAccount ? 'השיעור עם' : 'השיעור צפוי להיות עם'}</span>{' '}<b dir="auto">{assignment.teacherName}</b></>
+                    ) : 'נשבץ מורה כשתשלחו את ההזמנה.'}
                   </div>
                 )}
               </div>
@@ -470,7 +470,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                   <input type="hidden" name="intent" value="login" />
                   <input type="hidden" name="next" value="/booking?resume=1" />
                   <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={googleBusy || submitting}>{googleBusy ? 'עוברים ל־Google…' : 'המשך עם Google'}</Button>
-                  <p className="text-sm text-muted-foreground">נשמור את הבחירה ונמלא את הפרטים שכבר ידועים.</p>
+                  <p className="text-sm text-muted-foreground">השעה שבחרתם תישמר, ונמלא לכם את הפרטים שכבר יש לנו.</p>
                 </form>
               )}
               {pane === 1 && (
@@ -512,7 +512,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                         {fieldError('name')}
                       </div>
                       <div className="grid gap-1">
-                        <label htmlFor="inp-level" className="font-semibold">כיתה / רמה</label>
+                        <label htmlFor="inp-level" className="font-semibold">כיתה או רמה</label>
                         <select id="inp-level" className={fieldClass} value={fields.level} onChange={event => update('level', event.currentTarget.value)} {...invalid('level')}>
                           <option value="">בחרו רמה…</option>
                           {LEVELS.map(level => <option key={level}>{level}</option>)}
@@ -548,7 +548,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                   {data.known && !editContact && fields.email && fields.phone ? (
                     <div id="contact-summary" tabIndex={-1} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
                       <div className="grid min-w-0 gap-1 text-sm [overflow-wrap:anywhere]"><bdi>{fields.email}</bdi><bdi>{fields.phone}</bdi></div>
-                      <Button type="button" variant="ghost" className="min-h-11" disabled={submitting} onClick={() => setEditContact(true)}>עדכון פרטים</Button>
+                      <Button type="button" variant="ghost" className="min-h-11" disabled={submitting} onClick={() => setEditContact(true)}>שינוי פרטים</Button>
                     </div>
                   ) : (
                     <>
@@ -606,11 +606,11 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                   }}>המשך <ArrowLeft aria-hidden="true" className="size-4" /></Button>
                 ) : (
                   <Button key="booking-confirm" type="submit" form="booking-intake" data-ux-rage className="btn-primary min-h-11 flex-1" disabled={submitting}>
-                    {submitting ? 'שולחים הזמנה…' : <>אישור הזמנה · <bdi>{formatPrice(plan.shekels)}</bdi></>}
+                    {submitting ? 'שולחים את ההזמנה…' : <>קביעת השיעור · <bdi>{formatPrice(plan.shekels)}</bdi></>}
                   </Button>
                 )}
               </div>
-              {pane === 2 && <p className="text-xs text-muted-foreground">אם נדרש אישור במייל, המועד יאושר לאחר לחיצה על הקישור.</p>}
+              {pane === 2 && <p className="text-xs text-muted-foreground">לפעמים נבקש לאשר את ההזמנה במייל. השעה שמורה לכם עד שתאשרו, לכל היותר יממה.</p>}
               <p className="text-xs text-muted-foreground">
                 בהזמנת שיעור אתם מאשרים את{' '}
                 <a href="/terms" target="_blank" rel="noopener" className="underline underline-offset-2">התקנון</a>{' '}

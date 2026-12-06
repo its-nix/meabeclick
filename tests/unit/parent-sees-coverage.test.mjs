@@ -23,7 +23,7 @@ test('the parent page lists what was understood and what was covered', () => {
 test('the figure says what it counts, never a bare "overall progress"', () => {
   assert.doesNotMatch(page, /רמת התקדמות כללית<\/span>/);
   assert.match(page, /שיעורי בית הוגשו/);
-  assert.match(page, /יכולות בתכנית הובנו/);
+  assert.match(page, /נושאים בתכנית כבר הובנו/);
 });
 
 test('empty lists are not shown as two empty headings', () => {

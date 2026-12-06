@@ -10,7 +10,7 @@ import { THEME_COOKIE, themeColor } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: { default: "מאה בקליק", template: "%s · מאה בקליק" },
-  description: "שיעורים פרטיים במתמטיקה וכל מה שצריך כדי להתקדם בין השיעורים.",
+  description: "שיעורים פרטיים במתמטיקה, תרגול בין השיעורים ודף אישי לכל משפחה.",
   icons: { icon: "/images/favicon.svg" },
 };
 

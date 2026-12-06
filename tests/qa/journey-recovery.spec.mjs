@@ -36,7 +36,7 @@ test('invitations: a new family link retires the unused one and its holder can r
   await holder.goto(new URL(new URL(staleLink).hash, qa.browserUrl + '/enter').href);
   await expect(holder.getByRole('alert').filter({ hasText: 'לא תקף' })).toBeVisible();
   await qa.evidence(holder, 'retired-family-link');
-  await holder.getByRole('link', { name: 'לקבלת קישור חדש', exact: true }).click();
+  await holder.getByRole('link', { name: 'לדף הכניסה', exact: true }).click();
   await expect(holder).toHaveURL(/\/portal$/);
   await expect(holder.getByRole('heading', { name: 'כניסה לדף האישי', exact: true })).toBeVisible();
   await expect(holder.getByRole('link', { name: /^כתבו ל/ })).toBeVisible();

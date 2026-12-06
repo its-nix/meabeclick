@@ -35,7 +35,7 @@ test('rejects a booking missing required fields', async () => {
       body: JSON.stringify({ name: 'דנה' }),
     });
     assert.equal(r.status, 400);
-    assert.deepEqual(await r.json(), { error: 'חסרים פרטים' });
+    assert.deepEqual(await r.json(), { error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' });
   } finally { await stop(); }
 });
 
@@ -237,7 +237,7 @@ test('the same hour cannot be booked twice', async () => {
       body: JSON.stringify(booking({ name: 'יוסי לוי', phone: '0527654321' })),
     });
     assert.equal(second.status, 409);
-    assert.deepEqual(await second.json(), { error: 'השעה הזו כבר תפוסה' });
+    assert.deepEqual(await second.json(), { error: 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.' });
   } finally { await stop(); }
 });
 

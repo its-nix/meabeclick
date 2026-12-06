@@ -54,9 +54,9 @@ test('exactly one plan is recommended, and it is the 90-minute כפול', async 
 
 test('plan descriptions match main', () => {
   assert.deepEqual(PLANS.map(p => p.description), [
-    'שיעור ממוקד על נושא אחד',
-    'שיעור מקיף עם זמן לתרגול',
-    'שיעור אינטנסיבי לקראת מבחן',
+    'מספיק לנושא אחד או לשאלות משיעורי הבית',
+    'זמן להסביר נושא וגם לתרגל אותו עד שהוא יושב',
+    'לפני מבחן או בגרות, כשיש כמה נושאים לסגור',
   ]);
 });
 

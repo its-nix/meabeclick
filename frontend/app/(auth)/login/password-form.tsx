@@ -27,7 +27,7 @@ export function PasswordForm({ destination }: { destination: string }) {
       const body = await response.json().catch(() => null);
       setError(body?.error || "סיסמה שגויה");
     } catch {
-      setError("תקלה בחיבור — נסו שוב");
+      setError("אין חיבור כרגע. נסו שוב בעוד רגע.");
     } finally {
       setBusy(false);
       if (input.current) {

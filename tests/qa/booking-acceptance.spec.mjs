@@ -19,12 +19,12 @@ async function prepareBooking(page, { name, email, time, plan }) {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'הילד/ה שלי', exact: true }).click();
   await dialog.getByLabel('שם התלמיד/ה').fill(name);
-  await dialog.getByLabel('כיתה / רמה').selectOption('כיתה ט');
+  await dialog.getByLabel('כיתה או רמה').selectOption('כיתה ט');
   await dialog.getByRole('button', { name: /^אונליין/ }).click();
   await dialog.getByRole('button', { name: 'המשך', exact: true }).click();
   await dialog.getByLabel('מייל').fill(email);
   await dialog.getByLabel('טלפון').fill('0501234567');
-  return { label, day, dialog, confirm: dialog.getByRole('button', { name: /^אישור הזמנה/ }) };
+  return { label, day, dialog, confirm: dialog.getByRole('button', { name: /^קביעת השיעור/ }) };
 }
 
 test.describe('same-slot race', () => {
@@ -46,7 +46,7 @@ test.describe('same-slot race', () => {
     await Promise.all([expect(settled(a)).toBeVisible(), expect(settled(b)).toBeVisible()]);
     const [winner, loser] = await booked(a).isVisible() ? [a, b] : [b, a];
     await expect(booked(winner)).toBeVisible();
-    await expect(alertText(loser)).toHaveText('השעה הזו כבר תפוסה');
+    await expect(alertText(loser)).toHaveText('השעה הזאת כבר לא פנויה. בחרו שעה אחרת.');
     await qa.evidence(loser, 'race-loser-slot-taken');
 
     const start = qa.row(`SELECT start FROM bookings_v2 b JOIN students_v2 s ON s.id = b.student_id
@@ -73,7 +73,7 @@ test.describe('same-slot race', () => {
     // A new hour reopens the sheet on its first pane with the answers kept.
     await slots.first().click();
     await loser.getByRole('dialog').getByRole('button', { name: 'המשך', exact: true }).click();
-    await loser.getByRole('button', { name: /^אישור הזמנה/ }).click();
+    await loser.getByRole('button', { name: /^קביעת השיעור/ }).click();
     await expect(loser.getByRole('heading', { level: 1, name: 'השיעור נקבע!' })).toBeVisible();
     expect(sameSlot().n, 'still one booking for the contested slot').toBe(1);
     expect(events()).toHaveLength(1);

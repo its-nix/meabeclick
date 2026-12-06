@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import type { InvitationPreview, InvitationRedemption } from "../../../../src/lib/frontend-auth-contract";
 import { AuthCard, authLink, fieldClass } from "../auth-card";
 import { GoogleSignIn } from "../google-sign-in";
+import { TUTOR_PHONE } from "../../../../src/lib/contact";
 
-const expired = "הקישור כבר לא תקף. פתחו שוב את ההודעה או בקשו קישור חדש.";
+const expired = "הקישור כבר לא תקף. כתבו לנו ונשלח לכם קישור חדש.";
 
 function safeDestination(path: string | null) {
   return path === "/app/parent" || path?.startsWith("/app/student?s=") ? path : null;
@@ -48,7 +49,7 @@ export function Invitation({ googleEnabled }: { googleEnabled: boolean }) {
         location.replace(destination ?? "/portal");
       }
     } catch {
-      setError({ message: "לא הצלחנו להתחבר. בדקו את החיבור ונסו שוב.", retry: Boolean(token.current) });
+      setError({ message: "לא הצלחנו לפתוח את ההזמנה. בדקו שיש אינטרנט ונסו שוב.", retry: Boolean(token.current) });
     } finally {
       setBusy(false);
     }
@@ -78,21 +79,22 @@ export function Invitation({ googleEnabled }: { googleEnabled: boolean }) {
   const destination = safeDestination(preview?.previewDestination ?? null);
   return (
     <AuthCard title={preview?.studentName ? `הדף של ${preview.studentName}` : "כניסה לדף האישי"}>
-      <p className="text-muted-foreground">ההזמנה מחוברת לדף הקיים. נכנסים ומתחילים ללמוד.</p>
+      {!error && <p className="text-muted-foreground">ההזמנה פותחת את הדף הקיים, עם כל מה שכבר יש בו.</p>}
       {error ? (
         <div className="space-y-3">
           <p role="alert" className="text-destructive">{error.message}</p>
-          {error.retry && <Button onClick={() => void requestInvitation(preview ? "redeem" : "inspect")}>ניסיון נוסף</Button>}
-          <a className={authLink} href="/portal">לקבלת קישור חדש</a>
+          {error.retry && <Button onClick={() => void requestInvitation(preview ? "redeem" : "inspect")}>לנסות שוב</Button>}
+          <a className={authLink} href={`https://wa.me/${TUTOR_PHONE}`} target="_blank" rel="noopener">כתבו לנו בוואטסאפ</a>
+          <a className={authLink} href="/portal">לדף הכניסה</a>
         </div>
       ) : !preview ? (
         <p role="status">פותחים את ההזמנה…</p>
       ) : destination && !switchDevice ? (
         <div className="space-y-3">
-          <p>זה המכשיר של ההורה. אפשר לצפות בלוח בלי לשנות את הכניסה שלכם.</p>
-          <Button asChild className="w-full"><a href={destination}>צפייה בלוח התלמיד/ה</a></Button>
+          <p>המכשיר הזה כבר מחובר כהורה. אפשר לצפות בדף בלי להתנתק.</p>
+          <Button asChild className="w-full"><a href={destination}>צפייה בדף שהתלמיד/ה רואה</a></Button>
           <Button className="w-full whitespace-normal" variant="outline" onClick={copy}>העתקת ההזמנה למכשיר של הילד/ה</Button>
-          <Button className="w-full whitespace-normal" variant="ghost" onClick={() => setSwitchDevice(true)}>זה המכשיר של הילד/ה — החלפת כניסה</Button>
+          <Button className="w-full whitespace-normal" variant="ghost" onClick={() => setSwitchDevice(true)}>זה המכשיר של הילד/ה: החלפת כניסה</Button>
         </div>
       ) : (
         <div className="space-y-3">

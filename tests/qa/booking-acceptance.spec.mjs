@@ -126,6 +126,9 @@ test('workspace: tutor missing a lesson calendar is not bookable until the owner
   const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/teachers/2' && r.request().method() === 'PATCH');
   await row.getByRole('button', { name: 'שמירה', exact: true }).click();
   expect((await saved).status()).toBe(200);
+  // The save refreshes the dashboard; reloading mid-refresh aborts it and WebKit reports an error.
+  await expect(row.getByText('מקבל/ת הזמנות', { exact: true })).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText('מורים ויומנים', { exact: true }).click();
   await expect(row.getByText('מקבל/ת הזמנות', { exact: true })).toBeVisible();

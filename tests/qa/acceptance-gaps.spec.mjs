@@ -267,20 +267,21 @@ test.describe('lesson changes', () => {
     // The cancel answered (status shown) only after its Calendar removal, so the count is final.
     expect(calendarCalls('DELETE').length, 'one calendar removal').toBe(1);
     await expect.poll(() => qa.row('SELECT calendar_event_id AS id FROM bookings_v2 WHERE id = ?', booking.id).id).toBeNull();
-    // The notice shows before the page refreshes; navigating mid-refresh is interrupted on WebKit.
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
-    await parent.waitForLoadState('networkidle');
 
-    await parent.goto(`/app/parent?s=${code}&v=payments`);
-    const charge = parent.getByRole('list', { name: 'חיובים' }).getByRole('listitem');
+    // A fresh page: the first one is still refreshing itself after the cancel,
+    // and on WebKit that refresh interrupts a new navigation.
+    const payments = await qa.page('parent');
+    await payments.goto(`/app/parent?s=${code}&v=payments`);
+    const charge = payments.getByRole('list', { name: 'חיובים' }).getByRole('listitem');
     await expect(charge).toHaveCount(1);
     await expect(charge.getByText('בוטל', { exact: true })).toBeVisible();
     await expect(charge.getByRole('button', { name: 'שילמתי' })).toHaveCount(0);
     for (const label of ['לתשלום עכשיו', 'מתוכנן קדימה']) {
-      await expect(parent.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd')).toHaveText('₪0');
+      await expect(payments.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd')).toHaveText('₪0');
     }
-    await rtlAndFits(parent);
-    await qa.evidence(parent, 'parent-cancelled-charge');
+    await rtlAndFits(payments);
+    await qa.evidence(payments, 'parent-cancelled-charge');
 
     await tutor.reload();
     await expect(upcoming.getByRole('listitem').filter({ hasText: name })).toHaveCount(0);

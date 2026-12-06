@@ -166,6 +166,19 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   const contact = page.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
   await expect(contact).toHaveAttribute('href', /^https:\/\/wa\.me\//);
   await expect(page.getByText('הכל מוכן לשיעור הראשון', { exact: true })).toBeVisible();
+  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+    const actions = page.getByRole('group', { name: 'קביעת שיעור ויצירת קשר' });
+    const [title, book, whatsapp, firstLesson] = await Promise.all([
+      page.getByRole('heading', { name: 'היום שלי', exact: true }).boundingBox(),
+      actions.getByRole('link', { name: 'קביעת שיעור' }).boundingBox(),
+      actions.getByRole('link', { name: 'למורה בוואטסאפ' }).boundingBox(),
+      page.getByText('הכל מוכן לשיעור הראשון', { exact: true }).boundingBox(),
+    ]);
+    expect(book.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(book.y + book.height).toBeLessThan(firstLesson.y);
+    expect(Math.abs(book.y + book.height / 2 - whatsapp.y - whatsapp.height / 2)).toBeLessThan(1);
+    expect(whatsapp.x + whatsapp.width).toBeLessThan(book.x);
+  }
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight)).toBe(0);
   const question = await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).boundingBox();
   const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();

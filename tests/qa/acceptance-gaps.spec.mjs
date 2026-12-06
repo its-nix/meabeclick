@@ -2,6 +2,7 @@
 // runtime: payment claim review (U10), lesson-change billing (U3), tutor
 // teaching hours (U4), learning-plan status reaching the family (U5) and
 // exact-version approval of a private draft (U6).
+import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
 import { familySession } from '../characterization/harness.mjs';
 import { tutorCookie } from '../characterization/tutor-scope-fixture.mjs';
@@ -129,9 +130,16 @@ test.describe('tutor configuration', () => {
       expect(response.status).toBe(200);
       return (await response.json()).slots;
     };
+    // Start from known hours rather than the fixture defaults. Availability always
+    // covers the seven days from tomorrow, so it includes a Friday whenever it runs.
+    const db = new DatabaseSync(qa.dbPath);
+    try {
+      db.prepare('UPDATE teachers SET teaching_hours = ? WHERE id = 1')
+        .run(JSON.stringify(Object.fromEntries([0, 1, 2, 3, 4, 5].map(day => [day, ['09:00', '18:00']]))));
+    } finally { db.close(); }
     const before = await anonymousSlots();
-    expect(before.some(slot => minutes(slot.timeLabel) >= minutes('11:00')), 'default hours offer late slots').toBe(true);
-    expect(before.some(slot => israelWeekday(slot.start) === 'Fri'), 'default hours offer Fridays').toBe(true);
+    expect(before.some(slot => minutes(slot.timeLabel) >= minutes('11:00')), 'pinned hours offer late slots').toBe(true);
+    expect(before.some(slot => israelWeekday(slot.start) === 'Fri'), 'pinned hours offer Fridays').toBe(true);
 
     const tutorName = qa.row('SELECT name FROM teachers WHERE id = 1').name;
     const page = await qa.page('tutor');

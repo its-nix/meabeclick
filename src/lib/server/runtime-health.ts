@@ -19,7 +19,7 @@ export interface SanitizedMarketingWorkerHealth {
   /** Age of the tick start while running, or the last result otherwise. */
   ageSeconds: number | null;
   healthy: boolean;
-  reason?: string;
+  reason?: 'unavailable' | 'invalid_export' | 'unreadable_export';
 }
 
 export interface SanitizedRuntimeHealth {
@@ -87,21 +87,25 @@ export const WORKFLOW_ALERT_ACTIONS: Record<string, string> = {
   W3_DELIVERY_STALLED: 'A lesson delivery stayed pending past its bound; the app likely restarted mid-run. Retry from the report.',
   W4_FEEDBACK_BLOCKED: 'A content-improvement run was blocked; open teaching review and check the error code.',
   W4_FEEDBACK_STALLED: 'An eligible feedback run or expired lease was not picked up; check the learning feedback worker.',
-  W5_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is missing, stale or in error; check its timer on the VPS.',
+  W5_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is stale or in error; check its timer on the VPS.',
   W5_MARKETING_PREPARATION_BLOCKED: 'Marketing preparation reports blockers; check the blocker codes in the worker status export.',
-  W6_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is missing, stale or in error; publishing is not being verified.',
+  W6_MARKETING_WORKER_UNHEALTHY: 'The marketing worker heartbeat is stale or in error; check the publishing worker.',
   W6_MARKETING_PUBLISHING_BLOCKED: 'Marketing publishing or analytics reports blockers; check Buffer and feedback sync codes.',
 };
 
 // A held learning inference is an exception or interrupted run in feedback_learning.py.
 // Expired schedules and submission exceptions occur after approval in machine.py.
-const PUBLISHING_BLOCKERS = new Set(['buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited',
+const PUBLISHING_BLOCKERS = new Set(['buffer_delivery_failed', 'buffer_delivery_unverified',
   'destination_mismatch', 'feedback_refresh_failed', 'feedback_sync_failed', 'post_status_sync_failed',
   'learning_review_held', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'schedule_expired',
   'submission_attention']);
 // Calendar coverage includes future slots awaiting approval or publishing.
-const INFORMATIONAL_BLOCKERS = new Set(['paused', 'runner_busy', 'approval_missing', 'daily_calendar_gaps']);
+const INFORMATIONAL_BLOCKERS = new Set(['paused', 'runner_busy', 'approval_missing', 'daily_calendar_gaps',
+  'buffer_rate_limited', 'fresh_catalog_required']);
 const MARKETING_HEARTBEAT_MAX_SECONDS = 65 * 60;
+// Match run-worker.py. A daily tick can prepare two posts and repair two others in series.
+const MARKETING_RUNNING_MAX_SECONDS = 16 * 3_600;
+const marketingMaxAge = (status: string | null) => status === 'running' ? MARKETING_RUNNING_MAX_SECONDS : MARKETING_HEARTBEAT_MAX_SECONDS;
 const ENGINE_KINDS = ['engine-missing', 'engine-home-guidance', 'engine-auth', 'engine-quota', 'engine-timeout', 'engine-failed'];
 
 // Match known producer codes before returning any rows. In particular, delivery
@@ -169,19 +173,21 @@ function stalls(sql: string, params: (string | number)[], nowMs: number) {
   return { stalled, oldestStalledSeconds: stalled ? ageSeconds(nowMs, row.oldest) : null };
 }
 
-function marketingWorkflow(id: 'W5' | 'W6', m: SanitizedMarketingWorkerHealth): WorkflowHealth {
+function marketingWorkflow(id: 'W5' | 'W6', m: SanitizedMarketingWorkerHealth, nowMs: number): WorkflowHealth {
   const mine = m.blockerCodes.filter(code => !INFORMATIONAL_BLOCKERS.has(code) &&
     (id === 'W6') === PUBLISHING_BLOCKERS.has(code));
   const alerts: string[] = [];
-  if (!m.healthy) alerts.push(`${id}_MARKETING_WORKER_UNHEALTHY`);
-  if (mine.length) alerts.push(id === 'W5' ? 'W5_MARKETING_PREPARATION_BLOCKED' : 'W6_MARKETING_PUBLISHING_BLOCKED');
-  const stale = m.ageSeconds !== null && m.ageSeconds > MARKETING_HEARTBEAT_MAX_SECONDS;
+  if (m.available && !m.healthy) alerts.push(`${id}_MARKETING_WORKER_UNHEALTHY`);
+  if (m.available && mine.length) alerts.push(id === 'W5' ? 'W5_MARKETING_PREPARATION_BLOCKED' : 'W6_MARKETING_PUBLISHING_BLOCKED');
+  const pulseAge = ageSeconds(nowMs, m.checkedAt);
+  const stalledAge = m.ageSeconds !== null && m.ageSeconds > marketingMaxAge(m.status) ? m.ageSeconds
+    : pulseAge !== null && pulseAge > MARKETING_HEARTBEAT_MAX_SECONDS ? pulseAge : null;
   return {
     id,
     status: !m.available ? 'unavailable' : alerts.length ? 'degraded' : 'ok',
     failedRecent: null,
-    stalled: m.ageSeconds === null ? null : Number(stale),
-    oldestStalledSeconds: stale ? m.ageSeconds : null,
+    stalled: stalledAge !== null ? 1 : m.ageSeconds === null ? null : 0,
+    oldestStalledSeconds: stalledAge,
     codes: Object.fromEntries(mine.map(code => [code, 1])),
     alerts,
   };
@@ -226,7 +232,6 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       SELECT CASE
         WHEN j.state='preparing' THEN COALESCE(julianday(j.lease_until), julianday(j.updated_at))
         WHEN j.state IN ('queued','failed')
-          AND CASE WHEN json_valid(j.snapshot) THEN json_type(j.snapshot,'$.reviewRecheck') IS NULL ELSE 1 END
           AND NOT EXISTS (SELECT 1 FROM native_lesson_jobs
             WHERE state='preparing' AND julianday(lease_until)>julianday(?))
           AND b.status='confirmed'
@@ -235,6 +240,7 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       END AS eligible_at
       FROM native_lesson_jobs j
       LEFT JOIN bookings_v2 b ON b.id=j.booking_id AND b.student_id=j.student_id
+      WHERE CASE WHEN json_valid(j.snapshot) THEN json_type(j.snapshot,'$.reviewRecheck') IS NULL ELSE 1 END
     ) SELECT COUNT(*) AS n, strftime('%Y-%m-%dT%H:%M:%fZ', MIN(eligible_at)) AS oldest
       FROM eligible WHERE eligible_at<julianday(?)`, [nowIso, nativePreparationHorizonHours() / 24, bound], nowMs);
     const alerts: string[] = [];
@@ -296,13 +302,18 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
   let engine: WorkflowsHealth['engine'];
   try {
     const row = engineDown();
-    engine = { available: true, down: !!row, kind: row ? (ENGINE_KINDS.includes(row.kind) ? row.kind : 'other') : null,
-      retryAt: typeof row?.until === 'string' ? safeStamp(row.until) : null };
+    const retryAt = typeof row?.until === 'string' ? safeStamp(row.until) : null;
+    engine = {
+      available: true,
+      down: !!row && (row.kind !== 'engine-quota' || (retryAt !== null && Date.parse(retryAt) > nowMs)),
+      kind: row ? (ENGINE_KINDS.includes(row.kind) ? row.kind : 'other') : null,
+      retryAt,
+    };
   } catch {
     engine = { available: false, down: false, kind: null, retryAt: null };
   }
 
-  const workflows = [w1, w2, w3, w4, marketingWorkflow('W5', marketing), marketingWorkflow('W6', marketing)];
+  const workflows = [w1, w2, w3, w4, marketingWorkflow('W5', marketing, nowMs), marketingWorkflow('W6', marketing, nowMs)];
   const alerts = workflows.flatMap(w => w.alerts);
   if (engine.down) alerts.push('ENGINE_CODEX_DOWN');
   if (!engine.available) alerts.push('ENGINE_STATE_UNREADABLE');
@@ -342,11 +353,12 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
     available: false, status: null, ready: null, blockerCodes: [],
     checkedAt: null, ageSeconds: null, healthy: false, reason: 'unavailable',
   };
+  const invalid = { ...unavailable, reason: 'invalid_export' } as const;
   let raw: Record<string, unknown>;
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!fstatSync(fd).isFile()) throw new Error();
+    if (!fstatSync(fd).isFile()) return invalid;
     const buffer = Buffer.alloc(4097);
     let length = 0;
     while (length < buffer.length) {
@@ -354,12 +366,14 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
       if (!n) break;
       length += n;
     }
-    if (length > 4096) throw new Error();
+    if (length > 4096) return invalid;
     raw = JSON.parse(buffer.subarray(0, length).toString('utf8'));
     if (!raw || Array.isArray(raw) || typeof raw !== 'object' ||
-        typeof raw.checked_at !== 'string' || typeof raw.status !== 'string') throw new Error();
-  } catch {
-    return unavailable;
+        typeof raw.checked_at !== 'string' || typeof raw.status !== 'string') return invalid;
+  } catch (error) {
+    if (error instanceof SyntaxError) return invalid;
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? unavailable : { ...unavailable, reason: 'unreadable_export' };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -367,13 +381,14 @@ export function readMarketingWorkerHealth(now: Date = new Date()): SanitizedMark
   const readTime = (stamp: unknown) =>
     typeof stamp === 'string' && stamp.length <= 40 && /^\d{4}-\d{2}-\d{2}T/.test(stamp) ? Date.parse(stamp) : NaN;
   const checked = readTime(raw.checked_at);
-  if (!Number.isFinite(checked) || checked > now.getTime()) return unavailable;
+  if (!Number.isFinite(checked) || checked > now.getTime()) return invalid;
   const checkedAt = iso(checked);
   const status = ['ok', 'running', 'error'].includes(String(raw.status)) ? String(raw.status) : null;
   const progress = status === 'running' ? readTime(raw.tick_started_at) : checked;
   const ageSeconds = Number.isFinite(progress) && progress <= checked
     ? Math.floor((now.getTime() - progress) / 1000) : null;
-  const fresh = ageSeconds !== null && ageSeconds <= MARKETING_HEARTBEAT_MAX_SECONDS;
+  const fresh = ageSeconds !== null && ageSeconds <= marketingMaxAge(status) &&
+    now.getTime() - checked <= MARKETING_HEARTBEAT_MAX_SECONDS * 1000;
   const ready = status === 'ok' && fresh && typeof raw.ready === 'boolean' ? raw.ready : null;
   const allowedCodes = new Set(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'schedule_expired', 'submission_attention', 'runner_busy']);
   const blockerCodes = Array.isArray(raw.blocker_codes)

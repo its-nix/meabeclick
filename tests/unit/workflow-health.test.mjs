@@ -74,6 +74,8 @@ test('W2 reports failures across a daily check gap and measures expired leases a
   addJob(206, 'failed', { code: 'paused' });
   addJob(207, 'failed', { code: 'disabled' });
   addJob(208, 'review'); // real tutor approval hold
+  addBooking(209, ago(-60));
+  addJob(209, 'preparing', { lease: ago(45), snapshot: '{"reviewRecheck":{}}' });
   let w2 = byId(health(), 'W2');
   assert.equal(w2.status, 'degraded');
   assert.equal(w2.failedRecent, 1);
@@ -279,20 +281,30 @@ test('W4 queued backlog stays quiet when the worker is making progress between b
   assert.equal(byId(stopped, 'W4').stalled, 1);
 });
 
-test('engine down is a top-level alert with an allowlisted kind and retry time', () => {
+test('engine quota alerts only before its reset, while auth failures still alert', t => {
+  t.after(() => db.exec('DELETE FROM engine_status'));
   db.prepare(`INSERT INTO engine_status (engine,kind,until,at) VALUES ('codex','engine-quota','2026-12-05T19:38:00Z',?)`).run(ago(10));
   const h = health();
   assert.deepEqual(h.engine, { available: true, down: true, kind: 'engine-quota', retryAt: '2026-12-05T19:38:00.000Z' });
   assert.deepEqual(h.alerts, ['ENGINE_CODEX_DOWN']);
-  db.exec('DELETE FROM engine_status');
+  for (const until of [ago(0), ago(1), null]) {
+    db.prepare("UPDATE engine_status SET until=? WHERE engine='codex'").run(until);
+    const reset = health();
+    assert.equal(reset.engine.down, false);
+    assert.deepEqual(reset.alerts, []);
+  }
+  db.prepare("UPDATE engine_status SET kind='engine-auth' WHERE engine='codex'").run();
+  assert.deepEqual(health().alerts, ['ENGINE_CODEX_DOWN']);
 });
 
 test('W5 and W6 split marketing blockers; benign holds and a stale heartbeat are handled', () => {
-  let h = health({ ...healthyMarketing, ready: false, blockerCodes: ['paused', 'runner_busy', 'approval_missing', 'daily_calendar_gaps'] });
+  let h = health({ ...healthyMarketing, ready: false, blockerCodes: [
+    'paused', 'runner_busy', 'approval_missing', 'daily_calendar_gaps', 'buffer_rate_limited', 'fresh_catalog_required',
+  ] });
   assert.equal(h.status, 'ok');
-  h = health({ ...healthyMarketing, ready: false, blockerCodes: ['planner_attention', 'buffer_rate_limited', 'unknown'] });
+  h = health({ ...healthyMarketing, ready: false, blockerCodes: ['planner_attention', 'buffer_delivery_failed', 'unknown'] });
   assert.deepEqual(byId(h, 'W5').codes, { planner_attention: 1, unknown: 1 });
-  assert.deepEqual(byId(h, 'W6').codes, { buffer_rate_limited: 1 });
+  assert.deepEqual(byId(h, 'W6').codes, { buffer_delivery_failed: 1 });
   assert.deepEqual(h.alerts, ['W5_MARKETING_PREPARATION_BLOCKED', 'W6_MARKETING_PUBLISHING_BLOCKED']);
   h = health({ ...healthyMarketing, blockerCodes: ['learning_review_held', 'reconciliation_required', 'schedule_expired', 'submission_attention'] });
   assert.deepEqual(byId(h, 'W6').codes, { learning_review_held: 1, reconciliation_required: 1, schedule_expired: 1, submission_attention: 1 });
@@ -303,7 +315,9 @@ test('W5 and W6 split marketing blockers; benign holds and a stale heartbeat are
   assert.equal(byId(h, 'W5').oldestStalledSeconds, 7200);
   assert.deepEqual(h.alerts, ['W5_MARKETING_WORKER_UNHEALTHY', 'W6_MARKETING_WORKER_UNHEALTHY']);
   h = health({ available: false, status: null, ready: null, blockerCodes: [], checkedAt: null, ageSeconds: null, healthy: false, reason: 'unavailable' });
+  assert.equal(byId(h, 'W5').status, 'unavailable');
   assert.equal(byId(h, 'W6').status, 'unavailable');
+  assert.deepEqual(h.alerts, []);
 });
 
 test('a fresh running pulse cannot hide a stale marketing tick or its last blockers', async t => {
@@ -317,14 +331,18 @@ test('a fresh running pulse cannot hide a stale marketing tick or its last block
   const pulse = { checked_at: ago(0), status: 'running', blocker_codes: ['reconciliation_required'] };
   writeFileSync(path, JSON.stringify(pulse));
   assert.equal(RH.readMarketingWorkerHealth(NOW).healthy, false, 'legacy running exports have no provable start');
-  writeFileSync(path, JSON.stringify({ ...pulse, tick_started_at: ago(60) }));
+  writeFileSync(path, JSON.stringify({ ...pulse, tick_started_at: ago(16 * 60) }));
   assert.equal(RH.readMarketingWorkerHealth(NOW).healthy, true);
-  writeFileSync(path, JSON.stringify({ ...pulse, tick_started_at: ago(66) }));
+  writeFileSync(path, JSON.stringify({ ...pulse, tick_started_at: ago(16 * 60 + 1) }));
   const marketing = RH.readMarketingWorkerHealth(NOW);
   assert.deepEqual(marketing.blockerCodes, ['reconciliation_required']);
   const w6 = byId(health(marketing), 'W6');
-  assert.equal(w6.oldestStalledSeconds, 66 * 60);
+  assert.equal(w6.oldestStalledSeconds, (16 * 60 + 1) * 60);
   assert.deepEqual(w6.alerts, ['W6_MARKETING_WORKER_UNHEALTHY', 'W6_MARKETING_PUBLISHING_BLOCKED']);
+  writeFileSync(path, JSON.stringify({ ...pulse, checked_at: ago(66), tick_started_at: ago(120) }));
+  const stopped = byId(health(RH.readMarketingWorkerHealth(NOW)), 'W6');
+  assert.equal(stopped.oldestStalledSeconds, 66 * 60);
+  assert.deepEqual(stopped.alerts, ['W6_MARKETING_WORKER_UNHEALTHY', 'W6_MARKETING_PUBLISHING_BLOCKED']);
 });
 
 test('an unreadable state table is degraded, never an empty healthy queue', () => {

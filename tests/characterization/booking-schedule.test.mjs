@@ -327,6 +327,23 @@ test('move keeps the free tutor, ignores its own reservation, and refreshes queu
   assert.equal(getNativeLessonJob(bookingId).snapshot.start, newStart);
 });
 
+test('moving a booking updates its failed draft snapshot without refreshing the failure age', async () => {
+  const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
+  const { enqueueNativeLesson, getNativeLessonJob } = await import('../../src/lib/server/native-learning/jobs.ts');
+  const { student, account, actor } = family('failed-draft-move');
+  const tutor = bookableTutor('Tutor');
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  enqueueNativeLesson({ bookingId, studentId: student.id });
+  const failedAt = '2026-11-30T12:00:00.000Z';
+  db.prepare("UPDATE native_lesson_jobs SET state='failed',error_code='engine-failed',updated_at=? WHERE booking_id=?").run(failedAt, bookingId);
+  const newStart = '2099-03-22T08:30:00.000Z';
+  assert.equal((await moveBooking({ bookingId, accountId: account.id, actor, newStart })).ok, true);
+  const job = getNativeLessonJob(bookingId);
+  assert.equal(job.snapshot.start, newStart);
+  assert.equal(job.updatedAt, failedAt);
+  assert.equal(job.errorCode, 'engine-failed');
+});
+
 test('an overlapping move excludes only the original Google calendar occurrence', async t => {
   const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { account, student, actor } = family('external-calendar');

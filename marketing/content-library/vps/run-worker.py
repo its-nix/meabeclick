@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Closed vocabulary: unknown future failures remain visible without leaking content.
 HEALTH_CODES = frozenset(['approval_missing', 'asset_store_unavailable', 'buffer_delivery_failed', 'buffer_delivery_unverified', 'buffer_rate_limited', 'calendar_sync_failed', 'content_review_failed', 'daily_calendar_gaps', 'destination_mismatch', 'document_sync_failed', 'feedback_refresh_failed', 'feedback_sync_failed', 'fresh_catalog_required', 'google_auth_or_sync', 'google_credentials_missing', 'learning_review_held', 'owner_review_unavailable', 'paused', 'planner_attention', 'post_status_sync_failed', 'preparation_attention', 'preparation_failed', 'preview_mismatch', 'publisher_unverified', 'reconciliation_required', 'release_review_sync', 'runner_busy', 'schedule_expired', 'submission_attention'])
 
+# Daily ticks can run two preparations and two repairs serially. Keep this in sync with the app.
+RUNNING_MAX_AGE = 16 * 3600
 
 def atomic_health(directory, value, *, shared=False):
     path=directory/'worker-health.json'
@@ -33,8 +35,6 @@ def atomic_health(directory, value, *, shared=False):
 def heartbeat(directory, **fields):
     directory.mkdir(parents=True, exist_ok=True)
     value={**fields, 'checked_at':datetime.now(timezone.utc).isoformat()}
-    if fields.get('status')=='running':
-        value['tick_started_at']=value['checked_at']
     atomic_health(directory,value)
     shared=os.environ.get('CONTENT_MACHINE_HEALTH_DIR')
     if shared:
@@ -68,11 +68,22 @@ def run_once(config, tick=None):
                 previous_codes=previous['blocker_codes']
         except (OSError,ValueError):
             pass
-        heartbeat(directory,status='running',blocker_codes=previous_codes)
+        running={'status':'running','tick_started_at':datetime.now(timezone.utc).isoformat(),'blocker_codes':previous_codes}
+        heartbeat(directory,**running)
         if tick is None:
             import machine
             tick=machine.tick
-        report=tick(config)
+        pulse_stop=threading.Event()
+        def keep_alive():
+            while not pulse_stop.wait(30):
+                heartbeat(directory,**running)
+        pulse=threading.Thread(target=keep_alive,daemon=True)
+        pulse.start()
+        try:
+            report=tick(config)
+        finally:
+            pulse_stop.set()
+            pulse.join()
         heartbeat(directory,status='ok',ready=bool(report.get('ready',False)),
                   blocker_codes=report.get('blocker_codes',[]))
         return 0
@@ -83,13 +94,16 @@ def run_once(config, tick=None):
         return 1
 
 
-def healthy(directory, max_age=3900):
+def healthy(directory, max_age=None):
     try:
         value=json.loads((Path(directory)/'worker-health.json').read_text())
         checked=datetime.fromisoformat(value['checked_at']).timestamp()
         progress=datetime.fromisoformat(value['tick_started_at']).timestamp() if value['status']=='running' else checked
+        pulse_max_age=65 * 60 if max_age is None else max_age
+        tick_max_age=RUNNING_MAX_AGE if max_age is None and value['status']=='running' else pulse_max_age
         now=time.time()
-        return value['status'] in ('ok','running') and progress<=checked<=now and now-progress<=max_age
+        return (value['status'] in ('ok','running') and progress<=checked<=now
+                and now-checked<=pulse_max_age and now-progress<=tick_max_age)
     except (OSError,ValueError,KeyError,TypeError):return False
 
 

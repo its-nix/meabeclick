@@ -107,7 +107,17 @@ class RunnerTests(unittest.TestCase):
                     self.assertNotIn('private-test-message',path.read_text())
                     self.assertTrue(runner.healthy(shared))
                     self.assertLessEqual(running['tick_started_at'],running['checked_at'])
-                    running['tick_started_at']=(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()
+                    start=(datetime.now(timezone.utc)-timedelta(hours=2)).isoformat()
+                    for _ in range(2):
+                        runner.heartbeat(state,status='running',tick_started_at=start,blocker_codes=running['blocker_codes'])
+                        self.assertEqual(json.loads(path.read_text())['tick_started_at'],start)
+                    self.assertTrue(runner.healthy(shared))
+                    self.assertFalse(runner.healthy(shared,max_age=60))
+                    stopped=json.loads(path.read_text())
+                    stopped['checked_at']=(datetime.now(timezone.utc)-timedelta(minutes=66)).isoformat()
+                    path.write_text(json.dumps(stopped))
+                    self.assertFalse(runner.healthy(shared))
+                    running['tick_started_at']=(datetime.now(timezone.utc)-timedelta(hours=16,minutes=1)).isoformat()
                     path.write_text(json.dumps(running))
                     self.assertFalse(runner.healthy(shared))
                     return {}

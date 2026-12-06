@@ -50,7 +50,7 @@ test('the FAQ answer agrees with the cards above it', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await landing(baseUrl);
-    const faq = html.match(/קיימת אפשרות להזמין[^<]*/)?.[0];
+    const faq = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /יש שלושה אורכים[^<]*/ : /קיימת אפשרות להזמין[^<]*/)?.[0];
     assert.ok(faq, 'the duration FAQ answer is missing');
     for (const plan of PLANS) {
       assert.ok(faq.includes(plan.name), `${plan.name} missing from the FAQ`);

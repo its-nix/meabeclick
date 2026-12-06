@@ -90,14 +90,14 @@ try {
     const parentPage = parentRole.page;
     await parentPage.goto(`${base}/app/parent`);
     await parentPage.getByRole('heading', { level: 1, name: 'התלמידים שלי' }).waitFor();
-    await parentPage.getByRole('link', { name: `לפורטל של ${firstName}` }).click();
+    await parentPage.getByRole('link', { name: `פתיחת הדף של ${firstName}` }).click();
     await parentPage.getByRole('heading', { level: 1, name: firstName }).waitFor();
     assert.equal(await parentPage.locator('html').getAttribute('dir'), 'rtl');
     assert.equal(await parentPage.evaluate(() => document.documentElement.scrollWidth), width);
     if (evidence) await parentPage.screenshot({ path: join(evidence, `parent-${width}.png`) });
     if (width === 390) {
       await parentPage.setViewportSize({ width: 320, height: 568 });
-      const invitation = parentPage.getByRole('link', { name: `לפתיחת הלוח של ${firstName}` });
+      const invitation = parentPage.getByRole('link', { name: `פתיחת הדף ש${firstName} רואה` });
       assert.equal(await invitation.evaluate(link => getComputedStyle(link).whiteSpace), 'normal');
       assert.equal(await parentPage.evaluate(() => document.documentElement.scrollWidth), 320);
       await parentPage.setViewportSize({ width, height });
@@ -106,7 +106,7 @@ try {
     await parentPage.getByRole('heading', { name: 'יומן שיעורים' }).waitFor();
     await parentPage.getByRole('link', { name: 'תשלומים', exact: true }).click();
     await parentPage.getByRole('heading', { name: 'תשלומים', exact: true }).waitFor();
-    assert.match(await parentPage.getByRole('link', { name: 'לתשלום ב-PayBox' }).getAttribute('href'), /^https:\/\/links.payboxapp.com\//);
+    assert.match(await parentPage.getByRole('link', { name: 'תשלום ב־PayBox' }).getAttribute('href'), /^https:\/\/links.payboxapp.com\//);
     if (evidence) await parentPage.screenshot({ path: join(evidence, `parent-payments-${width}.png`) });
     await parentPage.waitForLoadState('networkidle');
     const switcher = parentPage.getByRole('combobox', { name: 'בחירת תלמיד/ה' });
@@ -180,7 +180,7 @@ try {
       await picker.getByRole('button', { name: 'אישור מועד חדש' }).click();
       await parentPage.getByText('השיעור הועבר', { exact: false }).waitFor();
       assert.notEqual(db.prepare('SELECT start FROM bookings_v2 WHERE id = ?').get(charge.booking_id).start, priorStart);
-      await parentPage.getByRole('button', { name: 'ביטול', exact: true }).click();
+      await parentPage.getByRole('button', { name: 'ביטול השיעור', exact: true }).click();
       const cancel = parentPage.getByRole('dialog', { name: 'לבטל את השיעור?' });
       await cancel.getByRole('button', { name: 'כן, לבטל את השיעור' }).click();
       await parentPage.getByText('השיעור בוטל.', { exact: false }).waitFor();

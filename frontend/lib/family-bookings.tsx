@@ -16,15 +16,15 @@ import type { CancelOutcome, MoveOutcome, UpcomingBooking } from "../../src/lib/
 const movableMinutes = [45, 90, 135]
 
 const cancelFailure: Record<string, string> = {
-  "not-found": "לא מצאנו את השיעור הזה. ייתכן שכבר השתנה — רעננו את הרשימה.",
-  "not-allowed": "אי אפשר לבטל את השיעור הזה מכאן. אפשר לפנות אלינו בוואטסאפ.",
+  "not-found": "לא מצאנו את השיעור הזה, כנראה שהוא כבר השתנה. בדקו את הרשימה המעודכנת.",
+  "not-allowed": "את השיעור הזה אי אפשר לבטל מכאן. כתבו לנו בוואטסאפ ונסדר את זה.",
   "already-cancelled": "השיעור כבר בוטל.",
   started: "השיעור כבר התחיל או הסתיים, ולכן אי אפשר לבטל אותו.",
 }
 
 const moveFailure: Record<string, string> = {
-  "not-found": "לא מצאנו את השיעור הזה. רעננו את הרשימה ונסו שוב.",
-  "not-allowed": "אי אפשר להזיז את השיעור הזה מכאן. אפשר לפנות אלינו בוואטסאפ.",
+  "not-found": "לא מצאנו את השיעור הזה, כנראה שהוא כבר השתנה. בדקו את הרשימה המעודכנת.",
+  "not-allowed": "את השיעור הזה אי אפשר להזיז מכאן. כתבו לנו בוואטסאפ ונסדר את זה.",
   started: "השיעור כבר התחיל, ולכן אי אפשר להזיז אותו.",
   cancelled: "השיעור הזה בוטל, ולכן אי אפשר להזיז אותו.",
 }
@@ -94,7 +94,7 @@ export function UpcomingLessons({ initial, studentId, childrenByStudent }: {
                       </div>
                       <p className={muted}>
                         {!group.name && <>{booking.studentName} · </>}
-                        {booking.teacherName ? `עם ${booking.teacherName}` : "מורה יוצמד בקרוב"} · {booking.durationMin} דק׳
+                        {booking.teacherName ? `עם ${booking.teacherName}` : "שיבוץ מורה בקרוב"} · {booking.durationMin} דק׳
                       </p>
                       {booking.status === "confirmed" && <Location place={place} />}
                     </div>
@@ -134,10 +134,10 @@ function CancelLesson({ booking, busy, setBusy, onResult }: {
       const outcome: CancelOutcome = await response.json()
       if (outcome.ok) {
         result = { text: outcome.paidChargeIdsNeedingReview.length
-          ? "השיעור בוטל. התשלום עבורו ייבדק על ידי המשרד, ואנחנו נחזור אליכם."
+          ? "השיעור בוטל. נבדוק את התשלום ששילמתם עליו ונחזור אליכם."
           : "השיעור בוטל." }
       } else {
-        result = { error: true, text: cancelFailure[outcome.reason] ?? "משהו השתבש. נסו שוב בעוד רגע." }
+        result = { error: true, text: cancelFailure[outcome.reason] ?? "לא הצלחנו לבטל את השיעור. נסו שוב בעוד רגע, או כתבו לנו בוואטסאפ." }
       }
     } catch {
       result = { error: true, text: "לא הצלחנו להתחבר. בדקו את החיבור ונסו שוב." }
@@ -151,7 +151,7 @@ function CancelLesson({ booking, busy, setBusy, onResult }: {
   }
 
   return <Dialog.Root open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
-    <Dialog.Trigger asChild><Button type="button" variant="outline" disabled={busy} className="text-destructive">ביטול</Button></Dialog.Trigger>
+    <Dialog.Trigger asChild><Button type="button" variant="outline" disabled={busy} className="text-destructive">ביטול השיעור</Button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
       <Dialog.Content dir="rtl" className="fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-2xl border border-border bg-card p-6 shadow-xl"
@@ -159,7 +159,7 @@ function CancelLesson({ booking, busy, setBusy, onResult }: {
         onInteractOutside={event => { if (busy) event.preventDefault() }}>
         <Dialog.Title className="text-xl font-bold">לבטל את השיעור?</Dialog.Title>
         <Dialog.Description className="text-muted-foreground">
-          <strong>{booking.studentName}</strong> · {dateText(booking.start)}. חיוב פתוח יבוטל. אם התשלום התקבל או דווח כשולם, המשרד יבדוק אותו ויחזור אליכם.
+          <strong>{booking.studentName}</strong> · {dateText(booking.start)}. אם עוד לא שילמתם על השיעור, החיוב יבוטל. אם כבר שילמתם או סימנתם ״שילמתי״, נבדוק את התשלום ונחזור אליכם.
         </Dialog.Description>
         <div className="flex flex-wrap gap-2">
           <Dialog.Close asChild><Button type="button" variant="outline" disabled={busy}>לא, להשאיר</Button></Dialog.Close>
@@ -222,7 +222,7 @@ function MoveLesson({ booking, busy, setBusy, onClose, onReload, onMoved }: {
         setError("המועד הזה כבר נתפס. בחרו מועד אחר מהרשימה המעודכנת.")
         setRefreshCount(value => value + 1)
       } else {
-        setError(moveFailure[outcome.reason] ?? "משהו השתבש. נסו שוב בעוד רגע.")
+        setError(moveFailure[outcome.reason] ?? "לא הצלחנו להעביר את השיעור. נסו שוב בעוד רגע, או כתבו לנו בוואטסאפ.")
         await onReload()
       }
     } catch {
@@ -237,7 +237,7 @@ function MoveLesson({ booking, busy, setBusy, onClose, onReload, onMoved }: {
     {error && <p className="rounded-lg bg-destructive/10 p-2 text-destructive" role="alert">{error}</p>}
     {loadFailed && <div><p>לא הצלחנו לבדוק מועדים פנויים כרגע.</p><Button type="button" variant="outline" onClick={() => setRefreshCount(value => value + 1)}>לנסות שוב</Button></div>}
     {!slots && !loadFailed && <p className={muted} role="status">בודקים מועדים פנויים…</p>}
-    {slots?.length === 0 && <p className={muted}>אין כרגע מועדים פנויים בשבוע הקרוב. אפשר לכתוב לנו בוואטסאפ.</p>}
+    {slots?.length === 0 && <p className={muted}>אין כרגע מועדים פנויים בשבוע הקרוב. כתבו לנו בוואטסאפ ונמצא מועד יחד.</p>}
     {!!slots?.length && <>
       <label className="grid gap-1 font-semibold">יום השיעור
         <select value={day} disabled={busy} onChange={event => { setDay(event.currentTarget.value); setPicked(undefined) }} className="min-h-11 w-full rounded-lg border border-input bg-card px-2 text-base sm:w-fit">

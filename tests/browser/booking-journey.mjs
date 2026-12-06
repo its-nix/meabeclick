@@ -123,7 +123,7 @@ async function guestLesson(browserContext, { viewport, label, email, when }) {
   const tutor = await assignmentText(dialog);
   assert.ok(tutor.length > 0, 'a tutor is previewed before submit');
   await page.screenshot({ path: join(evidenceDir, `${label}-review.png`) });
-  assert.match(await dialog.locator('.sheet-foot .btn-primary').textContent(), /אישור הזמנה · ₪215/);
+  assert.match(await dialog.locator('.sheet-foot .btn-primary').textContent(), nextMode ? /קביעת השיעור · ₪215/ : /אישור הזמנה · ₪215/);
   await submit(page, dialog);
   assert.equal(await page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
   await page.getByRole('heading', { name: 'דקה להכנת השיעור שלכם' }).waitFor();
@@ -155,7 +155,7 @@ async function returningLesson(browserContext, { when, edit }) {
   await dialog.locator('.sheet-foot .btn-primary').click();
   const tutor = await assignmentText(dialog);
   assert.equal(bookings.length, 0, 'continuing to the review pane never submits the booking');
-  assert.equal(await dialog.locator('.sheet-assignment span').textContent(), 'המורה הקבוע/ה שלכם');
+  assert.equal(await dialog.locator('.sheet-assignment span').textContent(), nextMode ? 'ממשיכים עם' : 'המורה הקבוע/ה שלכם');
   const intake = dialog.locator('.intake-fieldset');
   assert.match(await intake.locator('.recap-text').textContent(), /משוואות ריבועיות/);
   if (edit) {
@@ -266,7 +266,7 @@ try {
   assert.match(await heldDialog.locator('.sheet-assignment').textContent(), /בודקים מי פנוי/);
   assert.ok(await heldDialog.locator('.sheet-foot .btn-primary').isEnabled());
   await submit(held, heldDialog);
-  assert.match(await held.locator('#confirmation-title').textContent(), /כמעט סיימנו: אשרו במייל/);
+  assert.match(await held.locator('#confirmation-title').textContent(), nextMode ? /נשאר רק לאשר במייל/ : /כמעט סיימנו: אשרו במייל/);
   db = dbRead();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, bookingsBefore, 'nothing is booked until confirmed');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pending_bookings WHERE status = 'pending'").get().n, 1);
@@ -286,7 +286,7 @@ try {
     db = dbRead();
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, bookingsBefore, 'opening the confirmation page never books');
     db.close();
-    await held.getByRole('button', { name: 'כן, זה אנחנו — לאשר' }).click();
+    await held.getByRole('button', { name: 'כן, לאשר את השיעור' }).click();
     await held.waitForURL(/\/booking\/questions\/\d+$/);
     await held.getByRole('heading', { name: 'דקה להכנת השיעור שלכם' }).waitFor();
     await held.getByRole('button', { name: 'המשך לשאלות קצרות' }).waitFor();

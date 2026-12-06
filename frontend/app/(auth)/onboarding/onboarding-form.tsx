@@ -68,7 +68,7 @@ export function OnboardingForm({ googleName }: { googleName: string }) {
     <form method="POST" action="/onboarding/submit" className="space-y-4" onSubmit={submit}>
       <fieldset className="grid grid-cols-2 gap-2">
         <legend className="mb-2 font-semibold">למי פותחים דף?</legend>
-        {([["learner", "אני לומד/ת"], ["parent", "לילד/ה שלי"]] as const).map(([value, label]) =>
+        {([["learner", "לעצמי"], ["parent", "לילד/ה שלי"]] as const).map(([value, label]) =>
           <label key={value} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-input px-3 has-checked:bg-secondary">
             <input type="radio" name="role" value={value} checked={role === value} required onChange={() => {
               setRole(value);

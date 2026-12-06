@@ -17,7 +17,7 @@ import { startServer, familySession } from './harness.mjs';
 const NIKOL = 1, LIOR = 2;
 const HOUR = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' };
 const LATER = { start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T11:30:00+02:00' };
-const TAKEN = { error: 'השעה הזו כבר תפוסה' };
+const TAKEN = { error: 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.' };
 
 function run(dbPath, sql, ...params) {
   const db = new DatabaseSync(dbPath);
@@ -86,11 +86,11 @@ test('a returning family whose tutor is busy is told so, and never handed the ot
     const cookie = await familySession(first.portal.link);
     const signedIn = await book(baseUrl, { name: 'נועה' }, { Cookie: cookie });
     assert.equal(signedIn.status, 409);
-    assert.deepEqual(await signedIn.json(), { code: 'TUTOR_BUSY', error: 'השעה הזאת לא פנויה אצל המורה שלכם', tutorId: NIKOL });
+    assert.deepEqual(await signedIn.json(), { code: 'TUTOR_BUSY', error: 'השעה הזאת כבר לא פנויה אצל המורה שלכם.', tutorId: NIKOL });
     // The hold path uses the same assignment without disclosing who teaches this family.
     const signedOut = await book(baseUrl, { name: 'נועה' });
     assert.equal(signedOut.status, 409);
-    assert.deepEqual(await signedOut.json(), { error: 'השעה הזו כבר תפוסה' });
+    assert.deepEqual(await signedOut.json(), { error: 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.' });
     assert.deepEqual(tutorsOf(dbPath, 'dana@example.com'), [NIKOL], 'nothing was booked with Lior');
     assert.equal(rows(dbPath, `SELECT COUNT(*) AS n FROM pending_bookings`)[0].n, 0, 'nothing was held');
   } finally { await stop(); }

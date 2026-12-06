@@ -34,6 +34,6 @@ test('it names the booking, links the confirmation, and says what to do if it wa
   for (const part of [msg.text, msg.html]) {
     assert.ok(part.includes(link), 'the link');
     assert.match(part, /זר/);
-    assert.match(part, /לא הזמנתם\? אין צורך לעשות דבר/);
+    assert.match(part, /לא אתם הזמנתם\? אין צורך לעשות כלום/);
   }
 });

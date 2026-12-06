@@ -245,8 +245,8 @@ export async function sendBookingEmail(
 
   const status = enrolled
     ? (enrolled.accountCreated ? '🆕 משפחה חדשה — נשלח אליהם קישור לדף האישי'
-      : enrolled.created ? '➕ תלמיד/ה נוסף/ת במשפחה קיימת'
-      : '↩️ תלמיד/ה קיים/ת')
+      : enrolled.created ? '➕ הרשמה חדשה במשפחה קיימת'
+      : '↩️ הזמנה חוזרת')
     : '';
 
   /* Only maths is prepared automatically; any other lesson is the tutor's
@@ -260,7 +260,7 @@ export async function sendBookingEmail(
 
   const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n')
     + (enrolled ? `\n\n${status}\nהדף שלהם: ${enrolled.portalLink}` : '')
-    + `\n\n${inCalendar ? '✅ נוסף ליומן אוטומטית' : '⚠️ לא נוסף ליומן — יש להוסיף ידנית'}`
+    + `\n\n${inCalendar ? '✅ נוסף ליומן אוטומטית' : '⚠️ לא נוסף ליומן. צריך להוסיף ידנית'}`
     + (manual ? `\n${manual}` : '')
     + (noRoom ? `\n${noRoom}` : '');
 
@@ -271,7 +271,7 @@ export async function sendBookingEmail(
     <p style="margin-top:16px;padding:10px 12px;border-radius:8px;
               background:${inCalendar ? '#ECFDF5' : '#FEF2F2'};
               color:${inCalendar ? '#047857' : '#DC2626'};font-weight:700">
-      ${inCalendar ? '✅ נוסף ליומן אוטומטית' : '⚠️ לא נוסף ליומן — יש להוסיף ידנית'}
+      ${inCalendar ? '✅ נוסף ליומן אוטומטית' : '⚠️ לא נוסף ליומן. צריך להוסיף ידנית'}
     </p>
     ${manual ? `<p style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#FFFBEB;color:#B45309;font-weight:700">${esc(manual)}</p>` : ''}
     ${noRoom ? `<p style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#FFFBEB;color:#B45309;font-weight:700">${esc(noRoom)}</p>` : ''}
@@ -344,7 +344,7 @@ export async function sendFamilyBookingEmail(
     'הדף האישי — שיעורים, שיעורי בית ומצגות:',
     enrolled.portalLink,
     '',
-    'שמרו את הקישור. הוא נשאר תקף, ואפשר תמיד לבקש חדש מדף הכניסה.',
+    'שמרו את הקישור. אם הוא יפסיק לעבוד, כתבו לנו ונשלח חדש.',
     '',
     PAY_LINE,
     PAYBOX_LINK,
@@ -364,8 +364,8 @@ export async function sendFamilyBookingEmail(
       ${linkBlock(enrolled.portalLink, '📚 פתיחת הדף האישי')}
     </div>
     <p style="margin-top:18px;font-size:14px;color:#334155;line-height:1.8">
-      שמרו את הקישור הזה. אם יתיישן, אפשר לבקש חדש בכל רגע מדף הכניסה —
-      בלי סיסמאות ובלי לחכות לתשובה.
+      שמרו את הקישור הזה. אם הוא יפסיק לעבוד, כתבו לנו
+      ונשלח חדש.
     </p>
     ${payBlock()}
     <p style="margin-top:10px;font-size:14px;color:#64748B">
@@ -400,10 +400,10 @@ export async function sendConfirmBookingEmail(r: {
     ['📅 מועד',    whenLabel(r.lessonStart)],
     ['📖 מקצוע',   r.subject],
   ];
-  const notUs = 'לא הזמנתם? אין צורך לעשות דבר. בלי אישור שום דבר לא נרשם, והשעה תשתחרר.';
+  const notUs = 'לא אתם הזמנתם? אין צורך לעשות כלום. בלי אישור, שום דבר לא נרשם והשעה תתפנה.';
 
   const text = [
-    'התקבלה בקשה לשיעור עם כתובת המייל הזו:',
+    'קיבלנו בקשה לשיעור עם כתובת המייל הזאת:',
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
@@ -415,7 +415,7 @@ export async function sendConfirmBookingEmail(r: {
 
   const html = shell(`
     <h2 style="color:#2563EB;margin:0 0 4px">⏳ לאשר את השיעור?</h2>
-    <p style="color:#64748B;margin:0 0 16px">התקבלה בקשה לשיעור עם כתובת המייל הזו</p>
+    <p style="color:#64748B;margin:0 0 16px">קיבלנו בקשה לשיעור עם כתובת המייל הזאת</p>
     ${rowsTable(rows)}
     ${linkBlock(r.link, '✅ לאישור השיעור')}
     <p style="margin-top:12px;font-size:14px;color:#334155">הקישור תקף ליממה.</p>
@@ -541,7 +541,7 @@ export async function sendLessonReminderEmail(r: {
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...placeText(r.place),
     '',
-    'צריך לשנות או לבטל? אפשר להודיע בוואטסאפ:',
+    'צריך לשנות או לבטל? אפשר בדף האישי, או בהודעה בוואטסאפ:',
     `https://wa.me/${phone}`,
   ].join('\n');
 
@@ -551,8 +551,8 @@ export async function sendLessonReminderEmail(r: {
     ${rowsTable(rows)}
     ${placeBlock(r.place)}
     <p style="margin-top:20px;color:#64748B">
-      צריך לשנות או לבטל?
-      <a href="https://wa.me/${esc(phone)}" style="color:#11763A">💬 הודיעו בוואטסאפ</a>
+      צריך לשנות או לבטל? אפשר בדף האישי, או
+      <a href="https://wa.me/${esc(phone)}" style="color:#11763A">💬 בהודעה בוואטסאפ</a>
     </p>`);
 
   await tx.sendMail({
@@ -613,7 +613,9 @@ export async function sendLessonReportedEmail(r: {
   await tx.sendMail({
     from: process.env.GMAIL_USER,
     to: r.to,
-    subject: `📚 השיעור של ${r.studentName} סוכם — שיעורי הבית מחכים`,
+    subject: r.tasks.length
+      ? `📚 השיעור של ${r.studentName} סוכם, ושיעורי הבית מחכים`
+      : `📚 השיעור של ${r.studentName} סוכם`,
     text,
     html,
   });

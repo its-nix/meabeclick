@@ -1,4 +1,7 @@
 .stage {
+  --ring-edge: clamp(23px, 8cqi, 104px);
+  --ring-top: clamp(2.5rem, 7.2cqi, 3.75rem);
+  --ring-pair: calc(25% + var(--ring-edge) / 2);
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -18,54 +21,54 @@
 }
 
 .ruler {
-  --x: 24%;
-  --y: 2.5rem;
-  --size: clamp(42px, 12cqi, 70px);
+  --x: var(--ring-pair);
+  --y: var(--ring-top);
+  --size: clamp(42px, 11cqi, 86px);
   --tilt: -13deg;
   --drift: 7px;
   --delay: 75ms;
 }
 
 .die {
-  --x: 62%;
-  --y: calc(100% - 3.25rem);
-  --size: clamp(35px, 10cqi, 58px);
+  --x: calc(100% - var(--ring-edge));
+  --y: 50%;
+  --size: clamp(31px, 9cqi, 78px);
   --tilt: 10deg;
   --drift: -8px;
   --delay: 200ms;
 }
 
 .chart {
-  --x: 76%;
-  --y: 2.5rem;
-  --size: clamp(42px, 12cqi, 68px);
+  --x: calc(100% - var(--ring-pair));
+  --y: var(--ring-top);
+  --size: clamp(42px, 11cqi, 82px);
   --tilt: -9deg;
   --drift: 5px;
   --delay: 100ms;
 }
 
 .fraction {
-  --x: 15%;
-  --y: calc(100% - 3.5rem);
-  --size: clamp(49px, 13cqi, 82px);
+  --x: var(--ring-pair);
+  --y: calc(100% - var(--ring-top));
+  --size: clamp(46px, 11cqi, 78px);
   --tilt: 8deg;
   --drift: -8px;
   --delay: 0ms;
 }
 
 .abacus {
-  --x: 85%;
-  --y: calc(100% - 3.5rem);
-  --size: clamp(49px, 14cqi, 82px);
+  --x: calc(100% - var(--ring-pair));
+  --y: calc(100% - var(--ring-top));
+  --size: clamp(44px, 12cqi, 88px);
   --tilt: 10deg;
   --drift: 7px;
   --delay: 225ms;
 }
 
 .cap {
-  --x: 38%;
-  --y: calc(100% - 3rem);
-  --size: clamp(40px, 12cqi, 68px);
+  --x: var(--ring-edge);
+  --y: 50%;
+  --size: clamp(32px, 10cqi, 88px);
   --tilt: -11deg;
   --drift: 6px;
   --delay: 150ms;
@@ -104,67 +107,10 @@
   box-shadow: 0 2px color-mix(in srgb, var(--primary) 65%, var(--background));
 }
 
-@media (min-width: 48rem) {
-  .ruler {
-    --x: 9%;
-    --y: 29%;
-  }
-
-  .die {
-    --x: 91%;
-    --y: 49%;
-  }
-
-  .chart {
-    --x: 91%;
-    --y: 19%;
-  }
-
-  .abacus {
-    --x: 78%;
-  }
-
-  .cap {
-    --x: 9%;
-    --y: 64%;
-  }
-}
-
 @media (min-width: 64rem) {
-  .ruler {
-    --x: 16%;
-    --y: 31%;
-    --size: min(8.5cqi, 110px);
-  }
-
-  .die {
-    --x: 79%;
-    --y: 21%;
-    --size: min(6.4cqi, 84px);
-  }
-
-  .chart {
-    --x: 87%;
-    --y: 51%;
-    --size: min(8.2cqi, 105px);
-  }
-
-  .fraction {
-    --x: 24%;
-    --y: 80%;
-    --size: min(7.3cqi, 90px);
-  }
-
-  .abacus {
-    --x: 76%;
-    --y: 82%;
-    --size: min(8.2cqi, 105px);
-  }
-
-  .cap {
-    --x: 12%;
-    --y: 61%;
-    --size: min(8cqi, 100px);
+  .stage {
+    --ring-edge: calc(50% - 20.5rem);
+    --ring-top: 8%;
   }
 }
 

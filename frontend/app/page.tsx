@@ -112,14 +112,14 @@ export default function HomePage() {
 
       <main id="public-content" tabIndex={-1}>
         <section id="hero" className="scroll-mt-16" tabIndex={-1}>
-          <div className={`${container} relative isolate pt-20 pb-24 md:pt-16 md:pb-28 lg:py-22`}>
+          <div className={`${container} relative isolate py-21 sm:py-28 lg:py-24`}>
             <MathHero />
-            <div className="relative z-10 mx-auto max-w-2xl text-center">
+            <div className="relative z-10 mx-auto max-w-2xl px-8 text-center sm:px-12 lg:px-0">
               <p className="mb-4 inline-flex max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-semibold text-primary">
                 <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
                 שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות
               </p>
-              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.75rem,6vw,4.9rem)] leading-[1.06] font-extrabold">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
+              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">כל תלמיד יכול <span className="text-primary">להתקדם במתמטיקה</span></h1>
               <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">תכנית אישית ותרגול מותאם. <strong className="font-semibold whitespace-nowrap text-foreground">בפורטל ההורים</strong> רואים מה נלמד, מה השתפר ומה הלאה.</p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>

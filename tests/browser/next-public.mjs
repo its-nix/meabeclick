@@ -357,6 +357,21 @@ try {
       assert.ok(narrowButtons.every(box =>
         box.left >= 0 && box.right <= 320 && Math.abs(box.centerY - narrowButtons[0].centerY) < 1
       ), 'all three dock buttons fit on one line at 320px');
+
+      await page.setViewportSize({ width: 320, height: 450 });
+      await page.goto(base);
+      // Open and close the menu to confirm hydration while still above the hero actions.
+      const siteMenu = page.getByRole('dialog', { name: 'תפריט', exact: true });
+      await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
+      await siteMenu.waitFor();
+      await page.keyboard.press('Escape');
+      await siteMenu.waitFor({ state: 'hidden' });
+      assert.ok(await page.locator('#hero-actions').evaluate(actions =>
+        actions.getBoundingClientRect().top >= innerHeight
+      ), 'the hero actions start below the short viewport');
+      assert.equal(await dock.count(), 0);
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await dock.waitFor();
     }
     assert.equal(await page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
     assert.deepEqual(optionalRequests, [], 'the previous optional consent no longer activates measurement');

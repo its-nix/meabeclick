@@ -70,7 +70,17 @@ export function nativeLessonWorker(options:Options){
   let timeout:ReturnType<typeof setTimeout>|undefined;
   const deadline=Date.now()+MAX_RUN_MS;
   const controller=new AbortController();
-  const stop=(code='paused')=>controller.abort(Error(code));
+  let rejectStopped!:(error:Error)=>void;
+  const stopped=new Promise<never>((_,reject)=>{rejectStopped=reject;});
+  // A fence check can stop the run before its first asynchronous phase.
+  void stopped.catch(()=>{});
+  const stop=(code='paused')=>{
+   if(controller.signal.aborted)return;
+   const error=Error(code);
+   controller.abort(error);
+   rejectStopped(error);
+  };
+  const bounded=<T>(work:Promise<T>)=>Promise.race([work,stopped]);
   const check=()=>{
    if(Date.now()>=deadline)stop('native_lease_timeout');
    controller.signal.throwIfAborted();
@@ -98,7 +108,7 @@ export function nativeLessonWorker(options:Options){
    heartbeat.unref();
    const rawAccess=options.access(),access={...rawAccess,signal:controller.signal,assertCurrent(){check();rawAccess.assertCurrent();check();if(!options.enabled()||options.workspace()?.archiveId!==workspace.archiveId)throw Error('paused');}};
    access.assertCurrent();
-   const source=await observeOperation('lesson.prepare', () => options.generate(job,controller.signal));
+   const source=await bounded(observeOperation('lesson.prepare', () => options.generate(job,controller.signal)));
    const reviewedJob=getNativeLessonJob(job.bookingId);if(!reviewedJob)throw Error('paused');
    const contextHash=nativeReviewSubmission(reviewedJob.snapshot,source).contextHash;
    // Sealed historical receipts retain their original binding; only subsequent changes are fenced.
@@ -107,12 +117,12 @@ export function nativeLessonWorker(options:Options){
    access.assertCurrent();
    const key=`booking-${job.bookingId}-student-${job.studentId}-${createHash('sha256').update(source.version).digest('hex').slice(0,20)}`;
    if(pending&&(pending.sourceVersion!==source.version||pending.archiveId!==workspace.archiveId))throw Error('conflict');
-   const published=pending?.receipt??await observeOperation('lesson.publish', () => options.publish({bundle:source.bundle,key,activityBaseUrl:`${options.activityBaseUrl()}/${job.bookingId}`},{access,workspace}));
+   const published=pending?.receipt??await bounded(observeOperation('lesson.publish', () => options.publish({bundle:source.bundle,key,activityBaseUrl:`${options.activityBaseUrl()}/${job.bookingId}`},{access,workspace})));
    const authored=source as AuthoredLesson,brief=job.snapshot.brief!;
    const receipt={...published,provenance:{kind:'fresh-booking-generation',bundleVersion:source.version,sourceIds:(authored.sources??[]).map(x=>x.id),context:{subject:brief.subject,level:brief.level,durationMin:brief.durationMin,readiness:brief.readiness},generation:{version:source.version,model:authored.model,rulesHash:authored.rulesHash,contextHash:authored.contextHash,cliVersion:authored.cliVersion,authoringFingerprint:authored.authoringFingerprint,sources:authored.sources,feedbackPolicyHash:authored.feedbackPolicyHash,runFolderHash:authored.runFolderHash,feedbackPolicyIds:authored.feedbackPolicyIds,validation:authored.validation}}};
    access.assertCurrent();
    if(!pending&&!cacheNativePublication({bookingId:job.bookingId,attempt:job.attempts,publication:{receipt,sourceVersion:source.version,archiveId:workspace.archiveId}}))throw Error('paused');
-   await observeOperation('lesson.register', () => options.register(access,workspace,job,receipt,source.bundle));
+   await bounded(observeOperation('lesson.register', () => options.register(access,workspace,job,receipt,source.bundle)));
    access.assertCurrent();
    finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'review',bundle:{...receipt,studentDelivery:'blocked-owner-review-required'}});
   }catch(e){

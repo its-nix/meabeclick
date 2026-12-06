@@ -116,6 +116,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
  const pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='MeaBeclick';pptx.subject='טיוטה לבדיקה — ללא פרסום לתלמיד';pptx.title=title;
  pptx.theme={headFontFace:'Heebo',bodyFontFace:'Heebo'};
  const logo=await png(await readFile(path.join(process.cwd(),'static',BRAND_LOGO_SRC.split('?')[0]),'utf8'));
+ options.signal?.throwIfAborted();
  async function addText(slide:PptxGenJS.Slide,text:string,x:number,y:number,w:number,h:number,size=25){
   for(const part of await layoutNativeText(text,{x,y,w,h},size)){
    if(part.math){const bytes=await formula(part.value);slide.addImage({data:data(bytes),...pptxgenImageContain(bytes,part.x,part.y,part.w,part.h)});}

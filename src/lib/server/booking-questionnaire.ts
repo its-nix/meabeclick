@@ -95,6 +95,8 @@ export function questionnaireNotNeeded(evidence:Record<string,unknown>,now=Date.
  for(const report of Array.isArray(evidence.reports)?evidence.reports:[]){
   if(!recentEvidence(report?.at,now)||!Array.isArray(report.coverage))continue;
   const topics=report.coverage.filter(matchesTopic);
+  // A named request plus recorded coverage can be enough for preparation with unknown readiness.
+  // Coverage does not certify mastery, and unresolved evidence has already vetoed the skip.
   if(topics.length)return topics.every((topic:CoveredTopic)=>topic.covered===true);
  }
  return planMatches.length===1&&recentEvidence(planMatches[0].assessedAt,now)

@@ -232,9 +232,11 @@ test('W1 a plan correction retains its observation date for the skip decision',a
  P.addStatusEvent(planId,node.id,'independent');
  assert.equal(Q.questionnaireNotNeeded(evidence()),true);
 });
-test('W1 direct generation skips the model when evidence suffices',async()=>{
+test('W1 a named booking request plus recent covered report is sufficient with no conflicting evidence',async()=>{
  let calls=0;
- const skip=await Q.generateQuestionnaire({bookingRequest:{text:'משוואות'},reports:[{at:day(-2),coverage:[{title:'משוואות',covered:true}]}]},{run:async()=>{calls++;return payload();}});
+ const evidence={bookingRequest:{text:'משוואות'},reports:[{at:day(-2),coverage:[{title:'משוואות',covered:true}]}]};
+ assert.equal(Q.questionnaireNotNeeded(evidence),true);
+ const skip=await Q.generateQuestionnaire(evidence,{run:async()=>{calls++;return payload();}});
  assert.deepEqual(skip,{version:2,source:'skipped',model:null,failure:null,questions:[]});assert.equal(calls,0);
 });
 test('W1 a known-down engine uses an immediate fallback and an expired quota window allows calls',async()=>{

@@ -17,7 +17,8 @@ function booking({bind=true,student=null,subject='מתמטיקה',level='כית�
  serial++;
  if(!student){const account=E.createAccount({name:'Synthetic',credential:`worker-${serial}`});student=E.createStudent({code:`worker-${serial}`,name:'Same name',accountId:account.id,credential:`worker-${serial}`});}
  const enrollment=E.upsertEnrollment({studentId:student.id,subject,level,teacherId:null});
- const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:`2028-07-${String(serial).padStart(2,'0')}T10:00:00.000Z`,end:new Date(Date.parse(`2028-07-${String(serial).padStart(2,'0')}T10:00:00.000Z`)+durationMin*60000).toISOString(),durationMin});
+ const start=Date.UTC(2028,6,serial,10);
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(start).toISOString(),end:new Date(start+durationMin*60000).toISOString(),durationMin});
  J.enqueueNativeLesson({bookingId,studentId:student.id});
  if(bind)C.bindNativePreparation({bookingId,studentId:student.id,...PREPARATION});
  return{bookingId,student};
@@ -369,4 +370,18 @@ test('W2 heartbeat cancels generation after its lease is reclaimed',async t=>{
  assert.equal(signal.aborted,true);
  assert.equal(J.getNativeLessonJob(bookingId).state,'preparing');
  assert.equal(J.getNativeLessonJob(bookingId).attempts,2);
+});
+test('W2 a non-cooperative phase cannot hold the worker drain past its deadline',async t=>{
+ t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:Date.parse('2026-12-05T12:00:00Z')});
+ const hung=booking().bookingId,next=booking().bookingId;
+ const worker=controller({generate:async job=>{
+  if(job.bookingId===hung)return new Promise(()=>{});
+  return {bundle:{},version:'b'.repeat(64),sources:[]};
+ }});
+ worker.queue();
+ for(let i=0;i<100;i++)t.mock.timers.tick(60_000);
+ await worker.settled();
+ assert.equal(J.getNativeLessonJob(hung).errorCode,'native_lease_timeout');
+ assert.equal(J.getNativeLessonJob(hung).retryAt,null);
+ assert.equal(J.getNativeLessonJob(next).state,'review');
 });

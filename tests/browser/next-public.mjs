@@ -60,7 +60,12 @@ try {
     const hero = page.locator('#hero');
     await hero.getByText('בפורטל ההורים', { exact: true }).waitFor();
     assert.equal(await hero.getByRole('link', { name: 'כניסה לפורטל הורים ותלמידים' }).getAttribute('href'), '/portal');
-    assert.ok(await page.locator('#hero img').first().evaluate(image => image.complete && image.naturalWidth > 0));
+    const tutorPhotos = hero.locator('[aria-labelledby="public-tutors-label"] img');
+    assert.ok(await tutorPhotos.count() > 0);
+    assert.ok(await tutorPhotos.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)));
+    const iconImages = hero.locator('[data-math-hero] img');
+    assert.equal(await iconImages.count(), 5);
+    assert.ok(await iconImages.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)));
     if (evidence) await page.screenshot({ path: join(evidence, `homepage-${viewport.width}.png`) });
 
     if (mobile) {
@@ -143,25 +148,35 @@ try {
     assert.ok(await menuButton.evaluate(button => button === document.activeElement));
 
     const mathHero = page.locator('#hero [data-math-hero]');
-    await mathHero.scrollIntoViewIfNeeded();
+    await page.evaluate(() => scrollTo(0, 0));
     const mathIcons = mathHero.locator('[data-ripple-icon]');
-    assert.ok(await mathIcons.count() >= 5);
+    assert.equal(await mathIcons.count(), 6);
     assert.equal(await mathHero.locator('button, video').count(), 0);
+    assert.equal(await mathHero.evaluate(element => getComputedStyle(element).pointerEvents), 'none');
+    const heroBounds = await mathHero.boundingBox();
+    for (const name of ['בדקו מועד לשיעור', 'כניסה לפורטל הורים ותלמידים']) {
+      const link = page.locator('#hero').getByRole('link', { name, exact: true });
+      const { x, y, width, height } = await link.boundingBox();
+      assert.ok(y >= heroBounds.y && y + height <= heroBounds.y + heroBounds.height);
+      assert.ok(await link.evaluate((element, center) => element.contains(document.elementFromPoint(...center)), [x + width / 2, y + height / 2]));
+    }
     assert.equal(await mathHero.evaluate(element => element.getAnimations({ subtree: true }).length), 0);
+    await page.waitForLoadState('networkidle');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await waitForRippleSurface();
-    const heroBounds = await mathHero.boundingBox();
-    const heroPoint = { x: heroBounds.x + heroBounds.width * 0.28, y: heroBounds.y + heroBounds.height * 0.25 };
-    if (mobile) await page.touchscreen.tap(heroPoint.x, heroPoint.y);
-    else await page.mouse.click(heroPoint.x, heroPoint.y);
-    await page.waitForFunction(() => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const die = await mathHero.locator('[data-ripple-icon="game-die"]').boundingBox();
+    const heroPoint = { x: die.x + die.width / 2 + 24, y: die.y + die.height / 2 };
+    const ripple = page.waitForFunction(() => {
       const impulses = [...document.querySelectorAll('[data-math-hero] [data-ripple-impulse]')];
-      const delays = impulses.flatMap(icon => icon.getAnimations().map(animation => animation.effect.getTiming().delay));
-      return new Set(delays).size > 1 && impulses.some(icon => {
-        const offset = new DOMMatrixReadOnly(getComputedStyle(icon).transform);
+      return impulses.some(icon => {
+        const transform = getComputedStyle(icon).transform;
+        if (transform === 'none') return false;
+        const offset = new DOMMatrixReadOnly(transform);
         return Math.hypot(offset.m41, offset.m42) > 1 && Math.abs(offset.m12) > 0.015;
       });
     });
+    await Promise.all([ripple, mobile ? page.touchscreen.tap(heroPoint.x, heroPoint.y) : page.mouse.click(heroPoint.x, heroPoint.y)]);
     if (evidence) await page.screenshot({ path: join(evidence, `math-hero-${viewport.width}.png`) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => scrollTo(0, 0));
@@ -327,6 +342,44 @@ try {
     assert.equal(await page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
     assert.deepEqual(optionalRequests, [], 'the previous optional consent no longer activates measurement');
     assert.deepEqual(errors, []);
+    if (!mobile) {
+      for (const width of [320, 390, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: viewport.height });
+        assert.ok(await hero.evaluate(section => {
+          const copy = section.querySelectorAll('h1, h1 span, h1 + p, h1 + p strong, #hero-actions a, a[href="/portal"]');
+          const lines = [...copy].flatMap(element => [...element.childNodes]
+            .filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+            .flatMap(node => {
+              const range = new Range();
+              range.selectNode(node);
+              return [...range.getClientRects()];
+            }));
+          const stage = section.querySelector('[data-math-hero]');
+          const icons = [...stage.querySelectorAll('[data-ripple-icon]')];
+          const centers = icons.map(icon => {
+            const { x, y, width, height } = icon.getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          }).sort((a, b) => a.y - b.y);
+          const stageBounds = stage.getBoundingClientRect();
+          const samePosition = (a, b) => Math.abs(a - b) <= 1;
+          const paired = [0, 2, 4].every(index =>
+            samePosition(centers[index].y, centers[index + 1].y) &&
+            samePosition(centers[index].x + centers[index + 1].x, stageBounds.left + stageBounds.right)
+          );
+          const balanced = paired &&
+            samePosition(centers[0].y + centers[4].y, 2 * centers[2].y) &&
+            Math.abs(centers[2].x - centers[3].x) > Math.abs(centers[0].x - centers[1].x) &&
+            Math.abs(centers[2].x - centers[3].x) > Math.abs(centers[4].x - centers[5].x);
+          return balanced && icons.every(icon => {
+            const bounds = icon.firstElementChild.firstElementChild.getBoundingClientRect();
+            return getComputedStyle(icon).opacity === '1' &&
+              lines.every(line => bounds.right <= line.left || bounds.left >= line.right ||
+              bounds.bottom <= line.top || bounds.top >= line.bottom);
+          });
+        }), `Six full-color icons form a balanced ring around unobstructed hero copy at ${width}px`);
+      }
+    }
+
     await context.close();
     console.log(`Public Next.js journey passed at ${viewport.width}×${viewport.height}`);
   }

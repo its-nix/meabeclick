@@ -1,7 +1,11 @@
 .stage {
-  position: relative;
-  min-inline-size: 0;
-  aspect-ratio: 16 / 9;
+  --ring-edge: clamp(23px, 8cqi, 104px);
+  --ring-top: clamp(2.5rem, 7.2cqi, 3.75rem);
+  --ring-pair: calc(25% + var(--ring-edge) / 2);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: clip;
   container-type: inline-size;
   pointer-events: none;
   user-select: none;
@@ -11,60 +15,60 @@
   position: absolute;
   inset-inline-start: var(--x);
   inset-block-start: var(--y);
-  inline-size: min(var(--size), 114px);
-  margin-inline-start: calc(min(var(--size), 114px) / -2);
+  inline-size: var(--size);
+  margin-inline-start: calc(var(--size) / -2);
   transform: translateY(-50%);
 }
 
 .ruler {
-  --x: 23%;
-  --y: 28%;
-  --size: 23cqi;
+  --x: var(--ring-pair);
+  --y: var(--ring-top);
+  --size: clamp(42px, 11cqi, 86px);
   --tilt: -13deg;
   --drift: 7px;
   --delay: 75ms;
 }
 
 .die {
-  --x: 51%;
-  --y: 17%;
-  --size: 16cqi;
+  --x: calc(100% - var(--ring-edge));
+  --y: 50%;
+  --size: clamp(31px, 9cqi, 78px);
   --tilt: 10deg;
   --drift: -8px;
   --delay: 200ms;
 }
 
 .chart {
-  --x: 80%;
-  --y: 32%;
-  --size: 20cqi;
+  --x: calc(100% - var(--ring-pair));
+  --y: var(--ring-top);
+  --size: clamp(42px, 11cqi, 82px);
   --tilt: -9deg;
   --drift: 5px;
   --delay: 100ms;
 }
 
 .fraction {
-  --x: 50%;
-  --y: 57%;
-  --size: 23cqi;
+  --x: var(--ring-pair);
+  --y: calc(100% - var(--ring-top));
+  --size: clamp(46px, 11cqi, 78px);
   --tilt: 8deg;
   --drift: -8px;
   --delay: 0ms;
 }
 
 .abacus {
-  --x: 75%;
-  --y: 79%;
-  --size: 23cqi;
+  --x: calc(100% - var(--ring-pair));
+  --y: calc(100% - var(--ring-top));
+  --size: clamp(44px, 12cqi, 88px);
   --tilt: 10deg;
   --drift: 7px;
   --delay: 225ms;
 }
 
 .cap {
-  --x: 21%;
-  --y: 75%;
-  --size: 21cqi;
+  --x: var(--ring-edge);
+  --y: 50%;
+  --size: clamp(32px, 10cqi, 88px);
   --tilt: -11deg;
   --drift: 6px;
   --delay: 150ms;
@@ -89,7 +93,7 @@
   justify-items: stretch;
   min-inline-size: 1.12em;
   color: var(--primary);
-  font-size: min(12cqi, 60px);
+  font-size: calc(var(--size) * 0.57);
   font-weight: 800;
   line-height: 0.91;
   text-align: center;
@@ -105,7 +109,8 @@
 
 @media (min-width: 64rem) {
   .stage {
-    aspect-ratio: 4 / 3;
+    --ring-edge: calc(50% - 20.5rem);
+    --ring-top: 8%;
   }
 }
 

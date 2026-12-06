@@ -30,7 +30,7 @@ test('overview is a linked student table; guarded detail keeps only the selected
     assert.match(overviewMarkup, /class="roster-table /);
     assert.ok(overviewMarkup.includes(`/app/students/${first.portal.code}`));
     assert.ok(overviewMarkup.includes(`/app/students/${second.portal.code}`));
-    assert.doesNotMatch(overviewMarkup, /class="student-card|id="hw-results"|id="lessons-list"|>כניסה לפורטל</);
+    assert.doesNotMatch(overviewMarkup, /class="student-card|id="hw-results"|id="lessons-list"|>(?:כניסה לפורטל|כניסה לדף האישי)</);
 
     const path = `/app/students/${first.portal.code}`;
     const family = await familySession(first.portal.link);

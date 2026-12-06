@@ -21,7 +21,7 @@ export const GET: RequestHandler = (event) => {
   const code = event.url.searchParams.get('student') ?? '';
   const tutor = event.locals.tutor!;
   const student = scopedStudent(tutor, code);
-  if (!student) return json({ error: 'student not found' }, { status: 404 });
+  if (!student) return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
 
   return json({
     charges: chargesForStudent(student.id, teacherFilter(tutor)),
@@ -36,19 +36,19 @@ export const POST: RequestHandler = async (event) => {
   if (denied) return denied;
   const parsed = await readJson(event.request);
   if (parsed instanceof Response) return parsed;
-  if (!parsed || typeof parsed !== 'object') return json({ error: 'invalid payment' }, { status: 400 });
+  if (!parsed || typeof parsed !== 'object') return json({ error: 'לא הצלחנו לקרוא את פרטי החיוב. רעננו את הדף ונסו שוב.' }, { status: 400 });
   const body = parsed as Record<string, unknown>;
   const student = scopedStudent(event.locals.tutor!, String(body.studentCode ?? ''));
   const amount = Number(body.amountAgorot);
   const date = String(body.date ?? '').trim();
   const kind = body.kind ?? 'single';
   const bookingId = body.bookingId ?? null;
-  if (!student) return json({ error: 'student not found' }, { status: 404 });
+  if (!student) return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
   if (!date || !Number.isSafeInteger(amount) || amount <= 0 || (kind !== 'single' && kind !== 'double' && kind !== 'triple')) {
-    return json({ error: 'invalid payment' }, { status: 400 });
+    return json({ error: 'לא הצלחנו לקרוא את פרטי החיוב. רעננו את הדף ונסו שוב.' }, { status: 400 });
   }
   if (bookingId !== null && (typeof bookingId !== 'number' || !Number.isSafeInteger(bookingId) || bookingId <= 0)) {
-    return json({ error: 'Invalid booking id' }, { status: 400 });
+    return json({ error: 'השיעור שנבחר לא תקין. בחרו שיעור מהרשימה.' }, { status: 400 });
   }
   let details;
   try {
@@ -67,9 +67,9 @@ export const POST: RequestHandler = async (event) => {
   });
   if (result instanceof Response) return result;
   if ('id' in result) return json(result);
-  if (result.error === 'outside_scope') return json({ error: 'unknown payment' }, { status: 404 });
+  if (result.error === 'outside_scope') return json({ error: 'החיוב לא נמצא. רעננו את הדף.' }, { status: 404 });
   if (result.error === 'booking_charge_exists') {
-    return json({ error: 'This booking already has a live charge' }, { status: 409 });
+    return json({ error: 'לשיעור הזה כבר רשום חיוב. אפשר לעדכן אותו ברשימת החיובים.' }, { status: 409 });
   }
-  return json({ error: 'Booking not found for this student' }, { status: 400 });
+  return json({ error: 'השיעור הזה לא נמצא בתיק. בחרו שיעור מהרשימה.' }, { status: 400 });
 };

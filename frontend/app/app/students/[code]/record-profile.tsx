@@ -18,7 +18,7 @@ function AccessLink({ scope, name, code }: { scope: AccessScope; name: string; c
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const duration = scope === "account" ? "15 דקות" : "48 שעות";
-  const label = scope === "account" ? "כניסה למשפחה" : "כניסה לתלמיד/ה בלבד";
+  const label = scope === "account" ? "הכנת קישור למשפחה" : "הכנת קישור לתלמיד/ה בלבד";
   const who = scope === "account" ? `למשפחה של ${name}` : `ל${name} בלבד`;
 
   async function issue() {
@@ -30,9 +30,9 @@ function AccessLink({ scope, name, code }: { scope: AccessScope; name: string; c
       setLink(access.link);
       setConfirming(false);
       setReveal(false);
-      setMessage(`הכניסה מוכנה ${who}.`);
+      setMessage(`הקישור מוכן ${who}.`);
     } catch {
-      setFailure("לא הצלחנו להכין כניסה חדשה. בדקו שיש לכם גישה ונסו שוב.");
+      setFailure("לא הצלחנו להכין קישור חדש. בדקו שיש לכם גישה לתיק ונסו שוב.");
     } finally {
       setBusy(false);
     }
@@ -44,7 +44,7 @@ function AccessLink({ scope, name, code }: { scope: AccessScope; name: string; c
       setMessage("הקישור הועתק.");
     } catch {
       setReveal(true);
-      setMessage("לא ניתן להעתיק אוטומטית. אפשר להעתיק את הקישור ידנית.");
+      setMessage("לא הצלחנו להעתיק. הקישור מוצג בשדה, ואפשר להעתיק אותו ידנית.");
     }
   }
 
@@ -62,7 +62,7 @@ function AccessLink({ scope, name, code }: { scope: AccessScope; name: string; c
         <>
           <p className="text-sm">קישורים קודמים שעדיין לא שימשו יפסיקו לעבוד.</p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={issue}>{busy ? "מכינים…" : "הכנת כניסה חדשה"}</Button>
+            <Button type="button" disabled={busy} onClick={issue}>{busy ? "מכינים…" : "הכנת קישור חדש"}</Button>
             <Button type="button" disabled={busy} variant="outline" onClick={() => setConfirming(false)}>ביטול</Button>
           </div>
         </>
@@ -77,7 +77,7 @@ function AccessLink({ scope, name, code }: { scope: AccessScope; name: string; c
 export function PortalAccess({ detail }: { detail: TutorStudentProfile }) {
   return (
     <section className={panel} aria-labelledby="record-portal">
-      <h2 id="record-portal" className="text-xl font-bold">כניסה לפורטל</h2>
+      <h2 id="record-portal" className="text-xl font-bold">כניסה לדף האישי</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <AccessLink scope="account" name={detail.accountName} code={detail.code} />
         <AccessLink scope="student" name={detail.name} code={detail.code} />
@@ -112,7 +112,7 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
       setMessage("נשמר.");
       router.refresh();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "העדכון לא נשמר.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את השינויים. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }
@@ -127,26 +127,26 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
       await dashboardRequest(`/api/enrollments/${id}`, "PATCH", { teacherId });
       const tutor = tutors.find(entry => entry.id === teacherId);
       setMessage(tutor?.missing.length
-        ? "השיבוץ נשמר. כדי להציע שעות פנויות למשפחה, יש להשלים את הגדרות היומן של המורה."
+        ? "השיבוץ נשמר. כדי שהמשפחה תראה שעות פנויות, צריך להשלים את הגדרות היומן של המורה."
         : "השיבוץ נשמר. שיעורים שכבר נקבעו נשארים כפי שהם.");
       router.refresh();
     } catch (problem) {
       select.value = previous == null ? "" : String(previous);
-      setError(problem instanceof Error ? problem.message : "השיבוץ לא נשמר.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את השיבוץ. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (!window.confirm("למחוק את התלמיד/ה?")) return;
+    if (!window.confirm(`למחוק את התיק של ${detail.name}?`)) return;
     setBusy(true);
     setError("");
     try {
       await dashboardRequest(path, "DELETE");
       window.location.assign("/app/dashboard");
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "לא ניתן למחוק את התלמיד/ה.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו למחוק את התיק.");
       setBusy(false);
     }
   }
@@ -159,7 +159,7 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
           <dl className="my-3 grid gap-3 sm:grid-cols-3">
             <div><dt className="text-sm text-muted-foreground">הורה / חשבון</dt><dd>{detail.accountName}</dd></div>
             <div><dt className="text-sm text-muted-foreground">טלפון</dt><dd><bdi dir="ltr">{detail.accountPhone || "—"}</bdi></dd></div>
-            <div className="break-words"><dt className="text-sm text-muted-foreground">אימייל</dt><dd><bdi dir="ltr">{detail.accountEmail || "—"}</bdi></dd></div>
+            <div className="break-words"><dt className="text-sm text-muted-foreground">מייל</dt><dd><bdi dir="ltr">{detail.accountEmail || "—"}</bdi></dd></div>
           </dl>
           {owner && detail.enrollments.length > 0 && (
             <fieldset className="my-4 grid gap-2">
@@ -169,7 +169,7 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
                 return <label key={enrollment.id} className="grid max-w-md gap-1">{enrollment.subject}
                   <select id={`enrollment-tutor-${enrollment.id}`} className={textInput} defaultValue={activeTutorId ?? ""} disabled={busy} onChange={event => reassign(enrollment.id, Number(event.target.value), event.currentTarget, activeTutorId)}>
                     <option value="" disabled>{enrollment.teacherId !== null && activeTutorId === null ? "— מורה שכבר לא פעיל/ה —" : "בחירת מורה"}</option>
-                    {tutors.map(tutor => <option key={tutor.id} value={tutor.id}>{tutor.name}{tutor.missing.length ? " (עוד לא מקבל/ת הזמנות)" : ""}</option>)}
+                    {tutors.map(tutor => <option key={tutor.id} value={tutor.id}>{tutor.name}{tutor.missing.length ? " (עוד אי אפשר לקבוע שיעורים)" : ""}</option>)}
                   </select>
                 </label>;
               })}
@@ -198,7 +198,7 @@ export function RecordProfile({ detail, tutors, owner, progressOnly }: {
         )}
         <div className="flex flex-wrap justify-between gap-2">
           <Button type="submit" disabled={busy}>שמירה</Button>
-          {!progressOnly && owner && <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={remove}>מחיקת תלמיד/ה</Button>}
+          {!progressOnly && owner && <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={remove}>מחיקת התיק</Button>}
         </div>
       </form>
       {message && <p role="status" className="mt-2">{message}</p>}

@@ -25,5 +25,5 @@ export const POST: RequestHandler = async event => {
   }
   const teacherId = teacherFilter(event.locals.tutor!);
   try { decideTutorReview(student.id, body.resultId, body.outcome, teacherId); return json({ games: tutorNativeResults(student.id, teacherId) }, { headers }); }
-  catch (e) { return e instanceof TutorResultError ? json({ error: e.message }, { status: e.status, headers }) : json({ error: 'שגיאה' }, { status: 500, headers }); }
+  catch (e) { return e instanceof TutorResultError ? json({ error: e.message }, { status: e.status, headers }) : json({ error: 'לא הצלחנו לשמור את ההכרעה. אפשר לנסות שוב.' }, { status: 500, headers }); }
 };

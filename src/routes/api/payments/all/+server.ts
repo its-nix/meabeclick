@@ -9,9 +9,9 @@ export const GET: RequestHandler = (event) => {
   if (denied) return denied;
   const today = todayInIsrael();
   const to = event.url.searchParams.get('to') ?? today;
-  if (!isDate(to)) return json({ error: 'Use YYYY-MM-DD for the end date' }, { status: 400 });
+  if (!isDate(to)) return json({ error: 'תאריך הסיום לא תקין. בחרו תאריך מהלוח.' }, { status: 400 });
   const from = event.url.searchParams.get('from') ?? financeDefaultFrom(to);
-  if (!isDate(from) || from > to) return json({ error: 'Use a start date on or before the end date' }, { status: 400 });
+  if (!isDate(from) || from > to) return json({ error: 'תאריך ההתחלה צריך להיות לפני תאריך הסיום או באותו יום.' }, { status: 400 });
   return json({
     balance: balanceAllAccounts(today),
     finance: financeSummary({ from, to }),

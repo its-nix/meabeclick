@@ -28,7 +28,7 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
     const read = (key: string) => String(form.get(key) ?? "").trim();
     const name = read("name");
     if (!name) {
-      setError("נא להזין שם תלמיד/ה.");
+      setError("חסר שם. כתבו את שם התלמיד/ה.");
       event.currentTarget.querySelector<HTMLInputElement>("#ns-name")?.focus();
       return;
     }
@@ -49,14 +49,14 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
             ...(style ? { style } : {}),
           });
         } catch {
-          warning = "התלמיד/ה נוצר/ה, אך המטרות או סגנון הלמידה לא נשמרו.";
+          warning = "התיק נוצר, אבל המטרות או סגנון הלמידה לא נשמרו. אפשר להוסיף אותם בלשונית ״פרופיל״.";
         }
       }
       setCreated({ name, code, warning });
       setOpen(false);
       router.refresh();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "הוספת התלמיד/ה נכשלה. אפשר לנסות שוב.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו ליצור את התיק. אפשר לנסות שוב.");
     } finally {
       setSaving(false);
     }
@@ -66,7 +66,7 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
     <>
       <Dialog.Root open={open} onOpenChange={next => { if (!saving) { setError(""); setOpen(next); } }}>
         <Dialog.Trigger asChild>
-          <Button type="button"><Plus aria-hidden="true" /> תלמיד/ה חדש/ה</Button>
+          <Button type="button"><Plus aria-hidden="true" /> הוספת תלמיד/ה</Button>
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/45" />
@@ -80,7 +80,7 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
               <div className="flex items-start justify-between border-b border-border p-4 sm:px-6">
                 <div>
                   <Dialog.Title className="text-xl font-bold">הוספת תלמיד/ה</Dialog.Title>
-                  <Dialog.Description className="text-sm text-muted-foreground">ניצור כרטיס תלמיד/ה וקישור כניסה למשפחה.</Dialog.Description>
+                  <Dialog.Description className="text-sm text-muted-foreground">ניצור תיק חדש. את הקישור האישי למשפחה מכינים מתוך התיק.</Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
                   <Button disabled={saving} type="button" variant="ghost" size="icon" aria-label="סגירת הוספת תלמיד/ה"><X aria-hidden="true" /></Button>
@@ -101,10 +101,10 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
                     </select>
                   </label>
                 </div>
-                <label className={field} htmlFor="ns-email">אימייל לחשבון
+                <label className={field} htmlFor="ns-email">מייל לחשבון
                   <input id="ns-email" name="email" type="email" autoComplete="email" className={textInput} dir="ltr" aria-describedby="ns-email-hint" />
                   <span id="ns-email-hint" className="font-normal text-muted-foreground">
-                    {role === "owner" ? "של ההורה או הלומד/ת, לצורך כניסה לחשבון. לא חובה." : "אפשר להזין אימייל של משפחה שכל ילדיה לומדים אצלך. למשפחה חדשה, משאירים ריק."}
+                    {role === "owner" ? "המייל שאיתו נכנסים לחשבון: של ההורה או של התלמיד/ה. לא חובה." : "אפשר לכתוב מייל של משפחה שכל ילדיה כבר לומדים אצלך. למשפחה חדשה משאירים ריק."}
                   </span>
                 </label>
                 <label className={field} htmlFor="ns-phone">טלפון
@@ -136,7 +136,7 @@ export function NewStudent({ role }: { role: "owner" | "tutor" }) {
       </Dialog.Root>
       {created && (
         <div role="status" className="basis-full rounded-xl border border-border bg-card p-3">
-          <p>הכרטיס של {created.name} נוצר. קישור הכניסה למשפחה נמצא בתיק התלמיד/ה.</p>
+          <p>התיק של {created.name} נוצר. את הקישור האישי למשפחה מכינים מתוך התיק.</p>
           {created.warning && <p className="text-destructive">{created.warning}</p>}
           {created.code && <a className="inline-flex min-h-11 items-center font-semibold text-primary underline" href={`/app/students/${encodeURIComponent(created.code)}`}>פתיחת התיק</a>}
         </div>

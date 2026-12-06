@@ -5,7 +5,7 @@ import { safeTutorReturn } from "../../../../../src/lib/tutor-return"
 import type { PlanPageData } from "../../../../../src/lib/plan-contracts"
 import { PlanEditor } from "./plan-editor"
 
-export const metadata: Metadata = { title: "תכנית לימוד", robots: { index: false, follow: false } }
+export const metadata: Metadata = { title: "תכנית למידה", robots: { index: false, follow: false } }
 
 export default async function PlanPage({ params, searchParams }: PageProps<"/app/plan/[code]">) {
   const [{ code }, query] = await Promise.all([params, searchParams])

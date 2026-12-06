@@ -125,7 +125,7 @@ ${routes}
 
     for (const [path, title] of [
       ['/app/marketing?days=30', 'שיווק'], ['/app/metrics', 'יעדים והגדרות מדדים'],
-      ['/app/library', 'מרחב ההוראה'], ['/app/library/connection', 'מרחב הלמידה ב־Google'],
+      ['/app/library', 'מרחב ההוראה'], ['/app/library/connection', 'מרחב ההוראה ב־Google'],
       ['/app/tutor-setup/done', 'החיבור לא הושלם'],
     ]) {
       assert.equal((await page.goto(ingress + path)).status(), 200, path);

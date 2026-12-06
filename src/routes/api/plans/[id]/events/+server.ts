@@ -72,7 +72,7 @@ export const POST: RequestHandler = async (event) => {
            500, and none should say which plan an id belongs to. */
         const why = (err as Error).message;
         if (why.includes('already corrected')) {
-          return json({ error: 'הרישום הזה כבר תוקן — אפשר לתקן את התיקון' }, { status: 409 });
+          return json({ error: 'הרישום הזה כבר תוקן. אפשר לתקן את התיקון עצמו.' }, { status: 409 });
         }
         if (why.includes('not a status event')) {
           return json({ error: 'אפשר לתקן רק רישום מצב' }, { status: 400 });
@@ -108,7 +108,7 @@ export const POST: RequestHandler = async (event) => {
     moveNode(plan.id, node.id, direction);
   } else if (type === 'goal') {
     const goal = String(body.goal ?? '').trim();
-    if (!goal || goal.length > 200) return json({ error: 'צריך מטרה (עד 200 תווים)' }, { status: 400 });
+    if (!goal || goal.length > 200) return json({ error: 'צריך לכתוב מטרה של עד 200 תווים' }, { status: 400 });
     const examDate = body.examDate ? String(body.examDate) : null;
     if (examDate && !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
       return json({ error: 'תאריך מבחן לא תקין' }, { status: 400 });

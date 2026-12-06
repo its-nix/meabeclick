@@ -51,7 +51,7 @@ export const POST: RequestHandler = async (event) => {
   const phone = String(body?.phone ?? '').trim() || null;
   const email = normalizeEmail(body?.email);
 
-  if (!name) return json({ error: 'name is required' }, { status: 400 });
+  if (!name) return json({ error: 'חסר שם. כתבו את שם התלמיד/ה.' }, { status: 400 });
   /* A code is optional. Without one the student gets a generated address,
      as a booking does (makeCode in enroll.ts), rather than the tutor
      inventing one from the child's name for a URL the family forwards. */
@@ -75,10 +75,10 @@ export const POST: RequestHandler = async (event) => {
   let account = email ? findAccountByEmail(email) : null;
 
   if (tutor.role === 'tutor' && email && (!account || !canAccessAccount(tutor, account.id))) {
-    return json({ error: 'student not found' }, { status: 404 });
+    return json({ error: 'לא מצאנו משפחה עם המייל הזה. למשפחה חדשה, השאירו את שדה המייל ריק.' }, { status: 404 });
   }
   if (account && findStudentInAccountByName(account.id, name)) {
-    return json({ error: 'למשפחה הזו כבר יש תלמיד/ה בשם הזה' }, { status: 409 });
+    return json({ error: 'למשפחה הזו כבר יש תיק בשם הזה' }, { status: 409 });
   }
 
   if (!account) {

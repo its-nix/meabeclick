@@ -164,7 +164,7 @@ test('public-booking: plan keyboard navigation and availability failure recovery
 test('tutor-create: failed create preserves draft and retry persists one student', async ({ qa }) => {
   const page = await qa.page('tutor');
   await page.goto('/app/dashboard');
-  await page.getByRole('button', { name: /תלמיד חדש|תלמיד\/ה חדש\/ה/ }).click();
+  await page.getByRole('button', { name: 'הוספת תלמיד/ה', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'הוספת תלמיד/ה' });
   await dialog.locator('#ns-name').fill('תלמיד רגרסיה');
   let failed = false;
@@ -547,7 +547,7 @@ test('workspace: before the cutover the teaching page explains setup and tutor s
   await page.goto('/app/library');
   await expect(page.getByRole('heading', { name: 'מרחב ההוראה', exact: true })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('עדיין לא הוקם');
-  await expect(page.getByRole('link', { name: 'מרחב Google', exact: true })).toHaveAttribute('href', '/app/library/connection');
+  await expect(page.getByRole('link', { name: 'חיבור ל־Google', exact: true })).toHaveAttribute('href', '/app/library/connection');
   await qa.evidence(page, 'library-setup');
   for (const path of ['/app/marketing', '/app/metrics']) {
     expect((await page.goto(path, { waitUntil: 'networkidle' })).status()).toBe(200);
@@ -558,15 +558,15 @@ test('workspace: before the cutover the teaching page explains setup and tutor s
 test('workspace: personal Google connection stays tutor-only and explains missing setup',async({qa})=>{
  const tutor=await qa.page('tutor');
  await tutor.goto('/app/library');
- await tutor.getByRole('link',{name:'מרחב Google',exact:true}).click();
- await expect(tutor.getByRole('heading',{name:'מרחב הלמידה ב־Google',exact:true})).toBeVisible();
+ await tutor.getByRole('link',{name:'חיבור ל־Google',exact:true}).click();
+ await expect(tutor.getByRole('heading',{name:'מרחב ההוראה ב־Google',exact:true})).toBeVisible();
  await expect(tutor.getByRole('heading',{name:'החיבור עדיין לא הוגדר',exact:true})).toBeVisible();
  await expect(tutor.getByRole('button',{name:'חיבור עם Google',exact:true})).toHaveCount(0);
  await qa.evidence(tutor,'personal-google-setup');
  for(const role of ['student','anonymous']){
   const page=await qa.page(role);await page.goto('/app/library/connection');
   await expect(page).toHaveURL(/\/login\?next=/);
-  await expect(page.getByRole('heading',{name:'מרחב הלמידה ב־Google',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'מרחב ההוראה ב־Google',exact:true})).toHaveCount(0);
  }
 });
 
@@ -596,12 +596,12 @@ test.describe('personal learning Google forms',()=>{
   await expect(page.getByRole('alert').filter({hasText:'הוראה'})).toBeVisible();
   await expect(page.getByRole('button',{name:'חיבור עם Google',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'חיבור עם Google',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'מרחב ההוראה עבר בדיקה',exact:true})).toBeVisible();
   // A successful check reloads the same page; wait for that reload before reading it.
   const rechecked=page.waitForEvent('load');
   await page.getByRole('button',{name:'בדיקת החיבור עכשיו',exact:true}).click();
   await rechecked;
-  await expect(page.getByRole('heading',{name:'מרחב הלמידה עבר בדיקה',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'מרחב ההוראה עבר בדיקה',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'בדיקת החיבור עכשיו',exact:true})).toBeEnabled();
   await expect(page).toHaveURL(qa.browserUrl+'/app/library/connection');
   await qa.evidence(page,'personal-google-verified');

@@ -70,7 +70,7 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
   if (new Date(booking.end).getTime() > Date.now()) {
     return {
       reportable: false as const,
-      reason: 'השיעור הזה עוד לא הסתיים — אפשר לדווח עליו אחרי שהוא נגמר.',
+      reason: 'השיעור הזה עוד לא הסתיים. אפשר לדווח עליו אחרי שהוא נגמר.',
       booking: { id: booking.id, start: booking.start, end: booking.end },
       student: { code: student.code, name: student.name },
       subject: enrollment?.subject ?? null,

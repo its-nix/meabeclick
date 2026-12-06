@@ -12,6 +12,6 @@ export const QUICK_ASSESSMENT = {
 } as const satisfies Record<string, SkillStatus>;
 
 export const QUICK_LABEL: Record<keyof typeof QUICK_ASSESSMENT, string> = {
-  understood: 'הבין/ה',
+  understood: 'הובן',
   practice: 'צריך עוד תרגול',
 };

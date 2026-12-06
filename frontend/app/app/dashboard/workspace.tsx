@@ -98,7 +98,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                 </li>
               ))}
             </ul>
-          ) : <p className="pt-2 text-muted-foreground">אין שיעורים קרובים שנקבעו</p>}
+          ) : <p className="pt-2 text-muted-foreground">אין שיעורים קרובים. כשייקבע שיעור, הוא יופיע כאן.</p>}
         </section>
         {homework.length > 0 && (
           <section className={staffPanel}>
@@ -142,7 +142,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
           <h2 id="student-roster-title" className="text-xl font-bold">תלמידים <span className="ms-1 text-sm font-medium text-muted-foreground">{dashboard.students.length}</span></h2>
           <label className="flex w-full items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:border-ring sm:w-auto">
             <Search size={18} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-            <input className="min-h-11 min-w-0 flex-1 bg-transparent text-base sm:min-w-56" type="search" aria-label="חיפוש תלמידים" placeholder="חיפוש לפי שם, מורה או תחום" value={search} onChange={event => setSearch(event.target.value)} />
+            <input className="min-h-11 min-w-0 flex-1 bg-transparent text-base sm:min-w-56" type="search" aria-label="חיפוש תלמידים" placeholder="חיפוש לפי שם, מורה או מקצוע" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
         </div>
         {students.length > 0 ? (
@@ -182,7 +182,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
             </tbody>
           </table>
         ) : (
-          <p role="status" className="mt-5 text-muted-foreground">{search.trim() ? "לא נמצאו תלמידים בחיפוש הזה." : "אין תלמידים עדיין. לחצו על ״תלמיד/ה חדש/ה״ כדי להתחיל."}</p>
+          <p role="status" className="mt-5 text-muted-foreground">{search.trim() ? "אין תלמידים שמתאימים לחיפוש. נסו שם, מורה או מקצוע אחרים." : "עוד אין תלמידים. תיקים שתוסיפו ב״הוספת תלמיד/ה״ יופיעו כאן."}</p>
         )}
       </section>
 

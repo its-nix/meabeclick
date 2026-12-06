@@ -13,6 +13,6 @@ export const POST: RequestHandler = async (event) => {
   if (denied) return denied;
   const id = Number(event.params.id);
   const teacher = Number.isInteger(id) && id > 0 ? getTeacher(id) : null;
-  if (!teacher?.active) return json({ error: 'teacher not found' }, { status: 404 });
+  if (!teacher?.active) return json({ error: 'לא מצאנו את המורה ברשימה. רעננו את הדף.' }, { status: 404 });
   return json({ link: setupLink(mintSetupCode(teacher.id)) }, { headers: { 'Cache-Control': 'no-store' } });
 };

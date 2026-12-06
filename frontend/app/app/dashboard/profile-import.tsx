@@ -52,7 +52,7 @@ export function ProfileImport({ roster }: { roster: RosterEntry[] }) {
         // Server import already completed. Browser storage is only a reminder flag.
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "ההעברה לא הצליחה. נסו שוב.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו להעביר את הכרטיסים. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }

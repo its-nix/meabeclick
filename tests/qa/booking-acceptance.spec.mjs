@@ -114,7 +114,7 @@ test('workspace: tutor missing a lesson calendar is not bookable until the owner
   await page.getByText('מורים ויומנים', { exact: true }).click();
   const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
     .filter({ has: page.getByRole('button', { name: 'הגדרות הזמנה' }) });
-  await expect(row.getByText('עדיין לא מקבל/ת הזמנות: אין יומן שיעורים', { exact: true })).toBeVisible();
+  await expect(row.getByText('עוד אי אפשר לקבוע שיעורים: אין יומן שיעורים', { exact: true })).toBeVisible();
   await qa.evidence(page, 'tutor-not-accepting');
   expect(await afternoon(), 'no afternoon slots before setup').toEqual([]);
   const before = await visibleTimes();
@@ -127,12 +127,12 @@ test('workspace: tutor missing a lesson calendar is not bookable until the owner
   await row.getByRole('button', { name: 'שמירה', exact: true }).click();
   expect((await saved).status()).toBe(200);
   // The save refreshes the dashboard; reloading mid-refresh aborts it and WebKit reports an error.
-  await expect(row.getByText('מקבל/ת הזמנות', { exact: true })).toBeVisible();
+  await expect(row.getByText('אפשר לקבוע שיעורים', { exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText('מורים ויומנים', { exact: true }).click();
-  await expect(row.getByText('מקבל/ת הזמנות', { exact: true })).toBeVisible();
-  await expect(row.getByText(/עדיין לא מקבל/)).toHaveCount(0);
+  await expect(row.getByText('אפשר לקבוע שיעורים', { exact: true })).toBeVisible();
+  await expect(row.getByText(/עוד אי אפשר לקבוע שיעורים/)).toHaveCount(0);
   expect(qa.row('SELECT calendar_id FROM teachers WHERE id = 2').calendar_id).toBe('second-tutor@example.test');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await qa.evidence(page, 'tutor-accepting');

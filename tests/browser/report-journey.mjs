@@ -25,7 +25,7 @@ const materialBoxes = page => page.locator('fieldset.delivery .material-option i
 /** The tutor's one pass through the form: assess the planned skill, mark the off-plan objective
  *  not taught, select both student materials, confirm the verified deck. Nothing else is touched. */
 async function fillReport(page, lesson, partial=true) {
-  await page.getByRole('group', { name: `הבנה בשיעור: ${lesson.skill.title}` }).getByRole('button', { name: 'הבין/ה' }).click();
+  await page.getByRole('group', { name: `הבנה בשיעור: ${lesson.skill.title}` }).getByRole('button', { name: 'הובן' }).click();
   if(partial)await page.locator('.coverage-topic').nth(1).locator('select').selectOption('false');
   for (const box of await materialBoxes(page).all()) await box.check();
   await page.getByLabel('לימדתי מהגרסה הזו של המצגת').check();
@@ -71,7 +71,7 @@ async function ownerGateClosed(viewportName, viewport) {
 
     await openReport(page, lesson);
     assert.match(await page.locator('.delivery').innerText(), /הבחירה נרשמה\. המסירה ממתינה להפעלה על ידי הבעלים\./);
-    assert.equal(await page.getByRole('button', { name: /מסירה עכשיו|ניסיון חוזר למסירה/ }).count(), 0, 'no release control while the gate is shut');
+    assert.equal(await page.getByRole('button', { name: /מסירה עכשיו|ניסיון חוזר למסירה|^לנסות שוב$/ }).count(), 0, 'no release control while the gate is shut');
     for (const box of await materialBoxes(page).all()) assert.equal(await box.isChecked(), true, 'the saved choice is shown back');
     await noOverflow(page, `${viewportName} report after save`);
     await page.screenshot({ path: join(evidence, `closed-${viewportName}-report.png`), fullPage: true });
@@ -167,7 +167,8 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     const attempts = deliveryRow().attempts;
     const [stale] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
-      retry.click(),
+      // page.goto above is a full load, so NEXT_REPORT serves this page from Next.
+      page.getByRole('button', { name: process.env.NEXT_REPORT ? 'לנסות שוב' : 'ניסיון חוזר למסירה', exact: true }).click(),
     ]);
     assert.equal(stale.status(), 409, 'the old tab cannot retry a different selection');
     assert.equal(deliveryRow().attempts, attempts);

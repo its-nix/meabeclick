@@ -46,8 +46,8 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     assert.equal((html.match(/data-availability="NOT_AVAILABLE"/g) ?? []).length, 14);
     assert.match(html, /אין תמונת מצב מצרפית מאושרת/);
     assert.match(html, /31\.03\.2027/);
-    assert.match(html, /Asia\/Jerusalem/);
-    assert.match(html, /UNKNOWN/);
+    assert.match(html, next ? /החודש הקלנדרי הקודם לפי שעון ישראל/ : /Asia\/Jerusalem/);
+    assert.match(html, next ? /הנתון עוד לא זמין/ : /UNKNOWN/);
     assert.doesNotMatch(html, /PRIVATE_SYNTHETIC_|synthetic-901|9876543/);
     const gate = [...html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].find(([card]) =>
       next ? card.includes('סף אמינות מחייב כעת') : card.includes('aria-labelledby="metric-gate"'))?.[0] ?? '';
@@ -59,7 +59,7 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     const actuals = [...html.matchAll(actualPattern)].map(m => m[1]);
     assert.equal(actuals.length, 14);
     for (const actual of actuals) {
-      assert.match(actual, /UNKNOWN \/ NOT_AVAILABLE/);
+      assert.match(actual, next ? /^לא ידוע · הנתון עוד לא זמין$/ : /UNKNOWN \/ NOT_AVAILABLE/);
       assert.doesNotMatch(actual.replace(/<[^>]*>/g, ''), /[0-9]/, 'targets/zeros must not leak into actual values');
     }
     assert.ok(html.indexOf('id="operations"') < html.indexOf('id="business"'));

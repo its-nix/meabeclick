@@ -39,7 +39,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const navigation = page.getByRole('navigation', { name: 'ניווט ראשי', exact: true });
     const dashboard = navigation.getByRole('link', { name: 'לוח בקרה', exact: true });
-    const library = navigation.getByRole('link', { name: 'ספריית תוכן', exact: true });
+    const library = navigation.getByRole('link', { name: 'מרחב ההוראה', exact: true });
     const marketing = navigation.getByRole('link', { name: 'שיווק', exact: true });
     await expect(dashboard).toHaveAttribute('aria-current', 'page');
     if (width === 390) {
@@ -79,10 +79,10 @@ try {
 
     const search = page.getByRole('searchbox', { name: 'חיפוש תלמידים' });
     await search.fill('אין תלמיד בשם הזה');
-    await page.getByText('לא נמצאו תלמידים בחיפוש הזה.', { exact: true }).waitFor();
+    await page.getByText('אין תלמידים שמתאימים לחיפוש. נסו שם, מורה או מקצוע אחרים.', { exact: true }).waitFor();
     await search.clear();
 
-    const create = page.getByRole('button', { name: 'תלמיד/ה חדש/ה' });
+    const create = page.getByRole('button', { name: 'הוספת תלמיד/ה', exact: true });
     await create.click();
     const dialog = page.getByRole('dialog', { name: 'הוספת תלמיד/ה' });
     await dialog.waitFor();
@@ -142,8 +142,8 @@ try {
     await page.reload();
     assert.equal(await note.inputValue(), 'הערת התקדמות סינתטית');
 
-    await page.getByRole('button', { name: 'כניסה לתלמיד/ה בלבד', exact: true }).click();
-    await page.getByRole('button', { name: 'הכנת כניסה חדשה', exact: true }).click();
+    await page.getByRole('button', { name: 'הכנת קישור לתלמיד/ה בלבד', exact: true }).click();
+    await page.getByRole('button', { name: 'הכנת קישור חדש', exact: true }).click();
     await page.getByRole('button', { name: 'הצגת הקישור', exact: true }).click();
     assert.match(await page.getByRole('textbox', { name: 'קישור לכניסה', exact: true }).inputValue(), /\/enter#/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

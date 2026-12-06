@@ -22,7 +22,7 @@ async function saveReport(body: object): Promise<ReportResponse> {
     body: JSON.stringify(body),
   });
   const result: ReportResponse = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'שגיאה בשמירת הדיווח');
+  if (!response.ok) throw new Error(result.error || 'לא הצלחנו לשמור את הדיווח. אפשר לנסות שוב.');
   return result;
 }
 
@@ -191,7 +191,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
       }
       return;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'שגיאה בשמירת הדיווח');
+      setError(cause instanceof Error ? cause.message : 'לא הצלחנו לשמור את הדיווח. אפשר לנסות שוב.');
     }
     setSaving(false);
     workPending.current = false;
@@ -207,7 +207,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
       if (result.delivery?.lastError === 'practice_review_required') location.reload();
       else setIntent(result.delivery ?? null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'הניסיון החוזר נכשל');
+      setError(cause instanceof Error ? cause.message : 'לא הצלחנו למסור את התרגול. אפשר לנסות שוב.');
     } finally {
       setRetrying(false);
       workPending.current = false;
@@ -227,7 +227,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
       });
       location.reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'לא ניתן לאשר את התרגול');
+      setError(cause instanceof Error ? cause.message : 'לא הצלחנו לאשר את התרגול. אפשר לנסות שוב.');
     } finally {
       setRetrying(false);
       workPending.current = false;
@@ -250,7 +250,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
             {data.nativeSource && data.nativeSource.token !== pinned?.token && <option value="current">הגרסה הנוכחית של המצגת ב־Drive</option>}
           </select>
         </label>
-        {data.nativeUnavailable && <p className="rounded-lg bg-muted p-3 text-sm">אימות גרסת המצגת הנוכחית ב־Drive אינו זמין כרגע.</p>}
+        {data.nativeUnavailable && <p className="rounded-lg bg-muted p-3 text-sm">לא הצלחנו לבדוק עכשיו את הגרסה הנוכחית של המצגת ב־Drive. אפשר לדווח נושאים ידנית.</p>}
         {mode === 'current' && data.nativeSource && (
           <div className="rounded-xl bg-muted p-3">
             <p><a className="font-semibold text-primary underline" href={data.nativeSource.url} target="_blank" rel="noreferrer"><bdi>{data.nativeSource.slides.name}</bdi></a> · גרסה <bdi>{data.nativeSource.slides.version}</bdi></p>
@@ -295,7 +295,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
                 </div>
               );
             })}
-            {!topics.length && <p className="text-sm text-muted-foreground">הדיווח יישמר עם אפס נושאים שנלמדו.</p>}
+            {!topics.length && <p className="text-sm text-muted-foreground">לא נוספו נושאים. הדיווח יישמר בלי נושאים שנלמדו.</p>}
             <Button type="button" variant="outline" className="justify-self-start" disabled={busy || topics.length >= 40}
               onClick={() => {
                 const key = `added-${nextTopic.current++}`;
@@ -315,7 +315,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
                     <ul className="list-disc ps-5">
                       {filing.coverage.topics.map((topic, index) => <li key={topic.objectiveId ?? index}><bdi>{topic.title}</bdi> · {topic.covered ? 'נלמד' : 'לא נלמד'}{topic.comment && <> · <bdi>{topic.comment}</bdi></>}</li>)}
                     </ul>
-                  ) : ' · אפס נושאים שנלמדו'}
+                  ) : ' · בלי נושאים שנלמדו'}
                 </li>
               ))}
             </ul>
@@ -326,14 +326,14 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
       {data.planId === null ? (
         <section className={cardClass}>
           {data.canOpenEnrollmentPlan ? (
-            <>אין עדיין תכנית {data.subject ? `ל${data.subject}` : ''} לתלמיד/ה.{' '}
+            <>אין עדיין תכנית למידה{data.subject ? ` ל${data.subject}` : ''}.{' '}
               <a className="font-semibold text-primary underline" href={`/app/plan/${encodeURIComponent(data.student.code)}${data.subject ? `?subject=${encodeURIComponent(data.subject)}` : ''}`}>יצירת תכנית</a>
             </>
           ) : 'אפשר לדווח על השיעור כאן. עדכון התכנית מתבצע על ידי המורה האחראי/ת לתכנית.'}
         </section>
       ) : (
         <section className={cardClass} aria-labelledby="covered-skills-heading">
-          <h2 id="covered-skills-heading" className="text-lg font-bold">מה עברתם בתכנית הלימודים?</h2>
+          <h2 id="covered-skills-heading" className="text-lg font-bold">מה עברתם בתכנית הלמידה?</h2>
           <p className="mt-1 text-sm text-muted-foreground">סמנו את היכולות שנלמדו בשיעור. אפשר להוסיף הערכת הבנה לכל יכולת.</p>
           <p className="mt-2 text-sm font-semibold" aria-live="polite">יכולות שסומנו כנלמדות: {checked.length}</p>
           {!!data.filedEntries.length && <p className="my-3 rounded-lg bg-muted p-3 text-sm">בדיווח הקודם {data.filedEntries.map(entry => `${entry.title} — ${STATUS_LABEL[entry.status]}`).join(' · ')}</p>}
@@ -352,7 +352,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
               <label className="grid gap-1">חיפוש יכולת בתכנית
                 <input className={fieldClass} type="search" dir="auto" value={search} disabled={busy} placeholder="חיפוש יכולת…" onChange={event => setSearch(event.currentTarget.value)} />
               </label>
-              {filtered.length ? filtered.map(skillRow) : search.trim() && <p className="mt-2 text-sm text-muted-foreground">לא נמצאה יכולת מתאימה.</p>}
+              {filtered.length ? filtered.map(skillRow) : search.trim() && <p className="mt-2 text-sm text-muted-foreground">לא נמצאה יכולת מתאימה. נסו מילה אחרת מהשם שלה.</p>}
             </div>
           )}
         </section>
@@ -399,7 +399,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
                 <span className="text-sm text-muted-foreground">{material.kind === 'homework' ? 'דף עבודה ב־Google Docs' : 'משחקי תרגול באתר'}</span>
               </span>
             </label>
-          )) : <p className="text-sm text-muted-foreground">אין לשיעור הזה חומרים מוכנים לתלמיד/ה.</p>}
+          )) : <p className="text-sm text-muted-foreground">אין לשיעור הזה חומרים מוכנים למסירה.</p>}
           {practiceReview && (
             <div className="grid gap-2 rounded-xl bg-muted p-3">
               <p>תרגול חלופי מוכן לבדיקה.</p>
@@ -421,14 +421,14 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
           {!!intent?.materialIds.length && (
             <div className="mt-2 grid gap-2 rounded-xl bg-muted p-3">
               {intent.status === 'applied' && <p role="status">נמסר לתלמיד/ה{intent.appliedAt ? <> · {fmtDate(intent.appliedAt)} <bdi>{fmtTime(intent.appliedAt)}</bdi></> : null} · <bdi>{intent.titles.join(' · ')}</bdi></p>}
-              {intent.status === 'pending' && <p role="status">המסירה בתהליך. רעננו את העמוד בעוד רגע כדי לראות אם הושלמה.</p>}
+              {intent.status === 'pending' && <p role="status">המסירה בתהליך. רעננו את הדף בעוד רגע כדי לראות אם הושלמה.</p>}
               {intent.status === 'disabled' && <p role="status">{delivery.enabled ? 'הבחירה נרשמה לפני שהמסירה הופעלה. אפשר למסור עכשיו.' : 'הבחירה נרשמה. המסירה ממתינה להפעלה על ידי הבעלים.'}</p>}
               {intent.status === 'failed' && !practiceReview && <p role="alert" className="font-semibold text-destructive"><span>המסירה לתלמיד/ה נכשלה</span>{intent.lastError ? <> (<bdi>{intent.lastError}</bdi>)</> : null}. הדיווח עצמו נשמר.</p>}
               {showRetry && (
                 <>
                   {selectionChanged && <p className="text-sm">כדי למסור את הבחירה המעודכנת, שמרו את השינויים בדיווח.</p>}
                   <Button type="button" variant="outline" className="justify-self-start" disabled={busy || selectionChanged} onClick={() => void retryDelivery()}>
-                    {retrying ? 'מנסה שוב…' : intent.status === 'failed' ? 'ניסיון חוזר למסירה' : 'מסירה עכשיו'}
+                    {retrying ? 'מנסים שוב…' : intent.status === 'failed' ? 'לנסות שוב' : 'מסירה עכשיו'}
                   </Button>
                 </>
               )}

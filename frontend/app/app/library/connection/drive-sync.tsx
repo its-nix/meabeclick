@@ -36,7 +36,7 @@ export function DriveSync({ initial }: { initial: DriveSyncData }) {
           setIssue("");
         }
       } catch {
-        if (!controller.signal.aborted) setIssue("מצב הסנכרון לא התעדכן. רעננו את העמוד כדי לבדוק שוב.");
+        if (!controller.signal.aborted) setIssue("מצב הסנכרון לא התעדכן. רעננו את הדף כדי לבדוק שוב.");
       } finally {
         refreshing = false;
       }
@@ -84,7 +84,7 @@ export function DriveSync({ initial }: { initial: DriveSyncData }) {
       <div className="flex flex-wrap gap-2">
         {!status.connected && <Button asChild><a href="/app/library/connection">חיבור האחסון עם Google</a></Button>}
         {status.connected && (status.enabled ? <>
-          <Button variant="outline" disabled={busy || running} onClick={() => void sync("sync")}>{status.phase === "failed" ? "ניסיון נוסף" : "סנכרון עכשיו"}</Button>
+          <Button variant="outline" disabled={busy || running} onClick={() => void sync("sync")}>{status.phase === "failed" ? "לנסות שוב" : "סנכרון עכשיו"}</Button>
           <Button variant="ghost" disabled={busy} onClick={() => void sync("pause")}>השהיית הסנכרון</Button>
         </> : <Button disabled={busy} onClick={() => void sync("resume")}>{status.lastSuccess ? "המשך סנכרון אוטומטי" : "הפעלת סנכרון אוטומטי"}</Button>)}
         {status.indexUrl && <Button asChild variant="outline"><a href={status.indexUrl} target="_blank" rel="noopener noreferrer">פתיחת רישום הלמידה</a></Button>}

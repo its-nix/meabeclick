@@ -13,7 +13,7 @@ import {
 import type { EventRow, PlanChange, PlanPageData, PlanRow, PlanSnapshot, ProgressSummary, SkillView, TopicView } from "../../../../../src/lib/plan-contracts"
 
 const filters: { id: FilterKind; label: string }[] = [
-  { id: "all", label: "הכל" }, { id: "recommended", label: "מומלץ עכשיו" },
+  { id: "all", label: "הכול" }, { id: "recommended", label: "מומלץ עכשיו" },
   { id: "needs_review", label: "דורש חזרה" }, { id: "blocked", label: "חסומים" },
   { id: "changed", label: "שונה מאז השיעור" },
 ]
@@ -67,7 +67,7 @@ function Disclosure({ title, progress, initialOpen, children }: { title: string;
   return <details className="min-w-0 rounded-xl border border-border bg-background" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-start font-bold marker:hidden [&::-webkit-details-marker]:hidden">
       <ChevronDown size={18} aria-hidden="true" className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
-      <span className="flex-1 break-words">{title}</span><span className="text-sm font-medium text-muted-foreground">{progress.completed}/{progress.total} הושלמו</span>
+      <span className="flex-1 break-words">{title}</span><span className="text-sm font-medium text-muted-foreground">{progress.completed}/{progress.total} הובנו</span>
     </summary>
     {expanded && <div className="grid gap-3 border-t border-border p-3">{children}</div>}
   </details>
@@ -113,7 +113,7 @@ function SkillEditor({ skill, events, busy, change, error }: { skill: SkillView;
         </div>
         {localResult === "failed" && error && <p className="rounded-lg bg-destructive/10 p-3 text-destructive" role="alert">{error}</p>}
         {localResult === "saved" && <p className="text-sm font-semibold text-primary" role="status">השינויים נשמרו.</p>}
-        {skill.blockedBy.length > 0 && <p className="rounded-lg bg-muted p-3 text-sm">יכולות קדם שעדיין לא הושלמו · {skill.blockedBy.join(" · ")}</p>}
+        {skill.blockedBy.length > 0 && <p className="rounded-lg bg-muted p-3 text-sm">יכולות קדם שעדיין לא הובנו · {skill.blockedBy.join(" · ")}</p>}
         <form className="grid gap-3" onSubmit={statusSubmit}>
           <label className={field}>סטטוס
             <select className={control} name="status" defaultValue={skill.status} disabled={busy}>{STATUSES.map(status => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}</select>
@@ -140,7 +140,7 @@ function SkillEditor({ skill, events, busy, change, error }: { skill: SkillView;
               <p className="text-sm text-muted-foreground"><time dateTime={event.at}>{formatDate(event.at)}</time>{event.evidence && ` · ${EVIDENCE_LABEL[event.evidence]}`}</p>
               {event.note && <p className="whitespace-pre-wrap break-words">{event.note}</p>}
             </li>)}
-          </ul> : <p className="text-sm text-muted-foreground">עדיין אין תיעוד.</p>}
+          </ul> : <p className="text-sm text-muted-foreground">עדיין אין שינויי סטטוס ליכולת הזו.</p>}
         </div>
       </Dialog.Content>
     </Dialog.Portal>
@@ -168,8 +168,8 @@ function PlanTree({ topics, filter, events, busy, change, error }: { topics: Top
   return <section className={panel} aria-label="מפת למידה">
     <h2 className="mb-2 flex items-center gap-2 text-xl font-extrabold"><ClipboardList aria-hidden="true" size={22} />מפת למידה</h2>
     {!!totals.total && <div className="mb-4">
-      <p className="text-sm text-muted-foreground">{totals.completed} מתוך {totals.total} יעדים הושלמו</p>
-      <progress aria-label="יעדים שהושלמו" className="w-full accent-primary" value={totals.completed} max={totals.total} />
+      <p className="text-sm text-muted-foreground">{totals.completed} מתוך {totals.total} יכולות הובנו</p>
+      <progress aria-label="יכולות שהובנו" className="w-full accent-primary" value={totals.completed} max={totals.total} />
     </div>}
     {visible.length ? <div className="grid gap-2" key={filter}>
       {visible.map(topic => <Disclosure key={topic.id} title={topic.title} progress={topic.progress} initialOpen={filter !== "all"}>
@@ -179,7 +179,7 @@ function PlanTree({ topics, filter, events, busy, change, error }: { topics: Top
           {branch.skills.map(skill => <SkillEditor key={skill.id} skill={skill} events={events} busy={busy} change={change} error={error} />)}
         </Disclosure>)}
       </Disclosure>)}
-    </div> : <p className="text-muted-foreground">אין יכולות להצגה בסינון הזה.</p>}
+    </div> : <p className="text-muted-foreground">אין יכולות בסינון הזה. אפשר לבחור ״הכול״ כדי לראות את כל התכנית.</p>}
     {!!hidden.length && <details className="mt-4">
       <summary className="min-h-11 cursor-pointer py-2 font-bold">פריטים מוסתרים ({hidden.length})</summary>
       <ul className="divide-y divide-border">{hidden.map(node => <li key={node.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -232,9 +232,9 @@ export function PlanEditor({ data, returnTo }: { data: PlanPageData; returnTo: s
   return <main className={cn(staffContent, "max-w-5xl")} id="workspace-content">
     <nav aria-label="חזרה לסביבת העבודה" className="flex flex-wrap gap-4">
       <a href={returnTo} className={primaryLink}><ArrowRight size={18} aria-hidden="true" />חזרה לסביבת העבודה</a>
-      <a href="/app/dashboard" className={primaryLink}>סקירה תפעולית</a>
+      <a href="/app/dashboard" className={primaryLink}>לוח הבקרה</a>
     </nav>
-    <StaffPageHeading title={<bdi>{data.student.name}</bdi>} eyebrow="תכנית לימוד" />
+    <StaffPageHeading title={<bdi>{data.student.name}</bdi>} eyebrow="תכנית למידה" />
     {!!data.subjects.length && <nav aria-label="מקצועות" className="flex flex-wrap gap-2">
       {data.subjects.map(subject => <a key={subject.id} className={buttonVariants({ variant: data.current?.id === subject.id ? "default" : "outline" })}
         href={`?subject=${encodeURIComponent(subject.subject)}&returnTo=${encodeURIComponent(returnTo)}`}
@@ -268,7 +268,7 @@ export function PlanEditor({ data, returnTo }: { data: PlanPageData; returnTo: s
     </> : <section className={panel}>
       <h2 className="text-xl font-bold">אין עדיין תכנית{data.current ? ` ל${data.current.subject}` : ""}</h2>
       {!data.templates.length ? <p className="mt-2 text-muted-foreground">אין תבנית זמינה למקצוע הזה כרגע.</p> : <>
-        {!matchesLevel.length && <p className="mt-2 rounded-xl bg-muted p-3 text-sm">{data.current?.level ? `הרמה שנמסרה (${data.current.level}) אינה תואמת לאף תבנית זמינה.` : "לא נמסרה רמה מתאימה."} בחרו תבנית במפורש או עדכנו את הרמה של התלמיד/ה.</p>}
+        {!matchesLevel.length && <p className="mt-2 rounded-xl bg-muted p-3 text-sm">{data.current?.level ? `הרמה שנמסרה (${data.current.level}) אינה תואמת לאף תבנית זמינה.` : "לא נמסרה רמה מתאימה."} בחרו תבנית במפורש או עדכנו את הרמה.</p>}
         <form className="mt-4 grid gap-3" onSubmit={event => {
           event.preventDefault()
           if (!data.current || !templateChoice) return

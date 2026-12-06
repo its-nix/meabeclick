@@ -14,7 +14,7 @@ import { staffPanel } from "./staff-ui";
 const statusLabels: Record<string, string> = {
   queued: "בתור להכנה",
   preparing: "בהכנה",
-  review: "טיוטה לבדיקה, טרם אושרה לתלמיד/ה",
+  review: "טיוטה לבדיקה, עוד לא אושרה",
   failed: "ההכנה נכשלה",
   cancelled: "השיעור בוטל",
   "needs-preparation": "נדרשת הכנת מורה",
@@ -45,7 +45,7 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
       setMessage("בקשת ההכנה נשמרה. מצב הטיוטה יתעדכן כאן אוטומטית.");
       router.refresh();
     } catch (problem) {
-      setMessage(problem instanceof Error ? problem.message : "לא ניתן לשמור כרגע. אפשר לנסות שוב.");
+      setMessage(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את הבקשה. אפשר לנסות שוב.");
       setExpired(problem instanceof DashboardRequestError && problem.status === 401);
     } finally {
       setBusy(false);
@@ -54,25 +54,25 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
 
   if (retry) return (
     <form className="mt-2" onSubmit={submit}>
-      <Button type="submit" disabled={busy}>{busy ? "שומרים…" : "ניסיון נוסף להכנה"}</Button>
+      <Button type="submit" disabled={busy}>{busy ? "שומרים…" : "לנסות שוב"}</Button>
       {message && <p role="status">{message}</p>}
     </form>
   );
 
   return (
     <details className="mt-2 rounded-lg border border-border px-3">
-      <summary className="flex min-h-11 cursor-pointer items-center font-semibold">הכנת שיעור מותאם לבדיקה</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center font-semibold">בקשת טיוטה לשיעור</summary>
       <form className="grid gap-3 pb-4" onSubmit={submit}>
         <HydrationNotice locked={locked} />
         <p className="text-sm text-muted-foreground">
-          נכין טיוטת מצגת, שיעורי בית ומשחקים לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה. הטיוטה נשארת פרטית עד שתבדקו ותאשרו אותה.
+          נכין טיוטת מצגת, שיעורי בית ומשחקים לפי מקצוע <bdi>{preparation.brief?.subject}</bdi>, רמה <bdi>{preparation.brief?.level}</bdi> ומשך <bdi>{preparation.brief?.durationMin}</bdi> דקות מההזמנה. הטיוטה נשארת פרטית עד שתיבדק ותאושר.
         </p>
         <label className="grid gap-1">
           מה מטרת השיעור?
           <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
         </label>
         <label className="grid gap-1">
-          מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?
+          מה כבר ברור ואיפה נתקעים?
           <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
         </label>
         <label className="flex min-h-11 items-start gap-2 py-2">
@@ -80,7 +80,7 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
           <span>בדקתי שהמקצוע, הרמה והמשך מתאימים לשיעור. תיארתי את הידע הקודם לפי מה שידוע לי. אני מבקש/ת טיוטה פרטית לבדיקה.</span>
         </label>
         <div><Button type="submit" disabled={!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3}>
-          {busy ? "שומרים…" : preparation.hasGenerated ? "ניסיון נוסף לשמירת הטיוטה" : "הכנת טיוטה לבדיקה"}
+          {busy ? "שומרים…" : preparation.hasGenerated ? "לשמור את הטיוטה שוב" : "הכנת טיוטה לבדיקה"}
         </Button></div>
         {message && <p role="status">{message}</p>}
         {expired && <a className="inline-flex min-h-11 items-center text-primary underline" href="/login?next=/app/dashboard">להתחברות</a>}

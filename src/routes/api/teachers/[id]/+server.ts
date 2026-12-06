@@ -24,7 +24,7 @@ export const PATCH: RequestHandler = async (event) => {
   if (denied) return denied;
   const id = Number(event.params.id);
   const teacher = Number.isInteger(id) && id > 0 ? getTeacher(id) : null;
-  if (!teacher) return json({ error: 'teacher not found' }, { status: 404 });
+  if (!teacher) return json({ error: 'לא מצאנו את המורה ברשימה. רעננו את הדף.' }, { status: 404 });
 
   const parsed = await readJson(event.request);
   if (parsed instanceof Response) return parsed;
@@ -40,26 +40,26 @@ export const PATCH: RequestHandler = async (event) => {
     }
     const existing = email ? teacherByEmail(email) : null;
     if (existing && existing.id !== teacher.id) {
-      return json({ error: 'כתובת המייל כבר משויכת למורה אחר/ת' }, { status: 409 });
+      return json({ error: 'כתובת המייל הזו כבר משויכת לחשבון מורה אחר' }, { status: 409 });
     }
     patch.email = email;
   }
   if (body.calendarId !== undefined) {
     const value = body.calendarId === null ? '' : typeof body.calendarId === 'string' ? body.calendarId.trim() : null;
     if (value === null || (value && !CALENDAR_ID.test(value))) {
-      return json({ error: 'מזהה יומן השיעורים לא תקין — הוא נראה כמו …@group.calendar.google.com' }, { status: 400 });
+      return json({ error: 'מזהה יומן השיעורים לא תקין. מזהה תקין נראה כך: …@group.calendar.google.com' }, { status: 400 });
     }
     patch.calendarId = value || null;
   }
   if (body.busyIcs !== undefined) {
     const list = parseBusyAddresses(body.busyIcs);
-    if (!list) return json({ error: 'כל כתובת יומן צריכה להתחיל ב-https://' }, { status: 400 });
+    if (!list) return json({ error: 'כל כתובת יומן צריכה להתחיל ב־https://' }, { status: 400 });
     patch.busyIcs = list;
   }
   if (body.teachingHours !== undefined) {
     const hours = body.teachingHours === null ? null : parseTeachingHours(body.teachingHours);
     if (body.teachingHours !== null && !hours) {
-      return json({ error: 'שעות ההוראה לא תקינות — לכל יום שעת התחלה לפני שעת הסיום, ראשון עד שישי' }, { status: 400 });
+      return json({ error: 'שעות ההוראה לא תקינות. בכל יום, ראשון עד שישי, שעת ההתחלה צריכה להיות לפני שעת הסיום.' }, { status: 400 });
     }
     patch.teachingHours = hours;
   }

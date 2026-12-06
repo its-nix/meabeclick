@@ -33,9 +33,9 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
     const cookie = await login(baseUrl);
     const before = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
     assert.match(before, next
-      ? /עדיין לא מקבל\/ת הזמנות: אין יומן שיעורים, אין כתובת יומן פרטית/
+      ? /עוד אי אפשר לקבוע שיעורים: אין יומן שיעורים, אין כתובת יומן פרטית/
       : /לא מקבל\/ת הזמנות עדיין: אין יומן שיעורים · אין כתובת יומן פרטית/, 'Lior, before');
-    assert.match(before, next ? />מקבל\/ת הזמנות</ : /מקבל\/ת הזמנות ✓/, 'Nikol took over the .env values');
+    assert.match(before, next ? />אפשר לקבוע שיעורים</ : /מקבל\/ת הזמנות ✓/, 'Nikol took over the .env values');
 
     const r = await patch(baseUrl, cookie, 2, {
       calendarId: 'lior-lessons@group.calendar.google.com',
@@ -62,9 +62,9 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
       }
     }
     const after = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
-    if (next) assert.equal([...after.matchAll(/>מקבל\/ת הזמנות</g)].length, 2);
+    if (next) assert.equal([...after.matchAll(/>אפשר לקבוע שיעורים</g)].length, 2);
     else assert.match(after, /2 כתובות שמורות/);
-    assert.doesNotMatch(after, /לא מקבל\/ת הזמנות/);
+    assert.doesNotMatch(after, next ? /עוד אי אפשר לקבוע שיעורים/ : /לא מקבל\/ת הזמנות/);
   } finally { await stop(); }
 });
 

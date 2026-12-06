@@ -27,7 +27,6 @@ export function WhatsAppButton({ href, label, iconOnly = false, onClick }: {
       className={cn(
         buttonVariants({ variant: "outline", size: iconOnly ? "icon" : "default" }),
         "[--whatsapp-ink:light-dark(#11763a,#71d89c)] border-current text-(--whatsapp-ink) hover:bg-[#25d366]/12 hover:text-(--whatsapp-ink)",
-        iconOnly && "rounded-full",
       )}
     >
       <WhatsAppIcon />

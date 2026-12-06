@@ -210,16 +210,17 @@ try {
       await page.screenshot({ path: join(evidence, `pricing-${viewport.width}.png`) });
     }
 
-    const booking = page.locator('#signup-button').getByRole('link', { name: 'בדקו מועד לשיעור' });
-    const contact = page.getByRole('link', { name: 'וואטסאפ', exact: true });
+    const dock = page.getByRole('group', { name: 'פעולות מהירות' });
+    const booking = dock.getByRole('link', { name: 'בדקו מועד לשיעור' });
+    const contact = dock.getByRole('link', { name: 'וואטסאפ', exact: true });
     assert.match(await contact.getAttribute('href'), /^https:\/\/wa\.me\//);
     assert.equal(await contact.innerText(), '');
-    const backToTop = page.getByRole('link', { name: 'חזרה לראש' });
+    const backToTop = dock.getByRole('link', { name: 'חזרה לראש' });
     await backToTop.waitFor();
     assert.equal(await page.locator('#signup-button a').count(), 1);
     const [contactBox, bookingBox, topBox] = await Promise.all([contact.boundingBox(), booking.boundingBox(), backToTop.boundingBox()]);
-    assert.equal(contactBox.y + contactBox.height / 2, bookingBox.y + bookingBox.height / 2);
-    assert.equal(topBox.y + topBox.height / 2, bookingBox.y + bookingBox.height / 2);
+    const bookingCenterY = bookingBox.y + bookingBox.height / 2;
+    for (const box of [contactBox, topBox]) assert.ok(Math.abs(box.y + box.height / 2 - bookingCenterY) < 1);
     assert.ok(topBox.x + topBox.width < bookingBox.x && bookingBox.x + bookingBox.width < contactBox.x);
     for (const control of [contact, booking, backToTop, menuButton, tutor]) {
       assert.ok(await control.evaluate(element =>
@@ -234,6 +235,7 @@ try {
     assert.equal((await clickResponse).request().postDataJSON().visitorId, visitBody.visitorId);
     await backToTop.click();
     await booking.waitFor({ state: 'hidden' });
+    assert.equal(new URL(page.url()).hash, '#hero');
 
     await page.goto(base);
     const carousels = ['features-showcase', 'subjects', 'testimonials'];
@@ -344,10 +346,17 @@ try {
     if (mobile) {
       await page.setViewportSize({ width: 320, height: 568 });
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      const sticky = page.locator('#signup-button');
-      await sticky.waitFor();
-      const [footer, bar] = await Promise.all([page.locator('#footer').boundingBox(), sticky.boundingBox()]);
+      await dock.waitFor();
+      const [footer, bar] = await Promise.all([page.locator('#footer').boundingBox(), dock.boundingBox()]);
       assert.ok(footer && bar && footer.y + footer.height <= bar.y, 'the booking bar leaves the footer visible at 320px');
+      const narrowButtons = await dock.getByRole('link').evaluateAll(links => links.map(link => {
+        const box = link.getBoundingClientRect();
+        return { left: box.left, right: box.right, centerY: box.y + box.height / 2 };
+      }));
+      assert.equal(narrowButtons.length, 3);
+      assert.ok(narrowButtons.every(box =>
+        box.left >= 0 && box.right <= 320 && Math.abs(box.centerY - narrowButtons[0].centerY) < 1
+      ), 'all three dock buttons fit on one line at 320px');
     }
     assert.equal(await page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
     assert.deepEqual(optionalRequests, [], 'the previous optional consent no longer activates measurement');

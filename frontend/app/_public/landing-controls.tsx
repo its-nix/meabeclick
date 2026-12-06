@@ -199,11 +199,11 @@ export function StickyBooking() {
   if (!visible) return null;
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(.5rem+env(safe-area-inset-bottom))] z-20 px-[max(.75rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
-      <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <div role="group" aria-label="פעולות מהירות" className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 [&_a]:shadow-paper">
         <div className="pointer-events-auto justify-self-start">
           <WhatsAppLink />
         </div>
-        <div id="signup-button" className="pointer-events-auto [&>a]:shadow-paper">
+        <div id="signup-button" className="pointer-events-auto">
           <BookingLink />
         </div>
         <a
@@ -211,7 +211,7 @@ export function StickyBooking() {
           aria-label="חזרה לראש"
           className={cn(
             buttonVariants({ variant: "outline", size: "icon" }),
-            "pointer-events-auto justify-self-end text-muted-foreground shadow-paper",
+            "pointer-events-auto justify-self-end text-muted-foreground",
           )}
         >
           <ArrowUp aria-hidden="true" />

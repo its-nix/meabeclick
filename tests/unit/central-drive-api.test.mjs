@@ -60,3 +60,19 @@ test('a withdrawn delivery cannot send a Drive permission request after token ac
   {method:'POST'},async()=>{await Promise.resolve();if(!authorized)throw Error('delivery_changed');}),/delivery_changed/);
  assert.equal(p.calls.filter(call=>call.url.includes('/permissions')).length,0);
 });
+
+test('a preparation abort cancels an in-flight Drive request',async()=>{
+ const{centralDriveApi}=await import('../../src/lib/server/central-drive/api.ts');
+ const p=provider(),controller=new AbortController(),entered=Promise.withResolvers();
+ const fetch=async(input,init)=>{
+  if(String(input).includes('oauth2.googleapis.com'))return p.fetch(input,init);
+  entered.resolve(init.signal);
+  return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason),{once:true}));
+ };
+ const api=centralDriveApi({access:{...p.access,signal:controller.signal},fetch,checkpoint:p.checkpoint});
+ const pending=api.json('https://www.googleapis.com/drive/v3/files/testDoc1234',{method:'PATCH'});
+ const signal=await entered.promise;
+ controller.abort(Error('paused'));
+ await assert.rejects(pending,/google/);
+ assert.equal(signal.reason,controller.signal.reason);
+});

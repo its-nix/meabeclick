@@ -279,3 +279,73 @@ test('persistent refresh failure releases the lease, backs off and lets the next
   }
  }
 });
+test('W2 a lost lease is reclaimed only up to the attempt cap, then becomes terminal', () => {
+ const learner=E.createStudent({code:'native-lease-cap',name:'Lease cap',accountId:account.id,credential:'test'});
+ const bookingId=E.reserveBooking({studentId:learner.id,start:'2034-05-01T10:00:00.000Z',end:'2034-05-01T11:30:00.000Z',durationMin:90});
+ J.enqueueNativeLesson({bookingId,studentId:learner.id});
+ const expire=()=>handle().prepare("UPDATE native_lesson_jobs SET lease_until='2000-01-01T00:00:00.000Z' WHERE booking_id=?").run(bookingId);
+ for(let attempt=1;attempt<=3;attempt++){
+  assert.equal(J.claimNativeLessonJob({bookingId}).attempts,attempt);
+  expire();
+ }
+ assert.equal(J.claimNativeLessonJob({bookingId}),null);
+ const job=J.getNativeLessonJob(bookingId);
+ assert.equal(job.state,'failed');assert.equal(job.errorCode,'native_lease_expired');
+ assert.equal(job.leaseUntil,null);assert.equal(job.retryAt,null);assert.equal(job.attempts,3);
+ assert.equal(J.claimNativeLessonJob({bookingId}),null);
+});
+test('W2 quota retries and tutor requeues spend no lease expiries', () => {
+ const {bindNativePreparation}=C;
+ const learner=E.createStudent({code:'native-quota-before-lease',name:'Quota and lease',accountId:account.id,credential:'test'});
+ const enrollment=E.upsertEnrollment({studentId:learner.id,subject:'מתמטיקה',level:'כיתה ח',teacherId:null});
+ const start='2034-05-03T10:00:00.000Z';
+ const bookingId=E.reserveBooking({studentId:learner.id,enrollmentId:enrollment.id,start,end:'2034-05-03T11:30:00.000Z',durationMin:90});
+ J.enqueueNativeLesson({bookingId,studentId:learner.id});
+ const db=handle(),past='2000-01-01T00:00:00.000Z';
+ const expiries=()=>db.prepare('SELECT lease_expiries FROM native_lesson_jobs WHERE booking_id=?').get(bookingId).lease_expiries;
+ for(let attempt=1;attempt<=3;attempt++){
+  assert.equal(J.claimNativeLessonJob({bookingId}).attempts,attempt);
+  const reset=new Date(Date.now()+60_000).toISOString();
+  assert.equal(J.failNativeLessonJob({bookingId,attempt,code:'engine-quota',quota:{reset,lessonStart:start}}).retryAt,reset);
+  db.prepare('UPDATE native_lesson_jobs SET retry_at=? WHERE booking_id=?').run(past,bookingId);
+ }
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,4);
+ const transient=J.failNativeLessonJob({bookingId,attempt:4,code:'native_preparation_failed',retryable:true});
+ assert.ok(transient.retryAt,'three provider-directed waits leave the transient retry budget available');
+ bindNativePreparation({bookingId,studentId:learner.id,request:'לתרגל משוואות',priorKnowledge:'פותר משוואה עם עזרה'});
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,5);
+ assert.equal(expiries(),0);
+ for(let loss=1;loss<=3;loss++){
+  db.prepare('UPDATE native_lesson_jobs SET lease_until=? WHERE booking_id=?').run(past,bookingId);
+  const next=J.claimNativeLessonJob({bookingId});
+  assert.equal(expiries(),loss);
+  assert.equal(next?.attempts??null,loss<3?5+loss:null);
+ }
+ assert.equal(J.getNativeLessonJob(bookingId).errorCode,'native_lease_expired');
+ C.retryNativePreparation({bookingId,studentId:learner.id,teacherId:null});
+ assert.equal(expiries(),0,'a tutor restart after the terminal failure gets a fresh crash budget');
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,8);
+ db.prepare('UPDATE native_lesson_jobs SET lease_until=? WHERE booking_id=?').run(past,bookingId);
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,9);
+ const failed=J.failNativeLessonJob({bookingId,attempt:9,code:'native_preparation_failed',retryable:true});
+ assert.ok(failed.retryAt,'a crash and prior attempt tokens do not consume the transient retry budget');
+ db.prepare('UPDATE native_lesson_jobs SET retry_at=? WHERE booking_id=?').run(past,bookingId);
+ assert.equal(J.claimNativeLessonJob({bookingId}).attempts,10);
+});
+test('W2 repeated provider-directed waits stop at their own cap',()=>{
+ const learner=E.createStudent({code:'native-quota-cap',name:'Quota cap',accountId:account.id,credential:'test'});
+ const start='2034-05-05T10:00:00.000Z';
+ const bookingId=E.reserveBooking({studentId:learner.id,start,end:'2034-05-05T11:30:00.000Z',durationMin:90});
+ J.enqueueNativeLesson({bookingId,studentId:learner.id});
+ const db=handle();
+ for(let attempt=1;attempt<=9;attempt++){
+  assert.equal(J.claimNativeLessonJob({bookingId}).attempts,attempt);
+  const reset=new Date(Date.now()+60_000).toISOString();
+  const failed=J.failNativeLessonJob({bookingId,attempt,code:'engine-quota',quota:{reset,lessonStart:start}});
+  assert.equal(failed.retryAt,attempt<9?reset:null);
+  if(failed.retryAt)db.prepare("UPDATE native_lesson_jobs SET retry_at='2000-01-01T00:00:00.000Z' WHERE booking_id=?").run(bookingId);
+ }
+ assert.equal(J.claimNativeLessonJob({bookingId}),null);
+ const counts=db.prepare('SELECT quota_waits,retry_failures,lease_expiries FROM native_lesson_jobs WHERE booking_id=?').get(bookingId);
+ assert.deepEqual({...counts},{quota_waits:8,retry_failures:0,lease_expiries:0});
+});

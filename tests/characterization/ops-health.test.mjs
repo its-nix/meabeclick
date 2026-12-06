@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
 
 const CRON_KEY = 'test-cron-key';
@@ -76,5 +77,36 @@ test('observer key reads sanitized runtime only and cannot POST or authorize oth
     }
     assert.equal((await call(baseUrl, 'GET', observer)).status, 401);
     assert.equal((await call(baseUrl, 'GET', CRON_KEY)).status, 200);
+  } finally { await stop(); }
+});
+
+test('W1 and W2 share the six-workflow signal in the observer and cron reports', async () => {
+  const observer = 'test-observer-only-key';
+  const { baseUrl, stop, dbPath } = await startServer({ env: { CRON_KEY, OPS_OBSERVER_KEY: observer } });
+  try {
+    const db = new DatabaseSync(dbPath, { enableForeignKeyConstraints: false });
+    try {
+      db.exec(`INSERT INTO booking_questionnaires
+        (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,created_at,generation_started_at)
+        VALUES (911,1,1,'{}','fixture','{"source":"fallback","failure":"in-progress","detail":"private-fixture"}',
+          datetime('now','-5 minutes'),datetime('now','-5 minutes'));
+        INSERT INTO native_lesson_jobs (booking_id,student_id,state,snapshot,error_code,created_at,updated_at)
+        VALUES (912,1,'failed','{}','native_lease_expired',datetime('now'),datetime('now'));`);
+    } finally { db.close(); }
+    const observed = await fetch(`${baseUrl}/api/health/ops`, { headers: { 'X-Ops-Observer-Key': observer } });
+    assert.equal(observed.status, 200);
+    const { runtime } = await observed.json();
+    const [w1, w2] = runtime.workflowHealth.workflows;
+    assert.deepEqual(w1.codes, { interrupted: 1 });
+    assert.equal(w1.stalled, 1);
+    assert.deepEqual(w2.codes, { native_lease_expired: 1 });
+    const cron = await call(baseUrl, 'GET', CRON_KEY);
+    assert.equal(cron.status, 200);
+    const report = await cron.json();
+    assert.deepEqual(report.checks.map(c => c.name), ['uptime', 'backups', 'mail', 'calendar', 'workflows']);
+    const workflows = report.checks.find(c => c.name === 'workflows');
+    assert.deepEqual(workflows.problems.filter(p => /^W[12]_/.test(p)).map(p => p.split(':', 1)[0]),
+      ['W1_QUESTIONNAIRE_FALLBACKS', 'W2_LESSON_JOB_FAILED']);
+    assert.doesNotMatch(JSON.stringify(report.runtime), /private-fixture/);
   } finally { await stop(); }
 });

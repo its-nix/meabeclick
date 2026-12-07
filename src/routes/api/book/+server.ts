@@ -6,7 +6,6 @@ import { heldCandidates, availabilityCandidates, bookingCandidates, type Candida
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
-import { HEARD_DETAIL_MAX, HEARD_FROM_VALUES } from '$lib/marketing-labels.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
 import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
 import { sendBookingEmail, sendFamilyBookingEmail, sendConfirmBookingEmail, type EnrolledForEmail } from '$server/email.ts';
@@ -26,7 +25,9 @@ import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
 import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
 import { rememberIntake } from '$server/student-memory/writers.ts';
 import { assignBooking } from '$server/booking-schedule.ts';
-import { familyAcquisitionSource, recordFamilyAcquisitionSource } from '$server/acquisition-source.ts';
+import {
+  familyAcquisitionSource, recordFamilyAcquisitionSource, sanitizeHeardDetail, sanitizeHeardFrom,
+} from '$server/acquisition-source.ts';
 
 interface BookBody {
   name?: string;
@@ -147,23 +148,6 @@ function sanitizeAttribution(raw: unknown): Attribution | null {
   const referrer = sanitizeReferrer(r.referrer) ?? undefined;
   if (!Object.keys(utm).length && !visitorId && !referrer) return null;
   return { utm, visitorId, ...(referrer ? { referrer } : {}) };
-}
-
-/** One of the five self-report choices, or null for anything else — a
- *  stale client or a tampered request becomes "no answer", never a
- *  rejected booking over what is explicitly an optional question. */
-function sanitizeHeardFrom(raw: unknown): string | null {
-  return typeof raw === 'string' && HEARD_FROM_VALUES.has(raw) ? raw : null;
-}
-
-/** The optional sentence after "אחר". Kept only together with that choice,
- *  trimmed, and cut at HEARD_DETAIL_MAX. Anything else — a detail sent with
- *  a different choice, a non-string, whitespace — becomes null, and never
- *  rejects the booking. */
-function sanitizeHeardDetail(raw: unknown, heardFrom: string | null): string | null {
-  if (heardFrom !== 'other' || typeof raw !== 'string') return null;
-  const s = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, HEARD_DETAIL_MAX);
-  return s || null;
 }
 
 /** `request` is the current field name; `topic` is a deprecated one-line
@@ -616,6 +600,8 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     repeatBooking,
     accountCreated: reservation.enrolled?.accountCreated === true,
     ...questionnaireHandoff(reservation, ctx.sessionAccountId),
+    // A family's first order: the confirmation screen asks how they heard of us.
+    ...(reservation.enrolled?.accountCreated && !ctx.byTutor && !heardFrom ? { askSource: true } : {}),
   };
   if (hold) {
     saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });

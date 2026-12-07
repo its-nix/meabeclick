@@ -7,18 +7,20 @@ import { Dialog, RadioGroup, Tabs } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { WhatsAppButton } from '@/components/ui/whatsapp-button';
 import type { BookingAvailability, BookingPageData, BookingPreview, BookingRequest, BookingResponse, BookingSlot } from '../../../src/lib/booking-frontend';
-import { OFFICE_ADDRESS, TUTOR_PHONE } from '../../../src/lib/contact';
+import { isIsraeliPhone, OFFICE_ADDRESS, TUTOR_PHONE } from '../../../src/lib/contact';
+import { GRADE_LEVELS } from '../../../src/lib/grade-levels';
 import { bookingDayLabel } from '../../../src/lib/dates';
 import { isLessonMode, MODE_LABEL, type LessonMode } from '../../../src/lib/lesson-mode';
 import { attribution, initMarketing, track } from '../../../src/lib/marketing';
-import { HEARD_DETAIL_MAX, HEARD_FROM_OPTIONS } from '../../../src/lib/marketing-labels';
+import { HEARD_DETAIL_MAX } from '../../../src/lib/marketing-labels';
 import { formatPrice, planFor, PLANS, RECOMMENDED_BADGE, type Plan } from '../../../src/lib/plans';
 import { SUBJECT } from '../../../src/lib/subjects';
 import { cardClass, fieldClass } from './booking-shell';
 import { IntakeFields, intakeChanges } from './intake-fields';
 import { BookingSuccess } from './booking-success';
+import { HeardFromFields } from './source-question';
 
-const LEVELS = ['כיתה א–ב', 'כיתה ג–ד', 'כיתה ה–ו', 'כיתה ז', 'כיתה ח', 'כיתה ט', 'כיתה י', 'כיתה יא', 'כיתה יב', 'אחר'];
+const LEVELS = [...GRADE_LEVELS, 'אחר'];
 const STEPS = ['סוג שיעור', 'בחירת זמן', 'פרטי הזמנה'];
 const DRAFT_KEY = 'maab-booking-google-draft';
 const INITIAL_PLAN = PLANS.find(plan => plan.recommended) ?? PLANS[0];
@@ -319,7 +321,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     const email = fields.email.trim();
     const phone = fields.phone.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = email ? 'כתובת המייל חסרה משהו. בדקו שיש בה @ ונקודה, למשל name@gmail.com' : 'כתבו מייל. לשם נשלח את הקישור לדף האישי.';
-    if (!/^0\d{8,9}$/.test(phone.replace(/[\s-]/g, ''))) next.phone = phone ? 'כתבו מספר טלפון ישראלי, למשל 0541234567' : 'כתבו מספר טלפון, כדי שנוכל לתאם איתכם את השיעור';
+    if (!isIsraeliPhone(phone)) next.phone = phone ? 'כתבו מספר טלפון ישראלי, למשל 0541234567' : 'כתבו מספר טלפון, כדי שנוכל לתאם איתכם את השיעור';
     if (Object.keys(next).length) {
       setEditContact(true);
       announceErrors(next);
@@ -569,24 +571,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                     </>
                   )}
                   {data.askSource && (
-                    <div className="grid gap-1">
-                      <label htmlFor="inp-heard-from" className="font-semibold">איך שמעתם עלינו? <span className="font-normal text-muted-foreground">(לא חובה)</span></label>
-                      <select id="inp-heard-from" value={fields.heardFrom} className={fieldClass} disabled={submitting} onChange={event => {
-                        const value = event.currentTarget.value;
-                        setFields(current => ({ ...current, heardFrom: value, heardDetail: value === 'other' ? current.heardDetail : '' }));
-                      }}>
-                        <option value="">בחרו…</option>
-                        {HEARD_FROM_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
-                    </div>
-                  )}
-                  {data.askSource && fields.heardFrom === 'other' && (
-                    <div className="grid gap-1">
-                      <label htmlFor="inp-heard-detail" className="font-semibold">ספרו בקצרה <span className="font-normal text-muted-foreground">(לא חובה)</span></label>
-                      <input id="inp-heard-detail" type="text" dir="auto" maxLength={HEARD_DETAIL_MAX}
-                        value={fields.heardDetail} className={fieldClass} disabled={submitting} onChange={event => update('heardDetail', event.currentTarget.value)} />
-                      <p className="text-sm text-muted-foreground">הטקסט נשמר להזמנה הזאת בלבד.</p>
-                    </div>
+                    <HeardFromFields value={fields.heardFrom} detail={fields.heardDetail} disabled={submitting}
+                      onChange={(heardFrom, heardDetail) => setFields(current => ({ ...current, heardFrom, heardDetail }))} />
                   )}
                   <form ref={intakeRef} id="booking-intake" onSubmit={submitIntake} className="rounded-xl border border-border p-3">
                     <IntakeFields key={selectedStudent?.code ?? 'new'} intake={intake} grade={fields.level} errors={intakeErrors} disabled={submitting} />

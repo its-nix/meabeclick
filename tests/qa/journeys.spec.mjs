@@ -88,6 +88,49 @@ test('public-booking: anonymous visits send no product analytics', async ({ qa }
   expect(status).toBe(404);
 });
 
+test('public-booking: a new family is asked how it heard of us once, after booking', async ({ qa }) => {
+  const page = await qa.page('anonymous');
+  let offered = [];
+  await page.route('**/api/availability?**', route => route.fulfill({ json: { calendarConnected: true, calendarFailures: 0, slots: offered } }));
+  const openDetails = async start => {
+    offered = [{ dateLabel: 'יום לבדיקה', timeLabel: '10:00', start, end: new Date(Date.parse(start) + 90 * 60_000).toISOString() }];
+    await page.goto('/booking');
+    await page.locator('.dur-card', { hasText: '90 דקות' }).click();
+    await page.getByRole('button', { name: /^המשך עם/ }).click();
+    await page.locator('.slot', { hasText: '10:00' }).click();
+    return page.getByRole('dialog');
+  };
+  const submit = async dialog => {
+    await dialog.locator('.sheet-foot .btn-primary').click();
+    // The test server has no calendar, so the booking is saved as awaiting a check.
+    await expect(page.locator('#confirmation-title')).toHaveText('קיבלנו את ההזמנה');
+  };
+  const question = page.getByLabel(/^איך שמעתם עלינו/);
+
+  let dialog = await openDetails('2028-11-06T08:00:00.000Z');
+  await dialog.locator('.who-card', { hasText: 'הילד/ה שלי' }).click();
+  await dialog.locator('#inp-name').fill('נועם בדיקה');
+  await dialog.locator('#inp-level').selectOption('כיתה ג–ד');
+  await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  await dialog.locator('.sheet-foot .btn-primary').click();
+  await dialog.locator('#inp-email').fill('first-time@example.com');
+  await dialog.locator('#inp-phone').fill('+972 50-123-4567');
+  await expect(question).toHaveCount(0);
+  await submit(dialog);
+  await question.selectOption('friend');
+  await page.getByRole('button', { name: 'שליחה', exact: true }).click();
+  await expect(page.getByText('תודה, רשמנו.', { exact: true })).toBeVisible();
+  expect(qa.row('SELECT heard_from FROM bookings_v2 ORDER BY id DESC LIMIT 1').heard_from).toBe('friend');
+  await qa.evidence(page, 'first-booking-source');
+
+  // The first booking signed this browser in, so the family is now known.
+  dialog = await openDetails('2028-11-13T08:00:00.000Z');
+  await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
+  await dialog.locator('.sheet-foot .btn-primary').click();
+  await expect(dialog.locator('#contact-summary')).toBeVisible();
+  await expect(question).toHaveCount(0);
+});
+
 test('public-booking: plan keyboard navigation and availability failure recovery', async ({ qa }) => {
   const page = await qa.page('anonymous');
   await page.goto('/booking');
@@ -458,7 +501,7 @@ test('payments: a self-learner has one home with progress, payments and booking'
   await expect(page.getByRole('heading', { level: 1, name: 'היום שלי', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('href', STUDENT_GAMES_PATH);
   await expect(page.getByRole('link', { name: 'קביעת שיעור', exact: true })).toHaveAttribute('href', '/booking');
-  await expect(page.getByRole('link', { name: /^התשלומים שלי/ })).toHaveAttribute('href', `${home}&v=payments`);
+  await expect(page.getByRole('link', { name: /^התשלומים שלי/ })).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(/ילד|הורה/);
   await qa.evidence(page, 'self-home');
   const homeLocation = page.url();

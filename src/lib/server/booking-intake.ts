@@ -7,6 +7,7 @@
  * Drive/Docs HTTPS URLs and stored only — never fetched.
  */
 import { handle, inTransaction } from './db.ts';
+import { GRADE_LEVELS } from '../grade-levels.ts';
 import type { BagrutUnits, LearnerIntake } from './booking-contracts.ts';
 
 export type { BagrutUnits, LearnerIntake };
@@ -85,9 +86,7 @@ function normalizeGradeForCheck(grade: string): string {
  * The booking form's grade options (src/routes/booking/+page.svelte), minus the
  * free-form "אחר". The only grade values that count as a structured fact.
  */
-export const BOOKING_GRADE_LEVELS: readonly string[] = Object.freeze([
-  'כיתה א–ב', 'כיתה ג–ד', 'כיתה ה–ו', 'כיתה ז', 'כיתה ח', 'כיתה ט', 'כיתה י', 'כיתה יא', 'כיתה יב',
-]);
+export const BOOKING_GRADE_LEVELS = GRADE_LEVELS;
 
 /** The canonical booking grade a free-typed value names, or null when it is not one of them. */
 export function bookingGradeLevel(grade: unknown): string | null {

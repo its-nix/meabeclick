@@ -67,7 +67,7 @@ test('the source question is asked only when no source is saved yet', () => {
   assert.match(page, /const includeSource = askSource;/);
   const server = readFileSync(join(ROOT, 'src/routes/booking/booking-data.server.ts'), 'utf8');
   assert.match(server, /askSource: savedSource === null/);
-  assert.match(server, /askSource: true/);
+  assert.match(server, /askSource: false/, 'a signed-out visitor may be a returning family');
 });
 
 test('אחר reveals an optional free-text field, and skipping it cannot block a booking', () => {

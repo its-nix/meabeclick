@@ -24,8 +24,10 @@ import type { BookingPageData } from '$lib/booking-frontend.ts';
 export function bookingPageData(locals: App.Locals): BookingPageData {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
 
+  // A signed-out visitor may well be a returning family, so the form does not
+  // ask them how they heard of us; a new account is asked after its booking.
   if (!access || !access.canSeeParentView) {
-    return { googleEnabled: googleEnabled(), known: false as const, isSelf: false, email: null, phone: null, students: [], acquisitionSource: null, askSource: true };
+    return { googleEnabled: googleEnabled(), known: false as const, isSelf: false, email: null, phone: null, students: [], acquisitionSource: null, askSource: false };
   }
 
   const savedSource = familyAcquisitionSource(access.account.id);

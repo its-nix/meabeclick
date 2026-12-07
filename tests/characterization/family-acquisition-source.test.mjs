@@ -37,7 +37,7 @@ test('ask once, carry forward, correct current/future only, and never carry othe
     assert.equal(signedOut.status, 200);
     const publicHtml = (await signedOut.text()).replaceAll('\\"', '"');
     assert.match(publicHtml, /"?acquisitionSource"?:null/);
-    assert.match(publicHtml, /"?askSource"?:true/);
+    assert.match(publicHtml, /"?askSource"?:false/, 'a signed-out visitor may be a returning family');
     assert.doesNotMatch(publicHtml, /source-family@example\.test|synthetic source/);
     assert.equal((await book(baseUrl, '02', {}, cookie)).status, 200);
     assert.equal((await book(baseUrl, '03', { heardFrom: 'google', heardDetail: 'must not stick' }, cookie)).status, 200);
@@ -83,6 +83,30 @@ test('skipped/invalid new answers become explicit unknown; unknown returning fam
     assert.equal((await book(baseUrl, '03', { heardFrom: 'friend' }, cookie)).status, 200);
     assert.equal((await book(baseUrl, '04', { heardFrom: 'invalid' }, cookie)).status, 200);
     assert.deepEqual(snapshots(db).map(r => r.heard_from), ['unknown', 'unknown', 'friend', 'friend']);
+  } finally { db.close(); await stop(); }
+});
+
+test('a new family is asked after its first booking, and the answer reaches that booking once', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  const db = new DatabaseSync(dbPath);
+  const answer = (json, headers = {}) => fetch(baseUrl + '/api/family/source', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(json),
+  });
+  try {
+    const first = await (await book(baseUrl, '01')).json();
+    assert.equal(first.askSource, true);
+    const Cookie = await familySession(first.portal.link);
+    assert.equal((await answer({ heardFrom: 'friend' })).status, 401);
+    assert.equal((await answer({ heardFrom: 'carrier-pigeon' }, { Cookie })).status, 400);
+    assert.equal((await answer({ heardFrom: 'friend' }, { Cookie, Origin: 'https://elsewhere.example' })).status, 403);
+    assert.equal(source(db), 'unknown');
+    assert.equal((await answer({ heardFrom: 'other', heardDetail: '  שלט  ברחוב ' }, { Cookie })).status, 200);
+    assert.equal(source(db), 'other');
+    assert.deepEqual(snapshots(db), [{ heard_from: 'other', heard_from_detail: 'שלט ברחוב' }]);
+    assert.equal((await answer({ heardFrom: 'google' }, { Cookie })).status, 409);
+    assert.equal(source(db), 'other');
+    const second = await (await book(baseUrl, '02', {}, Cookie)).json();
+    assert.equal(second.askSource, undefined, 'a returning family is not asked');
   } finally { db.close(); await stop(); }
 });
 

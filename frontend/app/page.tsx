@@ -122,7 +122,7 @@ export default function HomePage() {
                 שיעורים פרטיים, מיסודי ועד בגרות
               </p>
               <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">מתמטיקה, <span className="block text-primary">צעד אחרי צעד.</span></h1>
-              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">מלמדים את מה שקשה ומתרגלים בין השיעורים. <strong className="font-semibold whitespace-nowrap text-foreground">בדף האישי</strong> ההורים רואים מה נלמד ומה הלאה.</p>
+              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">מלמדים את מה שקשה ומתרגלים בין השיעורים.</p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>
                 <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לדף האישי</a>

@@ -121,8 +121,11 @@ on load.
   The quiz page opens immediately on a short intro screen with
   "משחק קצר לפני השיעור: 5 שאלות" and shows a loading state on the start
   button while selection is pending. If selection fails or the deadline
-  passes, assign the generic quiz. Once a quiz version is assigned to a
-  booking, it never changes, including on reload.
+  passes, assign the generic quiz. A page load or status check after the
+  deadline assigns the generic quiz if the booking is still waiting. Save
+  the assignment only if the booking has none, and discard any selection
+  result that arrives after the deadline. Once a quiz version is assigned
+  to a booking, it never changes, including on reload.
 - **Tree versions.** Approved tree versions are append-only. An approved
   version file (`src/lib/server/quiz-trees/<topic-key>.v<N>.json`) is never
   edited or deleted. Any change requires a new version file and fresh
@@ -131,6 +134,14 @@ on load.
   the exact version assigned to the booking, even after a newer version is
   approved or the assigned version is revoked. Revocation stops new
   assignments only.
+- **Unavailable assigned version.** If an assigned tree cannot load or
+  fails hash verification, alert operations and keep the assignment and
+  any saved draft. Show the family a message that the quiz is temporarily
+  unavailable and their booking is confirmed. Resume from the saved draft
+  when the exact version is available again. If W2 cannot resolve a
+  completed path against its assigned version, it proceeds without that
+  quiz's diagnostic evidence. The stored result remains available for
+  recovery.
 - **One question per screen.** A progress indicator of five dots, points
   or stars for each answer, and a neutral "נשמר!" after every choice. The quiz
   never reveals correctness. It rewards taking part, not being right.
@@ -147,10 +158,16 @@ on load.
   ID, evidence hash and immutable quiz identity fields. Exclude the derived
   outcome and note so later saves can use the same receipt. A draft
   abandoned before question five contributes no evidence to W2 or to later
-  questionnaire history. Existing completed answers remain readable.
+  questionnaire history.
+- **Existing questionnaires.** Pre-release rows keep their original
+  questionnaire flow, including any fallback already shown to the family.
+  Completed answers remain readable. The W2 reader uses the stored result
+  version and source to read either the legacy answer map or the quiz path.
 - **Lesson input.** W2 receives the matched outcome and per-skill signals
-  for a tree quiz. For a generic quiz it receives the self-reported answers
-  keyed by question ID, with zero per-skill signals or matched outcome.
+  for a tree quiz, including completed quizzes using a revoked version.
+  The tutor's booking view labels evidence from a revoked version.
+  For a generic quiz W2 receives the self-reported answers keyed by
+  question ID, with no per-skill signals and no matched outcome.
   The optional note is included if saved before W2 snapshots its inputs.
   A later note is shown to the tutor with the booking and does not trigger
   a rerun. Quiz answers are family-reported diagnostic evidence. The

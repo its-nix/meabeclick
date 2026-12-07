@@ -2,6 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, assertHidden, now, sample, tutorCookie } from './tutor-scope-fixture.mjs';
 
+async function renderedDashboard(f, cookie) {
+  const page = await f.request(cookie, 'GET', '/app/dashboard');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+    assert.match(html, /<script\b[^>]*\bsrc="\/_next\/static\//, 'Next serves the dashboard document');
+  }
+  return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+}
+
 test('only the owner and assigned tutor see current generation rejections in preparation failures', async t => {
   const f = await fixture(t);
   const rejections = [{
@@ -18,9 +28,9 @@ test('only the owner and assigned tutor see current generation rejections in pre
     assert.equal(response.status, 200);
     const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
     assert.deepEqual(card.authoringRejections, rejections);
-    const page = await f.request(cookie, 'GET', '/app/dashboard');
-    assert.equal(page.status, 200);
-    const html = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    const html = await renderedDashboard(f, cookie);
+    assert.match(html, /השיעור שנוצר לא עבר את הבדיקות האוטומטיות/);
+    assert.match(html, /בדקו את פרטי הניסיונות או הכינו את השיעור ידנית/);
     assert.match(html, /פרטי ניסיונות היצירה שנדחו/);
     assert.match(html, /<code[^>]*>slides\[3\]\.blocks\[1\]\.text<\/code>/);
   }
@@ -98,6 +108,8 @@ test('preparation cards explain automatic output failures and the tutor input ne
     ['failed', 'bad-output', null, /השיעור שנוצר לא עבר את הבדיקות האוטומטיות/],
     ['failed', 'native_review_blocked', null, /ההכנה לא עמדה בדרישות הבדיקה האוטומטית/],
     ['failed', 'native_authoring_invalid', null, /ההכנה לא הושלמה/],
+    ['failed', 'disconnected', null, /אין חיבור שמור ל-Google/],
+    ['failed', 'api_setup', null, /ממשקי Google הנדרשים עדיין לא הופעלו/],
     ['needs-preparation', null, 'missing_brief', /הפרטים שנשמרו אינם מספיקים/, { readiness: 'unknown' }, true],
     ['needs-preparation', null, 'missing_brief', /לא ניתן להכין את השיעור אוטומטית לפי פרטי ההכנה שנשמרו/,
       { readiness: 'tutor-reported', request: 'הכנה כללית למבחן', priorKnowledge: 'טרם נבדק' }, true],
@@ -113,13 +125,14 @@ test('preparation cards explain automatic output failures and the tutor input ne
     const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
     const message = `${card.error ?? card.reason} ${card.nextStep}`;
     assert.match(message, expected);
-    assert.doesNotMatch(message, /Google|הבודק העצמאי/);
+    assert.doesNotMatch(message, /הבודק העצמאי/);
+    if (code !== 'disconnected' && code !== 'api_setup') assert.doesNotMatch(message, /Google/);
     if (needsGoal) assert.match(card.nextStep, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.equal(card.nextStep, 'השלימו את הפרטים בכרטיס השיעור והכנה תתחיל מחדש.');
-    const page = await f.request(tutorCookie(3), 'GET', '/app/dashboard');
-    assert.equal(page.status, 200);
-    const rendered = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+    const rendered = await renderedDashboard(f, tutorCookie(3));
     assert.match(rendered, expected);
+    if (needsGoal) assert.match(rendered, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
+    else if (reason) assert.ok(rendered.includes(card.nextStep));
   }
 });
 

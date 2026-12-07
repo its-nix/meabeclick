@@ -468,6 +468,18 @@ test('the grade 7 branch and singular first-degree equation name share one goal'
  assert.equal(parseGoal('הבן שלי מתקשה במשוואות ממעלה ראשונה ורוצה להתכונן למבחן').status,'unsupported');
 });
 
+test('grades 8 and 9 keep their equations goals',async()=>{
+ const {parseGoal}=await import('../../src/lib/server/native-learning/review-alignment.ts');
+ for(const [text,concept] of [
+  ['משוואות ואי שוויונות','משוואות ואי שוויונות'],
+  ['מערכת של שתי משוואות ממעלה ראשונה','מערכת של שתי משוואות ממעלה ראשונה'],
+  ['משוואות','equations'],
+  ['נוסחת השורשים','נוסחת השורשים'],
+ ]){
+  assert.deepEqual(parseGoal(text),{status:'verified',clauses:[{action:'teach',concept}]});
+ }
+});
+
 test('unsupported fragments and ambiguous polarity block the entire alignment before external review',async()=>{
  const {tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
  const job=booking(),d=dependencies();await d.deps.generate(job);

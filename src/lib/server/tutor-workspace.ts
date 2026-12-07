@@ -37,6 +37,8 @@ const MANUAL_PREPARATION_NEXT_STEP='בדקו את פרטי ההזמנה והכי
 
 function preparationErrorMessage(code:string|null):string|null{
  if(!code)return null;
+ if(code==='disconnected')return 'הכנת השיעור נעצרה כי אין חיבור שמור ל-Google.';
+ if(code==='api_setup')return 'הכנת השיעור נעצרה כי ממשקי Google הנדרשים עדיין לא הופעלו.';
  if(code==='bad-output')return 'השיעור שנוצר לא עבר את הבדיקות האוטומטיות.';
  if(code==='native_review_blocked')return 'ההכנה לא עמדה בדרישות הבדיקה האוטומטית.';
  if(code==='engine-quota')return 'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.';

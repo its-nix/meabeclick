@@ -58,7 +58,7 @@ try {
     assert.equal(await page.title(), 'מאה בקליק — שיעורים פרטיים במתמטיקה');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
     const hero = page.locator('#hero');
-    await hero.getByText('בדף האישי', { exact: true }).waitFor();
+    await hero.getByText('מלמדים את מה שקשה ומתרגלים בין השיעורים.', { exact: true }).waitFor();
     assert.equal(await hero.getByRole('link', { name: 'כניסה לדף האישי' }).getAttribute('href'), '/portal');
     const tutorPhotos = hero.locator('[aria-labelledby="public-tutors-label"] img');
     assert.ok(await tutorPhotos.count() > 0);
@@ -358,7 +358,7 @@ try {
         box.left >= 0 && box.right <= 320 && Math.abs(box.centerY - narrowButtons[0].centerY) < 1
       ), 'all three dock buttons fit on one line at 320px');
 
-      await page.setViewportSize({ width: 320, height: 450 });
+      await page.setViewportSize({ width: 320, height: 400 });
       await page.goto(base);
       // Open and close the menu to confirm hydration while still above the hero actions.
       const siteMenu = page.getByRole('dialog', { name: 'תפריט', exact: true });

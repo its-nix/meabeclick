@@ -11,6 +11,7 @@ import { SUBJECT } from '../../../src/lib/subjects';
 import { contactTutor } from '../../../src/lib/tutors';
 import { BookingQuestions } from './booking-questions';
 import { cardClass } from './booking-shell';
+import { SourceQuestion } from './source-question';
 
 export function BookingSuccess({ reply, slot, plan, name, level, email, mode, isSelf, unconfirmed }: {
   reply: BookingResponse; slot: BookingSlot; plan: Plan; name: string; level: string; email: string;
@@ -88,6 +89,7 @@ export function BookingSuccess({ reply, slot, plan, name, level, email, mode, is
             <p className="mt-1 text-sm text-muted-foreground">שלחנו קישור למייל שאיתו נרשמתם. לא הגיע? <a href={`https://wa.me/${TUTOR_PHONE}`} target="_blank" rel="noopener" className="font-semibold text-primary underline">כתבו לנו</a> ונשלח שוב.</p>
           </section>
         )}
+        {booked && reply.askSource && <SourceQuestion />}
         <p className="text-sm text-muted-foreground">שאלות? <a className="font-semibold text-primary underline" href={`tel:+${TUTOR_PHONE}`}>שיחה עם {contactTutor().name}</a></p>
       </div>
     </div>

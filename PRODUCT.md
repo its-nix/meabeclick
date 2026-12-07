@@ -134,7 +134,10 @@ Todoist: label `pillar-progress`
 Done for phase A: every booking records a truthful source state for where
 the family heard of מאה בקליק: a selected source or explicit unknown.
 Ask on the family's first booking; carry the saved answer forward without
-asking again, and let the family correct it. A correction becomes the
+asking again, and let the family correct it. A signed-out visitor is not asked
+in the booking form, because they may be a returning family: a new family is
+asked on the confirmation screen of the booking that opened its account, and a
+signed-in family with no saved answer is asked in the form (Lior, 2026-12-08). A correction becomes the
 default for the current successful and future bookings; earlier snapshots
 stay unchanged. Skipped answers become unknown. Optional "other" free text
 belongs only to that booking, not the family default. A parent has a way to
@@ -333,7 +336,8 @@ questions) and what a parent has (progress by skill, charges with PayBox and
 "I paid", booking), in first-person words. There is no parent dashboard for
 them and `/app/parent` sends them to the home; a child's own session never
 receives payment data (Lior, 2026-11-20). The student dashboard's progress page
-has no lesson log; the parent dashboard keeps it (Lior, 2026-12-07).
+has no lesson log; the parent dashboard keeps it (Lior, 2026-12-07). Payments
+live on their own tab, with no payment card on the home page (Lior, 2026-12-08).
 
 **Tutors: Nikol and Lior — the two tutors the site sells by name, so "both
 calendars" means theirs. Lior is also the owner, builds the platform, and

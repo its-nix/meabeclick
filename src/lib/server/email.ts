@@ -24,7 +24,7 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { RADIUS_PILL } from '../brand.ts';
-import { PAYBOX_LINK, TUTOR_PHONE } from '../contact.ts';
+import { PAYBOX_LINK, TUTOR_PHONE, waNumber } from '../contact.ts';
 import { planLabel } from '../plans.ts';
 import { contactTutor } from '../tutors.ts';
 import { autopilotCovers } from '../subjects.ts';
@@ -285,7 +285,7 @@ export async function sendBookingEmail(
     </div>` : ''}
     <p style="margin-top:14px">
       <a href="tel:${esc(b.phone)}" style="color:#2563EB">📞 חיוג</a> ·
-      <a href="https://wa.me/${esc(b.phone.replace(/\D/g, ''))}" style="color:#11763A">💬 וואטסאפ</a>
+      <a href="https://wa.me/${esc(waNumber(b.phone))}" style="color:#11763A">💬 וואטסאפ</a>
     </p>`);
 
   await tx.sendMail({

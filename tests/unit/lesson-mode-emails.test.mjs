@@ -124,3 +124,8 @@ test('no hint where there is nothing to join: in person, or online before a room
   await sendFamilyBookingEmail({ ...booking, place: lessonPlace('online', null) }, enrolled);
   assert.ok(!last().text.includes(JOIN_HINT));
 });
+
+test("the tutor's WhatsApp link to the family carries Israel's country code", async () => {
+  await sendBookingEmail({ ...booking, phone: '050-123-4567', place: lessonPlace('online', ROOM) }, enrolled);
+  assert.match(last().html, /href="https:\/\/wa\.me\/972501234567"/);
+});

@@ -4,9 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "../auth-card";
 import type { OnboardingSubmission } from "../../../../src/lib/frontend-auth-contract";
+import { GRADE_LEVELS } from "../../../../src/lib/grade-levels";
 
 const draftKey = "maab-booking-google-draft";
-const levels = ["כיתה ז", "כיתה ח", "כיתה ט", "כיתה י", "כיתה יא", "כיתה יב", "השלמת בגרויות", "אחר"];
+const levels = [...GRADE_LEVELS, "השלמת בגרויות", "אחר"];
 type Role = "" | "learner" | "parent";
 
 function bookingDraft(): Record<string, unknown> | null {

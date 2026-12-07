@@ -9,7 +9,7 @@ import { StudentChat } from "@/lib/family-chat"
 import { Payments, SignOut, StudentHomework } from "@/lib/family-client"
 import { familyBookings, familyPortal, familyQuery } from "@/lib/family-server"
 import {
-  ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, LessonLog,
+  ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle,
   NextLessonCard, Progress, Section, boardHref, familyLink, familyPanel, familyViews, muted,
 } from "@/lib/family-ui"
 import { TUTOR_PHONE } from "../../../../src/lib/contact"
@@ -89,7 +89,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
       {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-4 sm:gap-6">
         {active === "home" && <StudentHome board={board} portal={portal} upcoming={upcoming} />}
         {active === "hw" && <StudentHomework key={board.code} initial={portal} student={board} />}
-        {active === "progress" && <><Progress progress={portal.progress} audience="learner" /><LessonLog lessons={portal.lessons} /></>}
+        {active === "progress" && <Progress progress={portal.progress} audience="learner" />}
         {active === "payments" && <Payments balance={portal.balance} charges={portal.charges} audience="learner" />}
         {active === "games" && <Section title="המשחקים שלי">
           <p className={muted}>משחקי התרגול שלך מחכים בעמוד המשחקים.</p>

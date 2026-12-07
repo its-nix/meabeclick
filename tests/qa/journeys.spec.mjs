@@ -394,7 +394,7 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
   expect(webhook.status).toBe(404);
 });
 
-test('payments: a self-learner has one home with progress, lessons, payments and booking', async ({ qa }) => {
+test('payments: a self-learner has one home with progress, payments and booking', async ({ qa }) => {
   const booked = await (await fetch(`${qa.baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'ron-self@example.com',
@@ -451,8 +451,7 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await nav.getByRole('link', { name: 'התקדמות', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'ההתקדמות שלי', exact: true })).toBeVisible();
   await expect(launcher).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('heading', { name: 'יומן שיעורים', exact: true })).toBeVisible();
-  await expect(page.getByText('עוד אין שיעורים שהתקיימו. אחרי כל שיעור יופיעו כאן הנושא והסיכום.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'יומן שיעורים', exact: true })).toHaveCount(0);
   await qa.evidence(page, 'self-progress');
 
   await nav.getByRole('link', { name: 'בית', exact: true }).click();

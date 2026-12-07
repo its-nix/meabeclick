@@ -26,9 +26,27 @@ import {centralLearningSync} from '$server/central-drive/sync.ts';
 import {nativeWorkspace} from '$server/learning-archive.ts';
 import {listNativeLessonJobs} from '$server/native-learning/jobs.ts';
 import {describeNativePreparation} from '$server/native-learning/worker.ts';
+import {actionableGoal} from '$server/native-learning/preparation-brief.ts';
 import {tutorNativeResults} from '$server/native-learning/tutor-results.ts';
 import {nativePreparationCanRetry,nativePreparationOpen} from '$server/native-learning/context.ts';
 import type {NativeAuthoringDiagnostics} from '../native-authoring-diagnostics.ts';
+
+const BRIEF_NEXT_STEP=describeNativePreparation('needs-preparation','missing_brief').nextStep;
+const GOAL_NEXT_STEP='בכרטיס השיעור הזינו מטרת שיעור ממוקדת ותארו מה התלמיד/ה כבר יודע/ת. אם הידע הקודם לא נבדק, ציינו זאת.';
+const MANUAL_PREPARATION_NEXT_STEP='בדקו את פרטי ההזמנה והכינו את השיעור ידנית לפי הצורך.';
+
+function preparationErrorMessage(code:string|null):string|null{
+ if(!code)return null;
+ if(code==='disconnected')return 'הכנת השיעור נעצרה כי אין חיבור שמור ל-Google.';
+ if(code==='api_setup')return 'הכנת השיעור נעצרה כי ממשקי Google הנדרשים עדיין לא הופעלו.';
+ if(code==='bad-output')return 'השיעור שנוצר לא עבר את הבדיקות האוטומטיות.';
+ if(code==='native_review_blocked')return 'ההכנה לא עמדה בדרישות הבדיקה האוטומטית.';
+ if(code==='engine-quota')return 'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.';
+ if(code.startsWith('native_player_')||code==='native_text_overflow')return 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.';
+ if(code.startsWith('native_review_'))return 'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.';
+ if(code==='engine-auth'||code==='engine-missing')return 'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.';
+ return 'ההכנה לא הושלמה.';
+}
 
 /** One guarded loader for the overview and the tutor's student detail page. */
 export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCode: string | null = null) {
@@ -91,6 +109,14 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
      const hasGenerated=Boolean((job.snapshot as any).authored);
      const canBind=(!hasGenerated||(!canRetry&&!interrupted))&&nativePreparationOpen(job);
      const status={...describeNativePreparation(job.state,job.reason)};
+     const brief=job.snapshot.brief;
+     const briefOrManual=nativeAuthoringEnabled&&canBind?BRIEF_NEXT_STEP:MANUAL_PREPARATION_NEXT_STEP;
+     if(job.state==='needs-preparation'&&job.reason==='missing_brief'&&canBind){
+      status.reason=brief?.readiness==='tutor-reported'
+       ?'לא ניתן להכין את השיעור אוטומטית לפי פרטי ההכנה שנשמרו.'
+       :'הפרטים שנשמרו אינם מספיקים להכנה אוטומטית של השיעור.';
+      status.nextStep=nativeAuthoringEnabled&&brief&&!actionableGoal(brief)?GOAL_NEXT_STEP:briefOrManual;
+     }
      const diagnostics=(job.snapshot as {authoringDiagnostics?:NativeAuthoringDiagnostics}).authoringDiagnostics;
      const authoringRejections=job.state==='failed'&&diagnostics?.version===1&&diagnostics.jobAttempt===job.attempts&&Array.isArray(diagnostics.rejections)
       ? diagnostics.rejections.slice(0,4).flatMap<NativeAuthoringDiagnostics['rejections'][number]>(rejection=>{
@@ -114,16 +140,20 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
          &&typeof diagnostic.reason==='string'&&diagnostic.reason.length<=160 ? [rejection] : [];
        })
       : [];
-     if(job.errorCode==='bad-output')status.nextStep=authoringRejections.length
+     if(job.state==='failed'&&job.errorCode!=='disconnected'&&job.errorCode!=='api_setup'){
+      status.nextStep=nativeAuthoringEnabled&&canRetry?'אפשר לנסות שוב מהמצב שנשמר.':MANUAL_PREPARATION_NEXT_STEP;
+     }
+     if(job.errorCode==='bad-output'&&!canRetry)status.nextStep=authoringRejections.length
       ? 'בדקו את פרטי הניסיונות או הכינו את השיעור ידנית.'
-      : 'הכינו את השיעור ידנית לפי הצורך.';
+      : briefOrManual;
+     if(job.errorCode==='native_review_blocked'&&!canRetry)status.nextStep=hasGenerated?MANUAL_PREPARATION_NEXT_STEP:briefOrManual;
      if(interrupted){
       status.reason=leaseExpired?'ההכנה הופסקה כמה פעמים.':'הכנת השיעור ארכה יותר מהזמן שהוקצב לה.';
-      status.nextStep='בדקו את פרטי ההזמנה והכינו את השיעור ידנית לפי הצורך.';
+      status.nextStep=MANUAL_PREPARATION_NEXT_STEP;
       if(nativeAuthoringEnabled&&canRetry)status.nextStep='אפשר לנסות שוב מהמצב שנשמר.';
-      else if(nativeAuthoringEnabled&&canBind)status.nextStep=describeNativePreparation('needs-preparation','missing_brief').nextStep;
+      else if(nativeAuthoringEnabled&&canBind)status.nextStep=BRIEF_NEXT_STEP;
      }
-     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,authoringRejections,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:job.errorCode&&!interrupted?(job.errorCode==='bad-output'?'תוצר היצירה נדחה בבדיקת התקינות.':job.errorCode==='engine-quota'?'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_player_')||job.errorCode==='native_text_overflow'?'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.':job.errorCode.startsWith('native_review_')?'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.':job.errorCode==='engine-auth'||job.errorCode==='engine-missing'?'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.':'ההכנה לא הושלמה. בדקו את חיבור Google ואת חומרי המקור.'):null};
+     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,authoringRejections,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:interrupted?null:preparationErrorMessage(job.errorCode)};
     }),
   };
 }

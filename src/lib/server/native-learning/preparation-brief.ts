@@ -273,23 +273,29 @@ function diagnosticAnswerGoal(brief:PreparationBrief):string|null{
  if(q?.questionnaire.source!=='fallback'||q.questionnaire.version!==2)return null;
  const question=q.questionnaire.questions.find(q=>q.id==='q1');
  if(!question||question.skillId!==null||question.skillRef!=null||!/^איזה (?:נושא|חלק בנושא )/u.test(question.text))return null;
- const answer=q.answers.q1?.trim();
- return parseGoal(answer).status==='verified'?answer:null;
+ return q.answers.q1??null;
 }
 
-/** The most actionable stated goal, retaining its source. Unassessed skills are not goals. */
+/** Keep source priority, but require a whole verified goal for diagnostic authoring. */
 export function actionableGoal(brief:PreparationBrief):{text:string;source:BriefProvenance}|null{
- if(brief.readiness==='tutor-reported'&&brief.request?.trim())return{text:brief.request.trim(),source:'tutor'};
- if(brief.bookingRequest?.text.trim())return{text:brief.bookingRequest.text.trim(),source:brief.bookingRequest.source};
- const diagnosticGoal=brief.questionnaire?.context?.goals?.trim()||brief.questionnaire?.context?.schoolTopics?.trim()||diagnosticAnswerGoal(brief);
- if(diagnosticGoal)return{text:diagnosticGoal,source:'family-diagnostic'};
- const familyGoal=brief.familyReported?.goals?.trim()||brief.familyReported?.schoolTopics?.trim();
- if(familyGoal)return{text:familyGoal,source:'family-intake'};
- const goal=[brief.planGoal?.goal,brief.planGoal?.focus].map(v=>v?.trim()).filter(Boolean).join(' · ');
- if(goal)return{text:goal,source:'plan'};
- if(brief.profileGoals?.text.trim())return{text:brief.profileGoals.text.trim(),source:'tutor'};
- const top=brief.recommendations?.[0];
- return top?{text:top.skill,source:'plan'}:null;
+ if(brief.readiness==='tutor-reported'){
+  const text=brief.request?.trim();
+  return text&&parseGoal(text).status==='verified'?{text,source:'tutor'}:null;
+ }
+ const diagnostic=brief.questionnaire?.context, family=brief.familyReported;
+ const candidates:Array<[string|null|undefined,BriefProvenance]>=[
+  [brief.bookingRequest?.text,brief.bookingRequest?.source??'family-request'],
+  [diagnostic?.goals,'family-diagnostic'],[diagnostic?.schoolTopics,'family-diagnostic'],
+  [diagnosticAnswerGoal(brief),'family-diagnostic'],
+  [family?.goals,'family-intake'],[family?.schoolTopics,'family-intake'],
+  [brief.planGoal?.goal,'plan'],[brief.planGoal?.focus,'plan'],
+  [brief.profileGoals?.text,'tutor'],[brief.recommendations?.[0]?.skill,'plan'],
+ ];
+ for(const [raw,source] of candidates){
+  const text=raw?.trim();
+  if(text&&parseGoal(text).status==='verified')return{text,source};
+ }
+ return null;
 }
 
 /** Unknown readiness calls for diagnosis and scaffolding, never invented tutor evidence. */
@@ -301,8 +307,9 @@ export function nativeAuthoringContext(brief:PreparationBrief|undefined){
   const skill=template?.topics.flatMap(t=>t.branches.flatMap(b=>b.skills)).find(s=>s.key===parsed!.skillKey);
   return skill&&goalSelectsSkill(text,{...skill,ref});
  });
- if(brief.readiness==='tutor-reported')return brief.request?.trim()&&brief.priorKnowledge?.trim()&&!excludedGoal(brief.request)
-  ?{request:brief.request,readiness:brief.priorKnowledge,mode:'tutor-confirmed' as const,requestSource:'tutor' as const}:null;
  const goal=actionableGoal(brief);
- return goal&&!excludedGoal(goal.text)?{request:goal.text,readiness:'unknown',mode:'diagnostic-scaffolded' as const,requestSource:goal.source}:null;
+ if(!goal||excludedGoal(goal.text))return null;
+ if(brief.readiness==='tutor-reported')return brief.priorKnowledge?.trim()
+  ?{request:brief.request!,readiness:brief.priorKnowledge,mode:'tutor-confirmed' as const,requestSource:'tutor' as const}:null;
+ return {request:goal.text,readiness:'unknown',mode:'diagnostic-scaffolded' as const,requestSource:goal.source};
 }

@@ -167,7 +167,8 @@ function skipFixture({request='לתרגל משוואות',reportDaysAgo=3,accoun
   if(n>0)start.setUTCHours(6,0,0,0);
   return {start:start.toISOString(),end:new Date(start.getTime()+90*60000).toISOString()};
  };
- const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(5+serial),durationMin:90});
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(60+serial),durationMin:90});
+ assert.ok(bookingId);
  const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(-reportDaysAgo-serial/10),durationMin:90});
  const db=handle(),report=db.prepare("INSERT INTO lesson_reports(booking_id,student_id,enrollment_id,created_at,updated_at) VALUES(?,?,?,?,?)").run(previous,student.id,enrollment.id,day(-reportDaysAgo),day(-reportDaysAgo));
  db.prepare("INSERT INTO lesson_report_notes(report_id,at,teaching_coverage) VALUES(?,?,?)").run(report.lastInsertRowid,day(-reportDaysAgo),JSON.stringify({schema:'drive-report-v1',coverage:{source:'manual',topics:[{title:'משוואות',covered:true}]}}));
@@ -300,7 +301,8 @@ test('W1 skips and empty model responses persist without becoming family answers
  for(const source of ['skipped','model']){
   const {bookingId,student}=source==='skipped'?skipFixture():skipFixture({request:'עזרה לקראת המבחן במשוואות'});
   const run=async request=>{calls++;assert.equal(request.schema.properties.questions.minItems,0);return {questions:[]};};
-  const q=await Q.questionnaireForBooking(bookingId,skipAccount.id,{},{run});
+  const intake=source==='model'?{schoolTopics:'משוואות'}:{};
+  const q=await Q.questionnaireForBooking(bookingId,skipAccount.id,intake,{run});
   assert.equal(q.source,source);assert.deepEqual(q.questions,[]);assert.equal(q.failure,null);assert.ok(q.receipt);
   assert.deepEqual(Q.savedQuestionnaire(bookingId,skipAccount.id),q);
   assert.throws(()=>Q.answerQuestionnaire(bookingId,skipAccount.id,{},q.receipt),/no-questions/);
@@ -313,16 +315,18 @@ test('W1 skips and empty model responses persist without becoming family answers
  assert.equal(q.source,'model');assert.equal(q.questions.length,1);
 });
 test('W1 zero model questions fall back when the booking has coverage but no actionable goal',async()=>{
- const {bookingId}=skipFixture({request:false});
- const q=await Q.questionnaireForBooking(bookingId,skipAccount.id,{},{run:async request=>{
-  assert.equal(request.schema.properties.questions.minItems,1);
-  assert.match(request.prompt,/Ask at least one question/);
-  return {questions:[]};
- }});
- assert.equal(q.source,'fallback');
- assert.equal(q.failure,'insufficient-evidence');
- assert.equal(q.questions.length,2);
- assert.deepEqual(Q.savedQuestionnaire(bookingId,skipAccount.id),q);
+ for(const text of [false,'עזרה לקראת המבחן במשוואות']){
+  const {bookingId}=skipFixture({request:text});
+  const q=await Q.questionnaireForBooking(bookingId,skipAccount.id,{},{run:async request=>{
+   assert.equal(request.schema.properties.questions.minItems,1);
+   assert.match(request.prompt,/Ask at least one question/);
+   return {questions:[]};
+  }});
+  assert.equal(q.source,'fallback');
+  assert.equal(q.failure,'insufficient-evidence');
+  assert.equal(q.questions.length,2);
+  assert.deepEqual(Q.savedQuestionnaire(bookingId,skipAccount.id),q);
+ }
  const vague=await Q.generateQuestionnaire({bookingRequest:{text:'עזרה לקראת המבחן'}},{run:async()=>({questions:[]})});
  assert.equal(vague.failure,'insufficient-evidence');
  const unsupported=await Q.generateQuestionnaire({bookingRequest:{text:'לתרגל שברים'}},{run:async()=>({questions:[]})});

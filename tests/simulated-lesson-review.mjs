@@ -132,6 +132,8 @@ export async function simulatedGoogle(t) {
   return {
     env: { NODE_OPTIONS: '--import=' + new URL('./lesson-provider-preload.mjs', import.meta.url).href,
       SITE_URL: site, NATIVE_LESSON_AUTHORING_ENABLED: 'true', CRON_KEY: cronKey,
+      // These publication and delivery journeys begin after W2 is eligible.
+      NATIVE_QUESTIONNAIRE_GRACE_MINUTES: '0',
       LEARNING_GOOGLE_CLIENT_ID: clientId, LEARNING_GOOGLE_CLIENT_SECRET: 'synthetic', LEARNING_GOOGLE_TOKEN_KEY: tokenKey.toString('hex'),
       LESSON_PROVIDER_URL: 'http://127.0.0.1:' + server.address().port },
     async review({ baseUrl, dataDir, dbPath, bookingId, studentId, publicationMs = 60_000 }) {

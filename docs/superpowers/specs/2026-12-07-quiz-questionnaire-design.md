@@ -46,7 +46,7 @@ quiz each time. Instead:
 ## Tree format
 
 Stored as JSON in the repository next to the curriculum, for example
-`src/lib/server/quiz-trees/<topic-key>.json`, and validated at build time and
+`src/lib/server/quiz-trees/<topic-key>.v<N>.json`, and validated at build time and
 on load.
 
 ```jsonc
@@ -97,9 +97,15 @@ on load.
 - `skillRef` and `topicRefs` resolve to the curriculum. Prompts and options
   use Hebrew prose and can include math notation. Links, HTML and worked
   solutions are excluded.
-- The runtime compares the canonical tree content hash to a separate
-  owner-controlled approval record keyed by tree ID and version. A missing
-  record or a hash mismatch makes the tree ineligible.
+- The runtime eligibility check reads the separate owner-controlled record
+  in `quiz_tree_approvals` by tree ID and version and compares its hash to
+  the canonical tree content hash. A missing record or a hash mismatch
+  makes the tree ineligible.
+- **Approval record.** Approvals live in the database table
+  `quiz_tree_approvals(tree_id, version, content_hash, approved_by, approved_at, revoked_at)`.
+  Only Lior's owner-only dashboard action writes to this table, after Lior
+  views the exact version and its hash. The repository, CI and models
+  never write approvals.
 
 ## Runtime
 
@@ -110,6 +116,21 @@ on load.
   the authorized student and that student's specific booking. The player
   receives quiz prompts, choices and progress. Stored diagnostic evidence,
   outcomes and booking history stay server-side.
+- **While the quiz is being assigned.** Tree selection starts in the
+  background when the booking is confirmed, with a 10-second deadline.
+  The quiz page opens immediately on a short intro screen with
+  "משחק קצר לפני השיעור: 5 שאלות" and shows a loading state on the start
+  button while selection is pending. If selection fails or the deadline
+  passes, assign the generic quiz. Once a quiz version is assigned to a
+  booking, it never changes, including on reload.
+- **Tree versions.** Approved tree versions are append-only. An approved
+  version file (`src/lib/server/quiz-trees/<topic-key>.v<N>.json`) is never
+  edited or deleted. Any change requires a new version file and fresh
+  approval. New bookings are offered only the newest approved, unrevoked
+  version for the topic. Drafts resume and completed results resolve against
+  the exact version assigned to the booking, even after a newer version is
+  approved or the assigned version is revoked. Revocation stops new
+  assignments only.
 - **One question per screen.** A progress indicator of five dots, points
   or stars for each answer, and a neutral "נשמר!" after every choice. The quiz
   never reveals correctness. It rewards taking part, not being right.
@@ -156,9 +177,9 @@ on load.
 3. An independent reviewer checks the mathematics, whether each distractor is
    a real misconception, the age-appropriate Hebrew, and the mapping to outcomes. At most one
    automatic repair is allowed.
-4. Lior records approval of the exact hash in the owner-controlled approval
-   record. Tree authors cannot write that record through tree edits. Any
-   content change produces a new version that needs fresh approval.
+4. Lior reviews the exact version and its hash in the owner dashboard and
+   records approval in `quiz_tree_approvals`. Any content change produces a
+   new version that needs fresh approval.
 
 Start with the 3–5 most-booked topics. All others use the generic quiz until
 their tree is approved.

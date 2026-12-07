@@ -58,8 +58,8 @@ try {
     assert.equal(await page.title(), 'מאה בקליק — שיעורים פרטיים במתמטיקה');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
     const hero = page.locator('#hero');
-    await hero.getByText('בפורטל ההורים', { exact: true }).waitFor();
-    assert.equal(await hero.getByRole('link', { name: 'כניסה לפורטל הורים ותלמידים' }).getAttribute('href'), '/portal');
+    await hero.getByText('בדף האישי', { exact: true }).waitFor();
+    assert.equal(await hero.getByRole('link', { name: 'כניסה לדף האישי' }).getAttribute('href'), '/portal');
     const tutorPhotos = hero.locator('[aria-labelledby="public-tutors-label"] img');
     assert.ok(await tutorPhotos.count() > 0);
     assert.ok(await tutorPhotos.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)));
@@ -154,7 +154,7 @@ try {
     assert.equal(await mathHero.locator('button, video').count(), 0);
     assert.equal(await mathHero.evaluate(element => getComputedStyle(element).pointerEvents), 'none');
     const heroBounds = await mathHero.boundingBox();
-    for (const name of ['בדקו מועד לשיעור', 'כניסה לפורטל הורים ותלמידים']) {
+    for (const name of ['בדקו מועד לשיעור', 'כניסה לדף האישי']) {
       const link = page.locator('#hero').getByRole('link', { name, exact: true });
       const { x, y, width, height } = await link.boundingBox();
       assert.ok(y >= heroBounds.y && y + height <= heroBounds.y + heroBounds.height);
@@ -193,7 +193,7 @@ try {
     assert.ok(await tutor.evaluate(button => button === document.activeElement));
 
     await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
-    await page.getByRole('dialog').getByRole('link', { name: 'תעריף', exact: true }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'מחירים', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     for (const plan of PLANS) {
       const priceCard = page.locator('#pricing article').filter({ has: page.getByRole('heading', { name: plan.name, exact: true }) });
@@ -320,7 +320,7 @@ try {
     }
     await page.locator('#features-showcase').scrollIntoViewIfNeeded();
     if (evidence) await page.screenshot({ path: join(evidence, `learning-${viewport.width}.png`) });
-    await page.locator('#features-showcase').getByRole('link', { name: 'להתנסות בחידון לדוגמה' }).click();
+    await page.locator('#features-showcase').getByRole('link', { name: 'לפתוח את החידון' }).click();
     assert.equal(new URL(page.url()).pathname, '/sample-game');
     const firstQuestion = page.locator('[data-round="0"]');
     await firstQuestion.locator('[data-choice="0"]').click();
@@ -357,6 +357,21 @@ try {
       assert.ok(narrowButtons.every(box =>
         box.left >= 0 && box.right <= 320 && Math.abs(box.centerY - narrowButtons[0].centerY) < 1
       ), 'all three dock buttons fit on one line at 320px');
+
+      await page.setViewportSize({ width: 320, height: 450 });
+      await page.goto(base);
+      // Open and close the menu to confirm hydration while still above the hero actions.
+      const siteMenu = page.getByRole('dialog', { name: 'תפריט', exact: true });
+      await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
+      await siteMenu.waitFor();
+      await page.keyboard.press('Escape');
+      await siteMenu.waitFor({ state: 'hidden' });
+      assert.ok(await page.locator('#hero-actions').evaluate(actions =>
+        actions.getBoundingClientRect().top >= innerHeight
+      ), 'the hero actions start below the short viewport');
+      assert.equal(await dock.count(), 0);
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await dock.waitFor();
     }
     assert.equal(await page.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);
     assert.deepEqual(optionalRequests, [], 'the previous optional consent no longer activates measurement');

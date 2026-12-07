@@ -50,11 +50,16 @@ for (const role of ['parent', 'self']) {
     if (role === 'parent') {
       await expect(page.getByRole('link', { name: 'הצטרפות לשיעור' })).toHaveAttribute('href', room);
       await expect(page.getByText('אין שיעורים קרובים לאחות בדיקה.')).toBeVisible();
-      await page.getByRole('link', { name: /^לפורטל של / }).and(page.locator(`[href$="?s=${code}"]`)).click();
+      await page.getByRole('link', { name: /^פתיחת הדף של / }).and(page.locator(`[href$="?s=${code}"]`)).click();
     }
 
     const location = page.getByRole('link', { name: 'הצטרפות לשיעור' });
     await expect(location).toHaveAttribute('href', room);
+    if (role === 'self' && process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+      const actions = page.getByRole('group', { name: 'קביעת שיעור ויצירת קשר' });
+      await expect(actions).toBeVisible();
+      expect((await actions.boundingBox()).y).toBeLessThan((await nextLessonCard(page).boundingBox()).y);
+    }
     const popup = page.waitForEvent('popup');
     await location.click();
     const joined = await popup;
@@ -102,7 +107,7 @@ for (const role of ['parent', 'self']) {
     await page.getByRole('button', { name: 'כן, לבטל את השיעור' }).click();
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
     if (role === 'self') {
-      await expect(page.getByRole('status').filter({ hasText: 'התשלום עבורו ייבדק על ידי המשרד' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'השיעור בוטל. נבדוק את התשלום ששילמתם עליו ונחזור אליכם.' })).toBeVisible();
       expect(qa.row('SELECT status FROM payments WHERE booking_id = ?', id).status).toBe('paid');
     }
     await expect(lesson.getByRole('button')).toHaveCount(0);
@@ -166,6 +171,19 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   const contact = page.getByRole('link', { name: 'למורה בוואטסאפ', exact: true });
   await expect(contact).toHaveAttribute('href', /^https:\/\/wa\.me\//);
   await expect(page.getByText('הכל מוכן לשיעור הראשון', { exact: true })).toBeVisible();
+  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
+    const actions = page.getByRole('group', { name: 'קביעת שיעור ויצירת קשר' });
+    const [title, book, whatsapp, firstLesson] = await Promise.all([
+      page.getByRole('heading', { name: 'היום שלי', exact: true }).boundingBox(),
+      actions.getByRole('link', { name: 'קביעת שיעור' }).boundingBox(),
+      actions.getByRole('link', { name: 'למורה בוואטסאפ' }).boundingBox(),
+      page.getByText('הכל מוכן לשיעור הראשון', { exact: true }).boundingBox(),
+    ]);
+    expect(book.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(book.y + book.height).toBeLessThan(firstLesson.y);
+    expect(Math.abs(book.y + book.height / 2 - whatsapp.y - whatsapp.height / 2)).toBeLessThan(1);
+    expect(whatsapp.x + whatsapp.width).toBeLessThan(book.x);
+  }
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight)).toBe(0);
   const question = await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).boundingBox();
   const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
@@ -212,7 +230,7 @@ test('parent-history: compact RTL overview and reachable payment history', async
   await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
   await expect(brand).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('link', { name: /PayBox/ })).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText('אין עדיין חיובים', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('אין עדיין חיובים. כל שיעור יופיע כאן.', { exact: true }).filter({ visible: true })).toBeVisible();
   await expect.poll(overflow).toBe(0);
   await qa.evidence(page, 'parent-compact-payments');
 

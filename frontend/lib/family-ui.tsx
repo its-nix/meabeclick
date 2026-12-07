@@ -28,7 +28,7 @@ export function FamilyHeader({ parent = false, compactBrand = false, children }:
         <a href={parent ? "/app/parent" : "/app/student"} className="inline-flex min-h-11 items-center gap-2 text-lg font-extrabold">
           <img src={BRAND_LOGO_SRC} alt="" width={36} height={28} className="shrink-0" />
           <span className={compactBrand ? "max-sm:sr-only" : undefined}>מאה בקליק</span>
-          {parent && <span className="ms-2 hidden border-s border-border ps-3 text-sm font-medium text-muted-foreground sm:inline">פורטל הורים</span>}
+          {parent && <span className="ms-2 hidden border-s border-border ps-3 text-sm font-medium text-muted-foreground sm:inline">דף ההורים</span>}
         </a>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {children}
@@ -114,7 +114,7 @@ export function ConnectGoogle({ enabled, linked, next }: { enabled: FamilyGoogle
     <aside className="rounded-xl border border-border bg-card px-4 py-0.5 sm:px-6 sm:py-2" aria-label="כניסה קלה בפעם הבאה">
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold">חיבור חשבון Google <ChevronDown size={17} aria-hidden="true" className="text-primary motion-safe:transition-transform group-open:rotate-180" /></summary>
-        <p className={muted}>חיבור חד־פעמי לדף הקיים. בלי לבקש קישור חדש.</p>
+        <p className={muted}>מחברים פעם אחת, ומאז נכנסים עם Google בלי לחכות לקישור חדש.</p>
         <form className="my-3" method="POST" action="/auth/google/start">
           <input type="hidden" name="intent" value="link" />
           <input type="hidden" name="next" value={next} />
@@ -154,7 +154,7 @@ export function NextLessonCard({ lesson, children }: { lesson?: NextLesson | nul
 export function BalanceFigures({ balance }: { balance: Balance }) {
   return <dl className="grid divide-y divide-border overflow-hidden rounded-xl border border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:divide-x-reverse">{([
     ["לתשלום עכשיו", balance.dueAgorot],
-    ["מתוכנן קדימה", balance.upcomingAgorot],
+    ["לשיעורים הבאים", balance.upcomingAgorot],
     ["שולם עד כה", balance.paidAgorot],
   ] as const).map(([label, amount], index) => <div key={label} className={`flex items-center justify-between gap-2 px-4 py-3 sm:grid sm:gap-1 sm:py-4 ${index === 0 ? "bg-secondary text-primary" : "bg-card"}`}>
     <dt className="text-sm font-medium text-muted-foreground">{label}</dt><dd className="shrink-0 text-xl font-extrabold tabular-nums sm:text-2xl"><bdi>{formatAgorot(amount)}</bdi></dd>
@@ -168,11 +168,11 @@ export function Progress({ progress, audience, includeDetails = true }: { progre
     <p>{progressWords(progress, audience)}</p>
     {!!progress?.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" value={progress.done} max={progress.total} aria-label={title} />}
     {includeDetails && !!seen?.understood.length && <div className="mt-4">
-      <h3 className="font-bold">מה כבר הובן</h3>
+      <h3 className="font-bold">מה כבר ברור</h3>
       <ul className="mt-1 divide-y divide-border">{seen.understood.map((skill, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2">{skill.title}<span className="rounded-md bg-muted px-2 py-0.5 text-sm">{skill.label}</span></li>)}</ul>
     </div>}
     {includeDetails && !!seen?.covered.length && <div className="mt-4">
-      <h3 className="font-bold">נלמד בשיעורים, עוד בדרך</h3>
+      <h3 className="font-bold">נלמד בשיעורים, עוד מתרגלים</h3>
       <ul className="mt-2 list-inside list-disc">{seen.covered.map((title, index) => <li key={index}>{title}</li>)}</ul>
     </div>}
     {includeDetails && progress?.note && <p className="mt-4 whitespace-pre-wrap rounded-xl bg-muted p-3">{progress.note}</p>}
@@ -186,8 +186,8 @@ export function LessonLog({ lessons = [], allowBooking = true }: { lessons?: Fam
       <time dateTime={lesson.date} className={muted}>{formatDateHe(lesson.date)}</time>
       <div className="min-w-0"><p className="font-semibold">{lesson.topic}</p>{lesson.summary && <p className="max-w-prose">{lesson.summary}</p>}</div>
     </li>)}</ul> : <>
-      <p className={muted}>עדיין לא נרשמו שיעורים</p>
-      {allowBooking && <a href="/booking" className={familyLink}>להזמנת שיעור</a>}
+      <p className={muted}>עוד אין שיעורים שהתקיימו. אחרי כל שיעור יופיעו כאן הנושא והסיכום.</p>
+      {allowBooking && <a href="/booking" className={familyLink}>קביעת שיעור</a>}
     </>}
   </Section>
 }
@@ -205,7 +205,7 @@ export function FormulaText({ text }: { text: string }) {
 
 export function FamilyError({ href }: { href: string }) {
   return <div className={familyPanel} role="alert">
-    <p>לא הצלחנו לטעון את פרטי הלוח.</p>
-    <a className={familyLink} href={href}>נסו שוב</a>
+    <p>לא הצלחנו לטעון את הדף האישי.</p>
+    <a className={familyLink} href={href}>לנסות שוב</a>
   </div>
 }

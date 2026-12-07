@@ -31,7 +31,7 @@ test('roles-smoke: anonymous guards and three authenticated dashboards', async (
     const response = await page.goto(path);
     expect(response.status()).toBe(200);
     await expect(page.getByRole('heading', heading ? { name: heading, exact: true } : { level: 1 }).first()).toBeVisible();
-    // The parent brand also names the portal ("מאה בקליק פורטל הורים") on wide screens.
+    // The parent brand also names the portal ("מאה בקליק דף ההורים") on wide screens.
     const banner = page.getByRole('banner');
     const brand = banner.getByRole('link', { name: /^מאה בקליק/ });
     await expect(brand).toBeInViewport({ ratio: 1 });
@@ -102,8 +102,8 @@ test('public-booking: plan keyboard navigation and availability failure recovery
     return route.continue();
   });
   await page.getByRole('button', { name: /^המשך עם/ }).click();
-  await expect(page.getByRole('button', { name: /ניסיון נוסף|נסו שוב/ })).toBeVisible();
-  await page.getByRole('button', { name: /ניסיון נוסף|נסו שוב/ }).click();
+  await expect(page.getByRole('button', { name: 'לנסות שוב', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'לנסות שוב', exact: true }).click();
   await expect(page.locator('.slot').first()).toBeVisible();
   await page.locator('.slot').first().click();
   await expect(page.locator('#inp-name')).toBeVisible();
@@ -202,9 +202,15 @@ test('homework-submit: submission persists, reaches teacher and can be undone', 
   const task = page.getByRole('main').getByRole('button', { name: /— מטלה 1$/ });
   await expect(task).toHaveAttribute('aria-pressed', 'false');
   await expect(task).toHaveAccessibleName('סיימתי — מטלה 1');
+  const refresh = process.env.MEABECLICK_TEST_RUNTIME === 'next'
+    ? page.waitForResponse(response => new URL(response.url()).pathname === '/app/student' &&
+      response.request().headers().rsc === '1')
+    : null;
   await task.click();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
   await expect(task).toHaveAccessibleName('ביטול הגשה — מטלה 1');
+  // Reloading during the submission's refresh can surface a cancelled fetch in WebKit.
+  if (refresh) await (await refresh).finished();
   await page.reload();
   await expect(task).toHaveAttribute('aria-pressed', 'true');
   const teacher = await qa.page('tutor');
@@ -240,8 +246,8 @@ test('parent-history: siblings, tab, reload and browser back preserve identity',
   await expect(page).toHaveURL(qa.browserUrl + '/app/parent');
   const main = page.getByRole('main');
   await expect(main.getByRole('article')).toHaveCount(2);
-  await expect(main.getByRole('link', { name: 'לפורטל של תלמיד בדיקה qa', exact: true })).toBeVisible();
-  await expect(main.getByRole('link', { name: 'לפורטל של אחות בדיקה', exact: true })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'פתיחת הדף של תלמיד בדיקה qa', exact: true })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'פתיחת הדף של אחות בדיקה', exact: true })).toBeVisible();
   await expect(page.getByText('תשלומי המשפחה', { exact: true })).toBeVisible();
 });
 
@@ -336,7 +342,7 @@ test('invitations: WhatsApp link previews safely and redeems only once', async (
   const text = new URL(await share.getAttribute('href')).searchParams.get('text');
   const invitation = text.match(/http[^\s]+\/enter#[^\s]+/)[0];
   await parent.goto(invitation);
-  await expect(parent.getByRole('link', { name: 'צפייה בלוח התלמיד/ה', exact: true })).toBeVisible();
+  await expect(parent.getByRole('link', { name: 'צפייה בדף שהתלמיד/ה רואה', exact: true })).toBeVisible();
   const child = await qa.page('anonymous');
   await child.goto(invitation);
   await child.getByRole('button', { name: 'כניסה במכשיר הזה בלי Google', exact: true }).click();
@@ -446,7 +452,7 @@ test('payments: a self-learner has one home with progress, lessons, payments and
   await expect(page.getByRole('heading', { level: 1, name: 'ההתקדמות שלי', exact: true })).toBeVisible();
   await expect(launcher).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('heading', { name: 'יומן שיעורים', exact: true })).toBeVisible();
-  await expect(page.getByText('עדיין לא נרשמו שיעורים')).toBeVisible();
+  await expect(page.getByText('עוד אין שיעורים שהתקיימו. אחרי כל שיעור יופיעו כאן הנושא והסיכום.')).toBeVisible();
   await qa.evidence(page, 'self-progress');
 
   await nav.getByRole('link', { name: 'בית', exact: true }).click();

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'native-worker-')),'db.sqlite');
 process.env.NATIVE_PREP_HORIZON_HOURS=String(24*365*30); // fixtures book years ahead
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // Worker tests start after the W1 hold.
 const E=await import('../../src/lib/server/entities.ts');
 const {handle}=await import('../../src/lib/server/db.ts');
 const J=await import('../../src/lib/server/native-learning/jobs.ts');
@@ -217,7 +218,7 @@ test('a booking without tutor fields is never authored',async()=>{
 });
 
 test('generation quota errors retain a safe code when scheduling fallback',async()=>{
- const f=booking({bind:false});C.bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,request:'להבין את הנושא',priorKnowledge:'טרם נבדק באופן עצמאי'});
+ const f=booking();
  const worker=controller({generate:async()=>{throw Object.assign(Error('PRIVATE_PROVIDER_RESPONSE'),{kind:'engine-quota'});}});worker.queue();await worker.settled();
  const failed=J.getNativeLessonJob(f.bookingId);assert.equal(failed.errorCode,'engine-quota');assert.ok(Date.parse(failed.retryAt)>Date.now());assert.doesNotMatch(JSON.stringify(failed),/PRIVATE_PROVIDER_RESPONSE/);
 });

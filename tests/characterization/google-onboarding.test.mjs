@@ -115,7 +115,7 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
         const portal = await fetch(s.baseUrl + '/portal', { redirect: 'manual', headers: { Cookie: session } });
         assert.match(portal.headers.get('location'), /^\/app\/student\?s=/);
         const student = await fetch(s.baseUrl + portal.headers.get('location'), { headers: { Cookie: session } });
-        assert.doesNotMatch(await student.text(), /חזרה ללוח ההורה/);
+        assert.doesNotMatch(await student.text(), /חזרה ללוח ההורה|חזרה לדף ההורים/);
       } else {
         assert.equal(parent.status, 200);
       }

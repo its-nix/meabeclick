@@ -26,12 +26,17 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
   const balance = portal.balance
   const planned = !!balance && !balance.dueAgorot && !!balance.upcomingAgorot
   return <>
+    {canBook && <div role="group" aria-label="קביעת שיעור ויצירת קשר" className="flex items-center justify-between gap-3">
+      <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
+      <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
+        label="למורה בוואטסאפ" iconOnly />
+    </div>}
     {(!!homeworkCount || portal.nextLesson?.date) && <div className={`grid min-w-0 gap-4 ${homeworkCount && portal.nextLesson?.date ? "lg:grid-cols-[1.2fr_1fr] lg:gap-6" : ""}`}>
       {!!homeworkCount && <section className="flex min-w-0 flex-col items-start gap-4 rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6">
         <BookOpen className="size-6" aria-hidden="true" />
         <div>
-          <h2 className="text-2xl font-extrabold leading-tight sm:text-3xl">התרגול הבא שלך</h2>
-          <p className="mt-1">{homeworkCount === 1 ? "משימה אחת מחכה לך" : `${homeworkCount} משימות מחכות לך`}</p>
+          <h2 className="text-2xl font-extrabold leading-tight sm:text-3xl">שיעורי הבית שלך</h2>
+          <p className="mt-1">{homeworkCount === 1 ? "מטלה אחת מחכה לך" : `${homeworkCount} מטלות מחכות לך`}</p>
         </div>
         <Link prefetch={false} className={`mt-auto ${buttonVariants({ variant: "secondary" })}`} href={boardHref(board.code, "hw")}>לשיעורי הבית <ArrowLeft aria-hidden="true" /></Link>
       </section>}
@@ -43,11 +48,6 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         <h2 className="font-bold">הכל מוכן לשיעור הראשון</h2>
         <p className={muted}>אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>
       </div>
-    </div>}
-    {canBook && <div className="flex flex-wrap gap-2">
-      <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
-      <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
-        label="למורה בוואטסאפ" iconOnly />
     </div>}
     <UpcomingLessons initial={upcoming} studentId={board.studentId} />
     {!!portal.progress?.total && (board.isSelf
@@ -63,7 +63,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
       </li>)}</ul>
     </details>}
     {board.isSelf && balance && <a href={boardHref(board.code, "payments")} aria-label="התשלומים שלי: לפירוט" className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
-      <Wallet className="text-primary" aria-hidden="true" />{planned ? "מתוכנן קדימה" : "לתשלום עכשיו"}
+      <Wallet className="text-primary" aria-hidden="true" />{planned ? "לשיעורים הבאים" : "לתשלום עכשיו"}
       <strong><bdi>{formatAgorot(planned ? balance.upcomingAgorot : balance.dueAgorot)}</bdi></strong><ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
     </a>}
     <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next={boardHref(board.code)} />
@@ -92,12 +92,12 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
         {active === "progress" && <><Progress progress={portal.progress} audience="learner" /><LessonLog lessons={portal.lessons} /></>}
         {active === "payments" && <Payments balance={portal.balance} charges={portal.charges} audience="learner" />}
         {active === "games" && <Section title="המשחקים שלי">
-          <p className={muted}>משחקי התרגול שהמורה אישרה זמינים בעמוד המשחקים.</p>
+          <p className={muted}>משחקי התרגול שלך מחכים בעמוד המשחקים.</p>
           <a href="/app/student/games" className={`mt-3 ${buttonVariants()}`}><Gamepad2 aria-hidden="true" />למשחקים שלי</a>
         </Section>}
         {board.canSeeParentView && !board.isSelf && <div className="flex flex-wrap gap-4">
-          <a className={familyLink} href={boardHref(board.code, "home", true)}>חזרה ללוח ההורה</a>
-          {active !== "home" && <a className={familyLink} href="/booking">הזמנת שיעור נוסף</a>}
+          <a className={familyLink} href={boardHref(board.code, "home", true)}>חזרה לדף ההורים</a>
+          {active !== "home" && <a className={familyLink} href="/booking">קביעת שיעור נוסף</a>}
         </div>}
       </div>}
     </FamilyMain>

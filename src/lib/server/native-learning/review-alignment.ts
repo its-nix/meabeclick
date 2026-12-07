@@ -105,7 +105,8 @@ for (const [label, aliases] of Object.entries(concepts)) {
 for (const template of templatesForSubject(SUBJECT)) {
   for (const topic of template.topics) {
     for (const row of [topic, ...topic.branches, ...topic.branches.flatMap(branch => branch.skills)]) {
-      const label = template.id==='math-7' && row.key==='alg.eq.linear' ? 'linear equations' : titles.get(normalize(row.title)) ?? row.title;
+      const label = template.id==='math-7' && (row.key==='alg.eq'||row.key==='alg.eq.linear')
+        ? 'linear equations' : titles.get(normalize(row.title)) ?? row.title;
       addTitle(row.title, label);
       if ('gloss' in row && typeof row.gloss === 'string') addTitle(row.gloss, label);
     }

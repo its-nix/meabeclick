@@ -145,7 +145,7 @@ test('the nav and sign-out survive a board that fails to load', async () => {
   try {
     const { html, status } = await studentBoard(baseUrl, '', dataDir);
     assert.equal(status, 200);
-    if (next) assert.match(html, /לא הצלחנו לטעון את פרטי הלוח/);
+    if (next) assert.match(html, /לא הצלחנו לטעון את הדף האישי\./);
     assert.ok(navOf(html), 'nav must render before the board has its data');
     assert.match(html, /יציאה/, 'sign-out must render before the board has its data');
     assert.match(html, next ? /<header\b[^>]*>[\s\S]*?יציאה[\s\S]*?<\/header>/ : /<header class="app-bar/,

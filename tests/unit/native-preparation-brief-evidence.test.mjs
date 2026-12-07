@@ -3,7 +3,8 @@ const root=mkdtempSync(join(tmpdir(),'native-brief-evidence-'));process.env.DB_P
 const E=await import('../../src/lib/server/entities.ts');const{handle}=await import('../../src/lib/server/db.ts');
 const P=await import('../../src/lib/server/plans/store.ts');const R=await import('../../src/lib/server/reports/store.ts');
 const{addLessonRequest}=await import('../../src/lib/server/requests.ts');
-const{preparationBriefForBooking,actionableGoal}=await import('../../src/lib/server/native-learning/preparation-brief.ts');
+const{preparationBriefForBooking,actionableGoal,nativeAuthoringContext}=await import('../../src/lib/server/native-learning/preparation-brief.ts');
+const{tutorAlignment}=await import('../../src/lib/server/native-learning/review-alignment.ts');
 after(()=>{handle().close();rmSync(root,{recursive:true,force:true});});
 
 let serial=0;
@@ -117,10 +118,23 @@ test('actionableGoal prefers tutor input, then the booking request, plan goal an
  const base={version:1,subject:null,level:null,durationMin:null,topic:null,readiness:'unknown',missing:[],observations:[]};
  assert.equal(actionableGoal(base),null);
  assert.deepEqual(actionableGoal({...base,recommendations:[{skillId:1,skill:'Fractions',status:'needs_review',source:'plan'}]}),{text:'Fractions',source:'plan'});
- assert.deepEqual(actionableGoal({...base,planGoal:{goal:'Bagrut',examDate:null,focus:'Functions',source:'plan'},recommendations:[{skillId:1,skill:'Fractions',status:'needs_review',source:'plan'}]}),{text:'Bagrut · Functions',source:'plan'});
- assert.deepEqual(actionableGoal({...base,bookingRequest:{text:'Quadratics',from:'parent',at:'x',scope:'booking',source:'family-request'},planGoal:{goal:'Bagrut',examDate:null,focus:null,source:'plan'}}),{text:'Quadratics',source:'family-request'});
- assert.deepEqual(actionableGoal({...base,readiness:'tutor-reported',request:'Tutor goal',bookingRequest:{text:'Quadratics',from:'parent',at:'x',scope:'booking',source:'family-request'}}),{text:'Tutor goal',source:'tutor'});
+ assert.deepEqual(actionableGoal({...base,planGoal:{goal:'Bagrut',examDate:null,focus:'Functions',source:'plan'},recommendations:[{skillId:1,skill:'Fractions',status:'needs_review',source:'plan'}]}),{text:'Functions',source:'plan'});
+ assert.deepEqual(actionableGoal({...base,bookingRequest:{text:'Linear equations',from:'parent',at:'x',scope:'booking',source:'family-request'},planGoal:{goal:'Functions',examDate:null,focus:null,source:'plan'}}),{text:'Linear equations',source:'family-request'});
+ const tutorBrief={...base,readiness:'tutor-reported',bookingRequest:{text:'Fractions',from:'parent',at:'x',scope:'booking',source:'family-request'}};
+ assert.deepEqual(actionableGoal({...tutorBrief,request:'Linear equations'}),{text:'Linear equations',source:'tutor'});
+ assert.equal(actionableGoal({...tutorBrief,request:'Tutor goal'}),null);
  assert.deepEqual(actionableGoal({...base,planGoal:{goal:'  ',examDate:null,focus:null,source:'plan'}}),null);
+});
+
+test('a blank tutor request pauses preparation even with a verified booking goal',()=>{
+ const f=fixture({withPlan:false});
+ addLessonRequest({bookingId:f.b,studentId:f.s.id,source:'parent',text:'Fractions'});
+ const bookingBrief=preparationBriefForBooking({bookingId:f.b,studentId:f.s.id});
+ assert.equal(nativeAuthoringContext(bookingBrief)?.requestSource,'family-request');
+ const tutorBrief={...bookingBrief,readiness:'tutor-reported',request:'  ',priorKnowledge:'unknown'};
+ assert.equal(actionableGoal(tutorBrief),null);
+ assert.equal(nativeAuthoringContext(tutorBrief),null);
+ assert.equal(tutorAlignment(tutorBrief).goal.status,'unsupported');
 });
 
 test('production brief reads the occurrence intake, with reusable intake for legacy bookings', async () => {

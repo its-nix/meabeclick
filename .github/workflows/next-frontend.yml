@@ -86,7 +86,7 @@ jobs:
           MEABECLICK_TEST_RUNTIME: next
         run: >-
           node --test --test-concurrency=4
-          tests/characterization/{booking-wiring,dashboard-card,marketing-report,tutor-metrics,tutor-settings}.test.mjs
+          tests/characterization/{booking-wiring,booking-wiring-calendar,booking-wiring-calendar-recovery,dashboard-card,marketing-report,tutor-metrics,tutor-settings}.test.mjs
       - name: Verify guarded page redirects
         env:
           MEABECLICK_TEST_RUNTIME: next

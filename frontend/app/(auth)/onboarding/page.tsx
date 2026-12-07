@@ -16,9 +16,9 @@ export default async function Onboarding({ searchParams }: PageProps<"/onboardin
       <p className="text-muted-foreground">כמה פרטים לפתיחת הדף האישי.</p>
       <p className="break-all text-sm text-muted-foreground"><bdi dir="ltr">{data.email}</bdi></p>
       {issue === "details" && <p role="alert" className="text-destructive">בחרו מי לומד ומלאו שם וכיתה או רמה.</p>}
-      {issue === "conflict" && <p role="alert" className="text-destructive">לא ניתן להשלים את ההרשמה כרגע. אם כבר נרשמתם, חזרו לכניסה כדי לפתוח את הדף הקיים.</p>}
+      {issue === "conflict" && <p role="alert" className="text-destructive">לא הצלחנו לפתוח דף חדש. אם כבר יש לכם דף אצלנו, חזרו לכניסה ותגיעו אליו משם.</p>}
       <OnboardingForm googleName={data.name} />
-      <p className="text-sm text-muted-foreground">קביעת שיעור ותשלום נעשים בנפרד, כשתרצו.</p>
+      <p className="text-sm text-muted-foreground">פתיחת הדף לא מחייבת לקבוע שיעור או לשלם.</p>
       <a className={authLink} href="/portal">חזרה לכניסה</a>
     </AuthCard>
   );

@@ -22,7 +22,7 @@ type RoundState = {
 
 const emptyRound: RoundState = { input: "", attempted: false };
 const inputClass = "w-full rounded-lg border border-input bg-card px-3 py-2 placeholder:text-muted-foreground";
-const networkError = "החיבור לא הצליח. התשובה נשארה כאן; נסו שוב.";
+const networkError = "אין חיבור כרגע. התשובה שלכם לא נמחקה, נסו שוב.";
 
 function Formula({ text }: { text: string }) {
   return <span className="wrap-break-word [&_.learning-math]:inline-block [&_.learning-math]:max-w-full [&_.learning-math]:overflow-x-auto [&_.learning-math]:align-middle" dangerouslySetInnerHTML={{ __html: mathText(text) }} />;
@@ -76,7 +76,7 @@ export function SampleQuiz({ rounds, version }: { rounds: Round[]; version: stri
   async function grade(action: Action) {
     if (pending) return;
     if (action === "attempt" && String(state.input).trim() === "") {
-      setRoundStates(previous => ({ ...previous, [round.id]: { ...state, feedback: { kind: "error", message: "בחרו או הקלידו תשובה כדי לנסות." } } }));
+      setRoundStates(previous => ({ ...previous, [round.id]: { ...state, feedback: { kind: "error", message: "קודם בחרו או כתבו תשובה." } } }));
       return;
     }
     setPending(true);

@@ -135,15 +135,15 @@ export function PublicMenu() {
             ["#subjects", "תחומים"],
             ["#features-showcase", "מה תקבלו"],
             ["#testimonials", "המלצות"],
-            ["#pricing", "תעריף"],
+            ["#pricing", "מחירים"],
             ["#how-it-works", "איך זה עובד"],
           ].map(([href, label]) => (
             <a key={href} href={href} onClick={sectionLink} className={menuLink}>{label}<ChevronLeft aria-hidden="true" className="size-4" /></a>
           ))}
-          <a href="/portal" className={menuLink}>פורטל הורה ותלמיד/ה <ChevronLeft aria-hidden="true" className="size-4" /></a>
-          <a href="/app/dashboard" className={menuLink}>לוח בקרה מורה <ChevronLeft aria-hidden="true" className="size-4" /></a>
+          <a href="/portal" className={menuLink}>כניסה לדף האישי <ChevronLeft aria-hidden="true" className="size-4" /></a>
+          <a href="/app/dashboard" className={menuLink}>כניסה למורים <ChevronLeft aria-hidden="true" className="size-4" /></a>
         </nav>
-        <p className="mt-4 text-sm text-muted-foreground">לפרטים נוספים, {contactTutor().name}</p>
+        <p className="mt-4 text-sm text-muted-foreground">שאלות? אפשר להתקשר ל{contactTutor().name}</p>
         <TrackedLink href={`tel:+${TUTOR_PHONE}`} targetName="phone" dir="ltr" className="inline-flex min-h-11 items-center underline">
           {TUTOR_PHONE_DISPLAY}
         </TrackedLink>
@@ -188,12 +188,19 @@ export function StickyBooking() {
     const actions = document.getElementById("hero-actions");
     if (!actions) return;
 
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0));
-    }, { rootMargin: "-64px 0px 0px 0px" });
-
+    const headerHeight = 64;
+    const updateVisibility = () => setVisible(actions.getBoundingClientRect().bottom <= headerHeight);
+    const observer = new IntersectionObserver(updateVisibility, { rootMargin: `-${headerHeight}px 0px 0px 0px` });
     observer.observe(actions);
-    return () => observer.disconnect();
+    updateVisibility();
+    // A scroll jump can move the actions from below to above the viewport without intersecting it.
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    window.addEventListener("resize", updateVisibility);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", updateVisibility);
+      window.removeEventListener("resize", updateVisibility);
+    };
   }, []);
 
   if (!visible) return null;

@@ -31,6 +31,7 @@ test('approved homework and games reach the correct family sessions until withdr
     const parent = await familySession(localLink(first.portal.link));
     const share = await (await fetch(`${baseUrl}/api/student-link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: parent }, body: JSON.stringify({ code: first.portal.code }) })).json();
     const child = await familySession(localLink(share.link));
+    const studentAccess = { cookie: child, code: first.portal.code };
 
     const db = new DatabaseSync(dbPath);
     const { id: studentId } = db.prepare('SELECT id FROM students_v2 WHERE code=?').get(first.portal.code);
@@ -74,7 +75,7 @@ test('approved homework and games reach the correct family sessions until withdr
       assert.equal(review.documentRequest(review.homeworkUrl, email).status, 403,
         `The draft homework must be private before tutor approval (${email})`);
     }
-    await review.approve();
+    await review.approve(studentAccess);
     const studentDoc = await studentBoard(true);
     const parentDoc = await parentBoard(true);
     assert.equal(studentDoc.url(), review.homeworkUrl);
@@ -116,7 +117,7 @@ test('approved homework and games reach the correct family sessions until withdr
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).correct, true);
 
-    await review.withdraw();
+    await review.withdraw(studentAccess);
     await studentBoard(false);
     await parentBoard(false);
     assert.equal((await studentDoc.reload()).status(), 403);

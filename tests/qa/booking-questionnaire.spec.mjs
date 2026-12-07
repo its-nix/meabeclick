@@ -12,7 +12,7 @@ test('public-booking: owned single lesson questionnaire saves exact answers on p
  const response=await page.goto(`/booking/questions/${id}`);expect(response.status()).toBe(200);expect(response.headers()['cache-control']).toContain('private');
  await expect(page.getByRole('heading',{name:'דקה להכנת השיעור שלכם'})).toBeVisible();
  await page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true}).click();
- await expect(page.getByText('השאלות המותאמות אינן זמינות כרגע.',{exact:false})).toBeVisible();
+ await expect(page.getByText('רק שתי שאלות קצרות, וסיימנו.',{exact:true})).toBeVisible();
  const fields=page.locator('textarea[id^="diagnostic-"]');await expect(fields).toHaveCount(2);
  await fields.nth(0).fill('לא בטוח/ה');await fields.nth(1).fill('צריך עזרה בשלב האחרון');
  await page.getByRole('button',{name:'שמירת התשובות',exact:true}).click();
@@ -38,7 +38,7 @@ test('public-booking: verified email confirmation navigates to the owned questio
  const payload=`p.${hold.id}.${Date.parse(hold.expires_at)}`;
  const token=payload+'.'+createHmac('sha256','test-secret-not-a-real-one').update(payload).digest('base64url');
  const page=await qa.page('anonymous');await page.goto('/confirm-booking?t='+encodeURIComponent(token));
- await page.getByRole('button',{name:'כן, זה אנחנו — לאשר',exact:true}).click();
+ await page.getByRole('button',{name:'כן, לאשר את השיעור',exact:true}).click();
  await expect(page).toHaveURL(/\/booking\/questions\/\d+$/);
  const id=Number(new URL(page.url()).pathname.split('/').at(-1));
  expect(qa.row('SELECT student_id FROM bookings_v2 WHERE id=?',id).student_id).toBe(qa.learner.studentId);
@@ -62,7 +62,7 @@ test('public-booking: transient questionnaire generation failures preserve input
  const input=page.locator('textarea').first();await input.fill('נשמר גם לאחר תקלה');
  await page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true}).click();
  // Next.js keeps an empty role="alert" route announcer on every page.
- await expect(page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)'))).toHaveText('אין חיבור כרגע. נסו שוב.');
+ await expect(page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)'))).toHaveText('לא הצלחנו להכין את השאלות. נסו שוב בעוד רגע.');
  await expect(input).toHaveValue('נשמר גם לאחר תקלה');
  await expect(page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'המשך לשאלות קצרות',exact:true}).click();

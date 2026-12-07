@@ -265,7 +265,7 @@ test.describe('lesson changes', () => {
     expect(qa.row('SELECT status FROM bookings_v2 WHERE id = ?', booking.id).status).toBe('confirmed');
 
     // The parent cancels inside the policy window: the open charge is voided once.
-    await lesson.getByRole('button', { name: 'ביטול', exact: true }).click();
+    await lesson.getByRole('button', { name: 'ביטול השיעור', exact: true }).click();
     await parent.getByRole('dialog', { name: 'לבטל את השיעור?' }).getByRole('button', { name: 'כן, לבטל את השיעור' }).click();
     await expect(parent.getByRole('status').filter({ hasText: 'השיעור בוטל.' })).toBeVisible();
     expect(qa.row('SELECT status FROM bookings_v2 WHERE id = ?', booking.id).status).toBe('cancelled');
@@ -285,7 +285,7 @@ test.describe('lesson changes', () => {
     await expect(charge).toHaveCount(1);
     await expect(charge.getByText('בוטל', { exact: true })).toBeVisible();
     await expect(charge.getByRole('button', { name: 'שילמתי' })).toHaveCount(0);
-    for (const label of ['לתשלום עכשיו', 'מתוכנן קדימה']) {
+    for (const label of ['לתשלום עכשיו', 'לשיעורים הבאים']) {
       await expect(payments.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd')).toHaveText('₪0');
     }
     await rtlAndFits(payments);
@@ -331,7 +331,7 @@ test.describe('student management', () => {
 
     const parent = await qa.page('parent');
     await parent.goto(`/app/parent?s=${code}&v=progress`);
-    const understood = parent.getByRole('heading', { name: 'מה כבר הובן' }).locator('..').getByRole('listitem').filter({ hasText: skill });
+    const understood = parent.getByRole('heading', { name: 'מה כבר ברור' }).locator('..').getByRole('listitem').filter({ hasText: skill });
     await expect(understood).toContainText('בוצע עצמאית');
     await parent.reload();
     await expect(understood).toContainText('בוצע עצמאית');

@@ -24,7 +24,7 @@ export default async function Portal({ searchParams }: PageProps<"/portal">) {
           <GoogleSignIn />
           <p className="text-sm text-muted-foreground">יש לכם קישור אישי מהמייל או מהוואטסאפ? פתחו אותו כדי להיכנס לדף הקיים.</p>
         </>
-      ) : <p className="text-muted-foreground" role="alert">הכניסה עם Google אינה מוגדרת בשרת הזה.</p>}
+      ) : <p className="text-muted-foreground" role="alert">הכניסה עם Google לא זמינה כרגע. כתבו לנו ונשלח לכם קישור אישי.</p>}
       <div className="flex flex-wrap gap-x-5 border-t border-border pt-3">
         <a className={authLink} href="/booking">להזמנת שיעור</a>
         <a className={authLink} href={`https://wa.me/${TUTOR_PHONE}`} target="_blank" rel="noopener">כתבו ל{contactTutor().name}</a>

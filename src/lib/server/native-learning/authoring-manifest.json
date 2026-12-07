@@ -16,17 +16,17 @@
     "src/lib/server/native-learning/context.ts": "6d7b219f2823800e23fc527035e6c8090ce9a7c0e638b6964adac38cf3c88c6d",
     "src/lib/server/native-learning/coverage-practice.ts": "03ac3d206470e8ce497327a2505a63f9b34d362bdb97e379841355da9e3aefd9",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
-    "src/lib/server/native-learning/jobs.ts": "cf92a10b8f647e2bf4d4b1ca946f9149a15a11bdc70ebc74cc51238d9509619d",
+    "src/lib/server/native-learning/jobs.ts": "a990189cdf0114a0fb4e38de6602eccfd2c5ba412846dc5b599594aba3ffbc6b",
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
-    "src/lib/server/native-learning/preparation-brief.ts": "d4fe481f49a057e572ff86fb7750503064a960c5c74c837c1db5f0f4b457661a",
+    "src/lib/server/native-learning/preparation-brief.ts": "b87bfb6eea35c9656068c4b50d1c9e2cfd658cb30155fca429e08190198816de",
     "src/lib/server/native-learning/preparation-review.ts": "6b75ffe56e438c7fc71c1333264e100bfbabc8e64dae1a3baab42ab16ed1810d",
-    "src/lib/server/native-learning/review-alignment.ts": "2ee0fb2deba41b048504625460ce4d9297100700f435a88d919293a778eab9cf",
+    "src/lib/server/native-learning/review-alignment.ts": "bcf794e89b43cadfa7afb48ae06ef01185a704bb01c154a1354c6ebb5b1de52a",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
-    "src/lib/server/native-learning/worker.ts": "5e8d454c22e1d3e326f61b63532615d80fcb3d75cf566c510cf983dff15781ef",
+    "src/lib/server/native-learning/worker.ts": "1f40333db318be75b6d07ee511451d9c9839e251f5a0e08fe852acced9f1af7b",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "bd300c07bc225553ceefbcc38e3ceda7e280a92ba803071cd01b253ae361eb47"
+  "fingerprint": "8bd6990e8687f74cd9f3ca8ce71da7f6e4b62e3c90070bcc3dc0915f51f8bf6f"
 }

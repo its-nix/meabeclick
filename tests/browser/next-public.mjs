@@ -358,7 +358,7 @@ try {
         box.left >= 0 && box.right <= 320 && Math.abs(box.centerY - narrowButtons[0].centerY) < 1
       ), 'all three dock buttons fit on one line at 320px');
 
-      await page.setViewportSize({ width: 320, height: 450 });
+      await page.setViewportSize({ width: 320, height: 400 });
       await page.goto(base);
       // Open and close the menu to confirm hydration while still above the hero actions.
       const siteMenu = page.getByRole('dialog', { name: 'תפריט', exact: true });

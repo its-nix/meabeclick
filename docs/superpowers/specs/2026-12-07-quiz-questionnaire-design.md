@@ -10,7 +10,9 @@ The pre-lesson questionnaire should feel like a game from the first screen.
 It should also give lesson preparation structured, reliable evidence that
 free text cannot provide.
 
-- Exactly five multiple-choice questions. Five questions give the student
+- Exactly five multiple-choice questions for a new student, or three for a
+  returning student whose history already covers the topic (see Runtime).
+  Five questions give the student
   more of a stake in the game and lesson preparation more evidence than three.
 - Each question offers four answers plus "לא יודע/ת" (don't know). The
   don't-know option keeps guesses out of the evidence.
@@ -199,8 +201,20 @@ on load.
   any intake still leaves five eligible questions. Generic choices store
   reported answers by ID and carry no correctness labels, curriculum skill
   references or outcome rules.
-- **Skip rule.** Unchanged: skip when the booking context is already sufficient.
-  Booking never waits on the quiz.
+- **Returning students: short quiz instead of a skip (Lior, 2026-12-07).**
+  The quiz is never skipped. When the existing sufficiency check finds that
+  the student's history already covers the booked topic, the student plays a
+  three-question quiz instead of five. It uses only factual history: confirmed
+  skill statuses, lesson reports and coverage, homework and game results, and
+  earlier quiz outcomes. AI student-memory hypotheses stay deferred and are
+  never used. Each tree declares owner-approved *entry nodes* for the short
+  quiz, each tagged with the skill status that selects it. A deterministic
+  rule picks the entry from the history, skipping questions on skills already
+  confirmed. Validation enumerates every path from every entry node: each asks
+  exactly three questions and matches exactly one outcome. Without an
+  approved tree, the returning student gets the first three eligible
+  questions of the generic pool. The UI shows three progress dots, and the
+  anything-else box is unchanged. Booking never waits on the quiz.
 
 ## Authoring workflow for a tree
 

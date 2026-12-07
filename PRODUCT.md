@@ -228,8 +228,11 @@ Todoist: label `@Infra`
      starting points. The game rewards taking part and never marks an answer as
      wrong. It ends with an optional free-text "anything else?" box.
      A topic without an approved tree gets a deterministic generic quiz of the
-     same shape. Answers persist after each step. Skip the quiz when the
-     context is already sufficient. Booking never waits on it. See
+     same shape. Answers persist after each step. When the student's factual
+     history already covers the booked topic, the student plays a shorter
+     three-question quiz that starts from what that history shows and probes
+     only what is still uncertain (Lior, 2026-12-07). Booking never waits on
+     it. See
      `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and
      teaching rules. Run one generator and one independent reviewer, with at

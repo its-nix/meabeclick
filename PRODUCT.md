@@ -134,7 +134,10 @@ Todoist: label `pillar-progress`
 Done for phase A: every booking records a truthful source state for where
 the family heard of מאה בקליק: a selected source or explicit unknown.
 Ask on the family's first booking; carry the saved answer forward without
-asking again, and let the family correct it. A correction becomes the
+asking again, and let the family correct it. A signed-out visitor is not asked
+in the booking form, because they may be a returning family: a new family is
+asked on the confirmation screen of the booking that opened its account, and a
+signed-in family with no saved answer is asked in the form (Lior, 2026-12-08). A correction becomes the
 default for the current successful and future bookings; earlier snapshots
 stay unchanged. Skipped answers become unknown. Optional "other" free text
 belongs only to that booking, not the family default. A parent has a way to
@@ -215,10 +218,25 @@ Todoist: label `@Infra`
   confirmed hypotheses in lesson prompts requires a separate product decision
   and a code change.
 - **MVP is exactly six agentic workflows (Lior, 2026-12-05).**
-  1. *Dynamic questionnaire.* Use booking and existing student context to ask
-     at most three necessary questions and persist the answers. Skip generation
-     when the context is sufficient. Use a deterministic fallback to keep
-     booking available.
+  1. *Quiz questionnaire (Lior, 2026-12-07; replaces "at most three open
+     questions").* Before the lesson the student plays a short quiz game of
+     exactly five multiple-choice questions. Each question offers four answers
+     and "לא יודע/ת". Each answer selects the next question from a
+     diagnostic tree for the booked topic. The tree is curated once per topic,
+     independently reviewed and approved by Lior as an exact version, then
+     reused for every student. At booking time the model may only choose which
+     approved tree fits the booking context; it never writes questions. Wrong
+     options represent specific known misconceptions, so every answer is
+     structured evidence. The paths converge on a small set of approved lesson
+     starting points. The game rewards taking part and never marks an answer as
+     wrong. It ends with an optional free-text "anything else?" box.
+     A topic without an approved tree gets a deterministic generic quiz of the
+     same shape. Answers persist after each step. When the student's factual
+     history already covers the booked topic, the student plays a shorter
+     three-question quiz that starts from what that history shows and probes
+     only what is still uncertain (Lior, 2026-12-07). Booking never waits on
+     it. See
+     `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and
      teaching rules. Run one generator and one independent reviewer, with at
      most one automatic repair per candidate. Keep Google Slides, Docs and
@@ -314,10 +332,12 @@ holder: they book, they pay, and there is no parent in the loop. The data model
 already anticipates this (`accounts.is_self`). This is not an edge case to
 bolt on later — it is a first-class shape of the same account.
 Their one home is `/app/student`: everything the student has (homework, games,
-questions) and everything a parent has (progress by skill, the lesson log,
-charges with PayBox and "I paid", booking), in first-person words. There is
-no parent dashboard for them and `/app/parent` sends them to the home; a
-child's own session never receives payment data (Lior, 2026-11-20).
+questions) and what a parent has (progress by skill, charges with PayBox and
+"I paid", booking), in first-person words. There is no parent dashboard for
+them and `/app/parent` sends them to the home; a child's own session never
+receives payment data (Lior, 2026-11-20). The student dashboard's progress page
+has no lesson log; the parent dashboard keeps it (Lior, 2026-12-07). Payments
+live on their own tab, with no payment card on the home page (Lior, 2026-12-08).
 
 **Tutors: Nikol and Lior — the two tutors the site sells by name, so "both
 calendars" means theirs. Lior is also the owner, builds the platform, and

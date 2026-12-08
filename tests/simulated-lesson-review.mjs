@@ -132,6 +132,8 @@ export async function simulatedGoogle(t) {
   return {
     env: { NODE_OPTIONS: '--import=' + new URL('./lesson-provider-preload.mjs', import.meta.url).href,
       SITE_URL: site, NATIVE_LESSON_AUTHORING_ENABLED: 'true', CRON_KEY: cronKey,
+      // These publication and delivery journeys begin after W2 is eligible.
+      NATIVE_QUESTIONNAIRE_GRACE_MINUTES: '0',
       LEARNING_GOOGLE_CLIENT_ID: clientId, LEARNING_GOOGLE_CLIENT_SECRET: 'synthetic', LEARNING_GOOGLE_TOKEN_KEY: tokenKey.toString('hex'),
       LESSON_PROVIDER_URL: 'http://127.0.0.1:' + server.address().port },
     async review({ baseUrl, dataDir, dbPath, bookingId, studentId, publicationMs = 60_000 }) {
@@ -169,21 +171,21 @@ export async function simulatedGoogle(t) {
       }));
       assert.equal(game.get('review_status'), 'review');
       for (const { assignment } of releases) assert.equal(assignment.get('status'), 'draft');
-      async function sync(expected) {
+      async function sync(expected, { cookie, code }) {
         const r = await fetch(baseUrl + '/api/central-drive-sync', { headers: { 'x-cron-key': cronKey } });
         assert.equal(r.status, 200);
         await until(() => game.get('site_status') === expected, 'timer to write ' + expected);
         await until(() => expected === 'approved'
           ? doc.permissions.some(p => p.emailAddress === homeworkAccounts.parent && p.role === 'reader')
           : doc.permissions.every(p => p.role === 'owner'), 'homework permission sync');
-        await until(() => {
-          const db = new DatabaseSync(dbPath, { readOnly: true });
-          try {
-            // The application commits delivery in a separate process while this probe reads.
-            db.exec('PRAGMA busy_timeout=5000');
-            const row = db.prepare('SELECT ready FROM native_homework_delivery WHERE doc_id=?').get(doc.id);
-            return Boolean(row?.ready) === (expected === 'approved');
-          } finally { db.close(); }
+        // Poll through the app so a test-process SQLite reader cannot lock out the grant write.
+        const board = new URL('/api/frontend/student', baseUrl);
+        board.searchParams.set('s', code);
+        await until(async () => {
+          const response = await fetch(board, { headers: { cookie }, redirect: 'manual' });
+          assert.equal(response.status, 200, await response.clone().text());
+          const { nativeHomework } = await response.json();
+          return nativeHomework.some(link => link.url === homeworkUrl.href) === (expected === 'approved');
         }, 'portal delivery state');
         assert.deepEqual(errors, []);
       }
@@ -196,14 +198,17 @@ export async function simulatedGoogle(t) {
           if (edit !== undefined) doc.worksheet = edit;
           return { status: 200, text: doc.worksheet };
         },
-        async approve() {
+        async approve(studentAccess) {
           for (const { material, assignment } of releases) {
             material.set('review_status','approved'); material.set('publication_status','published'); material.set('release_id','fixture-release');
             assignment.set('status','assigned');
           }
-          await sync('approved');
+          await sync('approved', studentAccess);
         },
-        async withdraw() { for (const { assignment } of releases) assignment.set('status','cancelled'); await sync('withdrawn'); },
+        async withdraw(studentAccess) {
+          for (const { assignment } of releases) assignment.set('status','cancelled');
+          await sync('withdrawn', studentAccess);
+        },
       };
     },
   };

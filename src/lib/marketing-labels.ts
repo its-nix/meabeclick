@@ -42,9 +42,8 @@ export const HEARD_FROM_OPTIONS: readonly HeardFromOption[] = [
  *  an anonymous event. */
 export const HEARD_DETAIL_MAX = 80;
 
-/** Exactly the values api/book's isComplete-adjacent sanitizeHeardFrom
- *  checks a submitted answer against — see that file's HEARD_FROM_VALUES
- *  (now re-exported from here rather than declared locally). */
+/** Exactly the values sanitizeHeardFrom (acquisition-source.ts) checks a
+ *  submitted answer against. */
 export const HEARD_FROM_VALUES: ReadonlySet<string> =
   new Set(HEARD_FROM_OPTIONS.map(o => o.value));
 

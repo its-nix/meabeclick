@@ -58,6 +58,26 @@ export function nativePreparationHorizonHours(): number {
  const hours=Number(process.env.NATIVE_PREP_HORIZON_HOURS);
  return Number.isFinite(hours)&&hours>0?hours:72;
 }
+export function nativeQuestionnaireGraceDays(): number {
+ const setting=process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES?.trim();
+ const minutes=setting?Number(setting):30;
+ return (Number.isFinite(minutes)&&minutes>=0?minutes:30)/(24*60);
+}
+// W1 has no row before generation. A reservation is unfinished (generation_started_at,
+// or the legacy in-progress result). A displayed fallback can retain that result even
+// after generation finishes, and its unanswered questions still count. Answers, skipped
+// results and completed results without questions are terminal. W1 has no separate
+// persisted family-decline action.
+export const NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL=`CASE WHEN NOT EXISTS (
+ SELECT 1 FROM booking_questionnaires q WHERE q.booking_id=j.booking_id AND q.student_id=j.student_id
+ AND (q.answers_json IS NOT NULL OR q.answered_at IS NOT NULL OR (
+  CASE WHEN json_valid(q.result_json) THEN json_extract(q.result_json,'$.source')='skipped' OR (
+   COALESCE(json_array_length(q.result_json,'$.questions'),0)=0
+   AND (q.generation_finished_at IS NOT NULL OR
+    (q.generation_started_at IS NULL AND json_extract(q.result_json,'$.failure') IS NOT 'in-progress'))
+  ) ELSE 1 END
+ ))
+ ) THEN COALESCE(MIN(julianday(b.at)+NULLIF(?,0),julianday(b.start)-(24*60+100)/1440.0),0) ELSE 0 END`;
 /** Re-read evidence for a claimed job that nobody has authored yet. Tutor-entered context is
  * kept verbatim; authored, publishing or reviewed jobs are never touched. */
 function refreshClaimedSnapshot(job: NativeLessonJob): NativeLessonJob {
@@ -101,9 +121,11 @@ export function claimNativeLessonJob(input: {bookingId?: number; leaseMs?: numbe
   AND NOT EXISTS (SELECT 1 FROM native_lesson_jobs active
   WHERE active.student_id=j.student_id AND active.id<>j.id
   AND active.state='preparing' AND active.lease_until>?)
-  AND (j.state='queued' OR (j.state='failed' AND j.retry_at IS NOT NULL AND j.retry_at<=?)
+  AND ((j.state='queued' AND ${NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL}<=julianday(?))
+  OR (j.state='failed' AND j.retry_at IS NOT NULL AND j.retry_at<=?)
   OR (j.state='preparing' AND j.lease_until<=? AND j.lease_expiries<?)) ORDER BY julianday(b.start),j.id LIMIT 1) RETURNING *`)
-  .get(new Date(Date.now()+leaseMs).toISOString(),now,input.bookingId??null,input.bookingId??null,now,horizonDays,now,now,now,MAX_LEASE_EXPIRIES-1));
+  .get(new Date(Date.now()+leaseMs).toISOString(),now,input.bookingId??null,input.bookingId??null,now,horizonDays,now,
+   nativeQuestionnaireGraceDays(),now,now,now,MAX_LEASE_EXPIRIES-1));
   if(!claimed)return null;
   try{return refreshClaimedSnapshot(claimed);}
   catch{

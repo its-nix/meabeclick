@@ -4,14 +4,18 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import * as E from '../../src/lib/server/entities.ts';
+import {addLessonRequest} from '../../src/lib/server/requests.ts';
 import {handle} from '../../src/lib/server/db.ts';
 import * as J from '../../src/lib/server/native-learning/jobs.ts';
 import {nativeLessonWorker} from '../../src/lib/server/native-learning/worker.ts';
+import {bindNativePreparation} from '../../src/lib/server/native-learning/context.ts';
+import {authorNativeLesson} from '../../src/lib/server/native-learning/authoring.ts';
 import {saveLearnerIntake,snapshotIntakeForBooking} from '../../src/lib/server/booking-intake.ts';
 import * as Q from '../../src/lib/server/booking-questionnaire.ts';
 import * as P from '../../src/lib/server/plans/store.ts';
+import {nativeAuthoringContext} from '../../src/lib/server/native-learning/preparation-brief.ts';
 let serial=0;
-function fixture(t,hours=24){
+function fixture(t,hours=24,request){
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2048-01-01T00:00:00Z')+(++serial)*7*86400000});
  process.env.NATIVE_PREP_HORIZON_HOURS='72';
  const code=`waiting-${serial}`,account=E.createAccount({name:'Synthetic',credential:code});
@@ -19,6 +23,7 @@ function fixture(t,hours=24){
  const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'כיתה ח',teacherId:null});
  const start=new Date(Date.now()+hours*3600000).toISOString();
  const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start,end:new Date(Date.parse(start)+5400000).toISOString(),durationMin:90});
+ if(request)addLessonRequest({bookingId,studentId:student.id,source:'parent',text:request});
  J.enqueueNativeLesson({bookingId,studentId:student.id});
  return {bookingId,student,account,enrollment};
 }
@@ -26,10 +31,14 @@ function intake(f){saveLearnerIntake(f.student.id,{grade:'כיתה ח',goals:'מ
 function pause(f){const job=J.claimNativeLessonJob({bookingId:f.bookingId});assert.ok(job);return J.finishNativeLessonJob({bookingId:f.bookingId,attempt:job.attempts,state:'needs-preparation',reason:'missing_brief'});}
 function raw(f){return handle().prepare('SELECT * FROM native_lesson_jobs WHERE booking_id=?').get(f.bookingId);}
 for(const source of ['late intake','persisted Q1 answers'])test(`${source} wakes exactly one untouched job after worker drain`,async t=>{
- const f=fixture(t);let generated=0,seen;
+ const request='הבן שלי מתקשה במשוואות ממעלה ראשונה ורוצה להתכונן למבחן';
+ const f=fixture(t,24,request);let generated=0,seen;
+ const enqueued=J.getNativeLessonJob(f.bookingId);
+ assert.equal(enqueued.snapshot.brief.bookingRequest.text,request);
+ assert.equal(nativeAuthoringContext(enqueued.snapshot.brief),null);
  const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),access:()=>({assertCurrent(){}}),activityBaseUrl:()=> 'https://example.test/activities',generate:async job=>{generated++;seen=job.snapshot.brief;return{bundle:{},version:'a'.repeat(64),sources:[]};},publish:async()=>({version:1}),register:async()=>{}});
  worker.queue();await worker.settled();
- const before=J.getNativeLessonJob(f.bookingId);assert.equal(before.reason,'missing_brief');assert.equal(generated,0);
+ const before=J.getNativeLessonJob(f.bookingId);assert.equal(before.state,'needs-preparation');assert.equal(before.reason,'missing_brief');assert.equal(generated,0);
  if(source==='late intake')intake(f);
  else{
   const form=await Q.questionnaireForBooking(f.bookingId,f.account.id,{}, {run:async()=>{throw {kind:'engine-quota'};}});
@@ -44,13 +53,73 @@ for(const source of ['late intake','persisted Q1 answers'])test(`${source} wakes
  worker.queue();await worker.settled();
  const done=J.getNativeLessonJob(f.bookingId);assert.equal(generated,1);assert.equal(done.state,'review');assert.equal(done.id,before.id);assert.equal(done.attempts,before.attempts+1);
  assert.equal(seen.observations[0].status,'needs_review');
- if(source==='persisted Q1 answers'){assert.equal(seen.questionnaire.answers.q1,'משוואות לינאריות');assert.equal(seen.questionnaire.source,'family-diagnostic');}
+ assert.deepEqual(nativeAuthoringContext(seen),{request:'משוואות לינאריות',readiness:'unknown',mode:'diagnostic-scaffolded',
+  requestSource:source==='persisted Q1 answers'?'family-diagnostic':'family-intake'});
  worker.queue();await worker.settled();assert.equal(generated,1);
 });
 test('horizon waits until eligible and preserves identity and spend',t=>{
  const f=fixture(t,96);t.mock.timers.setTime(Date.now()+48*3600000);const before=pause(f);intake(f);
  t.mock.timers.setTime(Date.now()-48*3600000);J.reconcileNativeLessonJobs();assert.equal(J.getNativeLessonJob(f.bookingId).state,'needs-preparation');
  t.mock.timers.setTime(Date.now()+48*3600000);J.reconcileNativeLessonJobs();const after=J.getNativeLessonJob(f.bookingId);assert.equal(after.state,'queued');assert.equal(after.id,before.id);assert.equal(after.attempts,1);
+});
+for(const source of ['model','fallback'])test(`saved ${source} answers end the booking hold and reach the claimed brief`,async t=>{
+ const f=fixture(t,48);
+ const queued=J.getNativeLessonJob(f.bookingId);
+ assert.equal(queued.state,'queued');
+ assert.equal(queued.snapshot.brief.questionnaire,null);
+ assert.equal(J.claimNativeLessonJob({bookingId:f.bookingId}),null);
+ assert.equal(Q.savedQuestionnaire(f.bookingId,f.account.id),null);
+ const result=Promise.withResolvers();
+ const generating=Q.questionnaireForBooking(f.bookingId,f.account.id,{},{run:()=>result.promise});
+ assert.equal(Q.savedQuestionnaire(f.bookingId,f.account.id).failure,'in-progress');
+ assert.equal(J.claimNativeLessonJob({bookingId:f.bookingId}),null);
+ t.mock.timers.tick(10*60_000);
+ if(source==='model')result.resolve({questions:[{id:'q1',text:'איזה חלק עדיין קשה?',skillId:null,skillRef:null}]});
+ else result.reject({kind:'engine-quota'});
+ const form=await generating;
+ assert.equal(form.source,source);
+ assert.equal(J.claimNativeLessonJob({bookingId:f.bookingId}),null);
+ const answers=source==='model'?{q1:'פתרון עם סוגריים'}:{q1:'משוואות לינאריות',q2:'לא בטוחים'};
+ Q.answerQuestionnaire(f.bookingId,f.account.id,answers,form.receipt);
+ assert.equal(J.reconcileNativeLessonJobs(),0,'queued jobs do not need a wakeup');
+ const claimed=J.claimNativeLessonJob({bookingId:f.bookingId});
+ assert.equal(claimed.id,queued.id);
+ assert.deepEqual(claimed.snapshot.brief.questionnaire.answers,answers);
+ assert.equal(claimed.snapshot.brief.questionnaire.source,'family-diagnostic');
+ if(source==='fallback')assert.equal(nativeAuthoringContext(claimed.snapshot.brief).requestSource,'family-diagnostic');
+});
+test('a saved tutor goal the parser cannot verify pauses without sending it to authoring',async t=>{
+ const f=fixture(t);
+ const request='התלמיד מתקשה במשוואות ממעלה ראשונה ורוצה להתכונן למבחן';
+ const bound=bindNativePreparation({bookingId:f.bookingId,studentId:f.student.id,request,priorKnowledge:'טרם נבדק'});
+ assert.equal(bound.snapshot.brief.request,request);
+ const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),
+  generate:async()=>assert.fail('unsupported tutor goal reached authoring')});
+ worker.queue();await worker.settled();
+ const job=J.getNativeLessonJob(f.bookingId);
+ assert.equal(job.state,'needs-preparation');
+ assert.equal(job.reason,'missing_brief');
+ assert.equal(job.errorCode,null);
+ assert.equal(job.snapshot.brief.request,request);
+ assert.equal(J.reconcileNativeLessonJobs(),0);
+});
+test('a missing brief discovered by authoring also pauses the worker',async t=>{
+ const f=fixture(t);
+ intake(f);
+ let entered=false;
+ const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),access:()=>({assertCurrent(){}}),
+  generate:async job=>{
+   entered=true;
+   const snapshot={...job.snapshot,brief:{...job.snapshot.brief,familyReported:null}};
+   handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snapshot),job.id);
+   return authorNativeLesson(job,async()=>assert.fail('missing brief reached the generator'));
+  }});
+ worker.queue();await worker.settled();
+ assert.ok(entered);
+ const job=J.getNativeLessonJob(f.bookingId);
+ assert.equal(job.state,'needs-preparation');
+ assert.equal(job.reason,'missing_brief');
+ assert.equal(job.errorCode,null);
 });
 test('protected states, markers, identity and release records remain byte exact',t=>{
  const cases=[

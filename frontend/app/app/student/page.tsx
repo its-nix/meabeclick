@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ArrowLeft, BookOpen, CalendarDays, ChartNoAxesCombined, Gamepad2, Wallet } from "lucide-react"
+import { ArrowLeft, BookOpen, CalendarDays, ChartNoAxesCombined, Gamepad2 } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
 import { WhatsAppButton } from "@/components/ui/whatsapp-button"
 import { backendPage } from "@/lib/backend"
@@ -9,13 +9,12 @@ import { StudentChat } from "@/lib/family-chat"
 import { Payments, SignOut, StudentHomework } from "@/lib/family-client"
 import { familyBookings, familyPortal, familyQuery } from "@/lib/family-server"
 import {
-  ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, LessonLog,
+  ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle,
   NextLessonCard, Progress, Section, boardHref, familyLink, familyPanel, familyViews, muted,
 } from "@/lib/family-ui"
 import { TUTOR_PHONE } from "../../../../src/lib/contact"
 import { formatDateHe, progressWords } from "../../../../src/lib/family-format"
 import type { FamilyPortal, StudentBoard } from "../../../../src/lib/family-frontend"
-import { formatAgorot } from "../../../../src/lib/plans"
 
 export const metadata: Metadata = { title: "הדף שלי", robots: { index: false, follow: false } }
 
@@ -23,8 +22,6 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
   const canBook = board.canSeeParentView || board.isSelf
   const homeworkCount = (portal.homework ?? []).filter(item => !item.submitted && !item.graded).length
   const isDayOne = !(portal.lessons ?? []).some(lesson => !lesson.upcoming) && !portal.homework?.length
-  const balance = portal.balance
-  const planned = !!balance && !balance.dueAgorot && !!balance.upcomingAgorot
   return <>
     {canBook && <div role="group" aria-label="קביעת שיעור ויצירת קשר" className="flex items-center justify-between gap-3">
       <a className={buttonVariants()} href="/booking"><CalendarDays aria-hidden="true" />קביעת שיעור</a>
@@ -62,10 +59,6 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         {lesson.summary && <p>{lesson.summary}</p>}
       </li>)}</ul>
     </details>}
-    {board.isSelf && balance && <a href={boardHref(board.code, "payments")} aria-label="התשלומים שלי: לפירוט" className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
-      <Wallet className="text-primary" aria-hidden="true" />{planned ? "לשיעורים הבאים" : "לתשלום עכשיו"}
-      <strong><bdi>{formatAgorot(planned ? balance.upcomingAgorot : balance.dueAgorot)}</bdi></strong><ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
-    </a>}
     <ConnectGoogle enabled={board.googleEnabled} linked={board.googleLinked} next={boardHref(board.code)} />
   </>
 }
@@ -89,7 +82,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
       {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-4 sm:gap-6">
         {active === "home" && <StudentHome board={board} portal={portal} upcoming={upcoming} />}
         {active === "hw" && <StudentHomework key={board.code} initial={portal} student={board} />}
-        {active === "progress" && <><Progress progress={portal.progress} audience="learner" /><LessonLog lessons={portal.lessons} /></>}
+        {active === "progress" && <Progress progress={portal.progress} audience="learner" />}
         {active === "payments" && <Payments balance={portal.balance} charges={portal.charges} audience="learner" />}
         {active === "games" && <Section title="המשחקים שלי">
           <p className={muted}>משחקי התרגול שלך מחכים בעמוד המשחקים.</p>

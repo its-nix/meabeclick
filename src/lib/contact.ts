@@ -16,6 +16,13 @@
 export const TUTOR_PHONE = '972546969891';
 export const TUTOR_PHONE_DISPLAY = '0546969891';
 
+/** An Israeli number as people write it or a phone autofills it: 05… or +972…. */
+export const isIsraeliPhone = (phone: string) =>
+  /^0\d{8,9}$/.test(phone.replace(/[\s().-]/g, '').replace(/^\+9720?/, '0'));
+
+/** `wa.me` takes international digits only, so a local 0… gets Israel's 972. */
+export const waNumber = (phone: string) => phone.replace(/\D/g, '').replace(/^(?:9720|0)/, '972');
+
 /** Where a family pays: the business's PayBox box (set up 2026-09-28). An
  *  app link — on a phone it opens PayBox. Said on the parent board, in the
  *  booking confirmation and in the after-lesson email; typed nowhere else

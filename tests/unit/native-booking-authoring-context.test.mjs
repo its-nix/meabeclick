@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import * as E from '../../src/lib/server/entities.ts';
+import {addLessonRequest} from '../../src/lib/server/requests.ts';
 import {handle} from '../../src/lib/server/db.ts';
 import * as J from '../../src/lib/server/native-learning/jobs.ts';
 import {saveLearnerIntake,snapshotIntakeForBooking} from '../../src/lib/server/booking-intake.ts';
@@ -13,9 +14,12 @@ import {bindNativePreparation} from '../../src/lib/server/native-learning/contex
 import {authorNativeLesson} from '../../src/lib/server/native-learning/authoring.ts';
 import {nativeLessonWorker} from '../../src/lib/server/native-learning/worker.ts';
 import {nativeReviewSubmission,prepareReviewedNativeLesson} from '../../src/lib/server/native-learning/preparation-review.ts';
+import {tutorAlignment} from '../../src/lib/server/native-learning/review-alignment.ts';
 import {nativeReviewRules} from '../../src/lib/learning/deck/review-rules.ts';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
+// These tests exercise authoring after pickup, independently of the W1 hold.
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0';
 const dir=await mkdtemp(join(tmpdir(),'booking-context-regression-'));
 const oldBin=process.env.CODEX_BIN,oldHome=process.env.CODEX_HOME;
 process.env.CODEX_HOME=join(dir,'inert-codex-home');
@@ -32,12 +36,13 @@ writeFileSync(a[a.indexOf('-o')+1],readFileSync(${JSON.stringify(join(dir,'fixtu
 process.env.CODEX_BIN=bin;
 after(async()=>{if(oldBin===undefined)delete process.env.CODEX_BIN;else process.env.CODEX_BIN=oldBin;if(oldHome===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=oldHome;await rm(dir,{recursive:true,force:true});});
 let serial=0;
-function booking({intake=true,tutor=false}={}){
+function booking({intake=true,tutor=false,request}={}){
  const code='auto-context-'+(++serial),account=E.createAccount({name:'Synthetic',credential:code});
  const student=E.createStudent({code,name:'PRIVATE_SYNTHETIC_NAME',accountId:account.id,credential:code});
  const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level:'כיתה יא · 3 יחידות',teacherId:null});
  const start=new Date(Date.now()+serial*7200000).toISOString();
  const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start,end:new Date(Date.parse(start)+5400000).toISOString(),durationMin:90});
+ if(request)addLessonRequest({bookingId,studentId:student.id,source:'parent',text:request});
  if(intake){saveLearnerIntake(student.id,{grade:'כיתה יא',bagrutUnits:3,schoolTopics:'התפלגות נורמלית',goals:'להבין את השטח והאחוזים',difficulties:'טרם נבדק',materialLinks:['https://drive.google.com/file/d/PRIVATE_MATERIAL_ID/view']});snapshotIntakeForBooking(bookingId,student.id);}
  J.enqueueNativeLesson({bookingId,studentId:student.id});
  if(tutor)bindNativePreparation({bookingId,studentId:student.id,request:'להבין את השטח והאחוזים',priorKnowledge:'טרם נבדק'});
@@ -55,8 +60,9 @@ async function focusedPlan(units,key,{planUnits=units,grade='יא',goal=null}={}
  if(!goal)handle().prepare('UPDATE plans SET goal=? WHERE id=?').run(target.title,plan);
  return {...f,plan,target,P};
 }
-test('P1 C: confirmed booking intake reaches actual authoring prompt and fresh review without tutor re-entry',async()=>{
- const f=booking();let reviewed=0,published=0;
+test('P1 C: verified intake rescues an unsupported booking request through authoring and fresh review',async()=>{
+ const request='הבן שלי מתקשה במשוואות ממעלה ראשונה ורוצה להתכונן למבחן';
+ const f=booking({request});let reviewed=0,published=0;
  const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),access:()=>({assertCurrent(){}}),activityBaseUrl:()=> 'https://example.test/activities',
   generate:job=>prepareReviewedNativeLesson(job,{render:async()=>[{name:'synthetic.png',path:'/unused',sha256:hash('synthetic')}],review:async input=>{reviewed++;assert.doesNotMatch(JSON.stringify(input.context),/PRIVATE_|familyReported|difficulties/);return reviewReport(input);}}),
   publish:async()=>{published++;return{version:1};},register:async()=>{}});
@@ -65,7 +71,13 @@ test('P1 C: confirmed booking intake reaches actual authoring prompt and fresh r
  assert.equal(done.state,'review',JSON.stringify({state:done.state,reason:done.reason,error:done.errorCode}));
  assert.equal(reviewed,1);assert.equal(published,1);assert.equal(done.snapshot.brief.readiness,'unknown');
  assert.equal(done.snapshot.brief.request,undefined);assert.equal(done.snapshot.brief.priorKnowledge,undefined);
+ assert.equal(done.snapshot.brief.bookingRequest.text,request);
+ const alignment=tutorAlignment(done.snapshot.brief);
+ assert.equal(alignment.goal.status,'verified');
+ assert.equal(alignment.goalSource,'family-intake');
  const prompt=await readFile(join(dir,'prompt.txt'),'utf8');
+ const {context}=JSON.parse(prompt.match(/<<<DATA-[^\n]+\n([^\n]+)\n<<<END_DATA-/)[1]);
+ assert.equal(context.request,'להבין את השטח והאחוזים');
  assert.match(prompt,/diagnostic-scaffolded/);assert.match(prompt,/family-intake/);assert.match(prompt,/טרם נבדק/);
  assert.doesNotMatch(prompt,/PRIVATE_SYNTHETIC_NAME|PRIVATE_MATERIAL_ID|studentId|materialLinks/);
  assert.equal(done.bundle.studentDelivery,'blocked-owner-review-required');
@@ -127,15 +139,19 @@ test('P2 C/G/F: every rich evidence field changes the actual CLI prompt and auth
  assert.equal(initial.context.preparationEvidence.homework[0].grade,null);
 });
 
-test('unsupported family goal cannot gain a verified alignment from a topic keyword',async()=>{
- const f=booking();
- saveLearnerIntake(f.student.id,{goals:'להצליח במבחן של PRIVATE_FAMILY_NOTE'});
- handle().prepare('DELETE FROM booking_intake_snapshots WHERE booking_id=?').run(f.bookingId);
+test('an unsupported family goal pauses after claim refresh without starting generation',async()=>{
+ const f=booking({intake:false});
+ saveLearnerIntake(f.student.id,{goals:'להצליח במבחן על משוואות ממעלה ראשונה'});
  snapshotIntakeForBooking(f.bookingId,f.student.id);
- const job=J.claimNativeLessonJob({bookingId:f.bookingId});let calls=0;
- await assert.rejects(prepareReviewedNativeLesson(job,{render:async()=>{calls++;return [];},review:async()=>{calls++;assert.fail('unsupported goal must block');}}),/native_review_blocked/);
+ let calls=0;
+ const worker=nativeLessonWorker({enabled:()=>true,workspace:()=>({archiveId:'fixture'}),
+  generate:async()=>{calls++;throw Error('must not author');}});
+ worker.queue();await worker.settled();
+ const job=J.getNativeLessonJob(f.bookingId);
+ assert.equal(job.state,'needs-preparation');
+ assert.equal(job.reason,'missing_brief');
+ assert.equal(job.errorCode,null);
  assert.equal(calls,0);
- J.finishNativeLessonJob({bookingId:f.bookingId,attempt:job.attempts,state:'review'});
 });
 
 test('only missing booking essentials or a missing teaching goal prevents automatic authoring',async()=>{
@@ -215,9 +231,10 @@ test('closure 4: grade/track scoped annual restriction survives absent family ex
 test('fresh unsupported alignment stops before engine discovery or paid authoring; cached provenance is untouched',async()=>{
  const f=booking(),job=J.claimNativeLessonJob({bookingId:f.bookingId}),snapshot=structuredClone(job.snapshot);
  snapshot.brief.familyReported.goals='להצליח במבחן של PRIVATE_FAMILY_NOTE';
+ snapshot.brief.familyReported.schoolTopics=null;
  handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snapshot),job.id);
  let calls=0;const generate=async()=>{calls++;return visualDeckFixture();},info=()=>{calls++;return{model:'synthetic',cliVersion:'synthetic'};};
- await assert.rejects(authorNativeLesson(job,generate,info),/native_review_blocked/);assert.equal(calls,0);
+ await assert.rejects(authorNativeLesson(job,generate,info),/native_brief_required/);assert.equal(calls,0);
  const retained={bundle:visualDeckFixture(),version:'historic-version',contextHash:'historic-context',rulesHash:'historic-rules',authoringFingerprint:'historic-fingerprint'};
  snapshot.authored=retained;handle().prepare('UPDATE native_lesson_jobs SET snapshot=? WHERE id=?').run(JSON.stringify(snapshot),job.id);
  assert.deepEqual(await authorNativeLesson(job,generate,info),retained);assert.equal(calls,0);

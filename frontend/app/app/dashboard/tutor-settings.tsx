@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { waNumber } from "../../../../src/lib/contact";
 import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../../../../src/lib/teaching-hours";
 import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
@@ -97,8 +98,7 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [showLink, setShowLink] = useState(false);
-  const digits = (tutor.phone ?? "").replace(/\D/g, "");
-  const whatsAppTarget = digits.startsWith("0") ? `972${digits.slice(1)}` : digits;
+  const whatsAppTarget = waNumber(tutor.phone ?? "");
   const invitation = `היי ${tutor.name}, זה הקישור לחיבור חדר ה-Meet שלך לאתר מאה בקליק. לוקח דקה, פעם אחת: ${link}`;
 
   async function mint() {

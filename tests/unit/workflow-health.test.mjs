@@ -235,6 +235,58 @@ test('W2 claim and stall eligibility agree across booking, version, state and re
   assert.equal(byId(health(), 'W2').stalled, 1);
 });
 
+test('W2 claim and stall clocks agree from booking through the questionnaire outcome', t => {
+  const priorGrace = process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+  t.after(() => {
+    if (priorGrace === undefined) delete process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+    else process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = priorGrace;
+    db.exec('DELETE FROM booking_questionnaires; DELETE FROM native_lesson_jobs; DELETE FROM bookings_v2');
+  });
+  delete process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const questions = [{ id: 'q1', text: 'מה עדיין קשה?', skillId: null, skillRef: null }];
+  const model = { source: 'model', questions };
+  const add = db.prepare(`INSERT INTO booking_questionnaires
+    (booking_id,student_id,account_id,evidence_json,evidence_hash,result_json,answers_json,created_at,generation_started_at,generation_finished_at)
+    VALUES (?,1,1,'{}','synthetic',?,?,?,?,?)`);
+  const cases = [
+    { id: 276, age: 29, waits: true },
+    { id: 277, result: model, age: 37, stalled: true },
+    { id: 278, age: 29, startsIn: 24 * 60 + 90, stalled: true },
+    { id: 279, result: { source: 'fallback', questions }, age: 29, waits: true },
+    { id: 280, result: { source: 'skipped', questions: [] }, age: 29, stalled: true },
+    { id: 281, result: { source: 'model', questions: [] }, age: 29, stalled: true },
+    { id: 282, result: model, age: 29, answers: { q1: 'שברים' }, stalled: true },
+    { id: 283, result: { source: 'fallback', failure: 'in-progress', questions: [] }, age: 29, pending: true, waits: true },
+    { id: 284, age: 32 }, // Claimable now, with 5 minutes to pick it up.
+    { id: 285, result: { source: 'fallback', failure: 'engine-timeout', questions: [] }, age: 29, stalled: true },
+    { id: 286, result: { source: 'fallback', failure: 'in-progress', questions }, age: 29, waits: true },
+    { id: 287, result: model, age: 29, waits: true },
+  ];
+  const waiting = cases.filter(({ waits }) => waits);
+  for (const { id, result, age, startsIn = 48 * 60, answers, pending, waits, stalled } of cases) {
+    addBooking(id, ago(-startsIn));
+    db.prepare('UPDATE bookings_v2 SET at=? WHERE id=?').run(ago(age), id);
+    addJob(id, 'queued', { updated: ago(age) });
+    if (result) add.run(id, JSON.stringify(result), answers ? JSON.stringify(answers) : null, ago(1), ago(1), pending ? null : ago(0));
+    assert.equal(byId(health(), 'W2').stalled, stalled ? 1 : 0, `booking ${id}`);
+    assert.equal(claimNativeLessonJob({ bookingId: id })?.bookingId, waits ? undefined : id);
+    db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=?").run(id);
+  }
+  for (const { id } of waiting) db.prepare("UPDATE native_lesson_jobs SET state='queued' WHERE booking_id=?").run(id);
+  assert.equal(byId(health(), 'W2').stalled, 0);
+  for (const grace of ['-1', 'abc', 'Infinity']) {
+    process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = grace;
+    assert.equal(byId(health(), 'W2').stalled, 0);
+    assert.equal(claimNativeLessonJob({ bookingId: 276 }), null);
+  }
+  for (const grace of ['0', '20']) {
+    process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = grace;
+    assert.equal(byId(health(), 'W2').stalled, waiting.length);
+  }
+  assert.equal(claimNativeLessonJob({ bookingId: 276 }).bookingId, 276);
+});
+
 test('W3 separates real delivery failures from the practice-review hold, and flags stuck pending', () => {
   const add = (booking, status, error, updated) => db.prepare(`INSERT INTO lesson_deliveries
     (booking_id,materials,release_id,status,last_error,attempts,created_at,updated_at) VALUES (?,?,'r',?,?,1,?,?)`)

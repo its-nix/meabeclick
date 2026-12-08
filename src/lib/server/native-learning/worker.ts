@@ -129,6 +129,7 @@ export function nativeLessonWorker(options:Options){
    finishNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,state:'review',bundle:{...receipt,studentDelivery:'blocked-owner-review-required'}});
   }catch(e){
    const code=controller.signal.aborted?String(controller.signal.reason?.message):e instanceof Error?(typeof (e as Error&{kind?:unknown}).kind==='string'?String((e as Error&{kind:string}).kind):e.message):'';
+   if(code==='native_brief_required'){finish('missing_brief');return;}
    const safe=['native_lease_timeout','authorization','permissions','ownership','privacy','conflict','api_setup','quota','disconnected','disabled','paused','source_limit','native_register_schema','engine-quota','engine-auth','engine-missing','engine-home-guidance','engine-timeout','bad-output','native_authoring_invalid','engine-failed','native_review_revise','native_review_blocked','native_review_invalid','native_review_repair_limit','native_review_failed','native_review_evidence','native_review_input','native_authoring_locked','native_feedback_policy_limit'].includes(code)||/^native_player_[a-z_]+$/.test(code)||code==='native_text_overflow'?code:'native_preparation_failed';
    const quota=safe==='engine-quota'?{reset:engineDown()?.until??null,lessonStart:job.snapshot.start}:undefined;
    failNativeLessonJob({bookingId:job.bookingId,attempt:job.attempts,code:safe,quota,retryable:['quota','native_preparation_failed','paused'].includes(safe)});

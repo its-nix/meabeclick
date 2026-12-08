@@ -14,8 +14,8 @@ function tutorCookie(id, prefix = 'assigned-tutor:') {
   return `maab_session=${payload}.${signature}`;
 }
 
-async function fixture(t) {
-  const server = await startServer();
+async function fixture(t, options) {
+  const server = await startServer(options);
   t.after(server.stop);
   const db = new DatabaseSync(server.dbPath, { timeout: 5000 });
   t.after(() => db.close());

@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import type { BookingIntakeFields } from '../../../src/lib/booking-frontend';
 import type { LearnerIntake } from '../../../src/lib/server/booking-contracts';
+import { BOOKING_FILES } from '../../../src/lib/booking-files';
 import { fieldClass } from './booking-shell';
+import { FileAttach, type Attachments } from './file-attach';
 
 const BAGRUT_GRADES = new Set(['כיתה י', 'כיתה יא', 'כיתה יב']);
 
@@ -40,16 +42,21 @@ export function intakeChanges(fields: FormData, intake?: LearnerIntake | null): 
   }
   const clear = fields.getAll('intake_clear').filter(value => typeof value === 'string');
   if (clear.length) result.intake_clear = clear;
+  const tokens = fields.getAll(BOOKING_FILES.tokensField).filter(value => typeof value === 'string');
+  delete result[BOOKING_FILES.tokensField];
+  if (tokens.length) result[BOOKING_FILES.tokensField] = tokens;
   return result;
 }
 
 export function IntakeFields({
-  intake, grade, errors = {}, disabled = false,
+  intake, grade, errors = {}, disabled = false, attachments,
 }: {
   intake?: LearnerIntake | null;
   grade?: string | null;
   errors?: Record<string, string>;
   disabled?: boolean;
+  /** The booking's attached files, held by the caller so they outlive this form. Absent when the tutors' Drive cannot take files right now: the control is then not shown. */
+  attachments?: Attachments;
 }) {
   const [showKnown, setShowKnown] = useState(false);
   const effectiveGrade = grade?.trim() || intake?.grade?.trim() || '';
@@ -135,6 +142,7 @@ export function IntakeFields({
           <input type="checkbox" className="me-2" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים
         </label>
       )}
+      {attachments && <FileAttach disabled={disabled} attachments={attachments} />}
     </fieldset>
   );
 }

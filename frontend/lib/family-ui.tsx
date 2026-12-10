@@ -61,26 +61,34 @@ export function boardHref(code: string, view: FamilyView = "home", parent = fals
   return `/app/${parent ? "parent" : "student"}?${search}`
 }
 
-export function FamilyNav({ code, active, parent = false, isSelf = false }: { code: string; active: FamilyView; parent?: boolean; isSelf?: boolean }) {
+export const navItem = "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-b-xl px-1 text-center text-xs font-bold leading-tight text-muted-foreground before:absolute before:inset-x-4 before:top-0 before:h-0.5 before:rounded-full hover:bg-muted aria-[current=page]:bg-secondary aria-[current=page]:text-primary aria-[current=page]:before:bg-primary sm:min-h-14 sm:flex-row sm:gap-2 sm:text-sm"
+
+/** With the assistant tab in the bar, an adult student's payments move to the header to keep the bar at five items. */
+export function PaymentsLink({ code, active = false }: { code: string; active?: boolean }) {
+  return <Link prefetch={false} href={boardHref(code, "payments")} aria-current={active ? "page" : undefined}
+    className={buttonVariants({ variant: active ? "secondary" : "ghost" })}><Wallet aria-hidden="true" />תשלומים</Link>
+}
+
+/** `extra` is the assistant tab, a button that opens the chat; it sits last in the bar. */
+export function FamilyNav({ code, active, parent = false, isSelf = false, extra }: { code: string; active: FamilyView; parent?: boolean; isSelf?: boolean; extra?: ReactNode }) {
   return (
     <nav aria-label="ניווט ראשי" className="sticky bottom-0 z-20 border-t border-border bg-card px-2 pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto grid max-w-xl auto-cols-fr grid-flow-col gap-1 sm:gap-2">
-        {familyViews(parent, isSelf).map(id => {
+        {familyViews(parent, isSelf).filter(id => !extra || parent || id !== "payments").map(id => {
           const { icon: Icon, label } = navigation[id]
           return <Link key={id} prefetch={false} href={boardHref(code, id, parent)} aria-current={id === active ? "page" : undefined}
-            className="relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-b-xl px-1 text-center text-xs font-bold leading-tight text-muted-foreground before:absolute before:inset-x-4 before:top-0 before:h-0.5 before:rounded-full hover:bg-muted aria-[current=page]:bg-secondary aria-[current=page]:text-primary aria-[current=page]:before:bg-primary sm:min-h-14 sm:flex-row sm:gap-2 sm:text-sm">
+            className={navItem}>
             <Icon size={18} aria-hidden="true" className="shrink-0" />{label}
           </Link>
         })}
+        {extra}
       </div>
     </nav>
   )
 }
 
 export function FamilyMain({ children, student = false }: { children: ReactNode; student?: boolean }) {
-  // Student pages float the learning-assistant launcher above the bottom
-  // navigation; reserve room so it never covers the last row or its action.
-  return <main id={student ? "student-content" : "parent-content"} className={`mx-auto grid w-full max-w-6xl flex-1 content-start gap-3 px-4 pt-4 sm:gap-6 sm:px-8 sm:pt-8 ${student ? "pb-24" : "pb-4 sm:pb-8"}`}>{children}</main>
+  return <main id={student ? "student-content" : "parent-content"} className="mx-auto grid w-full max-w-6xl flex-1 content-start gap-3 px-4 pt-4 sm:gap-6 sm:px-8 sm:pt-8 pb-4 sm:pb-8">{children}</main>
 }
 
 export function FamilyTitle({ children, identity, description, actions }: {

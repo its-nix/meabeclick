@@ -308,6 +308,16 @@ test('upcoming lessons cover all of the payer’s learners with per-booking acti
     [cancelled, student.id, 'in-person', 'cancelled', 45, false, false],
     [confirmed, sibling.id, 'online', 'confirmed', 45, true, true],
   ]);
+
+  // The teacher's Meet room is offered only for an online lesson, and only when it is a safe https link.
+  const room = 'https://meet.google.com/aaa-bbbb-ccc';
+  const rooms = () => Object.fromEntries(listUpcomingForAccount(account.id).map(row => [row.bookingId, row.meetUrl]));
+  const tutor = db.prepare("INSERT INTO teachers (name, active) VALUES ('Room tutor', 1)").run().lastInsertRowid;
+  db.prepare('UPDATE bookings_v2 SET teacher_id = ? WHERE id IN (?, ?)').run(tutor, cancelled, confirmed);
+  db.prepare('UPDATE teachers SET meet_url = ?').run(room);
+  assert.deepEqual(rooms(), { [cancelled]: null, [confirmed]: room });
+  db.prepare('UPDATE teachers SET meet_url = ?').run('http://insecure.example/room');
+  assert.deepEqual(rooms(), { [cancelled]: null, [confirmed]: null });
 });
 
 const later = { start: '2099-03-23T08:00:00.000Z', end: '2099-03-23T08:45:00.000Z' };

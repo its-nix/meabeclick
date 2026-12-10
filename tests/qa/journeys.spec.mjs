@@ -446,7 +446,7 @@ test('payments: a self-learner has one home with progress, payments and booking'
   qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
   const home = `/app/student?s=${booked.portal.code}`;
   const page = await qa.page('self');
-  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+  const launcher = page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true });
   const phone = page.viewportSize().width <= 600;
   if (phone) await page.setViewportSize({ width: 390, height: 700 });
   // No parent dashboard: the old address lands here, keeping the section asked for.
@@ -465,14 +465,13 @@ test('payments: a self-learner has one home with progress, payments and booking'
   if (phone) {
     const overflow = () => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
     await expect(page.getByRole('banner').getByRole('link', { name: /^מאה בקליק/ })).toBeInViewport({ ratio: 1 });
-    // The floating learning-assistant launcher must not cover the charge
-    // or its status, even at the end of the page.
-    const clearOfLauncher = async row => {
+    // The assistant is a tab in the bottom bar, so the last charge scrolls clear of it.
+    const clearOfBar = async row => {
       await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
       const box = await row.boundingBox();
       expect(box.y + box.height).toBeLessThan((await launcher.boundingBox()).y);
     };
-    await clearOfLauncher(charge);
+    await clearOfBar(charge);
     expect(await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth)).toBe(0);
 
     const db = new DatabaseSync(qa.dbPath);
@@ -487,7 +486,7 @@ test('payments: a self-learner has one home with progress, payments and booking'
     const rows = charges;
     await expect(rows).toHaveCount(13);
     await expect.poll(overflow).toBeGreaterThan(0);
-    await clearOfLauncher(rows.last());
+    await clearOfBar(rows.last());
   }
 
   const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
@@ -513,14 +512,34 @@ test('payments: a self-learner has one home with progress, payments and booking'
   await expect(page).toHaveURL(homeLocation);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
 
-  const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים'];
+  const destinations = ['בית', 'שיעורי בית', 'משחקים', 'התקדמות'];
   await expect(nav.getByRole('link')).toHaveText(destinations);
+  await expect(nav.getByRole('button')).toHaveText('עזרה');
   await nav.getByRole('link', { name: 'משחקים', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'המשחקים שלי', exact: true })).toBeVisible();
   await expect(nav.getByRole('link')).toHaveText(destinations);
   await expect(nav.getByRole('link', { name: 'משחקים', exact: true })).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'תשלומים', exact: true }).click();
+  // Payments live in the header for an adult student, so the bar keeps room for the assistant.
+  await page.getByRole('banner').getByRole('link', { name: 'תשלומים', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'התשלומים שלי', exact: true })).toBeVisible();
+});
+
+test.describe('assistant deferred', () => {
+  test.use({ studentAssistant: false });
+  test('payments: an adult student keeps payments in the bar while the assistant is off', async ({ qa }) => {
+    const booked = await (await fetch(`${qa.baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'ron-off@example.com',
+        durationMin: 90, start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00', isSelf: true }),
+    })).json();
+    qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
+    const page = await qa.page('self');
+    await page.goto(`/app/student?s=${booked.portal.code}`);
+    const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
+    await expect(nav.getByRole('link')).toHaveText(['בית', 'שיעורי בית', 'משחקים', 'התקדמות', 'תשלומים']);
+    await expect(nav.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('link', { name: 'תשלומים', exact: true })).toHaveCount(0);
+  });
 });
 
 test('workspace: before the cutover the teaching page explains setup and tutor sections remain reachable', async ({ qa }) => {

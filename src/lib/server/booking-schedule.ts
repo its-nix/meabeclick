@@ -1,4 +1,4 @@
-import type { LessonMode } from '../lesson-mode.ts';
+import { meetUrl, type LessonMode } from '../lesson-mode.ts';
 import { planFor } from '../plans.ts';
 import { SUBJECT } from '../subjects.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, UpcomingBooking } from './booking-contracts.ts';
@@ -78,8 +78,9 @@ export function cancellationPolicy(
   return { allowed: booking.status === 'confirmed' && bookingStartsAfter(booking.start, now), feeAgorot: 0 };
 }
 
-type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'durationMin' | 'canCancel' | 'canMove'> & {
+type UpcomingRow = Omit<UpcomingBooking, 'mode' | 'meetUrl' | 'durationMin' | 'canCancel' | 'canMove'> & {
   mode: LessonMode | null;
+  meetUrl: string | null;
   durationMin: number | null;
   end: string;
 };
@@ -94,7 +95,8 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
   const now = new Date();
   const rows = handle().prepare(`
     SELECT b.id AS bookingId, b.start, b."end", b.duration AS durationMin,
-      b.mode, b.status, s.id AS studentId, s.name AS studentName, t.id AS teacherId, t.name AS teacherName
+      b.mode, b.status, s.id AS studentId, s.name AS studentName, t.id AS teacherId, t.name AS teacherName,
+      t.meet_url AS meetUrl
     FROM students_v2 s JOIN bookings_v2 b ON b.student_id = s.id
     LEFT JOIN teachers t ON t.id = b.teacher_id
     WHERE s.account_id = ? AND b.status IN ('confirmed', 'cancelled')
@@ -108,6 +110,7 @@ export function listUpcomingForAccount(accountId: number): UpcomingBooking[] {
       start: bookingIso(booking.start)!,
       durationMin: duration.ms / MINUTE_MS,
       mode: booking.mode === 'in_person' ? 'in-person' : booking.mode,
+      meetUrl: booking.mode === 'online' ? meetUrl(booking.meetUrl) : null,
       canCancel: cancellationPolicy(booking, now).allowed,
       canMove: booking.status === 'confirmed' && duration.wholeMilliseconds && duration.ms > 0,
     };

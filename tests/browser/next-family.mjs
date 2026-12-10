@@ -140,7 +140,7 @@ try {
     await studentPage.getByRole('link', { name: 'משחקים', exact: true }).click();
     await studentPage.getByRole('heading', { level: 1, name: 'המשחקים שלי' }).waitFor();
     assert.equal(await studentPage.getByRole('link', { name: 'חזרה לדף שלי', exact: true }).count(), 0);
-    const ask = studentPage.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+    const ask = studentPage.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true });
     await ask.focus();
     await studentPage.keyboard.press('Enter');
     const dialog = studentPage.getByRole('dialog', { name: 'עזרה בלמידה' });
@@ -160,7 +160,7 @@ try {
     }
     await studentPage.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    await studentPage.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'פתיחת העוזר ללמידה');
+    await studentPage.waitForFunction(() => document.activeElement?.closest('nav')?.getAttribute('aria-label') === 'ניווט ראשי' && document.activeElement?.textContent === 'עזרה');
     await studentPage.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('link', { name: 'בית', exact: true }).click();
     await studentPage.getByRole('heading', { level: 1, name: 'היום שלי' }).waitFor();
     await studentPage.goto(`${base}/app/parent`);

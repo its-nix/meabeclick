@@ -36,9 +36,11 @@ function dateText(start: string) {
   return `${formatDateHe(when.date)} בשעה ${when.time}`
 }
 
-export function UpcomingLessons({ initial, studentId, childrenByStudent }: {
+export function UpcomingLessons({ initial, studentId, childrenByStudent, joinLinks = false }: {
   initial: UpcomingBooking[] | null
   studentId?: number
+  /** The student's home hides its "next lesson" card once the list holds a booking, so the list carries the join link; the parent page's card already has it. */
+  joinLinks?: boolean
   childrenByStudent?: { id: number; name: string }[]
 }) {
   const router = useRouter()
@@ -75,14 +77,14 @@ export function UpcomingLessons({ initial, studentId, childrenByStudent }: {
 
   return <Section title="השיעורים הקרובים" titleId="upcoming-lessons-title">
     {notice && <p className={`mb-4 rounded-xl p-3 ${notice.error ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary"}`} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-    {bookings === null ? <div role="alert"><p>לא הצלחנו לטעון את השיעורים הקרובים.</p><Button variant="outline" type="button" className="mt-2" onClick={reload}>לנסות שוב</Button></div> :
+    {bookings === null ? <div role="alert"><p>לא הצלחנו לטעון את השיעורים הקרובים.</p><Button variant="outline" type="button" className="mt-2" onClick={() => reload().then(() => router.refresh())}>לנסות שוב</Button></div> :
       <div className="grid gap-4">
         {groups.map(group => <section key={group.id} aria-label={group.name ? `השיעורים של ${group.name}` : undefined}>
           {group.name && <h3 className="mb-2 font-extrabold">{group.name}</h3>}
           {!group.rows.length ? <p className={muted}>אין שיעורים קרובים{group.name ? ` ל${group.name}` : ""}.</p> : <ul className="divide-y divide-border border-t border-border">
             {group.rows.map(booking => {
               const { date, time } = lessonWhen(booking.start)
-              const place = lessonPlace(booking.mode === "in-person" ? "in_person" : booking.mode, null)
+              const place = lessonPlace(booking.mode === "in-person" ? "in_person" : booking.mode, joinLinks ? booking.meetUrl : null)
               return <li key={booking.bookingId} data-booking={booking.bookingId} className="min-w-0 py-3">
                 <div className="flex flex-wrap items-start gap-3 sm:justify-between">
                   <div className="flex min-w-0 items-start gap-3">

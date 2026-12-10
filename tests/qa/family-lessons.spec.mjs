@@ -58,7 +58,7 @@ for (const role of ['parent', 'self']) {
     if (role === 'self' && process.env.MEABECLICK_TEST_RUNTIME === 'next') {
       const actions = page.getByRole('group', { name: 'קביעת שיעור ויצירת קשר' });
       await expect(actions).toBeVisible();
-      expect((await actions.boundingBox()).y).toBeLessThan((await nextLessonCard(page).boundingBox()).y);
+      expect((await actions.boundingBox()).y).toBeLessThan((await upcomingLessons(page).boundingBox()).y);
     }
     const popup = page.waitForEvent('popup');
     await location.click();
@@ -91,7 +91,9 @@ for (const role of ['parent', 'self']) {
     expect(start()).not.toBe(before);
     // The success notice can appear before either view has refreshed.
     await expect(lessonTime).toHaveText(selectedTime);
-    await expect(nextLessonCard(page)).toContainText(selectedTime);
+    // The adult student's booked lesson shows once, in the list; the parent page keeps its card.
+    if (role === 'parent') await expect(nextLessonCard(page)).toContainText(selectedTime);
+    else await expect(nextLessonCard(page)).toHaveCount(0);
 
     await lesson.getByRole('button', { name: 'ביטול' }).click();
     await page.getByRole('button', { name: 'לא, להשאיר' }).click();
@@ -112,7 +114,7 @@ for (const role of ['parent', 'self']) {
     }
     await expect(lesson.getByRole('button')).toHaveCount(0);
     await expect(location).toHaveCount(0);
-    const next = nextLessonCard(page);
+    const next = role === 'parent' ? nextLessonCard(page) : upcomingLessons(page);
     await expect(next).toContainText(OFFICE_ADDRESS);
     await expect(next.getByRole('link', { name: 'ניווט למשרד' })).toHaveAttribute('href', OFFICE_NAV_LINK);
     // Reloading mid-preload can surface WebKit's cancelled speculative fetch as a page error.
@@ -121,15 +123,7 @@ for (const role of ['parent', 'self']) {
     await page.reload();
     await expect(lesson.getByText('בוטל', { exact: true })).toBeVisible();
     if (role === 'self' && phone) {
-      const launch = page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true });
-      await expect(launch).toHaveCount(1);
-      await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
-      const button = await launch.boundingBox();
-      const schedule = await upcomingLessons(page).boundingBox();
-      const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
-      expect(button.y).toBeGreaterThan(schedule.y + schedule.height);
-      expect(button.y + button.height).toBeLessThan(nav.y);
-      expect(button.x).toBeLessThan(40);
+      await expect(page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true })).toHaveCount(1);
     }
   });
 }
@@ -185,9 +179,7 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
     expect(whatsapp.x + whatsapp.width).toBeLessThan(book.x);
   }
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight)).toBe(0);
-  const question = await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', exact: true }).boundingBox();
-  const nav = await page.getByRole('navigation', { name: 'ניווט ראשי' }).boundingBox();
-  expect(question.y + question.height).toBeLessThan(nav.y);
+  await expect(page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true })).toBeVisible();
   await qa.evidence(page, 'self-home-no-upcoming-lessons');
 
   // The lesson list is loaded on the server, out of reach of page.route.

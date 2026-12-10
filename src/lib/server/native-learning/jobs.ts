@@ -32,15 +32,19 @@ export function getNativeLessonJob(bookingId: number, teacherId: number | null =
 }
 /** Snapshot keys enqueue writes. A snapshot with any other key holds authored or tutor-review state. */
 const ENQUEUED_SNAPSHOT_KEYS=new Set(['bookingId','studentId','enrollmentId','teacherId','subject','level','start','durationMin','brief']);
-function snapshotForBooking(input:{bookingId:number;studentId:number}){
+function snapshotForBooking(input:{bookingId:number;studentId:number},pinnedQuiz?:PreparationBrief['questionnaire']){
  const row=handle().prepare(`SELECT b.id,b.student_id,b.enrollment_id,b.teacher_id,b.start,b.duration,b.status,e.subject,e.level
  FROM bookings_v2 b LEFT JOIN enrollments e ON e.id=b.enrollment_id AND e.student_id=b.student_id
  WHERE b.id=? AND b.student_id=?`).get(input.bookingId,input.studentId);
  if (!row) throw new Error('native lesson booking ownership mismatch');
+ const brief=preparationBriefForBooking(input);
+ // A retry can refresh other evidence. Keep the quiz from the first claim if its exact version still resolves.
+ if(pinnedQuiz?.questionnaire.version===3&&brief.questionnaire?.questionnaire.version===3
+  &&brief.questionnaire.evidenceHash===pinnedQuiz.evidenceHash)brief.questionnaire=pinnedQuiz;
  const snapshot: NativeLessonSnapshot={bookingId:input.bookingId,studentId:input.studentId,
  enrollmentId:row.enrollment_id as number|null,teacherId:row.teacher_id as number|null,
  subject:row.subject as string|null ?? null,level:row.level as string|null ?? null,
- start:String(row.start),durationMin:row.duration as number|null,brief:preparationBriefForBooking(input)};
+ start:String(row.start),durationMin:row.duration as number|null,brief};
  return {snapshot,status:String(row.status)};
 }
 export function enqueueNativeLesson(input: {bookingId: number; studentId: number}): NativeLessonJob {
@@ -72,7 +76,8 @@ export const NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL=`CASE WHEN NOT EXISTS (
  SELECT 1 FROM booking_questionnaires q WHERE q.booking_id=j.booking_id AND q.student_id=j.student_id
  AND (q.answers_json IS NOT NULL OR q.answered_at IS NOT NULL OR (
   CASE WHEN json_valid(q.result_json) THEN json_extract(q.result_json,'$.source')='skipped' OR (
-   COALESCE(json_array_length(q.result_json,'$.questions'),0)=0
+   json_extract(q.result_json,'$.version') IS NOT 3
+   AND COALESCE(json_array_length(q.result_json,'$.questions'),0)=0
    AND (q.generation_finished_at IS NOT NULL OR
     (q.generation_started_at IS NULL AND json_extract(q.result_json,'$.failure') IS NOT 'in-progress'))
   ) ELSE 1 END
@@ -82,8 +87,8 @@ export const NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL=`CASE WHEN NOT EXISTS (
  * kept verbatim; authored, publishing or reviewed jobs are never touched. */
 function refreshClaimedSnapshot(job: NativeLessonJob): NativeLessonJob {
  if (job.bundle!=null||Object.keys(job.snapshot).some(key=>!ENQUEUED_SNAPSHOT_KEYS.has(key))) return job;
- const fresh=snapshotForBooking(job).snapshot;
  const old=job.snapshot.brief;
+ const fresh=snapshotForBooking(job,job.attempts>1?old?.questionnaire:undefined).snapshot;
  if (old?.readiness==='tutor-reported') {
   fresh.brief={...fresh.brief!,topic:old.topic,request:old.request,priorKnowledge:old.priorKnowledge,readiness:old.readiness,
    missing:fresh.brief!.missing.filter(key=>key!=='topic'&&key!=='readiness')};
@@ -244,7 +249,7 @@ export function reconcileNativeLessonJobs(): number {
    recovered+=commitNativePreparation(()=>{
     if(!nativeLessonBookingCurrent(job)||!nativePreparationUnreleased(job))return 0;
     const teacher=nativeLessonEffectiveTeacher(job);
-    const fresh=snapshotForBooking(job).snapshot;
+    const fresh=snapshotForBooking(job,job.attempts>0?job.snapshot.brief?.questionnaire:undefined).snapshot;
     if(!nativeAuthoringContext(fresh.brief)||!nativeLessonBookingCurrent(job)
      ||nativeLessonEffectiveTeacher(job)!==teacher||!nativePreparationUnreleased(job))return 0;
     const now=new Date().toISOString();

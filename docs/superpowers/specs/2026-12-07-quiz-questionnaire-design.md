@@ -36,14 +36,12 @@ quiz each time. Instead:
 - **Leaves map to a small set of lesson starting points.** About 8–15 starting points per topic,
   each a (level × main gap) combination, are what the lesson generator
   receives. Each starting point is reviewed once, not every path.
-- **Model role at booking time is selection only.** It may choose which
-  approved tree fits the booking context (grade, Bagrut track and stated
-  topic). Student memory is excluded from selection. Booking currently
-  stores a free-text request. If model selection
-  fails, a deterministic rule may select an approved tree only when the
-  request unambiguously matches a curriculum topic, such as an exact match
-  to a normalized topic label. Otherwise use the generic quiz. The model
-  never writes or edits questions at booking time.
+- **Model role at booking time is selection only.** An unambiguous exact
+  match to a normalized curriculum topic can select an eligible tree directly.
+  Otherwise the model may choose an eligible tree using grade, Bagrut track
+  and the stated topic. Student memory is excluded from selection. If selection fails
+  or finds no eligible tree, use the generic quiz. The model never writes
+  or edits questions at booking time.
 
 ## Tree format
 
@@ -96,6 +94,12 @@ on load.
   paths, so overlapping and unmatched rules are caught. An outcome rule is a
   conjunction of minimum or maximum counts by skill and signal. For example,
   a rule can require at least one `unsure` signal on a particular skill.
+  Predicates use `{skillRef, signal, min?, max?}` with `correct`, `unsure`,
+  `misconception:<code>`, or `asked`. The `asked` count includes every
+  question on that skill in the path used for outcome matching, regardless
+  of the choice. Outcomes use questions 3–5 of the full quiz or all three
+  questions of a short quiz. W2 and the tutor receive student signals from
+  every answered question.
 - `skillRef` and `topicRefs` resolve to the curriculum. Prompts and options
   use Hebrew prose and can include math notation. Links, HTML and worked
   solutions are excluded.
@@ -111,6 +115,11 @@ on load.
 
 ## Runtime
 
+`QUIZ_QUESTIONNAIRE_ENABLED` defaults off and gates only the start of new quiz
+assignments. Existing quiz records continue through selection, play and evidence
+reading after the flag is turned off. Owners can review, approve and revoke quiz
+versions with the flag off.
+
 - **Who plays.** The quiz is for the student, with game language and visuals.
   A parent can open it through the existing account link and let the student
   play or answer on the student's behalf. The intro asks who is playing and
@@ -120,8 +129,9 @@ on load.
   approved, access must be scoped to the authorized student and that student's
   specific booking. The player receives quiz prompts, choices and progress.
   Stored diagnostic evidence, outcomes and booking history stay server-side.
-- **While the quiz is being assigned.** Tree selection starts in the
-  background when the booking is confirmed, with a 10-second deadline.
+- **While the quiz is being assigned.** Tree selection starts with a
+  10-second deadline after the first booking intake save or the first
+  quiz page open, whichever comes first.
   The quiz page opens immediately on a short intro screen with
   "משחק קצר לפני השיעור: 5 שאלות" and shows a loading state on the start
   button while selection is pending. If selection fails or the deadline
@@ -153,10 +163,10 @@ on load.
   `booking_questionnaires` for in-progress answers and the player choice.
   Versioned `result_json` records the quiz source and the assigned tree or
   generic quiz version, including the tree ID and approval hash for a tree or
-  the five selected question IDs in order for a generic quiz. A reload resumes
+  the selected question IDs in order for a generic quiz. A reload resumes
   at the next unanswered question of the same quiz version. Each save validates the
   booking-bound quiz receipt and expected node. Retrying a saved choice is
-  idempotent. Saved choices are final. After the fifth save, atomically
+  idempotent. Saved choices are final. After the final save, atomically
   publish the completed path and `answeredBy: 'student' | 'parent'` to
   `answers_json`, clear the draft, set `answered_at` and store the derived
   outcome for a tree quiz alongside its version in `result_json`. For
@@ -206,11 +216,15 @@ on load.
   the student's history already covers the booked topic, the student plays a
   three-question quiz instead of five. It uses only factual history: confirmed
   skill statuses, lesson reports and coverage, homework and game results, and
-  earlier quiz outcomes. AI student-memory hypotheses stay deferred and are
-  never used. Each tree declares owner-approved *entry nodes* for the short
-  quiz, each tagged with the skill status that selects it. A deterministic
-  rule picks the entry from the history, skipping questions on skills already
-  confirmed. Validation enumerates every path from every entry node: each asks
+  earlier quiz outcomes. A recent student-answered tree quiz for the same
+  request and resolved curriculum template counts as coverage for the
+  three-question quiz. Its outcome never confirms mastery. AI student-memory
+  hypotheses stay deferred and are never used. Each tree declares owner-approved
+  *entry nodes* for the short quiz, each tagged with the skill status that
+  selects it. A deterministic rule picks the entry from the history. Validation
+  enforces the skip rule for skills the entry's tags require to be confirmed.
+  Authors must tag every skill whose confirmed status should exclude an entry.
+  Validation enumerates every path from every entry node. Each path asks
   exactly three questions and matches exactly one outcome. Without an
   approved tree, the returning student gets the first three eligible
   questions of the generic pool. The UI shows three progress dots, and the
@@ -233,9 +247,8 @@ their tree is approved.
 
 ## Monitoring
 
-W1 health counts model-selection failures that activate the deterministic
-fallback, whether that fallback finds an approved tree or serves the generic
-quiz. Generic use due to a known topic without an approved tree is a coverage
+W1 health counts model-selection failures that activate the generic
+fallback. Generic use due to a known topic without an approved tree is a coverage
 metric. A tree that fails hash verification at runtime raises an alert. Update
 `docs/operations/reliability-monitoring.md` when the quiz monitoring ships.
 

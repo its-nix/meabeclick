@@ -23,15 +23,11 @@ const ALLOWED_MATERIAL_HOSTS: ReadonlySet<string> = new Set([
   'docs.google.com',
 ]);
 
-export type IntakeField =
-  | 'grade'
-  | 'bagrutUnits'
-  | 'schoolTopics'
-  | 'difficulties'
-  | 'goals'
-  | 'upcomingExamDate'
-  | 'upcomingExamNote'
-  | 'materialLinks';
+export const INTAKE_FIELDS = [
+  'grade', 'bagrutUnits', 'schoolTopics', 'difficulties', 'goals',
+  'upcomingExamDate', 'upcomingExamNote', 'materialLinks',
+] as const satisfies readonly (keyof LearnerIntake)[];
+export type IntakeField = (typeof INTAKE_FIELDS)[number];
 
 export type IntakeErrors = Partial<Record<IntakeField | '_form', string>>;
 

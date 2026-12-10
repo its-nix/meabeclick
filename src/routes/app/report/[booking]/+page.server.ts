@@ -1,5 +1,6 @@
 import {readHomeworkApproval} from '$server/native-learning/homework-approval.ts';
 import {coveragePractice,practiceActivityPath} from '$server/native-learning/coverage-practice.ts';
+import {getBookingDiagnosticEvidence} from '$server/booking-questionnaire.ts';
 /**
  * One lesson's report form. Tutor-only.
  *
@@ -146,9 +147,14 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
   const homeworkApproval=bundle?await readHomeworkApproval(bundle.homeworkId).catch(()=>null):null;
   if (!currentTutor(tutor)) error(401, 'unauthorized');
   if (!bookingForReport(booking.id, teacherId)) error(404, 'לא נמצא');
+  const diagnostic = getBookingDiagnosticEvidence(booking.id, student.id, true);
   return {
     reportable: true as const,
     booking: { id: booking.id, start: booking.start, end: booking.end },
+    ...(diagnostic?.answeredBy ? {quiz: {
+      answeredBy: diagnostic.answeredBy, provenance: diagnostic.provenance, revoked: diagnostic.revoked, unavailable: diagnostic.unavailable,
+      answers: diagnostic.answers, prompts: diagnostic.prompts, outcome: diagnostic.outcome, signals: diagnostic.signals, note: diagnostic.note,
+    }} : {}),
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,

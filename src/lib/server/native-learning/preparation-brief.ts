@@ -153,11 +153,11 @@ function familyReported(studentId:number,bookingId:number,readers:PreparationBri
  catch{return null;/* Missing family context must never block preparation. */}
 }
 
-/** Keep the exact Q1 receipt/answers, without its broader evidence-context dump. */
+/** Keep the completed diagnostic and its provenance with the lesson-relevant context. */
 function questionnaireForBooking(studentId:number,bookingId:number):BriefQuestionnaire|null{
  const evidence=getBookingDiagnosticEvidence(bookingId,studentId);
  if(!evidence)return null;
- const {context,...record}=evidence;
+ const {context,answeredAt:_answeredAt,...record}=evidence;
  const text=(key:string)=>typeof context[key]==='string'?clip(context[key],1500):null;
  return{...record,context:{grade:text('grade'),bagrutUnits:[3,4,5].includes(Number(context.bagrutUnits))?Number(context.bagrutUnits) as 3|4|5:null,
   selectedTargets:Array.isArray(context.selectedTargets)?context.selectedTargets.filter(t=>t&&typeof t.ref==='string').map(t=>({ref:t.ref})):[],curriculumDiagnostics:Array.isArray(context.curriculumDiagnostics)?context.curriculumDiagnostics:[],

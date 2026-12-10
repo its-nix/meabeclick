@@ -41,10 +41,10 @@ function preparationErrorMessage(code:string|null):string|null{
  if(code==='api_setup')return 'הכנת השיעור נעצרה כי ממשקי Google הנדרשים עדיין לא הופעלו.';
  if(code==='bad-output')return 'השיעור שנוצר לא עבר את הבדיקות האוטומטיות.';
  if(code==='native_review_blocked')return 'ההכנה לא עמדה בדרישות הבדיקה האוטומטית.';
- if(code==='engine-quota')return 'מכסת מנוע היצירה נוצלה. הטיוטה לא נשלחה לתלמיד/ה.';
- if(code.startsWith('native_player_')||code==='native_text_overflow')return 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ולא נשלחה לתלמיד/ה.';
- if(code.startsWith('native_review_'))return 'הבודק העצמאי ביקש תיקונים או לא השלים את הבדיקה. הטיוטה נשארה פרטית ולא נשלחה לתלמיד/ה.';
- if(code==='engine-auth'||code==='engine-missing')return 'מנוע היצירה אינו מחובר או זמין. יש לבדוק את החיבור בשרת.';
+ if(code==='engine-quota')return 'נגמרה המכסה של מנוע היצירה. הטיוטה נשארה פרטית.';
+ if(code.startsWith('native_player_')||code==='native_text_overflow')return 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ונשארה פרטית.';
+ if(code.startsWith('native_review_'))return 'הבדיקה העצמאית ביקשה תיקונים או לא הושלמה. הטיוטה נשארה פרטית.';
+ if(code==='engine-auth'||code==='engine-missing')return 'מנוע היצירה לא מחובר או לא זמין. בדקו את החיבור בשרת.';
  return 'ההכנה לא הושלמה.';
 }
 
@@ -70,7 +70,7 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
   const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString();
   const allRows = scopedRoster(tutor);
   const selected = selectedStudentCode ? allRows.find(s => s.code === selectedStudentCode) : null;
-  if (selectedStudentCode && !selected) error(404, 'התלמיד/ה לא נמצא/ה');
+  if (selectedStudentCode && !selected) error(404, 'לא מצאנו את התיק הזה');
   const rows = selected ? [selected] : allRows;
   const learningPlans = Object.fromEntries(rows.map(student => {
     // The dashboard has one learning-plan panel per student. Use the first
@@ -153,7 +153,7 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
       if(nativeAuthoringEnabled&&canRetry)status.nextStep='אפשר לנסות שוב מהמצב שנשמר.';
       else if(nativeAuthoringEnabled&&canBind)status.nextStep=BRIEF_NEXT_STEP;
      }
-     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,authoringRejections,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שלא ניתן להציג כראוי.',requestedChange:'יש לבדוק את פריסת השאלה או המשחק לפני המשך ההכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:interrupted?null:preparationErrorMessage(job.errorCode)};
+     return {bookingId:job.bookingId,studentId:job.studentId,studentName:allRows.find(s=>s.id===job.studentId)?.name??'תלמיד/ה',state:job.state,start:job.snapshot.start,brief:job.snapshot.brief??null,hasGenerated,authoringRejections,validationFindings:((job.errorCode?.startsWith('native_player_')||job.errorCode==='native_text_overflow')?[{target:(job.snapshot as any).validationDiagnostics?.target??'lesson',issue:'בדיקת תצוגת התלמיד לא עברה: יש תוכן שאי אפשר להציג כראוי.',requestedChange:'בדקו את פריסת השאלה או המשחק לפני שממשיכים בהכנה.'}]:((job.snapshot as any).validation?.findings??[])).slice(0,5).map((f:any)=>({target:f.target,issue:f.issue,requestedChange:f.requestedChange})),links:job.state==='review'?(job.bundle as {slides?:{url:string};homework?:{url:string}}):null,canRetry,canBind,...status,error:interrupted?null:preparationErrorMessage(job.errorCode)};
     }),
   };
 }

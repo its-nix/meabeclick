@@ -9,6 +9,8 @@ import { cardClass } from '../booking/booking-shell';
 export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  /** Set when the booking went through but a file did not come along: said here, before moving on. */
+  const [done, setDone] = useState<{ notice: string; next: string } | null>(null);
   const requestPending = useRef(false);
   const finished = !data.valid && data.confirmed;
 
@@ -25,9 +27,15 @@ export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
       });
       const body: BookingResponse = await response.json().catch(() => ({}));
       if (response.ok) {
-        location.assign(typeof body.questionnaireBookingId === 'number' && Number.isSafeInteger(body.questionnaireBookingId)
+        const next = typeof body.questionnaireBookingId === 'number' && Number.isSafeInteger(body.questionnaireBookingId)
           ? `/booking/questions/${body.questionnaireBookingId}`
-          : '/portal');
+          : '/portal';
+        if (body.filesNotice) {
+          setDone({ notice: body.filesNotice, next });
+          setSending(false);
+          return;
+        }
+        location.assign(next);
         return;
       }
       setError(body.error || 'האישור לא הצליח. נסו שוב, או כתבו לנו בוואטסאפ.');
@@ -36,6 +44,18 @@ export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {
     }
     requestPending.current = false;
     setSending(false);
+  }
+
+  if (done) {
+    return (
+      <section className={`mx-auto grid max-w-lg gap-4 ${cardClass}`}>
+        <h1 className="text-2xl font-bold sm:text-3xl">השיעור נקבע</h1>
+        <p role="status" className="font-semibold">{done.notice}</p>
+        <a href={done.next} className={buttonVariants({ className: 'min-h-11 sm:justify-self-start' })}>
+          {done.next === '/portal' ? 'פתיחת הדף האישי' : 'להמשך לשאלות ההכנה'}
+        </a>
+      </section>
+    );
   }
 
   return (

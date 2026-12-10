@@ -6,6 +6,7 @@ import type { TutorDashboard, TutorDashboardStudent, TutorStudentProfile } from 
 import { Preparations } from "../../dashboard/preparations";
 import { ReportList } from "../../dashboard/workspace";
 import { StaffPageHeading, staffContent, staffPanel } from "../../dashboard/staff-ui";
+import { AttachedFiles } from "./attached-files";
 import { StudentActivity } from "./record-activity";
 import { RecordGameResults, RecordPlan } from "./record-learning";
 import { StudentPayments } from "./record-payments";
@@ -56,6 +57,7 @@ export function StudentRecord({ dashboard, detail, student, tab, showLegacyLink 
               {student.nextLesson ? <><bdi>{formatDateTime(student.nextLesson.start)}</bdi>{student.nextLesson.tutor && ` · עם ${student.nextLesson.tutor}`}</> : "טרם נקבע שיעור"}
             </p>
           </section>
+          <AttachedFiles files={detail.attachedFiles} />
           <RecordProfile key="progress" detail={detail} tutors={dashboard.tutors} owner={dashboard.role === "owner"} progressOnly />
           <StudentActivity key={detail.code} code={detail.code} showHomework={false} />
           <Preparations items={dashboard.nativePreparations} authoring={dashboard.nativeAuthoringEnabled} reviewId={dashboard.nativeWorkspace?.reviewId} />

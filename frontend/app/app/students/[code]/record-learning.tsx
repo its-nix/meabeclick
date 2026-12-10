@@ -31,7 +31,7 @@ export function RecordPlan({ profile }: { profile: TutorStudentProfile }) {
       router.refresh();
     } catch (problem) {
       select.value = previous;
-      setError(problem instanceof Error ? problem.message : "עדכון הסטטוס נכשל.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את הסטטוס. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ export function RecordPlan({ profile }: { profile: TutorStudentProfile }) {
             </details>
           ))}
         </div>
-      ) : <p className="mt-3 text-muted-foreground">עוד לא נבחרה תכנית לתלמיד/ה.</p>}
+      ) : <p className="mt-3 text-muted-foreground">עוד לא נבחרה תכנית למידה. אחרי הבחירה יופיעו כאן הנושאים וההתקדמות.</p>}
       {notice && <p role="status" className="mt-2">{notice}</p>}
       {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
     </section>
@@ -93,7 +93,7 @@ export function RecordGameResults({ profile }: { profile: TutorStudentProfile })
       setNotice("ההכרעה נשמרה.");
       router.refresh();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "השמירה נכשלה. נסו שוב.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את ההכרעה. אפשר לנסות שוב.");
     } finally {
       setBusy(null);
     }
@@ -132,7 +132,7 @@ export function RecordGameResults({ profile }: { profile: TutorStudentProfile })
             </details>
           ))}
         </div>
-      ) : <p className="mt-3 text-muted-foreground">אין עדיין תוצאות משחקים לתלמיד/ה.</p>}
+      ) : <p className="mt-3 text-muted-foreground">אין עדיין תוצאות משחקים. הן יופיעו כאן אחרי המשחק הראשון.</p>}
       {notice && <p role="status" className="mt-2">{notice}</p>}
       {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
     </section>

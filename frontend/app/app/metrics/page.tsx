@@ -14,7 +14,7 @@ export default async function Metrics() {
       <TutorHeader />
       <main className={staffContent} id="workspace-content">
         <Button variant="outline" asChild className="justify-self-start"><a href="/app/dashboard">חזרה ללוח הבקרה</a></Button>
-        <StaffPageHeading title="יעדים והגדרות מדדים" description="יעדי מוצר והגדרות מדידה. נתונים בפועל אינם זמינים." />
+        <StaffPageHeading title="יעדים והגדרות מדדים" description="יעדי המוצר ואיך מודדים אותם. ערכים בפועל עוד לא זמינים." />
         <details className={staffPanel}>
           <summary className="min-h-11 cursor-pointer py-2 font-semibold">זמינות ותקופות מדידה</summary>
           <div className="space-y-2 text-sm text-muted-foreground">
@@ -32,7 +32,7 @@ export default async function Metrics() {
             {group.metrics.map(metric => <article key={metric.id} className={staffPanel} data-availability={metric.availability}>
               <h3 className="text-lg font-bold">{metric.label}</h3>
               <dl className="my-3 space-y-2 text-sm [&_dt]:text-primary">
-                <div><dt className="font-semibold">בפועל</dt><dd>לא ידוע · הנתון לא זמין <bdi>(UNKNOWN / NOT_AVAILABLE)</bdi></dd></div>
+                <div><dt className="font-semibold">בפועל</dt><dd>לא ידוע · הנתון עוד לא זמין</dd></div>
                 {metric.target && <div><dt className="font-semibold">{metric.id === "gate" ? "סף אמינות מחייב כעת" : <>יעד · <bdi>31.03.2027</bdi></>}</dt><dd>{metric.target}</dd></div>}
                 <div><dt className="font-semibold">הגדרה</dt><dd>{metric.definition}</dd></div>
                 <div><dt className="font-semibold">תקופה</dt><dd>{metric.window}</dd></div>

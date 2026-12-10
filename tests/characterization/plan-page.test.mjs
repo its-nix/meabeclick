@@ -98,7 +98,7 @@ test('?filter=changed lands with that filter active, not the default', async () 
     assert.match(chip[0], /aria-pressed="true"/, 'that chip is the active one on first render');
 
     // An unrelated chip must not also read as active.
-    const allChip = html.match(/<button[^>]*>\s*הכל\s*<\/button>/);
+    const allChip = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>\s*הכול\s*<\/button>/ : /<button[^>]*>\s*הכל\s*<\/button>/);
     assert.ok(allChip);
     assert.match(allChip[0], /aria-pressed="false"/, 'the default chip is not also active');
   } finally { await stop(); }
@@ -123,7 +123,7 @@ test('an unknown filter value falls back to the default rather than erroring', a
     );
     assert.equal(res.status, 200);
     const html = await res.text();
-    const allChip = html.match(/<button[^>]*>\s*הכל\s*<\/button>/);
+    const allChip = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>\s*הכול\s*<\/button>/ : /<button[^>]*>\s*הכל\s*<\/button>/);
     assert.ok(allChip);
     assert.match(allChip[0], /aria-pressed="true"/, 'an invalid filter value falls back to all, not left blank');
   } finally { await stop(); }

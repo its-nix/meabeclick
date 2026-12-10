@@ -524,7 +524,7 @@ test('with delivery enabled, a failed delivery keeps the report and offers a ret
 
     const after = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
     assert.match(after, /המסירה לתלמיד\/ה נכשלה/);
-    assert.match(after, /ניסיון חוזר למסירה/);
+    assert.match(after, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>לנסות שוב<\/button>/ : /ניסיון חוזר למסירה/);
 
     assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
     const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);

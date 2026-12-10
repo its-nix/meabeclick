@@ -20,10 +20,10 @@ test('invitations: a new family link retires the unused one and its holder can r
   // The tutor replaces the family's link and is warned that unused ones stop working.
   const tutor = await qa.page('tutor');
   await tutor.goto(`/app/students/${code}`);
-  await tutor.getByRole('button', { name: 'כניסה למשפחה', exact: true }).click();
+  await tutor.getByRole('button', { name: 'הכנת קישור למשפחה', exact: true }).click();
   await expect(tutor.getByText('קישורים קודמים שעדיין לא שימשו יפסיקו לעבוד.', { exact: true })).toBeVisible();
-  await tutor.getByRole('button', { name: 'הכנת כניסה חדשה', exact: true }).click();
-  await expect(tutor.getByRole('status').filter({ hasText: 'הכניסה מוכנה' })).toBeVisible();
+  await tutor.getByRole('button', { name: 'הכנת קישור חדש', exact: true }).click();
+  await expect(tutor.getByRole('status').filter({ hasText: 'הקישור מוכן' })).toBeVisible();
   await tutor.getByRole('button', { name: 'הצגת הקישור', exact: true }).click();
   const freshLink = await tutor.getByRole('textbox', { name: 'קישור לכניסה', exact: true }).inputValue();
   expect(freshLink).toMatch(/\/enter#/);

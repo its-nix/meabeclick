@@ -66,14 +66,17 @@ test('each student workspace renders one account action and only that sibling st
     assert.equal((await addStudent(baseUrl, admin, { ...shared, name: 'תלמיד שני' })).status, 200);
 
     const overview = await (await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: admin } })).text();
-    assert.equal((overview.match(/>כניסה למשפחה<\/button>/g) ?? []).length, 0);
+    const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
+    const familyButton = next ? />הכנת קישור למשפחה<\/button>/g : />כניסה למשפחה<\/button>/g;
+    const studentButton = next ? />הכנת קישור לתלמיד\/ה בלבד<\/button>/g : />כניסה לתלמיד\/ה בלבד<\/button>/g;
+    assert.equal((overview.match(familyButton) ?? []).length, 0);
     const { students } = await (await fetch(`${baseUrl}/api/students`, { headers: { Cookie: admin } })).json();
     for (const student of students) {
       const page = await fetch(`${baseUrl}/app/students/${student.code}`, { headers: { Cookie: admin } });
       assert.equal(page.status, 200);
       const html = await page.text();
-      assert.equal((html.match(/>כניסה למשפחה<\/button>/g) ?? []).length, 1);
-      assert.equal((html.match(/>כניסה לתלמיד\/ה בלבד<\/button>/g) ?? []).length, 1);
+      assert.equal((html.match(familyButton) ?? []).length, 1);
+      assert.equal((html.match(studentButton) ?? []).length, 1);
     }
   } finally {
     await stop();

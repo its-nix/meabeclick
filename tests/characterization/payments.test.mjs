@@ -348,7 +348,7 @@ test('a manual add for a booking with a live charge returns a conflict', async (
       }),
     });
     assert.equal(add.status, 409);
-    assert.equal((await add.json()).error, 'This booking already has a live charge');
+    assert.equal((await add.json()).error, 'לשיעור הזה כבר רשום חיוב. אפשר לעדכן אותו ברשימת החיובים.');
     assert.equal(charges(dbPath).length, 1);
   } finally { await stop(); }
 });

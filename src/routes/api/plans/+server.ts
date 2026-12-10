@@ -23,7 +23,7 @@ export const POST: RequestHandler = async (event) => {
   const body = parsed as Record<string, unknown>;
 
   const student = scopedStudent(event.locals.tutor!, String(body.code ?? ''));
-  if (!student) return json({ error: 'לא נמצא תלמיד/ה' }, { status: 404 });
+  if (!student) return json({ error: 'לא מצאנו את התיק הזה' }, { status: 404 });
 
   // The subject identifies the enrollment: enrollments is UNIQUE per
   // (student, subject), and the roster the tutor comes from carries subject
@@ -31,7 +31,7 @@ export const POST: RequestHandler = async (event) => {
   // answered exactly like one the learner never took.
   const subject = String(body.subject ?? '').trim();
   const enrollment = scopedEnrollments(event.locals.tutor!, student.id).find(e => e.subject === subject);
-  if (!enrollment) return json({ error: 'התלמיד/ה אינו/ה רשום/ה למקצוע הזה' }, { status: 400 });
+  if (!enrollment) return json({ error: 'בתיק הזה אין רישום למקצוע הזה' }, { status: 400 });
 
   const template = templateById(String(body.templateId ?? ''));
   if (!template) return json({ error: 'תבנית לא מוכרת' }, { status: 400 });
@@ -40,7 +40,7 @@ export const POST: RequestHandler = async (event) => {
   }
 
   const goal = String(body.goal ?? '').trim();
-  if (!goal || goal.length > 200) return json({ error: 'צריך מטרה (עד 200 תווים)' }, { status: 400 });
+  if (!goal || goal.length > 200) return json({ error: 'צריך לכתוב מטרה של עד 200 תווים' }, { status: 400 });
 
   const examDate = body.examDate ? String(body.examDate) : null;
   if (examDate && !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {

@@ -10,8 +10,8 @@ export function readIssueWords(reason: string): string {
   const http = /^HTTP (\d{3})$/.exec(reason);
   if (http) {
     const status = Number(http[1]);
-    if (status === 401 || status === 403) return 'אין הרשאה לקרוא את היומן — אולי הקישור הסודי שלו הוחלף';
-    if (status === 404) return 'היומן לא נמצא — אולי הקישור הסודי שלו הוחלף';
+    if (status === 401 || status === 403) return 'אין הרשאה לקרוא את היומן. ייתכן שהקישור הסודי שלו הוחלף';
+    if (status === 404) return 'היומן לא נמצא. ייתכן שהקישור הסודי שלו הוחלף';
     return `שרת היומן החזיר שגיאה (${status})`;
   }
   return reason;

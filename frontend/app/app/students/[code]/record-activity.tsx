@@ -20,7 +20,7 @@ export function StudentActivity({ code, showHomework }: { code: string; showHome
     dashboardRequest<TutorStudentActivity>(path).then(result => {
       if (active) { setData(result); setError(""); }
     }).catch(() => {
-      if (active) setError("לא ניתן לטעון את פרטי התיק כרגע.");
+      if (active) setError("לא הצלחנו לטעון את פרטי התיק.");
     });
     return () => { active = false; };
   }, [path, reload]);
@@ -32,7 +32,7 @@ export function StudentActivity({ code, showHomework }: { code: string; showHome
       setData(await dashboardRequest<TutorStudentActivity>(id ? `${path}?id=${encodeURIComponent(id)}` : path, method, body));
       return true;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "העדכון לא נשמר. אפשר לנסות שוב.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את העדכון. אפשר לנסות שוב.");
       return false;
     } finally {
       setBusy(false);
@@ -52,7 +52,7 @@ export function StudentActivity({ code, showHomework }: { code: string; showHome
       <h2 className="text-xl font-bold">{showHomework ? "שיעורי בית" : "שיעורים בתיק"}</h2>
       {error && <div className="flex flex-wrap items-center gap-2">
         <p role="alert" className="text-destructive">{error}</p>
-        <Button type="button" variant="ghost" disabled={busy} onClick={() => setReload(value => value + 1)}>ניסיון נוסף</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => setReload(value => value + 1)}>לנסות שוב</Button>
       </div>}
       {!data && !error && <p role="status" className="text-muted-foreground">טוענים את פרטי התיק…</p>}
       {data && showHomework && (
@@ -96,7 +96,7 @@ export function StudentActivity({ code, showHomework }: { code: string; showHome
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-3 text-muted-foreground">אין שיעורי בית בתיק.</p>}
+          ) : <p className="mt-3 text-muted-foreground">אין עדיין שיעורי בית. מטלות שתוסיפו ב״הוספת שיעורי בית״ יופיעו כאן.</p>}
         </>
       )}
       {data && !showHomework && (

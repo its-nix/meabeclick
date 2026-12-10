@@ -9,7 +9,7 @@ import styles from "./tutor-header.module.css";
 
 const routes = [
   { id: "dashboard", label: "לוח בקרה", href: "/app/dashboard", Icon: LayoutDashboard },
-  { id: "library", label: "ספריית תוכן", href: "/app/library", Icon: Library },
+  { id: "library", label: "מרחב ההוראה", href: "/app/library", Icon: Library },
   { id: "marketing", label: "שיווק", href: "/app/marketing", Icon: TrendingUp },
 ] as const;
 

@@ -60,7 +60,7 @@ try {
   await expect(financeCard.locator('summary')).toContainText('120');
   changeAmount.run(15000, studentId(portal.code));
   // This normal dashboard action refreshes its server payload in place.
-  await page.getByRole('button', { name: 'תלמיד/ה חדש/ה' }).click();
+  await page.getByRole('button', { name: 'הוספת תלמיד/ה', exact: true }).click();
   const newStudent = page.getByRole('dialog');
   await newStudent.locator('#ns-name').fill('Refresh Fixture');
   await newStudent.getByRole('button', { name: 'הוספת תלמיד/ה', exact: true }).click();
@@ -104,7 +104,7 @@ try {
   const refusal = page.getByRole('alert').filter({ hasText: 'סכום החיוב השתנה' });
   await expect(refusal).toBeVisible();
   await expect(confirmation.getByRole('button', { name: 'אישור תשלום', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'ניסיון טעינה נוסף' }).click();
+  await page.getByRole('button', { name: 'לנסות שוב', exact: true }).click();
   await expect(confirmation.locator('../..')).toContainText('175');
   await expect(refusal).toBeVisible();
   await confirmation.getByRole('button', { name: 'אישור תשלום', exact: true }).click();

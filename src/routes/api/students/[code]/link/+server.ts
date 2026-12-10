@@ -32,16 +32,16 @@ export const POST: RequestHandler = async (event) => {
     const tutor = currentTutor(event.locals.tutor!);
     if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
     const student = scopedStudent(tutor, event.params.code);
-    if (!student || !canIssueStudentLink(tutor, student.id)) return json({ error: 'student not found' }, { status: 404 });
+    if (!student || !canIssueStudentLink(tutor, student.id)) return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
     if (parsed instanceof Response) return parsed;
 
     const account = accountForStudent(student.id);
-    if (!account) return json({ error: 'student has no account' }, { status: 500 });
+    if (!account) return json({ error: 'לתיק הזה אין חשבון משפחה, ולכן אי אפשר להכין קישור.' }, { status: 500 });
 
     const scope = (parsed as Record<string, unknown>)?.scope;
 
     if (scope === 'account') {
-      if (tutor.role !== 'owner' && !studentsForAccount(account.id).every(s => canIssueStudentLink(tutor, s.id))) return json({ error: 'student not found' }, { status: 404 });
+      if (tutor.role !== 'owner' && !studentsForAccount(account.id).every(s => canIssueStudentLink(tutor, s.id))) return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
       const credential = issueAccountCredential(account.id, { type: 'admin' });
       return json({
         scope,
@@ -51,7 +51,7 @@ export const POST: RequestHandler = async (event) => {
     }
 
     if (scope !== 'student') {
-      return json({ error: 'invalid access scope' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+      return json({ error: 'סוג הקישור לא תקין. רעננו את הדף ונסו שוב.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
     }
 
     const credential = issueStudentCredentials(student.id, { type: 'admin' });

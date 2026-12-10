@@ -49,7 +49,7 @@ const rememberedTurns = 6
 
 function chatFailure(status: number | null) {
   if (status === 429) return { content: "שאלתם הרבה שאלות ברצף. אפשר להמשיך בעוד כמה דקות.", retry: false }
-  if (status === 401 || status === 404) return { content: "החיבור לדף פג. רעננו את העמוד ונסו שוב.", retry: false }
+  if (status === 401 || status === 404) return { content: "החיבור לדף פג. רעננו את הדף ונסו שוב.", retry: false }
   if (status === 503 || status === 502) return { content: "העוזר לא זמין כרגע.", retry: true }
   if (status === null) return { content: "אין חיבור לרשת כרגע. בדקו את החיבור ונסו שוב.", retry: true }
   return { content: "לא התקבלה תשובה מהעוזר.", retry: true }

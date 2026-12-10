@@ -37,7 +37,7 @@ function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close
       close();
       router.refresh();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "השמירה לא הצליחה. נסו שוב.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לשמור את ההגדרות. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }
@@ -118,10 +118,10 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
   async function copy() {
     try {
       await navigator.clipboard.writeText(invitation);
-      setMessage("הועתק");
+      setMessage("ההודעה עם הקישור הועתקה.");
     } catch {
       setShowLink(true);
-      setMessage("לא ניתן להעתיק אוטומטית. אפשר להעתיק את הקישור ידנית.");
+      setMessage("לא הצלחנו להעתיק. הקישור מופיע למטה, ואפשר להעתיק אותו ידנית.");
     }
   }
 
@@ -131,7 +131,7 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
         <div>
           <strong>{tutor.name}</strong>
           <p className="text-sm text-muted-foreground">
-            {tutor.missing.length ? `עדיין לא מקבל/ת הזמנות: ${tutor.missing.map(item => missing[item]).join(", ")}` : "מקבל/ת הזמנות"}
+            {tutor.missing.length ? `עוד אי אפשר לקבוע שיעורים: ${tutor.missing.map(item => missing[item]).join(", ")}` : "אפשר לקבוע שיעורים"}
           </p>
           {tutor.meetUrl ? (
             <a href={tutor.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">פתיחת חדר Meet</a>
@@ -161,7 +161,7 @@ export function TutorSettings({ tutors, owner, googleReady }: { tutors: TutorBoo
   return (
     <details className={staffPanel}>
       <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">מורים ויומנים</summary>
-      {owner && !googleReady && <p className="text-sm text-muted-foreground">החיבור ל-Google עדיין לא הוגדר בשרת. תוכלו לשלוח קישור הגדרה לאחר החיבור.</p>}
+      {owner && !googleReady && <p className="text-sm text-muted-foreground">החיבור ל־Google עוד לא הוגדר בשרת. אחרי ההגדרה אפשר יהיה לשלוח למורים קישורי הגדרה.</p>}
       <ul className="divide-y divide-border">
         {tutors.map(tutor => <TutorRow key={tutor.id} tutor={tutor} owner={owner} googleReady={googleReady} />)}
       </ul>

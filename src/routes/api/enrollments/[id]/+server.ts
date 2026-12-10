@@ -18,10 +18,10 @@ export const PATCH: RequestHandler = async (event) => {
 
   const teacherId = Number((parsed as { teacherId?: unknown } | null)?.teacherId);
   const teacher = Number.isInteger(teacherId) && teacherId > 0 ? getTeacher(teacherId) : null;
-  if (!teacher?.active) return json({ error: 'המורה הזה/הזאת לא נמצא/ת' }, { status: 400 });
+  if (!teacher?.active) return json({ error: 'לא מצאנו את המורה ברשימת המורים הפעילים' }, { status: 400 });
 
   const id = Number(event.params.id);
   const enrollment = Number.isInteger(id) && id > 0 ? setEnrollmentTeacher(id, teacher.id) : null;
-  if (!enrollment) return json({ error: 'enrollment not found' }, { status: 404 });
+  if (!enrollment) return json({ error: 'השיבוץ הזה כבר לא קיים. רעננו את הדף.' }, { status: 404 });
   return json({ enrollment: { id: enrollment.id, subject: enrollment.subject, teacherId: enrollment.teacher_id } });
 };

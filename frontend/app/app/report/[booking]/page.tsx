@@ -31,7 +31,7 @@ export default async function ReportPage({ params, searchParams }: {
       <main className={cn(staffContent, 'max-w-3xl')} id="workspace-content">
         <nav className="flex flex-wrap items-center gap-4 text-sm" aria-label="חזרה לסביבת העבודה">
           <a className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-2" href={destination}>חזרה לסביבת העבודה</a>
-          <a className="inline-flex min-h-11 items-center font-medium text-muted-foreground hover:text-foreground" href="/app/dashboard">סקירה תפעולית</a>
+          <a className="inline-flex min-h-11 items-center font-medium text-muted-foreground hover:text-foreground" href="/app/dashboard">לוח הבקרה</a>
         </nav>
         <StaffPageHeading
           title={<>דיווח שיעור · <bdi>{data.student.name}</bdi>{data.subject ? <> · {data.subject}</> : null}</>}

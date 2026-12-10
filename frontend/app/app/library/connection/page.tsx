@@ -20,7 +20,7 @@ export default async function Connection({ searchParams }: PageProps<"/app/libra
   return <>
     <TutorHeader section="library" />
     <main className={cn(staffContent, "max-w-4xl")} id="workspace-content">
-      <StaffPageHeading title="מרחב הלמידה ב־Google" actions={
+      <StaffPageHeading title="מרחב ההוראה ב־Google" actions={
         <Button asChild variant="outline"><a href="/app/library">חזרה למרחב ההוראה</a></Button>
       } />
       {data.message && <div className="rounded-xl border border-border bg-secondary p-4" role="alert">
@@ -30,9 +30,9 @@ export default async function Connection({ searchParams }: PageProps<"/app/libra
       <section className={staffPanel + " grid gap-3"}>
         {!data.configured ? <>
           <h2 className="text-xl font-semibold">החיבור עדיין לא הוגדר</h2>
-          <p>מרחב הלמידה כבר נוצר ב־Drive. חיבור האתר זמין אחרי השלמת ההגדרות בשרת.</p>
+          <p>מרחב ההוראה כבר נוצר ב־Drive. חיבור האתר זמין אחרי השלמת ההגדרות בשרת.</p>
         </> : <>
-          <h2 className="text-xl font-semibold">{verified ? "מרחב הלמידה עבר בדיקה" : data.status?.state === "failed" ? "החיבור צריך בדיקה מחדש" : "מחברים את מרחב הלמידה"}</h2>
+          <h2 className="text-xl font-semibold">{verified ? "מרחב ההוראה עבר בדיקה" : data.status?.state === "failed" ? "החיבור צריך בדיקה מחדש" : "מחברים את מרחב ההוראה"}</h2>
           <p><bdi dir="ltr">{data.account}</bdi></p>
           {checkedAt ? <p>הבדיקה האחרונה <bdi>{new Date(checkedAt).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "medium", timeStyle: "short" })}</bdi>. {verified ? "החשבון, הבעלות והגישה לתיקייה אומתו." : "בדקו שוב או התחברו מחדש."}</p> :
             <p>בחלון Google פתחו את <bdi>MeaBeclick → הוראה</bdi> ובחרו בתיקייה ״הוראה״. החיבור מסנכרן פרופילים, רישום וחומרי למידה.</p>}

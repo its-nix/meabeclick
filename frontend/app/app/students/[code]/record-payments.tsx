@@ -13,7 +13,7 @@ const filters = { all: "הכול", owed: "פתוח", paid: "שולם", void: "ב
 const methods = { cash: "מזומן", bit: "ביט", transfer: "העברה בנקאית", paybox: "פייבוקס", other: "אחר" };
 const paymentErrors = new Map([
   ["unknown_charge", "החיוב לא נמצא."],
-  ["amount_mismatch", "סכום החיוב השתנה. יש לבדוק את הסכום המעודכן."],
+  ["amount_mismatch", "סכום החיוב השתנה. בדקו את הסכום המעודכן ונסו שוב."],
   ["void_charge", "החיוב בוטל ואי אפשר לאשר עליו תשלום."],
   ["reference_conflict", "אסמכתת התשלום מתנגשת עם אישור קיים."],
 ]);
@@ -47,7 +47,7 @@ export function StudentPayments({ code }: { code: string }) {
     let active = true;
     dashboardRequest<TutorStudentLedger>(path).then(result => { if (active) setLedger(result); })
       .catch(() => {
-        if (active) { setRefreshError("לא ניתן לטעון כרגע את החיובים."); setStale(true); }
+        if (active) { setRefreshError("לא הצלחנו לטעון את החיובים."); setStale(true); }
       });
     return () => { active = false; };
   }, [path]);
@@ -59,7 +59,7 @@ export function StudentPayments({ code }: { code: string }) {
       setRefreshError("");
     } catch {
       setStale(true);
-      setRefreshError("לא ניתן לעדכן את החיובים. הרשימה אינה מעודכנת.");
+      setRefreshError("לא הצלחנו לרענן את החיובים, ולכן הרשימה כאן לא עדכנית.");
     }
   }
 
@@ -73,7 +73,7 @@ export function StudentPayments({ code }: { code: string }) {
       await refresh();
       return result;
     } catch (problem) {
-      const fallback = "לא ניתן לעדכן את התשלום. אפשר לנסות שוב.";
+      const fallback = "לא הצלחנו לעדכן את התשלום. אפשר לנסות שוב.";
       const message = problem instanceof DashboardRequestError
         ? problem.status === 401 ? problem.message : paymentErrors.get(problem.code ?? "") ?? fallback
         : fallback;
@@ -122,7 +122,7 @@ export function StudentPayments({ code }: { code: string }) {
       {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
       {refreshError && <p role="alert" className="mt-2 text-destructive">{refreshError}</p>}
       {notice && <p role="status" className="mt-2">{notice}</p>}
-      {stale && <Button type="button" variant="outline" disabled={busy} onClick={retry}>{busy ? "טוענים…" : "ניסיון טעינה נוסף"}</Button>}
+      {stale && <Button type="button" variant="outline" disabled={busy} onClick={retry}>{busy ? "טוענים את החיובים…" : "לנסות שוב"}</Button>}
       {ledger ? (
         <dl className="mt-3 grid grid-cols-2 gap-2 sm:gap-3">
           <div className="min-w-0 rounded-lg border border-border bg-secondary p-3 sm:p-4">
@@ -134,7 +134,7 @@ export function StudentPayments({ code }: { code: string }) {
             <dd className="text-xl leading-tight font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl"><bdi>{formatAgorot(ledger.balance.paidAgorot)}</bdi></dd>
           </div>
         </dl>
-      ) : !stale && <p role="status">טוענים את הרישומים…</p>}
+      ) : !stale && <p role="status">טוענים את החיובים…</p>}
       {ledger && (
         <details className="mt-4 rounded-lg border border-border bg-background px-3">
           <summary className="min-h-11 cursor-pointer py-2 font-semibold">הוספת חיוב עבור שיעור</summary>
@@ -202,7 +202,7 @@ export function StudentPayments({ code }: { code: string }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-3 text-muted-foreground">אין חיובים בתצוגה זו.</p>}
+          ) : <p className="mt-3 text-muted-foreground">אין חיובים בסינון הזה.</p>}
         </>
       )}
     </section>

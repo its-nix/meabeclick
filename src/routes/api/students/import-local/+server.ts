@@ -66,7 +66,7 @@ export const POST: RequestHandler = async (event) => {
   const tutor = currentTutor(event.locals.tutor!);
   if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
   if (tutor.role === 'tutor' && entries.some(entry => !canAccessStudent(tutor, entry.code))) {
-    return json({ error: 'student not found' }, { status: 404 });
+    return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
   }
   return json({ results: importLocalStudentProfiles(entries) });
 };

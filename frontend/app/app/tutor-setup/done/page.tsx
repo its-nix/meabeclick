@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "חיבור חדר Meet", robots: { i
 
 export default async function TutorSetupDone() {
   const data = await backendPage<TutorSetupResult>("/api/frontend/tutor-setup/done");
-  if (!data.done) return <AuthCard title="החיבור לא הושלם"><p>פתחו שוב את הקישור שקיבלתם בוואטסאפ ונסו שוב.</p></AuthCard>;
+  if (!data.done) return <AuthCard title="החיבור לא הושלם"><p>פתחו שוב את הקישור שקיבלתם בוואטסאפ והתחברו מחדש עם Google.</p></AuthCard>;
   return (
     <AuthCard title="חדר השיעורים מוכן">
       <p>המשפחות יקבלו את הקישור אוטומטית כשיקבעו שיעור אונליין.</p>

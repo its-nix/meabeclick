@@ -14,7 +14,7 @@ export function OwnerFinance({ finance }: { finance: TutorDashboard["finance"] }
   if (!finance) return <div className="my-3 flex flex-wrap items-center gap-2">
     <p role="alert">לא הצלחנו לטעון את סיכום הגבייה.</p>
     <Button type="button" variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>
-      {refreshing ? "טוענים את סיכום הגבייה…" : "ניסיון נוסף"}
+      {refreshing ? "טוענים את סיכום הגבייה…" : "לנסות שוב"}
     </Button>
   </div>;
 

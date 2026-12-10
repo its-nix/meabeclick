@@ -26,7 +26,7 @@ import { deleteStudent as deleteLegacyStudent, inTransaction } from '$server/db.
 import { readJson } from '$server/http.ts';
 import type { RequestHandler } from './$types';
 
-const NOT_FOUND = { error: 'student not found' };
+const NOT_FOUND = { error: 'לא מצאנו את התיק הזה. רעננו את הדף.' };
 
 const TEXT_FIELDS = ['goals', 'style', 'notes', 'progressNote'] as const;
 
@@ -62,7 +62,7 @@ export const PATCH: RequestHandler = async (event) => {
     const raw = body.progress;
     const progress = raw === null ? NaN : Number(raw);
     if (!Number.isFinite(progress)) {
-      return json({ error: 'progress must be a number' }, { status: 400 });
+      return json({ error: 'ההתקדמות צריכה להיות מספר.' }, { status: 400 });
     }
     fields.progress = progress;
   }
@@ -79,7 +79,7 @@ export const DELETE: RequestHandler = async (event) => {
     deleted = inTransaction(() => deleteStudentCascade(event.params.code));
   } catch (err) {
     return json({
-      error: 'לא ניתן למחוק — יש שיעורים, תשלומים, תכנית למידה או דיווח שמקושרים לתלמיד/ה הזה/ו',
+      error: 'אי אפשר למחוק את התיק, כי יש בו שיעורים, תשלומים, תכנית למידה או דיווחים.',
       detail: (err as Error).message,
     }, { status: 409 });
   }

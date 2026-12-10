@@ -69,14 +69,14 @@ export const POST: RequestHandler = async (event) => {
   // not a comparison of instants. new Date(...).getTime() parses both
   // correctly regardless of which offset each carries.
   if (new Date(booking.end).getTime() > Date.now()) {
-    return json({ error: 'אי אפשר לדווח על שיעור שטרם הסתיים' }, { status: 400 });
+    return json({ error: 'אפשר לדווח על השיעור רק אחרי שהוא נגמר' }, { status: 400 });
   }
 
   if(body.approvePractice && typeof body.approvePractice==='object'){
     const approval = body.approvePractice as {releaseId?:unknown;token?:unknown;homeworkToken?:unknown;revision?:unknown};
     const {releaseId, token, homeworkToken, revision} = approval;
     if (typeof releaseId !== 'string' || typeof token !== 'string' || typeof homeworkToken !== 'string' || typeof revision !== 'string') {
-      return json({error: 'יש לרענן את התרגול לפני האישור.'}, {status: 400});
+      return json({error: 'רעננו את הדף לפני שמאשרים את התרגול.'}, {status: 400});
     }
     try{
       const approved=await approveCoveragePractice(releaseId, token, () => {
@@ -84,7 +84,7 @@ export const POST: RequestHandler = async (event) => {
         assertDeliveryCurrent(booking.id, releaseId, revision);
       }, undefined, homeworkToken);
       return json(approved ? {delivery: await runDelivery(booking.id)} : {reviewRequired: true});
-    }catch{return json({error:'התרגול או הכיסוי השתנו. יש לרענן ולבדוק שוב.'},{status:409});}
+    }catch{return json({error:'התרגול או הכיסוי השתנו. רעננו את הדף ובדקו שוב.'},{status:409});}
   }
   if (body.retryDelivery === true) {
     const report = reportForBooking(booking.id);
@@ -117,7 +117,7 @@ export const POST: RequestHandler = async (event) => {
   }
   // Legacy bookings can have no enrollment. Free-text reports still work.
   if ((raw.length > 0 || (coveredSkillIds?.length ?? 0) > 0) && !plan) {
-    return json({ error: 'לשיעור הזה אין תכנית לימודים — אפשר לדווח רק הערה' }, { status: 400 });
+    return json({ error: 'לשיעור הזה אין תכנית למידה, אז אפשר לדווח רק הערה' }, { status: 400 });
   }
 
   const entries: { nodeId: number; status: SkillStatus }[] = [];
@@ -148,7 +148,7 @@ export const POST: RequestHandler = async (event) => {
     : (body.delivery && typeof body.delivery === 'object' ? (body.delivery as Record<string, unknown>).materialIds ?? null : null);
   if (deliveryIds !== undefined) {
     if (typeof deliveryBinding !== 'string' || !deliveryBinding) {
-      return json({ error: 'יש לרענן את הדיווח לפני בחירת חומרים למסירה' }, { status: 400 });
+      return json({ error: 'רעננו את הדיווח לפני שבוחרים חומרים למסירה' }, { status: 400 });
     }
     try { checkDeliverySelection(booking, deliveryIds); }
     catch { return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 }); }
@@ -170,13 +170,13 @@ export const POST: RequestHandler = async (event) => {
         recordDeliveryIntent({ bookingId: booking.id, reportId, materialIds: deliveryIds, binding: deliveryBinding,homeworkApproval,diagnosticObjectiveIds:(body.delivery as {diagnosticObjectiveIds?:unknown})?.diagnosticObjectiveIds });
       } });
   } catch (err) {
-    if (err instanceof PracticeCoverageError) return json({ error: 'יש לאשר כיסוי של נושאים או לבחור במפורש תרגול אבחוני לפני מסירה.', code: 'practice_coverage' }, { status: 400 });
+    if (err instanceof PracticeCoverageError) return json({ error: 'לפני המסירה, סמנו נושא שנלמד או בחרו תרגול אבחוני.', code: 'practice_coverage' }, { status: 400 });
     if (err instanceof DeliverySelectionError) return json({ error: 'בחירת החומרים למסירה אינה תקינה' }, { status: 400 });
     if (err instanceof ReportConflict) {
-      return json({ error: 'הדיווח או גרסת המצגת השתנו או אינם זמינים. העתיקו את השינויים ורעננו את העמוד.' }, { status: 409 });
+      return json({ error: 'הדיווח או גרסת המצגת השתנו או אינם זמינים. העתיקו את השינויים ורעננו את הדף.' }, { status: 409 });
     }
     console.error('[reports] file failed:', (err as Error).message);
-    return json({ error: 'אי אפשר לשמור את הדיווח הזה' }, { status: 400 });
+    return json({ error: 'לא הצלחנו לשמור את הדיווח. העתיקו את השינויים ורעננו את הדף.' }, { status: 400 });
   }
 
   /* The report is committed. Delivery runs after it and cannot undo it:

@@ -66,3 +66,32 @@ wording, the booking button, the parent header, homework nouns, the
 reminder email and the FAQ office address. Left for the owner: the date
 format in shared code (`15 אפריל 2027 (חמישי)`), and legacy Svelte copy,
 which production no longer serves.
+
+## Part 2: tutor pages
+
+| Where | Before | After |
+|---|---|---|
+| Tutor status in settings | מקבל/ת הזמנות ✓ | אפשר לקבוע שיעורים |
+| Plan page progress | 3 מתוך 10 יעדים הושלמו | 3 מתוך 10 יכולות הובנו |
+| Adding a student with another tutor's family email | student not found | לא מצאנו משפחה עם המייל הזה. למשפחה חדשה, השאירו את שדה המייל ריק. |
+| Payment errors | invalid payment, unknown payment | לא הצלחנו לקרוא את פרטי החיוב. רעננו את הדף ונסו שוב. / החיוב לא נמצא. רעננו את הדף. |
+| Prep-time target on the metrics page | 10 דקות לשיעור, לעומת 60 דקות ביעד המוצר | 10 דקות לשיעור (נקודת המוצא: כ־60 דקות) |
+| Empty teaching space (owner) | (no next step) | אחרי החיבור ל־Google והסנכרון הראשון יופיעו כאן קישורים… |
+
+Run on the exact part 2 tree, rebased on `main`:
+
+| Suite | Runtime | Result |
+|---|---|---|
+| `tests/**/*.test.mjs` | default | 2,445 pass; the same 13 environment failures as `main` |
+| `tests/characterization/*.test.mjs` | Next / legacy | 461 of 461 / 457 of 457 |
+| Playwright QA, phone and desktop | Next | 122 of 122 |
+| `next-tutor`, `next-owner-finance`, `next-drive-connection`, `next-public`, `next-family` | Next | pass |
+| `report-journey`, `booking-journey`, `google-onboarding` | Next and legacy | pass |
+| `tutor-workspace`, `apple-role-journeys`, `marketing-trends`, `test:pilot:browser` | legacy | pass |
+
+Tutor-facing API errors on the student, enrollment, teacher and payment
+routes are now Hebrew. A 404 reads the same whether a record is missing or
+belongs to another tutor. Sign-in failures (401) stay as they were.
+Owner decisions applied: the teaching space is called "מרחב ההוראה" on
+every Next page, and the parent card on the home page leads with the
+personal page rather than the lesson summary.

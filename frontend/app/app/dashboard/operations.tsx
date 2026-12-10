@@ -11,9 +11,9 @@ import { staffPanel } from "./staff-ui";
 const alertBox = "rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950";
 const ordinals = ["הראשון", "השני", "השלישי", "הרביעי", "החמישי", "השישי", "השביעי", "השמיני", "התשיעי", "העשירי"];
 const engineReasons: Record<string, string> = {
-  "engine-quota": "נגמרה המכסה של מנוע השיעורים (Codex)",
-  "engine-auth": "החיבור למנוע השיעורים (Codex) נותק. צריך להתחבר אליו מחדש בשרת",
-  "engine-missing": "מנוע השיעורים (Codex) לא מותקן בשרת",
+  "engine-quota": "נגמרה המכסה של מנוע יצירת השיעורים (Codex)",
+  "engine-auth": "החיבור למנוע יצירת השיעורים (Codex) נותק. צריך להתחבר אליו מחדש בשרת",
+  "engine-missing": "מנוע יצירת השיעורים (Codex) לא מותקן בשרת",
 };
 
 export function CalendarNotices({ engine }: { engine: TutorDashboard["engineAlert"] }) {
@@ -36,7 +36,7 @@ export function CalendarNotices({ engine }: { engine: TutorDashboard["engineAler
       await dashboardRequest(`/api/calendar-failures/${id}/resolve`, "POST");
       setCalendar(current => ({ ...current, failures: current.failures.filter(failure => failure.id !== id) }));
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "עדכון היומן נכשל.");
+      setError(problem instanceof Error ? problem.message : "לא הצלחנו לסמן שהשיעור נוסף ליומן. אפשר לנסות שוב.");
     } finally {
       setSaving(null);
     }
@@ -103,7 +103,7 @@ export function DriveStatus({ initial }: { initial: TutorDriveStatus }) {
         const refreshed = await dashboardRequest<TutorDriveStatus>("/api/central-drive");
         if (active) { setStatus(refreshed); setMessage(""); }
       } catch {
-        if (active) setMessage("מצב הסנכרון לא התעדכן. רעננו את העמוד כדי לבדוק שוב.");
+        if (active) setMessage("מצב הסנכרון לא התעדכן. רעננו את הדף כדי לבדוק שוב.");
       } finally {
         inFlight = false;
       }
@@ -117,7 +117,7 @@ export function DriveStatus({ initial }: { initial: TutorDriveStatus }) {
     try {
       setStatus(await dashboardRequest<TutorDriveStatus>("/api/central-drive", "POST", { action }));
     } catch (problem) {
-      setMessage(problem instanceof Error ? problem.message : "לא ניתן לעדכן כרגע.");
+      setMessage(problem instanceof Error ? problem.message : "לא הצלחנו לעדכן את הסנכרון. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
     }
@@ -132,7 +132,7 @@ export function DriveStatus({ initial }: { initial: TutorDriveStatus }) {
           {!status.connected && <a className={buttonVariants({ variant: "outline" })} href="/app/library/connection">חיבור ל־Drive</a>}
           {status.connected && status.enabled && (
             <>
-              <Button variant="outline" disabled={busy || status.phase === "running"} onClick={() => update("sync")}>{status.phase === "failed" ? "ניסיון נוסף" : "סנכרון עכשיו"}</Button>
+              <Button variant="outline" disabled={busy || status.phase === "running"} onClick={() => update("sync")}>{status.phase === "failed" ? "לנסות שוב" : "סנכרון עכשיו"}</Button>
               <Button variant="ghost" disabled={busy} onClick={() => update("pause")}>השהיית הסנכרון</Button>
             </>
           )}

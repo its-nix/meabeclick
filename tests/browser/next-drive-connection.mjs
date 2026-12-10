@@ -105,7 +105,7 @@ try {
     state: consent.searchParams.get('state'), code: 'learning.synthetic-code', picked_file_ids: learningFolderId,
   });
   await page.goto(callback.href, { waitUntil: 'networkidle' });
-  const verified = page.getByRole('heading', { name: 'מרחב הלמידה עבר בדיקה' });
+  const verified = page.getByRole('heading', { name: 'מרחב ההוראה עבר בדיקה' });
   await verified.waitFor();
   const [verifyResponse] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith('?action=verify')),

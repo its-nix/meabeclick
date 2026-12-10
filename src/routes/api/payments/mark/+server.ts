@@ -18,10 +18,10 @@ import type { RequestHandler } from './$types';
 
 const STATUSES = new Set(['owed', 'paid', 'void']);
 const CONFIRMATION_ERRORS = {
-  unknown_charge: { status: 400, message: 'Charge not found' },
-  amount_mismatch: { status: 400, message: 'The amount does not match the charge' },
-  void_charge: { status: 409, message: 'A void charge cannot be confirmed' },
-  reference_conflict: { status: 409, message: 'Payment reference conflicts with an existing confirmation' },
+  unknown_charge: { status: 400, message: 'החיוב לא נמצא. רעננו את הדף.' },
+  amount_mismatch: { status: 400, message: 'סכום החיוב השתנה. בדקו את הסכום המעודכן ונסו שוב.' },
+  void_charge: { status: 409, message: 'החיוב בוטל ואי אפשר לאשר עליו תשלום.' },
+  reference_conflict: { status: 409, message: 'אסמכתת התשלום מתנגשת עם אישור קיים. בדקו את האסמכתה.' },
 } satisfies Record<PaymentConfirmationError['code'], { status: number; message: string }>;
 
 export const POST: RequestHandler = async (event) => {
@@ -35,26 +35,26 @@ export const POST: RequestHandler = async (event) => {
   const ids = paymentBatchIds(body.ids);
   if (ids instanceof Response) return ids;
   const status = String(body.status ?? '');
-  if (!STATUSES.has(status)) return json({ error: 'unknown status' }, { status: 400 });
+  if (!STATUSES.has(status)) return json({ error: 'סטטוס התשלום לא מוכר. רעננו את הדף ונסו שוב.' }, { status: 400 });
   try {
     return inTransaction(() => {
       const tutor = currentTutor(event.locals.tutor!);
       if (!tutor) return json({ error: 'unauthorized' }, { status: 401 });
       const teacherId = teacherFilter(tutor);
-      if (teacherId !== null && !paymentsExist(ids, teacherId)) return json({ error: 'unknown payment' }, { status: 404 });
+      if (teacherId !== null && !paymentsExist(ids, teacherId)) return json({ error: 'החיוב לא נמצא. רעננו את הדף.' }, { status: 404 });
       if (status !== 'paid') {
-        if (!paymentsExist(ids)) return json({ code: 'unknown_charge', error: 'Charge not found' }, { status: 400 });
+        if (!paymentsExist(ids)) return json({ code: 'unknown_charge', error: 'החיוב לא נמצא. רעננו את הדף.' }, { status: 400 });
         return json({ updated: setPaymentStatus(ids, status as 'owed' | 'void') });
       }
       const { amountAgorot, reference } = body;
       if (amountAgorot != null && (typeof amountAgorot !== 'number' || !Number.isSafeInteger(amountAgorot))) {
-        return json({ error: 'The amount must be an integer number of agorot' }, { status: 400 });
+        return json({ error: 'הסכום לא תקין. בדקו אותו ונסו שוב.' }, { status: 400 });
       }
       if (reference != null && (typeof reference !== 'string' || reference.length > 200)) {
-        return json({ error: 'The reference must be text up to 200 characters' }, { status: 400 });
+        return json({ error: 'האסמכתה ארוכה מדי. אפשר עד 200 תווים.' }, { status: 400 });
       }
       if ((amountAgorot != null || reference != null) && ids.length > 1) {
-        return json({ error: 'An amount or reference applies to one charge' }, { status: 400 });
+        return json({ error: 'סכום או אסמכתה רושמים לחיוב אחד בכל פעם.' }, { status: 400 });
       }
       const details = manualPaymentDetails(body.method, body.note);
       const updated = ids.reduce((n, id) => {
@@ -68,7 +68,7 @@ export const POST: RequestHandler = async (event) => {
       return json({ updated });
     });
   } catch (error) {
-    if (status !== 'paid') return json({ error: 'cannot change this payment' }, { status: 409 });
+    if (status !== 'paid') return json({ error: 'אי אפשר לשנות את החיוב הזה במצב הנוכחי. רעננו את הדף.' }, { status: 409 });
     if (error instanceof PaymentConfirmationError) {
       const { status, message } = CONFIRMATION_ERRORS[error.code];
       return json({ code: error.code, error: message }, { status });

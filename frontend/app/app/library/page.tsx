@@ -31,10 +31,10 @@ export default async function LibraryPage() {
     <TutorHeader section="library" />
     <main className={staffContent} id="workspace-content" data-native-workspace={workspace ? "" : undefined}>
       <StaffPageHeading title="מרחב ההוראה" actions={<div className="flex flex-wrap gap-2">
-          {isOwner && <Button asChild variant="outline"><a href="/app/library/connection">{workspace ? "ניהול החיבור" : "מרחב Google"}</a></Button>}
+          {isOwner && <Button asChild variant="outline"><a href="/app/library/connection">{workspace ? "ניהול החיבור" : "חיבור ל־Google"}</a></Button>}
           {workspace && <Button asChild><a href={folder(workspace.workspaceId)} target="_blank" rel="noopener noreferrer">פתיחת המרחב ב־Drive <ExternalLink aria-hidden="true" /></a></Button>}
         </div>} />
-      {!workspace && <p className={staffPanel} role="status">מרחב ההוראה עדיין לא הוקם.</p>}
+      {!workspace && <p className={staffPanel} role="status">מרחב ההוראה עדיין לא הוקם. {isOwner ? "אחרי החיבור ל־Google והסנכרון הראשון" : "כשהוא יוקם,"} יופיעו כאן קישורים למצגות, לתרגול ולתיקי התלמידים.</p>}
       {groups.map(([title, items]) => <section className="grid gap-3" key={title} aria-label={title}>
         <h2 className="text-xl font-bold">{title}</h2>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

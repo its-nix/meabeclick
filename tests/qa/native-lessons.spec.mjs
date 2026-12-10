@@ -43,7 +43,7 @@ test.describe('explicit tutor context',()=>{
   const goal=panel.getByLabel('מה מטרת השיעור?');
   async function openBrief(navigate){
    await navigate();
-   if(!await goal.isVisible())await panel.getByText('הכנת שיעור מותאם לבדיקה',{exact:true}).click();
+   if(!await goal.isVisible())await panel.getByText('בקשת טיוטה לשיעור',{exact:true}).click();
    await expect(goal).toBeVisible();
    // The brief stays locked until the page is interactive, so nothing typed early is lost.
    await expect(goal).toBeEnabled();
@@ -51,7 +51,7 @@ test.describe('explicit tutor context',()=>{
   await openBrief(()=>page.goto(`/app/students/${booking.code}`));
   await expect(panel).toContainText(formatDateTime(booking.start));
   const button=panel.getByRole('button',{name:'הכנת טיוטה לבדיקה',exact:true});await expect(button).toBeDisabled();
-  await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('מבין ממוצע ומתקשה באחוזים');
+  await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה כבר ברור ואיפה נתקעים?').fill('מבין ממוצע ומתקשה באחוזים');
   await panel.getByRole('checkbox').check();const binding=page.waitForResponse(r=>r.url().endsWith(`/api/native-lessons/${booking.bookingId}`)&&r.request().method()==='POST');await button.click();expect((await binding).status()).toBe(200);
   await expect(panel.getByRole('status')).toContainText('בקשת ההכנה נשמרה');
   expect(JSON.parse(qa.row('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).snapshot).brief).toMatchObject({request:PREPARATION.request,priorKnowledge:PREPARATION.priorKnowledge,readiness:'tutor-reported',missing:[]});
@@ -59,13 +59,13 @@ test.describe('explicit tutor context',()=>{
   await expect.poll(()=>qa.row('SELECT state FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).state).toBe('failed');
   expect(qa.row('SELECT bundle FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).bundle).toBeNull();await qa.evidence(page,'native-explicit-context');
   expect((await bind(qa,{...booking,studentId:qa.learner.studentId})).status).toBe(409);
-  await openBrief(()=>page.reload());await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
+  await openBrief(()=>page.reload());await goal.fill('להבין שטחים בעקומה');await panel.getByLabel('מה כבר ברור ואיפה נתקעים?').fill('עדיין לא נבדק');await panel.getByRole('checkbox').check();
   await page.route(`**/api/native-lessons/${booking.bookingId}`,route=>route.fulfill({status:401,json:{error:'unauthorized'}}));
   await button.click();await expect(panel.getByRole('status')).toHaveText('ההתחברות פגה. רעננו את הדף והתחברו מחדש.');
   // Access recovery: the expired session offers a way back to this dashboard.
   await expect(panel.getByRole('link',{name:'להתחברות',exact:true})).toHaveAttribute('href','/login?next=/app/dashboard');
   // An expired session keeps the tutor's unsaved answer on screen and writes nothing.
-  await expect(panel.getByLabel('מה התלמיד/ה כבר יודע/ת ואיפה נתקע/ת?')).toHaveValue('עדיין לא נבדק');
+  await expect(panel.getByLabel('מה כבר ברור ואיפה נתקעים?')).toHaveValue('עדיין לא נבדק');
   expect(JSON.parse(qa.row('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).snapshot).brief.priorKnowledge).toBe(PREPARATION.priorKnowledge);
  });
 });

@@ -7,6 +7,7 @@ import {centralDriveApi,artifactCategory,centralFileUrl,type CentralAccess,type 
 import {writeCentralIndex,type IndexCell} from './index.ts';
 import type {LearningInventory} from './source.ts';
 import {prepareNativeArchive} from './archive.ts';
+import {settleHeldFiles} from '../booking-files/store.ts';
 import {beginArchive,nativeWorkspace,sourceRevision,completeArchive,type ArchiveJob,type NativeWorkspace} from '../learning-archive.ts';
 
 export const SYNC_ERRORS:Record<string,string>={
@@ -18,6 +19,8 @@ export const SYNC_ERRORS:Record<string,string>={
  source_limit:'כמות הנתונים חורגת ממגבלות הסנכרון. נדרשת בדיקה בשרת.',storage:'לא הצלחנו לשמור את מצב הסנכרון בצורה מאובטחת.',
  setup:'חיבור האחסון עדיין לא הוגדר בשרת.',disconnected:'חשבון האחסון האישי עוד לא מחובר. מחברים אותו פעם אחת.',
  google:'הסנכרון מול Google לא הושלם. חומרים שכבר נשמרו יישמרו לניסיון הבא.',
+ files_missing:'קובץ שמשפחה צירפה להזמנה לא נמצא יותר ב־Drive. הוא מופיע בדף התלמיד בלי קישור. אפשר לבקש מהמשפחה לשלוח אותו שוב.',
+ files:'קבצים שמשפחות צירפו להזמנה לא עברו לתיקיית התלמיד, או לא נמחקו מהתיקייה הזמנית ב־Drive. בדקו אותם שם: ייתכן שמישהו שיתף אותם, העביר או מחק. הסנכרון ינסה שוב בפעם הבאה.',
 };
 type Phase='idle'|'running'|'complete'|'failed'|'paused';
 interface State {version:1;selected:boolean;archiveRequested?:boolean;scope?:string;runId?:string|null;phase:Phase;stage:string;startedAt?:string;lastSuccess?:string;done:number;total:number;uploaded:number;reused:number;students:number;error?:string|null;indexUrl?:string;fingerprint?:string;pending?:UploadCheckpoint|null}
@@ -51,7 +54,15 @@ export function centralSyncController(options:{path:string;service:()=>Service;i
   try{
    const api=centralDriveApi({access,fetch:options.fetch,checkpoint:{read:()=>load(options.path).pending??null,write:value=>update({pending:value})}});
    const previous=load(options.path);update({scope:api.scope,...(previous.scope&&previous.scope!==api.scope?{pending:null,indexUrl:undefined,lastSuccess:undefined}:{}),stage:'connecting'});
-   await api.prepare();check();update({stage:'reading'});
+   // Families' booking files: claimed ones into their student's folder, expired unclaimed ones deleted.
+   // This runs first and on its own: only the owner's private root is checked before it. Nothing later in the sync
+   // (prepare()'s full read, which a malformed managed key or an incomplete listing can fail; a failed read; a Drive
+   // conflict on another file) may stop the deletion. A pause still stops it; any other failure is kept and reported at the end.
+   await api.checkRoot();check();
+   const housekeeping=await settleHeldFiles(api);check();
+   if(housekeeping.failure)console.error('[central-sync] booking files not settled:',housekeeping.failure);
+   await api.prepare();check();
+   update({stage:'reading'});
    const inventory=await options.inventory();check();const archive=shouldArchive&&options.archive&&!options.archive.current()?options.archive.begin(inventory):null;
    if(archive&&archive.fingerprint!==inventory.fingerprint)throw Error('source_changed');
    update({total:inventory.artifacts.length,stage:'uploading'});
@@ -86,7 +97,7 @@ export function centralSyncController(options:{path:string;service:()=>Service;i
     if(fresh.fingerprint!==archive.fingerprint||options.archive!.revision()!==revision)throw Error('source_changed');
     options.archive!.complete(receipt,revision);
    }
-   update({...(shouldArchive?{archiveRequested:false}:{}),phase:'complete',stage:'',lastSuccess:new Date().toISOString(),error:null,runId:null,indexUrl:centralFileUrl(index.file),fingerprint:inventory.fingerprint,pending:null});
+   update({...(shouldArchive?{archiveRequested:false}:{}),phase:'complete',stage:'',lastSuccess:new Date().toISOString(),error:housekeeping.failure==='files_missing'?'files_missing':housekeeping.failure?'files':null,runId:null,indexUrl:centralFileUrl(index.file),fingerprint:inventory.fingerprint,pending:null});
   }catch(e){
    const state=load(options.path);if(state.runId!==id)return;
    const reason=e instanceof Error?e.message:'google';

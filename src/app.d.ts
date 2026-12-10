@@ -18,6 +18,12 @@ declare global {
        * a parent ends up reading the dashboard.
        */
       family: FamilyIdentity | null;
+      /**
+       * Set by the API runtime, never from the request: it has already counted
+       * this upload attempt against the client, because the body had no length
+       * and had to be rate limited before it was read. See api-runtime.ts.
+       */
+      uploadAttemptCounted?: boolean;
     }
   }
 }

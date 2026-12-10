@@ -7,6 +7,7 @@ import type{LearnerIntake}from'../booking-contracts.ts';
 import {SATISFIED,type SkillStatus} from '../../plan-status.ts';
 import {effectiveStatusEvents,type EventRow} from '../plans/view.ts';
 import {getBookingIntakeSnapshot,getLearnerIntake} from '../booking-intake.ts';
+import {withFiledLinks} from '../booking-files/claims.ts';
 import {decodeCoverage} from '../reports/coverage.ts';
 /** Who stands behind a piece of evidence. Different sources are never merged into one signal. */
 export type BriefProvenance='family-request'|'family-intake'|'family-diagnostic'|'plan'|'report'|'homework'|'game'|'tutor';
@@ -149,7 +150,10 @@ function familyReported(studentId:number,bookingId:number,readers:PreparationBri
   const snapshot=readers.learnerIntake?null:getBookingIntakeSnapshot(bookingId);
   if(snapshot&&snapshot.studentId!==studentId)return null;
   const intake=readers.learnerIntake?readers.learnerIntake(studentId):snapshot?.intake??getLearnerIntake(studentId);
-  return intake&&intake.studentId===studentId?{...intake,source:'family-intake'}:null;}
+  // The files a family attached with this booking come from booking_files on every read, never from the links the family can edit.
+  if(!intake||intake.studentId!==studentId)return null;
+  let seen=intake;try{seen=withFiledLinks(intake,bookingId);}catch{/* Files are an extra; the rest of the family's answers still count. */}
+  return{...seen,source:'family-intake'};}
  catch{return null;/* Missing family context must never block preparation. */}
 }
 

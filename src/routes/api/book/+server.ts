@@ -25,6 +25,11 @@ import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
 import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
 import { rememberIntake } from '$server/student-memory/writers.ts';
 import { openBookingQuiz } from '$server/quiz/booking.ts';
+import {
+  claimVerifiedFiles, fileTokensFrom, FILE_URL, heldFilesOf, settleClaimedFiles, verifyFileTokens, withoutFileTokens,
+  type ClaimResult, type HeldFiles,
+} from '$server/booking-files/store.ts';
+import { skippedFilesNotice } from '$lib/booking-files.ts';
 import { assignBooking } from '$server/booking-schedule.ts';
 import {
   familyAcquisitionSource, recordFamilyAcquisitionSource, sanitizeHeardDetail, sanitizeHeardFrom,
@@ -181,11 +186,17 @@ function questionnaireHandoff({ enrolled, occurrence }: Reservation, sessionAcco
     ? { questionnaireBookingId: occurrence.id } : {};
 }
 
-function prepareDelivery(body: ConfirmedBookBody, { enrolled, tutor, occurrence }: Reservation, sessionAccountId: number | null) {
+function prepareDelivery(
+  body: ConfirmedBookBody, { enrolled, tutor, occurrence }: Reservation, sessionAccountId: number | null,
+  files: ClaimResult['claimed'] = [],
+) {
   const { name, subject, phone, email, level, durationMin } = body;
   const request = resolveRequest(body);
   const place = lessonPlace(body.mode ?? null, tutor.meet_url ?? null);
-  const booking = { name, subject, request, phone, email, level, start: body.start, durationMin, place, tutorName: tutor.name };
+  const booking = {
+    name, subject, request, phone, email, level, start: body.start, durationMin, place, tutorName: tutor.name,
+    files: files.map(file => ({ name: file.name, url: FILE_URL(file.id) })),
+  };
   const forEmail: EnrolledForEmail | null = enrolled ? {
     created: enrolled.created,
     accountCreated: enrolled.accountCreated,
@@ -266,6 +277,11 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      booking that names none is a maths booking. One that names another
      is still recorded as it says. */
   const body = { ...(parsed as BookBody) };
+  /* A hold's file claims come from this server's own verification and live in
+     their own column. Whatever a request says under those names is dropped
+     before anything reads the body, so it can never be taken for a receipt. */
+  delete (body as Record<string, unknown>).heldFiles;
+  delete (body as Record<string, unknown>).heldFilesSkipped;
   body.subject = String(body.subject ?? '').trim() || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
@@ -362,6 +378,8 @@ interface CompleteCtx {
   heardFrom: string | null;
   heardFromDetail: string | null;
   hold?: { id: number; teacherId: number | null };
+  /** The receipts a held booking verified when it was held; set only on a confirmation. */
+  heldFiles?: HeldFiles | null;
 }
 
 function bookingTarget(body: ConfirmedBookBody) {
@@ -396,23 +414,32 @@ async function holdForConfirmation(
      nothing is awaited, as with reserveBooking. */
   const candidates = bookingCandidates(body);
   const calendar = await calendarBusyAround(tutorsToAsk(candidates), body.start, body.end);
+  let skippedFiles = 0;
   const result = inTransaction(() => {
     const student = findStudentInAccountByName(account.id, body.name);
     const intake = parseBookingIntake(body, student?.id ?? null);
     if (!intake.ok) return { error: intakeError(intake.errors) };
+    /* A hold lives up to a day, a file's receipt too, and the receipt is
+       checked when the family sends the booking, not when it confirms: the
+       verified claims stay with the hold for its whole life, and the
+       cleanup keeps the files they name (filesInLiveHolds). */
+    const tokens = fileTokensFrom(body);
+    const heldFiles = tokens.length ? verifyFileTokens(tokens) : null;
+    skippedFiles = heldFiles?.skipped ?? 0;
     const payload = {
-      ...body, attribution: extra.attribution,
+      ...withoutFileTokens(body), attribution: extra.attribution,
       heardFrom: extra.heardFrom, heardDetail: extra.heardFromDetail,
     };
+    const claims = heldFiles ? { files: heldFiles.files, skipped: heldFiles.skipped } : null;
     const existing = handle().prepare(`
-      SELECT id FROM pending_bookings WHERE account_id = ? AND body = ? AND status = 'pending'
+      SELECT id FROM pending_bookings WHERE account_id = ? AND body = ? AND held_files IS ? AND status = 'pending'
         AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    `).get(account.id, JSON.stringify(payload)) as { id: number } | undefined;
+    `).get(account.id, JSON.stringify(payload), claims && JSON.stringify(claims)) as { id: number } | undefined;
     if (existing) return { id: existing.id };
     const current = candidatesFor(body);
     const assigned = assignBooking(current, body.start, body.end, calendar, student?.id ?? null);
     if (!assigned.tutor) return { error: slotTaken };
-    const id = holdBooking({ accountId: account.id, teacherId: assigned.tutor.id, body: payload });
+    const id = holdBooking({ accountId: account.id, teacherId: assigned.tutor.id, body: payload, heldFiles: claims });
     handle().prepare('UPDATE pending_bookings SET validated_intake = ? WHERE id = ?').run(JSON.stringify(intake), id);
     const insert = handle().prepare('INSERT INTO booking_hold_slots (hold_id, student_id, start, "end") VALUES (?, ?, ?, ?)');
     insert.run(id, student?.id ?? null, body.start, body.end);
@@ -429,7 +456,10 @@ async function holdForConfirmation(
         return false;
       })
     : false;
-  return json({ ok: true, awaitingConfirmation: true, emailed });
+  return json({
+    ok: true, awaitingConfirmation: true, emailed,
+    ...(skippedFiles ? { filesNotice: skippedFilesNotice(skippedFiles) } : {}),
+  });
 }
 
 // Requests for the same token share the first delivery attempt. The durable
@@ -460,7 +490,7 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
       attribution: attribution ?? null,
       heardFrom: heardFrom ?? null,
       heardFromDetail: sanitizeHeardDetail(heardDetail, heardFrom ?? null),
-      hold: { id, teacherId: held.teacherId }, intake: held.intake ?? undefined,
+      hold: { id, teacherId: held.teacherId }, intake: held.intake ?? undefined, heldFiles: heldFilesOf(held.heldFiles),
     }).then(async response => ({ status: response.status, body: await response.json() }))
       .finally(() => confirming.delete(id));
     confirming.set(id, pending);
@@ -515,8 +545,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   let reservation: Reservation;
   let repeatBooking: boolean;
   let submittedQuizIntake: boolean;
+  let files: ClaimResult;
   try {
-    ({ prepared, reservation, repeatBooking, submittedQuizIntake } = inTransaction(() => {
+    ({ prepared, reservation, repeatBooking, submittedQuizIntake, files } = inTransaction(() => {
       // Calendar I/O can outlive the assignment. Resolve the current subject
       // and teacher again inside the reservation transaction, before any write.
       const target = bookingTarget(body);
@@ -562,10 +593,19 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       if (id === null) throw new BookingRejected(slotTaken);
       const occurrence = { id, start, end };
       const booking = { enrolled, tutor, occurrence };
-      writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
-      const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
-      if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, repeatBooking, ...questionnaireHandoff(booking, ctx.sessionAccountId) } });
-      return { prepared: delivery, reservation: booking, repeatBooking,
+      const files = writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
+      const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId, files.claimed);
+      if (hold) {
+        saveConfirmationOutcome(hold.id, {
+          status: 200,
+          body: {
+            ...delivery.fallback, repeatBooking,
+            ...(files.skipped ? { filesNotice: skippedFilesNotice(files.skipped) } : {}),
+            ...questionnaireHandoff(booking, ctx.sessionAccountId),
+          },
+        });
+      }
+      return { prepared: delivery, reservation: booking, repeatBooking, files,
         submittedQuizIntake: intake.clear.length > 0 || Object.keys(intake.value).some(field => field !== 'grade') };
     }));
   } catch (err) {
@@ -602,9 +642,13 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
     console.error('[book] delivery failed:', err);
     return prepared.fallback;
   });
+  // The files are already claimed and linked; moving them into the student's
+  // Drive folder happens off the response path, and a failure is retried by the sync.
+  if (files.claimed.length) void settleClaimedFiles(undefined, { keepGone: true }).catch(() => {});
   const responseBody = {
     ...response,
     repeatBooking,
+    ...(files.skipped ? { filesNotice: skippedFilesNotice(files.skipped) } : {}),
     accountCreated: reservation.enrolled?.accountCreated === true,
     ...questionnaireHandoff(reservation, ctx.sessionAccountId),
     // A family's first order: the confirmation screen asks how they heard of us.
@@ -621,14 +665,22 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
 function writeBookingDetails(
   body: ConfirmedBookBody, enrolled: EnrollResult, occurrence: Occurrence,
   intake: Extract<ReturnType<typeof parseBookingIntake>, { ok: true }>, source: string, ctx: CompleteCtx,
-) {
+): ClaimResult {
   const { account, student } = enrolled;
+  /* A confirmation claims what the hold verified; any other booking checks
+     its receipts now. booking_files is the one record of the files: their
+     links are never written into the family's own material links, so
+     clearing or replacing those cannot lose a tutor's link to a file. */
+  const verified = ctx.heldFiles ?? verifyFileTokens(fileTokensFrom(body));
+  const files = occurrence.id === null
+    ? { claimed: [], skipped: verified.skipped + verified.files.length } satisfies ClaimResult
+    : claimVerifiedFiles(verified, { studentId: student.id, bookingId: occurrence.id });
   saveLearnerIntake(student.id, intake.value, intake.clear);
   const plan = planFor(body.durationMin)!;
   const kind = kindFor(body.durationMin)!;
   const request = resolveRequest(body);
   const { id: bookingId, start } = occurrence;
-  if (bookingId === null) return;
+  if (bookingId === null) return files;
   snapshotIntakeForBooking(bookingId, student.id);
   try {
     addPayment({
@@ -666,4 +718,5 @@ function writeBookingDetails(
       console.error('[book] recordEvent(lesson_scheduled) failed:', err);
     }
   }
+  return files;
 }

@@ -6,6 +6,7 @@ import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
 import { chargesForStudent, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
 import { inTransaction } from '$server/db.ts';
+import { filedFiles } from '$server/booking-files/claims.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
 import type { RequestHandler } from './$types';
@@ -76,6 +77,7 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
       notes: student.notes,
       progress: student.progress,
       progressNote: student.progress_note,
+      attachedFiles: filedFiles(student.id),
       enrollments: student.enrollments,
       plan: view.learningPlans[student.code] ?? null,
       games: view.nativeResults ?? [],

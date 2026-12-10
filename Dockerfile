@@ -62,6 +62,7 @@ RUN npm install -g @openai/codex@0.149.0
 # src/lib/server/plans/templates.ts) — WORKDIR /app plus this COPY is what
 # keeps that resolution working inside the image.
 COPY --chown=node:node templates ./templates
+COPY --chown=node:node src/lib/server/quiz-trees ./src/lib/server/quiz-trees
 
 COPY --chown=node:node static ./static
 
@@ -91,6 +92,7 @@ COPY --from=next-builder --chown=node:node /app/static ./next/frontend/public
 # plan template and native asset paths available to that process.
 USER root
 RUN ln -s /app/templates /app/next/frontend/templates \
+ && ln -s /app/src /app/next/frontend/src \
  && ln -s /app/next/frontend/public /app/next/frontend/static
 USER node
 ENV NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 MEABECLICK_NEXT_API_ENTRY=/app/build-next-api/api-runtime.mjs

@@ -1,3 +1,10 @@
+function opsAlertProvider(id: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('SUPERCHECK_OPS_ALERT_PROVIDER_ID must be the provider UUID');
+  }
+  return id;
+}
+
 export default {
   schemaVersion: '1.0',
   project: {
@@ -23,5 +30,21 @@ export default {
     tests: ['monitoring/supercheck/ops-workflows.pw.ts'],
     jobType: 'playwright',
     cronSchedule: '*/10 * * * *',
+    // Alert the existing ops notification provider after two consecutive
+    // failures, as the public job and monitor already do. The provider's
+    // UUID comes from the deploying environment, not this public file.
+    // Without it, alertConfig is omitted: the deploy leaves an existing
+    // job's alert route untouched, and a new job gets none. A malformed
+    // value fails the deploy.
+    ...(process.env.SUPERCHECK_OPS_ALERT_PROVIDER_ID ? {
+      alertConfig: {
+        enabled: true,
+        alertOnFailure: true,
+        alertOnTimeout: true,
+        failureThreshold: 2,
+        recoveryThreshold: 1,
+        notificationProviders: [opsAlertProvider(process.env.SUPERCHECK_OPS_ALERT_PROVIDER_ID)],
+      },
+    } : {}),
   }],
 };

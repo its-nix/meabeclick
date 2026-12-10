@@ -24,6 +24,7 @@ import { serviceAccount, createLessonEvent } from '$server/lesson-calendar.ts';
 import { isValidEmailAddress, normalizeEmail } from '$server/email-address.ts';
 import { getLearnerIntake, parseIntakeForm, saveLearnerIntake, snapshotIntakeForBooking } from '$server/booking-intake.ts';
 import { rememberIntake } from '$server/student-memory/writers.ts';
+import { openBookingQuiz } from '$server/quiz/booking.ts';
 import { assignBooking } from '$server/booking-schedule.ts';
 import {
   familyAcquisitionSource, recordFamilyAcquisitionSource, sanitizeHeardDetail, sanitizeHeardFrom,
@@ -513,8 +514,9 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   let prepared: ReturnType<typeof prepareDelivery>;
   let reservation: Reservation;
   let repeatBooking: boolean;
+  let submittedQuizIntake: boolean;
   try {
-    ({ prepared, reservation, repeatBooking } = inTransaction(() => {
+    ({ prepared, reservation, repeatBooking, submittedQuizIntake } = inTransaction(() => {
       // Calendar I/O can outlive the assignment. Resolve the current subject
       // and teacher again inside the reservation transaction, before any write.
       const target = bookingTarget(body);
@@ -563,7 +565,8 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       writeBookingDetails(body, enrolled, occurrence, intake, bookingSource, ctx);
       const delivery = prepareDelivery(body, booking, hold ? null : ctx.sessionAccountId);
       if (hold) saveConfirmationOutcome(hold.id, { status: 200, body: { ...delivery.fallback, repeatBooking, ...questionnaireHandoff(booking, ctx.sessionAccountId) } });
-      return { prepared: delivery, reservation: booking, repeatBooking };
+      return { prepared: delivery, reservation: booking, repeatBooking,
+        submittedQuizIntake: intake.clear.length > 0 || Object.keys(intake.value).some(field => field !== 'grade') };
     }));
   } catch (err) {
     let outcome: ConfirmationOutcome;
@@ -581,6 +584,10 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
 
   // Family-reported context for the learning memory, after the reservation committed.
   if (reservation.enrolled) rememberIntake(reservation.enrolled.student.id);
+  if (submittedQuizIntake && reservation.enrolled && reservation.occurrence.id !== null) {
+    try { openBookingQuiz(reservation.occurrence.id, reservation.enrolled.account.id); }
+    catch { console.error('[quiz] could not start questionnaire selection after intake'); }
+  }
 
   for (const write of portalWrites) {
     try {

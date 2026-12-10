@@ -11,6 +11,7 @@ import { nativePreparationHorizonHours, nativeQuestionnaireGraceDays, NATIVE_QUE
 import { CURRENT_FEEDBACK_RUN_SQL } from './learning-feedback/current-run.ts';
 import { replayEnabled } from './learning-feedback/replay.ts';
 import { checkedPolicyScope } from './learning-feedback/rules.ts';
+import { resolveQuizVersion } from './quiz/approvals.ts';
 
 export interface SanitizedMarketingWorkerHealth {
   available: boolean;
@@ -68,6 +69,10 @@ export interface WorkflowHealth {
   oldestStalledSeconds: number | null;
   /** Failure or blocker code → count. Non-code text is reported as "other". */
   codes: Record<string, number>;
+  quizSelectionFallbacks?: number;
+  quizCoverageGaps?: number;
+  quizUnavailableVersions?: number;
+  quizUnassignedRecent?: number;
   alerts: string[];
 }
 export interface WorkflowsHealth {
@@ -83,6 +88,8 @@ export const WORKFLOW_ALERT_ACTIONS: Record<string, string> = {
   ENGINE_CODEX_DOWN: 'Codex is down (engine_status); W1-W4 fall back or wait. Check the engine kind and retry time, then sign-in or quota on the VPS.',
   ENGINE_STATE_UNREADABLE: 'engine_status could not be read; check the app database and migrations.',
   W1_QUESTIONNAIRE_FALLBACKS: 'Questionnaires fell back to the fixed questions; check the failure codes and Codex.',
+  W1_QUIZ_VERSION_UNAVAILABLE: 'Restore the exact approved quiz file and hash so saved quiz progress and evidence can resolve.',
+  W1_QUIZ_GENERIC_UNAVAILABLE: 'Make an approved generic quiz pool available and verify its file hash. The next family status request can complete the assignment.',
   W2_LESSON_JOB_FAILED: 'A lesson draft failed with no retry left; open the dashboard generation notice and the job error code.',
   W2_LESSON_JOB_STALLED: 'An eligible job or expired lease was not picked up. Check the worker, app restarts and job state.',
   W3_DELIVERY_FAILED: 'A lesson delivery to the student failed; open the report and retry delivery after fixing the code.',
@@ -226,13 +233,43 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       AND ${recent}
     ) WHERE failure IS NOT NULL AND failure<>'rate-limit'`,
       QUESTIONNAIRE_CODES, bound, bound, start, nowIso);
+    const version = "CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.version') END";
+    const source = "CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.source') END";
     const s = stalls(`SELECT COUNT(*) AS n,
       strftime('%Y-%m-%dT%H:%M:%fZ', MIN(julianday(generation_started_at))) AS oldest
-      FROM booking_questionnaires WHERE ${recent} AND ${overdue}`, [start, nowIso, bound], nowMs);
+      FROM booking_questionnaires WHERE ${recent} AND ${overdue} AND (${version}) IS NOT 3`, [start, nowIso, bound], nowMs);
+    let quizStats: Partial<WorkflowHealth> = {};
+    if (handle().prepare(`SELECT 1 FROM booking_questionnaires WHERE (${version})=3 LIMIT 1`).get()) {
+      const failures = failureCounts('failure', `FROM (
+        SELECT COALESCE(generation_failure, CASE WHEN generation_finished_at IS NULL
+          AND json_extract(result_json,'$.deadline')<=CAST(? AS INTEGER) THEN 'engine-timeout' END) AS failure
+        FROM booking_questionnaires WHERE (${version})=3 AND ${recent}
+      ) WHERE failure IS NOT NULL AND failure<>'rate-limit'`, QUESTIONNAIRE_CODES, String(nowMs), start, nowIso);
+      const coverage = handle().prepare(`SELECT COUNT(*) AS n FROM booking_questionnaires
+        WHERE (${source})='quiz-generic' AND json_extract(result_json,'$.coverageGap')=1 AND ${recent}`).get(start, nowIso);
+      const unassigned = handle().prepare(`SELECT COUNT(*) AS n FROM booking_questionnaires
+        WHERE (${source})='quiz-pending' AND julianday(generation_finished_at) BETWEEN julianday(?) AND julianday(?)`).get(start, nowIso);
+      const versions = handle().prepare(`SELECT DISTINCT (${source}) AS source,
+        json_extract(result_json,'$.identity.treeId') AS treeId,
+        json_extract(result_json,'$.identity.treeVersion') AS treeVersion,
+        json_extract(result_json,'$.identity.poolVersion') AS poolVersion,
+        json_extract(result_json,'$.identity.contentHash') AS contentHash
+        FROM booking_questionnaires WHERE (${source}) IN ('quiz-tree','quiz-generic')`).all();
+      const quizUnavailableVersions = versions.filter(({source, treeId, treeVersion, poolVersion, contentHash}) =>
+        !resolveQuizVersion(source === 'quiz-tree' ? String(treeId) : 'generic',
+          Number(source === 'quiz-tree' ? treeVersion : poolVersion), String(contentHash))).length;
+      quizStats = {quizSelectionFallbacks:sum(failures), quizCoverageGaps:count(coverage?.n),
+        quizUnavailableVersions, quizUnassignedRecent:count(unassigned?.n)};
+      for (const [code, n] of Object.entries(failures)) codes[code] = (codes[code] ?? 0) + n;
+    }
     const failedRecent = sum(codes);
     // Keep an interrupted claim visible through the daily check even though its fallback is usable.
-    return { failedRecent, ...s, codes,
-      alerts: s.stalled || failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : [] };
+    return { failedRecent, ...s, codes, ...quizStats,
+      alerts: [
+        ...(s.stalled || failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : []),
+        ...(quizStats.quizUnavailableVersions ? ['W1_QUIZ_VERSION_UNAVAILABLE'] : []),
+        ...(quizStats.quizUnassignedRecent ? ['W1_QUIZ_GENERIC_UNAVAILABLE'] : []),
+      ] };
   });
 
   const w2 = workflow('W2', () => {

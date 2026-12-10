@@ -143,10 +143,12 @@ test('changes to either family move API select parent-history', () => {
 });
 
 test('questionnaire API changes select executable permissions coverage', () => {
-  const path='src/routes/api/booking-questionnaire/[bookingId]/+server.ts';
-  const plan=run([path],{}, {[path]:'export const GET=()=>new Response();'});
-  assert.deepEqual(plan.unmappedRoutes,[]);
-  assert.ok(plan.journeys.includes('permissions'));
+  for (const route of ['/api/booking-questionnaire/[bookingId]', '/api/quiz-tree-approvals/[treeId]/[version]']) {
+    const path = `src/routes${route}/+server.ts`;
+    const plan = run([path], {}, {[path]:'export const GET=()=>new Response();'});
+    assert.deepEqual(plan.unmappedRoutes, [], route);
+    assert.ok(plan.journeys.includes('permissions'), route);
+  }
 });
 
 test('Next data endpoints select the existing journey for the affected role', () => {

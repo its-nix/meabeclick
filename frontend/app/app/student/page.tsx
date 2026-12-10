@@ -5,12 +5,12 @@ import { buttonVariants } from "@/components/ui/button"
 import { WhatsAppButton } from "@/components/ui/whatsapp-button"
 import { backendPage } from "@/lib/backend"
 import { UpcomingLessons } from "@/lib/family-bookings"
-import { StudentChat } from "@/lib/family-chat"
+import { ChatTab, StudentChat } from "@/lib/family-chat"
 import { Payments, SignOut, StudentHomework } from "@/lib/family-client"
 import { familyBookings, familyPortal, familyQuery } from "@/lib/family-server"
 import {
   ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle,
-  NextLessonCard, Progress, Section, boardHref, familyLink, familyPanel, familyViews, muted,
+  NextLessonCard, PaymentsLink, Progress, Section, boardHref, familyLink, familyPanel, familyViews, muted,
 } from "@/lib/family-ui"
 import { TUTOR_PHONE } from "../../../../src/lib/contact"
 import { formatDateHe, progressWords } from "../../../../src/lib/family-format"
@@ -21,6 +21,9 @@ export const metadata: Metadata = { title: "הדף שלי", robots: { index: fal
 function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal: FamilyPortal; upcoming: Awaited<ReturnType<typeof familyBookings>> }) {
   const canBook = board.canSeeParentView || board.isSelf
   const homeworkCount = (portal.homework ?? []).filter(item => !item.submitted && !item.graded).length
+  // A booked lesson is already in the list below, with its reschedule and cancel buttons.
+  const booked = (upcoming ?? []).some(booking => booking.studentId === board.studentId && booking.status !== "cancelled")
+  const nextLesson = booked ? null : portal.nextLesson
   const isDayOne = !(portal.lessons ?? []).some(lesson => !lesson.upcoming) && !portal.homework?.length
   return <>
     {canBook && <div role="group" aria-label="קביעת שיעור ויצירת קשר" className="flex items-center justify-between gap-3">
@@ -28,7 +31,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
       <WhatsAppButton href={`https://wa.me/${portal.tutorPhone || TUTOR_PHONE}?text=${encodeURIComponent("היי, יש לי שאלה על השיעור")}`}
         label="למורה בוואטסאפ" iconOnly />
     </div>}
-    {(!!homeworkCount || portal.nextLesson?.date) && <div className={`grid min-w-0 gap-4 ${homeworkCount && portal.nextLesson?.date ? "lg:grid-cols-[1.2fr_1fr] lg:gap-6" : ""}`}>
+    {(!!homeworkCount || nextLesson?.date) && <div className={`grid min-w-0 gap-4 ${homeworkCount && nextLesson?.date ? "lg:grid-cols-[1.2fr_1fr] lg:gap-6" : ""}`}>
       {!!homeworkCount && <section className="flex min-w-0 flex-col items-start gap-4 rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6">
         <BookOpen className="size-6" aria-hidden="true" />
         <div>
@@ -37,7 +40,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         </div>
         <Link prefetch={false} className={`mt-auto ${buttonVariants({ variant: "secondary" })}`} href={boardHref(board.code, "hw")}>לשיעורי הבית <ArrowLeft aria-hidden="true" /></Link>
       </section>}
-      <NextLessonCard lesson={portal.nextLesson} />
+      <NextLessonCard lesson={nextLesson} />
     </div>}
     {!homeworkCount && isDayOne && <div className={`${familyPanel} flex items-start gap-3`}>
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen size={19} aria-hidden="true" /></span>
@@ -46,7 +49,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
         <p className={muted}>אחרי השיעור יופיעו כאן הסיכום ומשחקי התרגול.</p>
       </div>
     </div>}
-    <UpcomingLessons initial={upcoming} studentId={board.studentId} />
+    <UpcomingLessons initial={upcoming} studentId={board.studentId} joinLinks />
     {!!portal.progress?.total && (board.isSelf
       ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
         <ChartNoAxesCombined className="text-primary" aria-hidden="true" />{progressWords(portal.progress, "learner")}<ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
@@ -76,7 +79,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
     payments: "התשלומים שלי",
   }[active]
   return <div className="flex min-h-dvh flex-col">
-    <FamilyHeader><SignOut /></FamilyHeader>
+    <FamilyHeader compactBrand={board.isSelf && board.assistantEnabled}>{board.isSelf && board.assistantEnabled && <PaymentsLink code={board.code} active={active === "payments"} />}<SignOut /></FamilyHeader>
     <FamilyMain student>
       <FamilyTitle identity={active === "home" ? portal?.name : undefined}>{title}</FamilyTitle>
       {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-4 sm:gap-6">
@@ -94,7 +97,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
         </div>}
       </div>}
     </FamilyMain>
-    <FamilyNav code={board.code} active={active} isSelf={board.isSelf} />
+    <FamilyNav code={board.code} active={active} isSelf={board.isSelf} extra={board.assistantEnabled && <ChatTab />} />
     {board.assistantEnabled && <StudentChat key={board.code} code={board.code} phone={portal?.tutorPhone} subject={portal?.subject} initiallyOpen={search.v === "ask"} />}
   </div>
 }

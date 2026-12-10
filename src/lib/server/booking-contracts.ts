@@ -43,6 +43,8 @@ export interface UpcomingBooking {
   start: string; // ISO
   durationMin: number;
   mode: 'online' | 'in-person' | null;
+  /** The teacher's Meet room for an online lesson, so the list can offer to join it. */
+  meetUrl: string | null;
   status: 'confirmed' | 'cancelled';
   canCancel: boolean;
   canMove: boolean;

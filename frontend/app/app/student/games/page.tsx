@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
 import { ArrowLeft, Gamepad2 } from "lucide-react"
 import { backendPage } from "@/lib/backend"
-import { StudentChat } from "@/lib/family-chat"
+import { ChatTab, StudentChat } from "@/lib/family-chat"
 import { SignOut } from "@/lib/family-client"
 import { familyPortal } from "@/lib/family-server"
-import { FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, familyPanel, muted } from "@/lib/family-ui"
+import { FamilyHeader, FamilyMain, FamilyNav, FamilyTitle, PaymentsLink, familyPanel, muted } from "@/lib/family-ui"
 import type { StudentGames } from "../../../../../src/lib/family-frontend"
 
 export const metadata: Metadata = { title: "המשחקים שלי", robots: { index: false, follow: false } }
@@ -15,7 +15,7 @@ export default async function GamesPage() {
   const data = await backendPage<StudentGames>("/api/frontend/games")
   const portal = await familyPortal(data.code)
   return <div className="flex min-h-dvh flex-col">
-    <FamilyHeader><SignOut /></FamilyHeader>
+    <FamilyHeader compactBrand={data.isSelf && data.assistantEnabled}>{data.isSelf && data.assistantEnabled && <PaymentsLink code={data.code} />}<SignOut /></FamilyHeader>
     <FamilyMain student>
       <FamilyTitle>המשחקים שלי</FamilyTitle>
       {data.lessons.length ? <ul className="grid gap-4 sm:grid-cols-2 sm:gap-6">
@@ -32,7 +32,7 @@ export default async function GamesPage() {
         </li>))}
       </ul> : <div className={familyPanel}><p>עוד אין משחקי תרגול. כשיהיו, הם יופיעו כאן.</p></div>}
     </FamilyMain>
-    <FamilyNav code={data.code} active="games" isSelf={data.isSelf} />
+    <FamilyNav code={data.code} active="games" isSelf={data.isSelf} extra={data.assistantEnabled && <ChatTab />} />
     {data.assistantEnabled && <StudentChat code={data.code} phone={portal?.tutorPhone} subject={portal?.subject} />}
   </div>
 }

@@ -1,33 +1,48 @@
 "use client"
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { AssistantRuntimeProvider, ThreadPrimitiveMessages, useExternalStoreRuntime } from "@assistant-ui/core/react"
 import { Dialog } from "radix-ui"
 import { MessageCircle, Send, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { jsonRequest } from "./family-client"
-import { FormulaText, familyLink, muted } from "./family-ui"
+import { FormulaText, familyLink, muted, navItem } from "./family-ui"
 import { TUTOR_PHONE } from "../../src/lib/contact"
 
 type ChatMessage = { id: string; role: "user" | "assistant" | "system"; content: string; handoff?: string; retry?: boolean }
 type ChatTurn = { role: "user" | "assistant"; content: string }
 type ChatSettings = { code: string; phone?: string; subject?: string; initiallyOpen?: boolean }
 
-const StudentChatContext = createContext<((settings: ChatSettings) => void) | undefined>(undefined)
+type ChatControl = { register: (settings: ChatSettings) => void; open: () => void; tab: RefObject<HTMLButtonElement | null> }
+const StudentChatContext = createContext<ChatControl | undefined>(undefined)
 
 /** Preserve the conversation between the student's pages, and reset it when the learner changes. */
 export function StudentChatProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<ChatSettings>()
-  return <StudentChatContext.Provider value={setSettings}>
+  const [open, setOpen] = useState(false)
+  const tab = useRef<HTMLButtonElement>(null)
+  const control = useMemo(() => ({ register: setSettings, open: () => setOpen(true), tab }), [])
+  return <StudentChatContext.Provider value={control}>
     {children}
-    {settings && <StudentChatDialog key={settings.code} {...settings} />}
+    {settings && <StudentChatDialog key={settings.code} {...settings} open={open} onOpenChange={setOpen} tab={tab} />}
   </StudentChatContext.Provider>
 }
 
 export function StudentChat({ code, phone, subject, initiallyOpen }: ChatSettings) {
-  const register = useContext(StudentChatContext)
-  useEffect(() => register?.({ code, phone, subject, initiallyOpen }), [register, code, phone, subject, initiallyOpen])
+  const chat = useContext(StudentChatContext)
+  useEffect(() => {
+    chat?.register({ code, phone, subject, initiallyOpen })
+    if (initiallyOpen) chat?.open()
+  }, [chat?.register, chat?.open, code, phone, subject, initiallyOpen])
   return null
+}
+
+/** The assistant's place in the bottom bar. */
+export function ChatTab() {
+  const chat = useContext(StudentChatContext)
+  return <button ref={chat?.tab} type="button" aria-haspopup="dialog" className={navItem} onClick={chat?.open}>
+    <MessageCircle size={18} aria-hidden="true" className="shrink-0" />עזרה
+  </button>
 }
 
 const rememberedTurns = 6
@@ -40,8 +55,7 @@ function chatFailure(status: number | null) {
   return { content: "לא התקבלה תשובה מהעוזר.", retry: true }
 }
 
-function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: ChatSettings) {
-  const [open, setOpen] = useState(initiallyOpen)
+function StudentChatDialog({ code, phone, subject, open, onOpenChange: setOpen, tab }: ChatSettings & { open: boolean; onOpenChange: (open: boolean) => void; tab: RefObject<HTMLButtonElement | null> }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
@@ -108,10 +122,6 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
   }, [messages, open])
 
   useEffect(() => {
-    if (initiallyOpen) setOpen(true)
-  }, [initiallyOpen])
-
-  useEffect(() => {
     const visual = window.visualViewport
     if (!open || !visual) return
     const update = () => setViewport({
@@ -134,14 +144,10 @@ function StudentChatDialog({ code, phone, subject, initiallyOpen = false }: Chat
   }
 
   return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild>
-      <Button type="button" size="icon-lg" className="fixed end-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 rounded-xl shadow-md sm:end-8" aria-label="פתיחת העוזר ללמידה">
-        <MessageCircle aria-hidden="true" />
-      </Button>
-    </Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
       <Dialog.Content id="student-chat" dir="rtl" aria-describedby={undefined}
+        onCloseAutoFocus={event => { event.preventDefault(); tab.current?.focus() }}
         style={viewport && { bottom: `max(calc(${viewport.bottom}px + 0.75rem), env(safe-area-inset-bottom))`, maxHeight: `calc(${viewport.maxHeight}px - 1.5rem)` }}
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto flex max-h-[calc(100dvh-1.5rem)] max-w-xl flex-col gap-3 overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-xl sm:p-6">
         <header className="flex shrink-0 items-start justify-between gap-2 border-b border-border pb-2">

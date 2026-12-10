@@ -6,7 +6,7 @@ test.describe('assistant deferred', () => {
   test.use({ studentAssistant: false });
   test('learning: the student pages hide the deferred assistant', async ({ qa }) => {
     const page = await qa.page('student');
-    const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+    const launcher = page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true });
     const onNext = process.env.MEABECLICK_TEST_RUNTIME === 'next';
     if (onNext) {
       await page.route('**/api/family', route => route.request().method() === 'DELETE'
@@ -68,16 +68,17 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   const home = `/app/student?s=${qa.learner.code}`;
   await page.goto(home);
   await expect(page.getByRole('heading', { name: 'היום שלי', exact: true })).toBeVisible();
-  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+  const launcher = page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true });
   const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
   const dialog = page.getByRole('dialog', { name: 'עזרה בלמידה' });
   const close = dialog.getByRole('button', { name: 'סגירת העוזר ללמידה' });
   const clearance = async () => {
     await expect(launcher).toHaveCount(1);
     await expect(launcher).toBeInViewport({ ratio: 1 });
+    // The assistant is a tab inside the bar, so it can never float over the page.
     const [buttonBounds, navBounds] = await Promise.all([launcher.boundingBox(), nav.boundingBox()]);
-    expect(buttonBounds.y + buttonBounds.height).toBeLessThan(navBounds.y);
-    expect(buttonBounds.x).toBeLessThan(page.viewportSize().width / 2);
+    expect(buttonBounds.y).toBeGreaterThanOrEqual(navBounds.y);
+    expect(buttonBounds.y + buttonBounds.height).toBeLessThanOrEqual(navBounds.y + navBounds.height);
   };
   await clearance();
   await launcher.focus();
@@ -105,7 +106,7 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
   if (await contact.evaluate(element => element === document.activeElement)) await page.keyboard.press('Tab');
   await expect(input).toBeFocused();
   // The open dialog hides the page from assistive technology; focus must not escape to it either.
-  await page.getByRole('button', { name: 'פתיחת העוזר ללמידה', includeHidden: true }).evaluate(element => element.focus());
+  await nav.getByRole('button', { name: 'עזרה', exact: true, includeHidden: true }).evaluate(element => element.focus());
   await expect(input).toBeFocused();
   await expect(send).toBeDisabled();
   const popupOverflow = () => dialog.evaluate(element => element.scrollHeight - element.clientHeight);
@@ -219,7 +220,7 @@ test('learning: the student can ask, retry and contact the tutor from the chat',
 
 async function checkNextAssistant(qa, page) {
   const question = 'איך פותרים 2x + 3 = 11?';
-  const launcher = page.getByRole('button', { name: 'פתיחת העוזר ללמידה' });
+  const launcher = page.getByRole('navigation', { name: 'ניווט ראשי' }).getByRole('button', { name: 'עזרה', exact: true });
   await page.goto(`/app/student?s=${qa.learner.code}`);
   await expect(launcher).toBeVisible();
   await page.getByRole('link', { name: 'משחקים', exact: true }).click();

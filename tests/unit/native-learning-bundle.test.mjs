@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 import {provider,config} from '../central-drive-fixture.mjs';
-import {exportNativeBundle,publishNativeReviewBundle} from '../../src/lib/server/native-learning/bundle.ts';
+import {exportNativeBundle,layoutNativeText,publishNativeReviewBundle} from '../../src/lib/server/native-learning/bundle.ts';
 
 test('native export stops when its caller aborts during export',async()=>{
  const controller=new AbortController(),reason=Error('fixture paused');
@@ -93,6 +93,42 @@ test('double-dollar math renders as formula assets in public slides, homework an
   assert.doesNotMatch(textRuns,/\$\$|\\frac\{17\}\{29\}/,key+' contains raw TeX instead of a formula');
   assert.ok([...entries.keys()].filter(name=>name.includes('/media/')&&!name.endsWith('/')).length>[...before.keys()].filter(name=>name.includes('/media/')&&!name.endsWith('/')).length,key+' must contain the new rendered formula image');
  }
+});
+
+test('top-level TeX row breaks are drawn as separate rows',async()=>{
+ const box={x:0,y:0,w:10,h:4},ratio=async tex=>{const [part]=await layoutNativeText(`\\(${tex}\\)`,box);return part.w/part.h;};
+ const one=await ratio('3x-6=9'),rows=await ratio(String.raw`3x-6=9\\3x-6=9\\3x-6=9`);
+ assert.ok(rows<one/2,`three rows must be taller than one line: ${rows} vs ${one}`);
+ // Equation tags stay valid with rows inside an environment and with top-level rows.
+ for(const tex of [String.raw`\begin{aligned}a&=1\\b&=2\end{aligned}\tag{1}`,String.raw`a=1\\b=2\tag{1}`,String.raw`\frac{1}{2}\\{x}`,String.raw`\begin{equation}a=1\end{equation}\\b=2`])
+  assert.equal((await layoutNativeText(`\\[${tex}\\]`,box)).length,1,tex);
+});
+
+test('slide text makes room for long formulas, and still lays them out in a tight box',async()=>{
+ const steps=String.raw`פתרו: \(3(x-2)=9\\3x-6=9\\3x=15\\x=5\) ובדקו.`+'\nשורה הבאה';
+ const parts=await layoutNativeText(steps,{x:0,y:0,w:10,h:4}),formula=parts.find(part=>part.math),next=parts.at(-1);
+ assert.equal(formula.fontSize,25);
+ assert.ok(formula.h*72/4>=formula.fontSize*.8,'each row keeps a readable height');
+ assert.ok(next.y>=formula.y+formula.h-1e-9,'the next line starts below the formula');
+ assert.ok(next.y+next.h<=4+1e-4);
+ assert.equal((await layoutNativeText(steps,{x:0,y:0,w:10,h:.6})).filter(part=>part.math).length,1);
+});
+
+test('every row of a homework formula keeps a readable height in the Doc',async()=>{
+ const size=async prompt=>{
+  const bundle=visualDeckFixture();bundle.homework[0].prompt=prompt;
+  const out=await exportNativeBundle({bundle,activityBaseUrl:'https://example.test/app/native-review-activities'});
+  const xml=officeMembers(out.homework).get('word/document.xml').toString();
+  const drawing=xml.split('<w:drawing>').find(part=>part.includes('x=5'));assert.ok(drawing,'formula image missing');
+  return drawing.match(/<wp:extent cx="(\d+)" cy="(\d+)"/).slice(1).map(value=>Number(value)/9525);
+ };
+ const [,one]=await size(String.raw`פתרו: \(3x=15,x=5\)`),[,three]=await size(String.raw`פתרו: \(3x-6=9\\3x=15\\x=5\)`);
+ assert.ok(three/3>=one,`each row needs at least ${one}px, got ${three/3}px`);
+ // A wide formula shrinks to the page width and keeps its shape.
+ const wide='x=5+'+'a+b+c+d+'.repeat(12)+'e',[width,tall]=await size(`פתרו: \\(${wide}\\\\x=5\\)`);
+ const [part]=await layoutNativeText(`\\(${wide}\\\\x=5\\)`,{x:0,y:0,w:100,h:4});
+ assert.ok(width<=500.1);
+ assert.ok(Math.abs(width/tall/(part.w/(part.fontSize*1.5/72))-1)<.02,'the formula must not be squashed');
 });
 
 test('mixed Hebrew and math fit measured nonoverlapping native runs without Office autofit',async()=>{

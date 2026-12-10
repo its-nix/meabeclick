@@ -36,8 +36,21 @@ export interface NativeMotionManifest {version:1;slides:NativeMotionSlide[]}
 export interface NativeBundleReceipt {version:1;state:'draft';sourceHash:string;reviewFolderId:string;slides:{id:string;url:string;mimeType:string};notesLocation:'slides';homework:{id:string;url:string;mimeType:string};homeworkContentHash?:string;activities:NativeActivity[];slideCount:number;motion?:NativeMotionManifest}
 
 async function png(svg:string){return sharp(Buffer.from(svg.replace(/(\sdata-[\w-]+)(?=[\s>])/g,'$1=""'))).resize({width:1800,withoutEnlargement:false}).png().toBuffer();}
+function hasTopLevelRowBreak(tex:string){
+ let depth=0;
+ for(const [token]of tex.matchAll(/\\(?:begin|end)\s*\{[^}]*\}|\\[\s\S]|[{}]/g)){
+  if(token==='\\\\'){if(!depth)return true;}
+  else if(token==='{'||token.startsWith('\\begin'))depth++;
+  else if(token==='}'||token.startsWith('\\end'))depth--;
+ }
+ return false;
+}
 async function formula(tex:string){
- const node=maths.convert(tex,{display:true});const svg=adaptor.innerHTML(node);
+ // MathJax SVG ignores row breaks outside an environment and would draw the steps on one line.
+ // `gather` allows \tag, unlike `gathered`. It cannot hold another display environment; keep that as it was.
+ const draw=(source:string)=>adaptor.innerHTML(maths.convert(source,{display:true}));
+ let svg=hasTopLevelRowBreak(tex)?draw(`\\begin{gather}${tex}\\end{gather}`):draw(tex);
+ if(svg.includes('data-mjx-error'))svg=draw(tex);
  if(svg.includes('data-mjx-error'))throw Error('native_math');
  return png(svg);
 }
@@ -57,17 +70,21 @@ export async function layoutNativeText(text:string,box:{x:number;y:number;w:numb
  if(!text.trim())return [];
  const tokens=chunks(text).flatMap(part=>part.math?[{value:part.value,math:true}]:part.value.split(/(\n)/).flatMap(value=>value==='\n'?[{value,math:false}]:value.split(/\s+/).filter(Boolean).map(value=>({value,math:false}))));
  const imageRatios=new Map<string,number>();for(const token of tokens)if(token.math){const bytes=await formula(token.value);imageRatios.set(token.value,bytes.readUInt32BE(16)/bytes.readUInt32BE(20));}
- for(let size=preferredSize;size>=11;size--){
+ // Give long formulas room for every row. If that cannot fit, use the one-line height rather than lose the lesson.
+ for(const roomy of [true,false])for(let size=preferredSize;size>=11;size--){
   const gap=size*.30/72,lineHeight=size*1.6/72;let row=0,used=0,failed=false;const rows:NativeTextPart[][]=[[]];
   for(const token of tokens){
    if(token.value==='\n'){row++;used=0;rows.push([]);continue;}
-   const mathHeight=size*(/\\frac|\\begin/.test(token.value)?1.5:1.05)/72;
+   const mathRows=roomy&&token.math?token.value.split('\\\\').length:1;
+   const mathHeight=size*(mathRows>2?mathRows*.8:/\\frac|\\begin|\\\\/.test(token.value)?1.5:1.05)/72;
    const width=token.math?mathHeight*imageRatios.get(token.value)!:await measuredTextWidth(token.value,size);
    if(width>box.w){failed=true;break;}
    if(used&&used+gap+width>box.w){row++;used=0;rows.push([]);}
-   const space=used?gap:0;rows[row].push({value:token.value,math:token.math,x:box.x+box.w-used-space-width,y:box.y+row*lineHeight,w:width,h:lineHeight,fontSize:size});used+=space+width;
+   const space=used?gap:0;rows[row].push({value:token.value,math:token.math,x:box.x+box.w-used-space-width,y:0,w:width,h:mathRows>2?mathHeight*1.1:lineHeight,fontSize:size});used+=space+width;
   }
-  if(failed||rows.length*lineHeight>box.h+.0001)continue;
+  let bottom=box.y;
+  for(const line of rows){const h=Math.max(lineHeight,...line.map(part=>part.h));for(const part of line)Object.assign(part,{y:bottom,h});bottom+=h;}
+  if(failed||bottom-box.y>box.h+.0001)continue;
   const result:NativeTextPart[]=[];
   for(const line of rows)for(const part of line){const last=result.at(-1);if(last&&!last.math&&!part.math&&last.y===part.y){last.value+=' '+part.value;last.w=last.x+last.w-part.x;last.x=part.x;}else result.push({...part});}
   return result;
@@ -196,7 +213,7 @@ export async function exportNativeBundle(input:NativeBundleInput,options:{eviden
  const homeworkText=[title,`תרגול לבית · ${bundle.homeworkMinutes} דקות`,...publicBundle.homework.flatMap((t,i)=>[`${i+1}. ${t.title}`,t.givens,t.prompt,...(t.check?.options??[])])].join('\n');
  async function document(text:string,homework=false){const paragraphs:Paragraph[]=[new Paragraph({children:[new ImageRun({data:logo,type:'png',transformation:{width:48,height:36}})],bidirectional:true})];
   const content:Array<string|DeckModel>=homework?[title,`תרגול לבית · ${bundle.homeworkMinutes} דקות`,...publicBundle.homework.flatMap((t,i)=>[`${i+1}. ${t.title}`,t.givens,t.prompt,...(t.check?.options??[]),...(t.model?[t.model]:[]),'מקום לדרך הפתרון:','________________________________________','________________________________________'])]:text.split('\n');
-  for(const [i,line]of content.entries()){if(typeof line!=='string'){const diagram=line.mode==='partition'?partitionVisual(line):normalVisual(line,0,'homework');const bytes=await png(diagram.svg);paragraphs.push(new Paragraph({children:[new ImageRun({data:bytes,type:'png',transformation:{width:540,height:line.mode==='partition'?114:240},altText:{name:'diagram',title:'',description:diagram.caption}})],bidirectional:true,keepNext:true}));continue;}const runs:Array<TextRun|ImageRun>=[];for(const part of chunks(line)){if(part.math){const bytes=await formula(part.value),meta=await sharp(bytes).metadata(),height=/\\frac|\\begin/.test(part.value)?26:18;runs.push(new ImageRun({data:bytes,type:'png',transformation:{width:Math.min(500,height*(meta.width??1200)/(meta.height??180)),height},altText:{title:part.value,description:'נוסחה מתמטית',name:'math'}}));}else runs.push(new TextRun({text:part.value,font:'Heebo',size:24,rightToLeft:true}));}paragraphs.push(new Paragraph({children:runs,bidirectional:true,heading:i===0?HeadingLevel.TITLE:/^\d+\./.test(line)?HeadingLevel.HEADING_2:undefined,keepNext:i===0||/^\d+\./.test(line)||homework&&!line.startsWith('____'),spacing:{after:120,line:480,lineRule:LineRuleType.AT_LEAST}}));}
+  for(const [i,line]of content.entries()){if(typeof line!=='string'){const diagram=line.mode==='partition'?partitionVisual(line):normalVisual(line,0,'homework');const bytes=await png(diagram.svg);paragraphs.push(new Paragraph({children:[new ImageRun({data:bytes,type:'png',transformation:{width:540,height:line.mode==='partition'?114:240},altText:{name:'diagram',title:'',description:diagram.caption}})],bidirectional:true,keepNext:true}));continue;}const runs:Array<TextRun|ImageRun>=[];for(const part of chunks(line)){if(part.math){const bytes=await formula(part.value),meta=await sharp(bytes).metadata(),rows=part.value.split('\\\\').length,ratio=(meta.width??1200)/(meta.height??180),height=Math.min(rows>1?rows*22:/\\frac|\\begin/.test(part.value)?26:18,500/ratio);runs.push(new ImageRun({data:bytes,type:'png',transformation:{width:height*ratio,height},altText:{title:part.value,description:'נוסחה מתמטית',name:'math'}}));}else runs.push(new TextRun({text:part.value,font:'Heebo',size:24,rightToLeft:true}));}paragraphs.push(new Paragraph({children:runs,bidirectional:true,heading:i===0?HeadingLevel.TITLE:/^\d+\./.test(line)?HeadingLevel.HEADING_2:undefined,keepNext:i===0||/^\d+\./.test(line)||homework&&!line.startsWith('____'),spacing:{after:120,line:480,lineRule:LineRuleType.AT_LEAST}}));}
   for(const a of activities)paragraphs.push(new Paragraph({children:[new ExternalHyperlink({link:a.url,children:[new TextRun({text:a.title,style:'Hyperlink',rightToLeft:true})]})],bidirectional:true}));
   return Packer.toBuffer(new Document({sections:[{properties:{},children:paragraphs}]}));
  }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "rendererHash": "d4067ca23d3a551d7eb08ae570ba59d0a219d93f7fe8062bafff6cfbb1afb6fc",
+  "rendererHash": "11cdc908427b84f747c62b15ede19e67a6fb5204c18301183a5230d05e4ca2d4",
   "files": {
     "Dockerfile": "bfc2fbe093b9c090caba05fd147d674f8272869265040b3d443009d6ca261070",
     "package-lock.json": "580224ff3c8a26b243096d8204bf83c3770b1300feb8ca7aff9cc2647aa6684a",
@@ -13,7 +13,7 @@
     "src/lib/learning/math.ts": "3ef625cbbbb3ad024f086c1b8e2e639bb213e61e3256391b0d65c506875a15b3",
     "src/lib/server/lesson/official-question-assets.json": "0aba5fcdd5c2b7db88d47482d428f6b515651f787f65210a08887864889e52a9",
     "src/lib/server/lesson/official-questions.ts": "07d4e7d00acf879092fd8c8a7bfe5143885bfa884ea2a874daea5010a53867b2",
-    "src/lib/server/native-learning/bundle.ts": "78444a1db0e944336f096b9491b7ce1ec87cac90e7061787506de38f19bb18d5",
+    "src/lib/server/native-learning/bundle.ts": "102a02461a04f4612ffad023631b8453cf36019705fa7b3b7418d59bf8ed04ac",
     "src/lib/server/native-learning/motion.ts": "405665aa15efc7818743eab47f0540534c5e8d1e5f367bae992638b518233e82",
     "src/lib/server/native-learning/names.ts": "e6fdda8fdb7c3e740995dfa96b1c405fa3119a369a2dd00b2c2902991f8a5634",
     "src/lib/server/native-learning/player-evidence.ts": "d51d5e843609bdec510948ed30780be512ebb5c9f5e17840ee16a53b54697c78",

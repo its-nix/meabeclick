@@ -19,15 +19,18 @@ import { readPortalSummary } from '$server/portal-file.ts';
 import { familyAcquisitionSource } from '$server/acquisition-source.ts';
 import { getLearnerIntake } from '$server/booking-intake.ts';
 import { googleEnabled } from '$server/google-login.ts';
+import { uploadsAvailable } from '$server/booking-files/store.ts';
 import type { BookingPageData } from '$lib/booking-frontend.ts';
 
 export function bookingPageData(locals: App.Locals): BookingPageData {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;
+  // The legacy runtime (adapter-node) caps every body at 512 KB, so a file would fail there; only the unified runtime, which sets this, takes one.
+  const fileUploads = Boolean(process.env.MEABECLICK_NEXT_API_ENTRY) && uploadsAvailable();
 
   // A signed-out visitor may well be a returning family, so the form does not
   // ask them how they heard of us; a new account is asked after its booking.
   if (!access || !access.canSeeParentView) {
-    return { googleEnabled: googleEnabled(), known: false as const, isSelf: false, email: null, phone: null, students: [], acquisitionSource: null, askSource: false };
+    return { googleEnabled: googleEnabled(), known: false as const, isSelf: false, email: null, phone: null, students: [], acquisitionSource: null, askSource: false, fileUploads };
   }
 
   const savedSource = familyAcquisitionSource(access.account.id);
@@ -37,6 +40,7 @@ export function bookingPageData(locals: App.Locals): BookingPageData {
     acquisitionSource: savedSource,
     /* Asked only the first time: a family with a saved source (even 'unknown') is not asked again. */
     askSource: savedSource === null,
+    fileUploads,
     isSelf: access.isSelf,
     email: access.account.email,
     phone: access.account.phone,

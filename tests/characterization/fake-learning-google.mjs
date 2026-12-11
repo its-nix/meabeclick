@@ -1,5 +1,5 @@
 /** Test preload only; production has no fake-provider switch. */
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {workspaceFixture} from '../learning-workspace-fixture.mjs';
 import {workspaceTables,workspaceHeader} from '../../src/lib/learning/workspace.ts';
 import {learningFiles} from '../../src/lib/server/learning-google.ts';
@@ -19,6 +19,7 @@ export async function fakeLearningGoogle(url,init){
   if(form.get('grant_type')==='authorization_code')disabledDrive=form.get('code')==='learning.api-disabled';
   return {access_token:'fake-learning-access',refresh_token:'fake-learning-refresh',scope:'https://www.googleapis.com/auth/drive.file'};
  }
+ if(url.pathname==='/drive/v3/about'&&process.env.FAKE_LEARNING_ABOUT_FAILS&&existsSync(process.env.FAKE_LEARNING_ABOUT_FAILS))return Response.json({error:{message:'access revoked'}},{status:403});
  if(url.pathname==='/drive/v3/about')return disabledDrive?Response.json({error:{message:'private-provider-detail',details:[{reason:'SERVICE_DISABLED',metadata:{service:'drive.googleapis.com'}}]}},{status:403}):{user:{emailAddress:workspace.ownerEmail}};
  if(url.pathname.startsWith('/drive/v3/files/')){
   const id=url.pathname.split('/').at(-1);

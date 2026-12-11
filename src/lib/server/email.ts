@@ -48,6 +48,8 @@ export interface BookingEmailInput {
   place?: LessonPlace | null;
   /** Who teaches it: named in the tutor's copy when their Meet room is missing. */
   tutorName?: string | null;
+  /** Files the family attached, with their Drive links. Only the tutor's copy shows them. */
+  files?: Array<{ name: string; url: string }>;
 }
 
 export interface EnrolledForEmail {
@@ -258,7 +260,9 @@ export async function sendBookingEmail(
     ? `⚠️ אין קישור Meet של ${b.tutorName || 'המורה'} באתר — צריך לשלוח למשפחה קישור לפני השיעור`
     : '';
 
+  const files = b.files ?? [];
   const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n')
+    + (files.length ? `\n\n📎 קבצים שהמשפחה צירפה:\n${files.map(file => `${file.name}: ${file.url}`).join('\n')}` : '')
     + (enrolled ? `\n\n${status}\nהדף שלהם: ${enrolled.portalLink}` : '')
     + `\n\n${inCalendar ? '✅ נוסף ליומן אוטומטית' : '⚠️ לא נוסף ליומן. צריך להוסיף ידנית'}`
     + (manual ? `\n${manual}` : '')
@@ -268,6 +272,10 @@ export async function sendBookingEmail(
     <h2 style="color:#2563EB;margin:0 0 4px">📚 הזמנת שיעור חדשה</h2>
     <p style="color:#64748B;margin:0 0 16px">${esc(b.name)} · ${esc(b.subject)}</p>
     ${rowsTable(rows)}
+    ${files.length ? `<div style="margin-top:16px;padding:12px 14px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0">
+      <div style="font-weight:800;margin-bottom:6px">📎 קבצים שהמשפחה צירפה</div>
+      ${files.map(file => `<div style="line-height:1.8"><a href="${esc(file.url)}" style="color:#2563EB">${esc(file.name)}</a></div>`).join('')}
+    </div>` : ''}
     <p style="margin-top:16px;padding:10px 12px;border-radius:8px;
               background:${inCalendar ? '#ECFDF5' : '#FEF2F2'};
               color:${inCalendar ? '#047857' : '#DC2626'};font-weight:700">

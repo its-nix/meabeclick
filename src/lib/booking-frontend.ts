@@ -18,6 +18,8 @@ export interface BookingPageData {
   }>;
   acquisitionSource: string | null;
   askSource: boolean;
+  /** Whether the form may offer to attach files: false while the tutors' Drive is paused or disconnected. */
+  fileUploads: boolean;
 }
 
 export type ConfirmationPageData =
@@ -87,6 +89,8 @@ export interface BookingResponse {
   code?: string;
   tutorId?: number;
   intakeErrors?: Record<string, string>;
+  /** The booking stands, but some attached files did not come along. */
+  filesNotice?: string;
 }
 
 export interface DiagnosticQuestion {

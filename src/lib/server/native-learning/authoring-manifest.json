@@ -2,7 +2,7 @@
   "version": 1,
   "files": {
     "src/lib/learning/deck/model.ts": "e3da774d22804027fcfeeec314694365b25883fd9a67a40a2589037f24ba3643",
-    "src/lib/learning/deck/review-rules.ts": "d90cabb6277e11734c20ad96317812adee2305e7a816b5c95915a29283c2053e",
+    "src/lib/learning/deck/review-rules.ts": "8cb0b9c69dae2672498d61da738f07b5eeb28274c43dfdd237a9834fb6303a9b",
     "src/lib/learning/deck/rules.ts": "5c23993d11fe9eb5ffe22f789fc181b9599b19e37b09ae01c545ffdeb6465c8e",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
     "src/lib/server/booking-questionnaire.ts": "ab19895a549825684e66a95d95d69275e27bac9e9c4618b82bd5651efd53a305",
@@ -19,7 +19,7 @@
     "src/lib/server/native-learning/jobs.ts": "6cadbd8ba0bd11bb6321ba337272bbcbf67628ba5cc10c78b6707c4f97424cef",
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
     "src/lib/server/native-learning/preparation-brief.ts": "954b6ec3dd17c481c424341155cccf90d77168c593e482607f862d931ac1756a",
-    "src/lib/server/native-learning/preparation-review.ts": "6b75ffe56e438c7fc71c1333264e100bfbabc8e64dae1a3baab42ab16ed1810d",
+    "src/lib/server/native-learning/preparation-review.ts": "1d61c58ad635bb42710303387469e87c048a2d23c38c3e61783cddf62675eaba",
     "src/lib/server/native-learning/review-alignment.ts": "bcf794e89b43cadfa7afb48ae06ef01185a704bb01c154a1354c6ebb5b1de52a",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "ffbbd4fb21210b33ef230c90fff88866cb43422d4a6e1152854178216c9591f3"
+  "fingerprint": "d4c6f75e731d3ccda2774219bb50f45437590b86e42b85db995df655731daa87"
 }

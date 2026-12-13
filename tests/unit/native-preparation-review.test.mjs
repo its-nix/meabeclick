@@ -14,7 +14,7 @@ import{compileRunFolder}from'../../src/lib/server/native-learning/run-folder.ts'
 import{nativeReviewSubmission,prepareReviewedNativeLesson}from'../../src/lib/server/native-learning/preparation-review.ts';
 delete process.env.NATIVE_PREP_HORIZON_HOURS; // Exercise the production default of 72 hours.
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
-import{nativeReviewRules}from'../../src/lib/learning/deck/review-rules.ts';
+import{nativeReviewRules,PRE_LESSON_REVIEW_STAGE}from'../../src/lib/learning/deck/review-rules.ts';
 import*as F from'../../src/lib/server/learning-feedback/store.ts';
 const{approveReplayedRule}=await import('../rule-replay-fixture.mjs');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -239,7 +239,7 @@ test('historical repair quotes stay out of the serialized independent prompt aft
   const data=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"bundle":')));
   assert.deepEqual(data.context,{subject:'מתמטיקה',level:calls===0?'3 יחידות':null,durationMin:90,
    alignment:{goal:{status:'verified',clauses:[{action:'understand',concept:'percentages'}]},priorKnowledge:{status:'verified',clauses:[{action:'knows',concept:'mean'},{action:'needs-support',concept:'percentages'}]}},
-   evidence:{track:calls===0?'math-3u':null,curriculum:[],prerequisiteDiagnostics:[],reports:[{source:'report',coverage:null,skills:[]}],homework:[],practice:[]},failedChecks:['teachingClear']});
+   evidence:{track:calls===0?'math-3u':null,curriculum:[],prerequisiteDiagnostics:[],reports:[{source:'report',coverage:null,skills:[]}],homework:[],practice:[]},failedChecks:['teachingClear'],stage:PRE_LESSON_REVIEW_STAGE});
   assert.deepEqual(data.feedback,[{section:'lesson'},{section:'slides',position:2}]);
   assert.ok(!prompt.includes(privateQuote));
   assert.doesNotMatch(prompt,/PRIVATE_|8473001|https?:\/\/|familyReported|Private synthetic name|acceptedGuidance/);
@@ -1083,4 +1083,58 @@ test('a legacy pin without sources leaves the creator context exactly as before'
  const context=bookingGenerationContext(brief,legacy);
  assert.deepEqual(context.history.filter(item=>item.kind==='status'),[{kind:'status',topic:'T',status:'started'}]);
  assert.equal(context.preparationEvidence.familyReported.goals,'G');
+});
+
+test('TeX row breaks reach review unchanged, while real links inside maths stay blocked',async()=>{
+ const rows=String.raw`3(x-2)=9\\3x-6=9\\3x=15\\x=5`,system=String.raw`פתרו: \(\begin{cases}x+y=3\\x-y=1\end{cases}\)`;
+ const spaced=String.raw`\\[2pt]x=1`;
+ const job=booking(),seen=[],d=dependencies({review:async input=>{seen.push(input);return report(input);}}),candidate=await d.deps.generate(job);
+ const block=candidate.bundle.slides[0].blocks[0],task=candidate.bundle.homework[0],notes=candidate.bundle.slides[0].presenterNotes;
+ Object.assign(block,{type:'equation',text:rows,model:null,sourceId:null});task.prompt=system;
+ const persist=()=>{
+  candidate.version=hash(JSON.stringify(candidate.bundle));
+  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json(?)) WHERE id=?").run(JSON.stringify(candidate),job.id);
+ };
+ persist();
+ const version=candidate.version,prepared=await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(prepared.version,version);
+ assert.equal(seen[0].bundle.slides[0].blocks[0].text,rows);
+ assert.equal(seen[0].bundle.homework[0].prompt,system);
+
+ for(const tex of [spaced,'a:b=3:2',String.raw`AB:CD=2x:3y\\x=50\%`]){
+  block.text=tex;task.prompt=`היחס הוא \\(${tex}\\)`;persist();await prepareReviewedNativeLesson(job,d.deps);
+  assert.equal(seen.at(-1).bundle.slides[0].blocks[0].text,tex);
+ }
+ block.text=rows;task.prompt=system;
+
+ const rejected=dependencies(),explanation=notes.explanation;
+ const fails=async label=>{persist();await assert.rejects(prepareReviewedNativeLesson(job,rejected.deps),/native_review_input/,label);};
+ for(const link of [String.raw`\\server\share`,String.raw`  \\server\share`,String.raw`\\\\server\share`,String.raw`x=1\verb|\\server\share|`,'x=1% \\\\server\\share\n','tel:15550100',String.raw`\text{ws:localhost/feed}`,'da\u200bta:text','C:\\work','//evil.example/x','x=1//intranet/path',
+  'https://evil.example',String.raw`custom:\\host`,'www.evil.example','javascript:alert(1)','%2F%2Fintranet','&#47;&#47;intranet']){
+  block.text=link;await fails('equation '+link);block.text=rows;
+  task.prompt=`פתרו: \\(${link}\\)`;await fails('inline maths '+link);task.prompt=system;
+ }
+ // A backslash path in ordinary prose is still a network path.
+ notes.explanation=String.raw`עיינו בחומר \\server\share`;await fails('prose');notes.explanation='x:private';await fails('prose scheme');notes.explanation=explanation;
+ assert.deepEqual(rejected.counts(),{authored:0,rendered:0,reviewed:0});
+});
+
+test('the reviewer is told a new lesson has not been taught, without changing saved review identities',async()=>{
+ const job=booking(),seen=[],d=dependencies({review:async input=>{seen.push(input);return report(input);}});
+ await prepareReviewedNativeLesson(job,d.deps);
+ assert.equal(seen[0].context.stage,PRE_LESSON_REVIEW_STAGE);
+ const saved=J.getNativeLessonJob(job.bookingId).snapshot,submitted=nativeReviewSubmission(saved,saved.authored);
+ assert.equal(Object.hasOwn(submitted.context,'stage'),false);
+ assert.equal(saved.validationBinding.contextHash,submitted.contextHash);
+ const {stage,...rest}=seen[0].context;
+ assert.deepEqual(rest,submitted.context);
+ const rules=nativeReviewRules().split('\n'),preLesson=rules.find(line=>line.startsWith(`When context.stage is ${PRE_LESSON_REVIEW_STAGE}`));
+ assert.match(preLesson,/The coverage-practice-native-homework paragraph does not apply to this stage\./);assert.doesNotMatch(preLesson,/diagnosticObjectives|next two/);
+ const coverage=rules.filter(line=>line.includes('coverage.taughtObjectives'));
+ assert.equal(coverage.length,1);
+ assert.match(coverage[0],/^When context\.stage is coverage-practice-native-homework,/);
+ assert.match(coverage[0],/Check EVERY current question/);assert.doesNotMatch(coverage[0],/guided prerequisite scaffolding/);
+ const diagnostic=rules.filter(line=>line.includes('guided prerequisite scaffolding'));
+ assert.equal(diagnostic.length,1);
+ assert.match(diagnostic[0],/^Both when context\.stage is coverage-practice-native-homework and when context\.history lists diagnosticObjectives/);
 });

@@ -107,6 +107,7 @@ test('preparation cards explain automatic output failures and the tutor input ne
   const cases = [
     ['failed', 'bad-output', null, /השיעור שנוצר לא עבר את הבדיקות האוטומטיות/],
     ['failed', 'native_review_blocked', null, /ההכנה לא עמדה בדרישות הבדיקה האוטומטית/],
+    ['failed', 'native_review_input', null, /השיעור שנוצר נעצר בבדיקה אוטומטית ולא הגיע לבודק/],
     ['failed', 'native_authoring_invalid', null, /ההכנה לא הושלמה/],
     ['failed', 'disconnected', null, /אין חיבור שמור ל-Google/],
     ['failed', 'api_setup', null, /ממשקי Google הנדרשים עדיין לא הופעלו/],

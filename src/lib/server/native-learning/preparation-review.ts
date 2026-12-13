@@ -13,7 +13,7 @@ import{STATUSES}from'../../plan-status.ts';
 import{preparationEvidence}from'./authoring.ts';
 import{SUBJECT}from'../../subjects.ts';
 import type{VisualLesson}from'../../learning/deck/model.ts';
-import{nativeReviewRules}from'../../learning/deck/review-rules.ts';
+import{nativeReviewRules,PRE_LESSON_REVIEW_STAGE}from'../../learning/deck/review-rules.ts';
 import rendererManifest from'./renderer-manifest.json'with{type:'json'};
 import{authorNativeLesson,authoringPolicyNeedsRefresh,currentAuthoringJob,memoryForPreparation,reviewerPolicyForAttempt,type AuthoredLesson,type NativeRepairFeedback}from'./authoring.ts';
 import{nativeLessonBookingCurrent,nativeLessonEffectiveTeacher,nativePreparationUnreleased,type NativeLessonJob}from'./jobs.ts';
@@ -42,16 +42,24 @@ function containsReviewLink(text: string) {
   || /%(?:25)*(?:3a|2f|5c)|&(?:colon|sol|bsol|#0*(?:47|58|92)|#x0*(?:2f|3a|5c));/iu.test(value)
   || /(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\p{L}\p{N}])/iu.test(value);
 }
+// Two things in maths look like links: `\\` separates rows, and `a:b` or `AB:CD` is a ratio.
+// Replace both with a visible character, so a real link around them still matches. Leave the
+// text as it is where backslashes can still spell a path: a leading pair (unless it is spacing,
+// `\\[2pt]`), `\verb`, and `%` comments. Apart from `ws:`, one or two letters before a colon are not a URI scheme;
+// the lookbehind also refuses hidden characters, which containsReviewLink removes.
+const mathsForLinkCheck=(tex:string)=>/^\s*\\\\(?!\s*\[)|\\verb|(?:^|[^\\])(?:\\\\)*%/.test(tex)?tex
+ :tex.replaceAll('\\\\','|').replace(/(?<![a-z]|[^\x20-\x7e])(?!ws:)([a-z]{1,2}):(?![/\\])/giu,'$1|');
+const proseForLinkCheck=(text:string)=>text.replace(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g,math=>math.slice(0,2)+mathsForLinkCheck(math.slice(2,-2))+math.slice(-2));
 // Cached lessons predate strict model output. Check all string leaves before rendering
 // or serializing, while keeping the exact candidate and its content hash intact.
-function allowedReviewValue(value:unknown,schema:OutputSchema):boolean{
- if(schema.anyOf)return schema.anyOf.some(branch=>allowedReviewValue(value,branch));
+function allowedReviewValue(value:unknown,schema:OutputSchema,rawTeX=false):boolean{
+ if(schema.anyOf)return schema.anyOf.some(branch=>allowedReviewValue(value,branch,rawTeX));
  if(Array.isArray(value))return !!schema.items&&value.every(item=>allowedReviewValue(item,schema.items!));
  if(value!==null&&typeof value==='object'){
-  const properties=schema.properties;
-  return !!properties&&Object.entries(value).every(([key,item])=>Object.hasOwn(properties,key)&&allowedReviewValue(item,properties[key]));
+  const properties=schema.properties,equation=(value as {type?:unknown}).type==='equation';
+  return !!properties&&Object.entries(value).every(([key,item])=>Object.hasOwn(properties,key)&&allowedReviewValue(item,properties[key],equation&&key==='text'));
  }
- if(typeof value==='string')return schema.type==='string'&&!containsReviewLink(value);
+ if(typeof value==='string')return schema.type==='string'&&!containsReviewLink(rawTeX?mathsForLinkCheck(value):proseForLinkCheck(value));
  if(value===null)return schema.type==='null';
  return typeof value===schema.type||(schema.type==='integer'&&Number.isInteger(value));
 }
@@ -159,7 +167,9 @@ export async function reviewPreparedCandidate(input:{
  reviewOptions?.signal?.throwIfAborted();
  beforeReview?.();
  const report=await(deps.review??reviewNativeCandidate)({
-  bundle:candidate.bundle,model:candidate.model,images,context:submitted.context,feedback:submitted.feedback,
+  bundle:candidate.bundle,model:candidate.model,images,
+  // Sent to the reviewer only. contextHash must stay stable for drafts that were already published.
+  context:{...submitted.context,stage:PRE_LESSON_REVIEW_STAGE},feedback:submitted.feedback,
   ruleContext:policy.context,rules:policy.rules,
  },reviewOptions);
  validReport(report,candidate,images);

@@ -1,6 +1,8 @@
 import type { SkillStatus } from './plan-status.ts';
 import type { Suggestion } from './skill-suggestion.ts';
 import type { Topic } from '../routes/app/report/[booking]/coverage-skills.ts';
+import type { BookingDiagnosticEvidence } from './server/quiz/evidence.ts';
+import type { Player } from './server/quiz/types.ts';
 
 export interface ReportSkill {
   id: number;
@@ -50,7 +52,12 @@ interface ReportBase {
   booking: { id: number; start: string; end: string };
   student: { code: string; name: string };
   subject: string | null;
+  quiz?: ReportQuiz;
+  upcoming?: boolean;
 }
+
+export type ReportQuiz = Pick<BookingDiagnosticEvidence, 'provenance' | 'revoked' | 'unavailable' | 'answers' | 'prompts' | 'outcome' | 'signals' | 'note'>
+  & { answeredBy: Player; skillTitles: Record<string, string> };
 
 export interface ReportableLesson extends ReportBase {
   reportable: true;

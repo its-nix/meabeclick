@@ -5,7 +5,7 @@ import { teacherFilter } from '$server/tutor-scope.ts';
 import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
 import { chargesForStudent, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
-import { inTransaction } from '$server/db.ts';
+import { handle, inTransaction } from '$server/db.ts';
 import { filedFiles } from '$server/booking-files/claims.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
@@ -41,8 +41,13 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
         console.error('Could not load owner reconciliation', error instanceof Error ? error.name : 'UnknownError');
       }
     }
+    const completedQuiz = handle().prepare(`SELECT 1 FROM booking_questionnaires
+      WHERE booking_id=? AND student_id=? AND answers_json IS NOT NULL
+      AND CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.version') END=3`);
     const students = view.roster.map(student => {
-      const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId);
+      // A lesson that is running now still counts as the next one, so the tutor keeps the link to the
+      // game answers during the lesson. It leaves the list once it ends.
+      const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: true});
       const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
       return {
         id: student.id,
@@ -53,7 +58,8 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
           const name = enrollment.teacherId == null ? undefined : names.get(enrollment.teacherId);
           return name ? [name] : [];
         }))],
-        nextLesson: booking ? { start: booking.start, tutor: nextTutor } : null,
+        nextLesson: booking ? { start: booking.start, tutor: nextTutor,
+          ...(completedQuiz.get(booking.id, student.id) ? {quizBookingId: booking.id} : {}) } : null,
         pendingHomework: homeworkForStudent(student.id, teacherId).filter(task => task.submitted && !task.graded).length,
         dueAgorot: view.role === 'owner' ? dueAgorot(chargesForStudent(student.id), today) : null,
       };

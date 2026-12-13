@@ -26,8 +26,8 @@
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
     "src/lib/server/native-learning/worker.ts": "1f40333db318be75b6d07ee511451d9c9839e251f5a0e08fe852acced9f1af7b",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
-    "src/lib/server/quiz/approvals.ts": "2500eb6461abef0be41251e5b341f076ac2cbfb4d601ab10738eaaa41b310797",
-    "src/lib/server/quiz/content.ts": "6940c46e1f5d6637021ea388372d3b67aa63b544a6cefc82c1ce28eff9f9439d",
+    "src/lib/server/quiz/approvals.ts": "27ccfadd10b22568dce706e2de3bb7047655289f22b8c9319cdca384ed8c62ea",
+    "src/lib/server/quiz/content.ts": "fb028d73185f1c19dc73ac1897478f89937706c2f6d4463f6a99799e26e27411",
     "src/lib/server/quiz/evidence.ts": "f59149ffe0bc7feea8117ee91a816e93c0b0602f1a5d2a0c7a0d433f58376a74",
     "src/lib/server/quiz/play.ts": "11fc6665e52f19230a5518d884665ebea5e04d0a701406c74bc186c648cb1716",
     "src/lib/server/quiz/rules.ts": "64b590a3f011d678f0b4bb0cec6adf5a8d65061ec96c4952211f0792f324388f",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "ffbbd4fb21210b33ef230c90fff88866cb43422d4a6e1152854178216c9591f3"
+  "fingerprint": "4d001dae415789caeb39493348590ffa1cc91ed85d26d1faa08bfb8cce71c174"
 }

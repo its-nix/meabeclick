@@ -9,7 +9,7 @@ import { MODE_LABEL, type LessonMode } from '../../../src/lib/lesson-mode';
 import { formatPrice, type Plan } from '../../../src/lib/plans';
 import { SUBJECT } from '../../../src/lib/subjects';
 import { contactTutor } from '../../../src/lib/tutors';
-import { BookingQuestions } from './booking-questions';
+import { BookingQuestionnaire } from './booking-questionnaire';
 import { cardClass } from './booking-shell';
 import { SourceQuestion } from './source-question';
 
@@ -69,7 +69,7 @@ export function BookingSuccess({ reply, slot, plan, name, level, email, mode, is
         <Button type="button" variant="outline" onClick={() => window.print()} className="mt-3 min-h-11 print:hidden"><Printer aria-hidden="true" className="size-4" /> הדפסה / שמירה כ־PDF</Button>
       </section>
       <div className="grid gap-4 print:hidden">
-        {booked && typeof reply.questionnaireBookingId === 'number' && Number.isSafeInteger(reply.questionnaireBookingId) && <BookingQuestions bookingId={reply.questionnaireBookingId} />}
+        {booked && typeof reply.questionnaireBookingId === 'number' && Number.isSafeInteger(reply.questionnaireBookingId) && <BookingQuestionnaire key={reply.questionnaireBookingId} bookingId={reply.questionnaireBookingId} />}
         {portal && (
           <section aria-label="הדף האישי" className={`grid gap-3 ${cardClass}`}>
             <a className={buttonVariants({ className: 'handoff-primary min-h-11 justify-self-start' })} href={portal.link}>פתיחת הדף האישי</a>

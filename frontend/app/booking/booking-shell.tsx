@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { BRAND_LOGO_SRC } from '../../../src/lib/brand';
+import quizStyles from './booking-quiz.module.css';
 
 export function BookingShell({ children }: { children: ReactNode }) {
   return (
@@ -21,7 +22,7 @@ export function BookingShell({ children }: { children: ReactNode }) {
           </div>
         </nav>
       </header>
-      <main id="main-content" className="mx-auto max-w-4xl px-4 pt-4 pb-5 sm:px-6 sm:pt-12 sm:pb-16">
+      <main id="main-content" className={`${quizStyles.page} mx-auto max-w-4xl px-4 pt-4 pb-5 sm:px-6 sm:pt-12 sm:pb-16`}>
         {children}
       </main>
     </>

@@ -52,6 +52,7 @@ export function BookingSuccess({ reply, slot, plan, name, level, email, mode, is
         <h1 id="confirmation-title" ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none sm:text-3xl">{title}</h1>
         {awaiting && <p className="mt-2 text-muted-foreground">שלחנו אל <bdi>{email}</bdi> מייל עם כפתור לאישור. השעה שמורה לכם עד שתאשרו, לכל היותר יממה.</p>}
         {pending && <p className="mt-2 text-muted-foreground">נסיים את הרישום מצדנו, נאשר את המועד ונשלח לכם קישור לדף האישי.</p>}
+        {reply.filesNotice && <p role="status" className="mt-2 font-semibold">{reply.filesNotice}</p>}
         {booked && unconfirmed && <p className="mt-2 text-muted-foreground">לא הצלחנו לבדוק את היומן בזמן ההזמנה. נאשר את המועד מולכם ונעדכן.</p>}
         <dl className="bk-summary mt-4 divide-y divide-border">
           {rows.map(([key, value]) => <div key={key} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 py-2"><dt className="text-muted-foreground">{key}</dt><dd className="font-semibold [overflow-wrap:anywhere]">{value}</dd></div>)}

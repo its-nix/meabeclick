@@ -5,6 +5,8 @@ services:
       HTTP_PROXY: http://learning-proxy:3128
       NO_PROXY: localhost,127.0.0.1,::1
       NODE_USE_ENV_PROXY: "1"
+      # Nodemailer ignores HTTPS_PROXY; email.ts reads this instead.
+      SMTP_PROXY: http://learning-proxy:3128
     networks:
       - learning-client
     depends_on:

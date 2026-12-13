@@ -82,3 +82,31 @@ test('a rejected credential reports configured-but-not-ok, with the reason', asy
     assert.ok(res.reason && res.reason.length > 0, 'an operator reads only this line');
   });
 });
+
+test('SMTP_PROXY carries Gmail SMTP through an HTTP CONNECT proxy', async () => {
+  // Staging reaches the internet only through such a proxy. A local stand-in
+  // records the tunnel request and refuses it, so nothing leaves the machine.
+  const { createServer } = await import('node:net');
+  const asked = [];
+  const proxy = createServer(socket => {
+    socket.once('data', chunk => {
+      asked.push(chunk.toString('latin1').split('\r\n', 1)[0]);
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    });
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  try {
+    await withEnv({
+      GMAIL_USER: 'sender@example.com',
+      GMAIL_APP_PASSWORD: 'not-a-real-password',
+      SMTP_PROXY: `http://127.0.0.1:${proxy.address().port}`,
+    }, async () => {
+      const res = await verifyEmailTransport();
+      assert.equal(res.configured, true);
+      assert.equal(res.ok, false, 'the stand-in proxy refuses the tunnel');
+    });
+  } finally {
+    proxy.close();
+  }
+  assert.deepEqual(asked, ['CONNECT smtp.gmail.com:465 HTTP/1.1']);
+});

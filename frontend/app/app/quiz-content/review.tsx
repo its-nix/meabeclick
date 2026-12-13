@@ -4,10 +4,9 @@ import { TutorHeader } from '@/components/tutor-header';
 import { backendFetch } from '@/lib/backend';
 import { cn } from '@/lib/utils';
 import { staffContent, StaffPageHeading } from '../dashboard/staff-ui';
-import type { listQuizVersionsForOwner, quizReviewForOwner } from '../../../../src/lib/server/quiz/approvals';
+import type { QuizCatalog, QuizReview } from '../../../../src/lib/server/quiz/types';
 
-export type QuizCatalog = ReturnType<typeof listQuizVersionsForOwner>;
-export type QuizReview = ReturnType<typeof quizReviewForOwner>;
+export type { QuizCatalog, QuizReview };
 
 export const approvalLabel = {
   unapproved: 'מחכה לאישור',

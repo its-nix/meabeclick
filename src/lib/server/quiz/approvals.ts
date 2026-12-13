@@ -2,10 +2,10 @@ import {basename} from 'node:path';
 import {handle, inTransaction} from '../db.ts';
 import {templateById} from '../plans/templates.ts';
 import {inspectQuizVersion, loadQuizVersion, quizContentFiles} from './content.ts';
-import type {Assignment, Pool, Tree} from './types.ts';
+import type {Assignment, Pool, QuizApproval, QuizCatalog, QuizReview, QuizVersionReview, Tree} from './types.ts';
 import {QUIZ_FILE} from './validate.ts';
 
-type Approval = {tree_id: string; version: number; content_hash: string; approved_by: number; approved_at: string; revoked_at: string | null};
+type Approval = QuizApproval;
 
 function approval(id: string, version: number) {
   return handle().prepare('SELECT * FROM quiz_tree_approvals WHERE tree_id=? AND version=?').get(id, version) as Approval | undefined;
@@ -17,7 +17,7 @@ export function quizVersionForOwner(id: string, version: number) {
   return {...file, approval: approval(id, version) ?? null};
 }
 
-function reviewVersion(id: string, version: number, current: Approval | null) {
+function reviewVersion(id: string, version: number, current: Approval | null): QuizVersionReview {
   const {file, validationError} = inspectQuizVersion(id, version);
   return {
     id, version, content: file?.content ?? null, hash: file?.hash ?? null, approval: current,
@@ -27,7 +27,7 @@ function reviewVersion(id: string, version: number, current: Approval | null) {
   };
 }
 
-export function quizReviewForOwner(id: string, version: number) {
+export function quizReviewForOwner(id: string, version: number): QuizReview {
   const review = reviewVersion(id, version, approval(id, version) ?? null);
   const tree = review.content && 'nodes' in review.content ? review.content : null;
   const reviewedSkills = new Set(Object.values(tree?.nodes ?? {}).map(node => node.skillRef));
@@ -42,7 +42,7 @@ export function quizReviewForOwner(id: string, version: number) {
   return {...review, curriculum};
 }
 
-export function listQuizVersionsForOwner() {
+export function listQuizVersionsForOwner(): QuizCatalog {
   const rows = handle().prepare('SELECT * FROM quiz_tree_approvals').all() as Approval[];
   const key = (id: string, version: number) => `${id}.v${version}`;
   const approvals = new Map(rows.map(row => [key(row.tree_id, row.version), row]));

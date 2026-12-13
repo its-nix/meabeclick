@@ -32,6 +32,7 @@ function TreeReview({ tree, curriculum }: { tree: Tree; curriculum: QuizReview['
   const numbers = new Map(nodes.map(([id], index) => [id, index + 1]));
   const skill = (key: string) => {
     const titles = [...new Set(curriculum.map(template => template.skills[key]).filter(Boolean))];
+    if (!curriculum.length) return key;
     return titles.length === 1 ? titles[0] : curriculum.map(template => `${template.skills[key] ?? key} (${template.track})`).join(' / ');
   };
   const destination = (next: string | null) => next === null ? 'סיום המשחק' : (

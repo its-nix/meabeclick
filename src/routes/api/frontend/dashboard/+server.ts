@@ -5,7 +5,8 @@ import { teacherFilter } from '$server/tutor-scope.ts';
 import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
 import { chargesForStudent, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
-import { handle, inTransaction } from '$server/db.ts';
+import { inTransaction } from '$server/db.ts';
+import { getBookingDiagnosticEvidence } from '$server/booking-questionnaire.ts';
 import { filedFiles } from '$server/booking-files/claims.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
@@ -41,13 +42,19 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
         console.error('Could not load owner reconciliation', error instanceof Error ? error.name : 'UnknownError');
       }
     }
-    const completedQuiz = handle().prepare(`SELECT 1 FROM booking_questionnaires
-      WHERE booking_id=? AND student_id=? AND answers_json IS NOT NULL
-      AND CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.version') END=3`);
     const students = view.roster.map(student => {
-      // A lesson that is running now still counts as the next one, so the tutor keeps the link to the
-      // game answers during the lesson. It leaves the list once it ends.
-      const booking = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: true});
+      // The same reader as the report decides whether game answers exist (answeredBy is set only for a
+      // completed game). A running lesson stays listed only when it has them, so the tutor keeps that
+      // link during the lesson; every other running lesson leaves the list as before.
+      // One evidence read for most students; a second only when a running lesson has no answers.
+      const hasQuiz = (lessonId: number) => !!getBookingDiagnosticEvidence(lessonId, student.id, true)?.answeredBy;
+      const current = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: true});
+      const currentHasQuiz = !!current && hasQuiz(current.id);
+      const running = !!current && new Date(current.start).getTime() <= now.getTime();
+      const booking = running && !currentHasQuiz ? nextBookingForStudent(student.id, now.toISOString(), teacherId) : current;
+      const quizBookingId = !booking ? undefined
+        : booking.id === current?.id ? (currentHasQuiz ? booking.id : undefined)
+        : hasQuiz(booking.id) ? booking.id : undefined;
       const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
       return {
         id: student.id,
@@ -59,7 +66,7 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
           return name ? [name] : [];
         }))],
         nextLesson: booking ? { start: booking.start, tutor: nextTutor,
-          ...(completedQuiz.get(booking.id, student.id) ? {quizBookingId: booking.id} : {}) } : null,
+          ...(quizBookingId ? {quizBookingId} : {}) } : null,
         pendingHomework: homeworkForStudent(student.id, teacherId).filter(task => task.submitted && !task.graded).length,
         dueAgorot: view.role === 'owner' ? dueAgorot(chargesForStudent(student.id), today) : null,
       };

@@ -73,3 +73,16 @@ export interface QuizResponse {
 export function isQuizResult(result: {version?: number; source?: string}): result is QuizResult {
   return result.version === 3 && ['quiz-pending', 'quiz-tree', 'quiz-generic'].includes(result.source ?? '');
 }
+
+/** Owner approval page shapes. The frontend imports these, so they stay free of server modules. */
+export type QuizApproval = {tree_id: string; version: number; content_hash: string; approved_by: number; approved_at: string; revoked_at: string | null};
+export type QuizApprovalState = 'unapproved' | 'approved' | 'revoked';
+export type QuizVersionReview = {
+  id: string; version: number; content: QuizContent | null; hash: string | null; approval: QuizApproval | null;
+  validationError: string | null; state: QuizApprovalState;
+};
+export type QuizReview = QuizVersionReview & {curriculum: {id: string; track: string; topics: string[]; skills: Record<string, string>}[]};
+export type QuizCatalog = {
+  versions: {id: string; version: number; hash: string | null; validationError: string | null; state: QuizApprovalState}[];
+  invalidFiles: string[];
+};

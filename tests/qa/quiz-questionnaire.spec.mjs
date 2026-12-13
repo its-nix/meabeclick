@@ -197,9 +197,12 @@ test.describe('quiz game enabled', () => {
     const page = await pageFor(qa, 'parent');
     await page.goto(url);
     await startGame(page, 'הורה');
+    // An unfinished game gives the tutor no link to its answers yet.
+    const tutor = await pageFor(qa, 'tutor');
+    await tutor.goto('/app/dashboard');
+    await expect(tutor.getByRole('link', {name:'תשובות מהמשחק', exact:true})).toHaveCount(0);
     await takeRemainingQuestions(page, 0, 5);
     expect(JSON.parse(qa.row('SELECT answers_json FROM booking_questionnaires WHERE booking_id=?', id).answers_json).answeredBy).toBe('parent');
-    const tutor = await pageFor(qa, 'tutor');
     await tutor.goto(`/app/report/${id}`);
     await expect(tutor.getByText('התשובות דווחו על ידי הורה', {exact:true})).toBeVisible();
     await expect(tutor.getByRole('heading', {name:'נקודת פתיחה לפי דיווח ההורה'})).toBeVisible();

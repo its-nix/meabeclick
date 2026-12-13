@@ -152,12 +152,12 @@ test.describe('files attached to a booking', () => {
     await picker.setInputFiles({ name: 'גדול.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([pdf(), Buffer.alloc(BOOKING_FILES.maxBytes)]) });
     await expect(problem).toContainText(BOOKING_FILE_MESSAGES.size);
     await expect(attached).toHaveCount(0);
-    const direct = await page.evaluate(async limit => {
-      const form = new FormData();
-      form.set('file', new Blob(['%PDF-1.7\n', new Uint8Array(limit)], { type: 'application/pdf' }), 'big.pdf');
-      const response = await fetch('/api/book/files', { method: 'POST', body: form });
-      return { status: response.status, body: await response.json() };
-    }, BOOKING_FILES.maxBytes);
+    // Sent from the test, not the page: WebKit can post a 10 MB in-memory Blob as an empty file,
+    // and this checks the server's rule, which does not depend on the browser.
+    const form = new FormData();
+    form.set('file', new Blob(['%PDF-1.7\n', new Uint8Array(BOOKING_FILES.maxBytes)], { type: 'application/pdf' }), 'big.pdf');
+    const response = await fetch(qa.baseUrl + '/api/book/files', { method: 'POST', headers: { Origin: qa.browserUrl }, body: form });
+    const direct = { status: response.status, body: await response.json() };
     expect(direct).toEqual({ status: 413, body: { error: BOOKING_FILE_MESSAGES.size, code: 'size' } });
 
     // Four at once: three are kept, the fourth is turned away, and the button stops offering more.

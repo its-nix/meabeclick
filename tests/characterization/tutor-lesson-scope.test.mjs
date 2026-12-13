@@ -125,7 +125,7 @@ test('preparation cards explain automatic output failures and the tutor input ne
     const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
     const message = `${card.error ?? card.reason} ${card.nextStep}`;
     assert.match(message, expected);
-    assert.doesNotMatch(message, /הבודק העצמאי/);
+    assert.doesNotMatch(message, /הבודק העצמאי|הבדיקה העצמאית/);
     if (code !== 'disconnected' && code !== 'api_setup') assert.doesNotMatch(message, /Google/);
     if (needsGoal) assert.match(card.nextStep, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.equal(card.nextStep, 'השלימו את הפרטים בכרטיס השיעור והכנה תתחיל מחדש.');
@@ -134,6 +134,35 @@ test('preparation cards explain automatic output failures and the tutor input ne
     if (needsGoal) assert.match(rendered, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.ok(rendered.includes(card.nextStep));
   }
+});
+
+test('failed preparations and a missing record tell the tutor what happened', async t => {
+  const f = await fixture(t, { env: { NATIVE_LESSON_AUTHORING_ENABLED: 'true' } });
+  const overflow = 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ונשארה פרטית.';
+  const offline = 'מנוע היצירה לא מחובר או לא זמין. בדקו את החיבור בשרת.';
+  const finding = {
+    target: 'lesson',
+    issue: 'בדיקת תצוגת התלמיד לא עברה: יש תוכן שאי אפשר להציג כראוי.',
+    requestedChange: 'בדקו את פריסת השאלה או המשחק לפני שממשיכים בהכנה.',
+  };
+  for (const [code, expected, findings] of [
+    ['engine-quota', 'נגמרה המכסה של מנוע היצירה. הטיוטה נשארה פרטית.', []],
+    ['native_player_overflow', overflow, [finding]],
+    ['native_text_overflow', overflow, [finding]],
+    ['native_review_repair_limit', 'הבדיקה העצמאית ביקשה תיקונים או לא הושלמה. הטיוטה נשארה פרטית.', []],
+    ['engine-auth', offline, []],
+    ['engine-missing', offline, []],
+  ]) {
+    f.db.prepare("UPDATE native_lesson_jobs SET state='failed', error_code=?, reason=NULL WHERE booking_id=?").run(code, f.bBooking);
+    const response = await f.request(tutorCookie(3), 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    assert.equal(card.error, expected, code);
+    assert.deepEqual(card.validationFindings, findings, code);
+  }
+  const missing = await f.request(tutorCookie(3), 'GET', '/api/frontend/dashboard?student=unknown-code');
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).message, 'לא מצאנו את התיק הזה');
 });
 
 test('the assigned tutor can restart a lease-exhausted authored lesson without changing its draft', async t => {

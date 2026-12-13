@@ -313,7 +313,7 @@ test.describe('files attached to a booking, with Google sign-in on the page', ()
     await connectDrive(qa);
     const page = await qa.page('anonymous');
     // Google is not reached: the start of the sign-in sends the browser straight back with the draft the page saved.
-    await page.route('**/auth/google/start', route => route.fulfill({ status: 303, headers: { Location: '/booking?resume=1' } }));
+    await page.route('**/auth/google/start', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<meta http-equiv="refresh" content="0;url=/booking?resume=1">' }));
     const { dialog, picker, attached } = await openIntake(page, { name: 'תלמיד גוגל', email: 'files-google@example.test' });
     await picker.setInputFiles({ name: 'לפני גוגל.pdf', mimeType: 'application/pdf', buffer: pdf('before google') });
     await expect(attached.getByText(/צורף/)).toBeVisible();

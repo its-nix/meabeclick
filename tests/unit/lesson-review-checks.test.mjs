@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {visualDeckFixture} from '../visual-deck-fixture.mjs';
+
+const model = await import('../../src/lib/learning/deck/model.ts');
+const duplicates = (lesson) => {
+  const found = [];
+  model.visualLessonProblems(lesson, {onFinding: f => { if (f.rule === 'duplicate_option') found.push(f.path); }});
+  return found;
+};
+const choice = (options, answer = 1) => ({kind: 'choice', answer, options});
+
+test('a choice check whose options read the same is a contract finding', () => {
+  const clean = visualDeckFixture();
+  clean.tasks[0].check = choice([String.raw`\(-5\)`, String.raw`\(5\)`, String.raw`\(-\frac{1}{5}\)`]);
+  assert.deepEqual(duplicates(clean), []);
+
+  for (const pair of [['-5', String.raw`\(-5\)`], ['−5', '-5'], ['x = 3', 'x=3'], [String.raw`\(x+1=5\)`, String.raw`\( x + 1 = 5 \)`]]) {
+    const lesson = visualDeckFixture();
+    lesson.tasks[0].check = choice([pair[0], '7', pair[1]]);
+    assert.deepEqual(duplicates(lesson), ['tasks[0].check.options[2]'], JSON.stringify(pair));
+  }
+});
+
+test('the duplicate-option check also covers game rounds and homework', () => {
+  const lesson = visualDeckFixture();
+  lesson.homework[0].check = choice(['4x+4=20', '4x+1=20', '4x+4=20']);
+  assert.deepEqual(duplicates(lesson), ['homework[0].check.options[2]']);
+  const games = visualDeckFixture().games;
+  games[0].rounds[1].check = choice(['-5', '5', '−5']);
+  games[0].rounds[1].model = null;
+  assert.ok(model.visualGamesProblems(games, visualDeckFixture().objectives).includes('אפשרות בחירה כפולה'));
+});
+
+test('the author is told the reviewer’s recurring checks before writing', async () => {
+  const {visualAuthoringRules} = await import('../../src/lib/learning/deck/rules.ts');
+  const rules = visualAuthoringRules({subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, request: 'משוואות'});
+  assert.match(rules, /exactly one defensible correct option, and no two options have the same value/);
+  assert.match(rules, /Do not ask for "the first step" or "the next step" when more than one step is mathematically valid/);
+  assert.match(rules, /never as the only correct order/);
+  assert.match(rules, /no game round or independent task may need a skill[^.]*whose worked example comes later/);
+});
+
+test('the reviewer is told the full-explanation control is host-gated, with the exact refusal the host checks', async () => {
+  const {nativeReviewRules} = await import('../../src/lib/learning/deck/review-rules.ts');
+  const evidence = await readFile(new URL('../../src/lib/server/native-learning/player-evidence.ts', import.meta.url), 'utf8');
+  const refusal = 'נסו קודם בעצמכם.';
+  assert.ok(evidence.includes(`!=='${refusal}')fail('native_player_privacy')`), 'the host still fails preparation unless the refusal is shown');
+  assert.ok(nativeReviewRules().includes(`before an attempt it answers only "${refusal}"`));
+  assert.match(nativeReviewRules(), /judge whether the hint text discloses the answer/);
+});

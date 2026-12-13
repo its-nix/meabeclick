@@ -50,6 +50,8 @@ const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=
 const axisZ=(v:unknown)=>finite(v)&&Math.abs(Number(v))<=2.5&&Number.isInteger(Number(v)*2);
 const regionZ=(v:unknown)=>v===-4||v===4||axisZ(v);
 type Need=(v:unknown,msg:string,path:string,rule:string,reason?:string)=>void;
+/** Options compare as students read them: TeX delimiters, spacing and minus/dash forms do not make two options different. */
+const sameOption=(option:string)=>option.normalize('NFKC').replace(/\\[()]/g,'').replace(/[\u2212\u2013\u2010-]/g,'-').replace(/\s+/g,'').toLowerCase();
 /** Control characters other than whitespace are never lesson text, and the native renderer cannot draw them. */
 const CONTROL=/[\u0000-\u0008\u000e-\u001f\u007f]/;
 function controlCharacters(need:Need,value:unknown,parts:(string|number)[]=[],found={count:0}):void{
@@ -110,7 +112,11 @@ function taskCheckers(need:Need,list:(v:unknown,max:number,min:number,path:strin
   need(Array.isArray(c.options),choices,path+'.check.options','task_options','Expected an options array');
   if(Array.isArray(c.options))for(const [i,option] of c.options.entries())textCheck(need,option,220,`${path}.check.options[${i}]`,'task_options',choices);
   if(c.kind==='number')need(finite(c.answer),'מפתח מספרי לא תקין',path+'.check.answer','number_answer');
-  else if(c.kind==='choice')need(Number.isInteger(c.answer)&&c.options?.length>=2&&c.options.length<=4&&c.answer>=0&&c.answer<c.options.length,'מפתח בחירה לא תקין',path+'.check.answer','choice_answer');
+  else if(c.kind==='choice'){
+   need(Number.isInteger(c.answer)&&c.options?.length>=2&&c.options.length<=4&&c.answer>=0&&c.answer<c.options.length,'מפתח בחירה לא תקין',path+'.check.answer','choice_answer');
+   // Two options that read the same make a correct choice gradable as wrong.
+   if(Array.isArray(c.options)){const seen=new Set<string>();for(const [i,option] of c.options.entries())if(typeof option==='string'){const key=sameOption(option);need(!seen.has(key),'אפשרות בחירה כפולה',`${path}.check.options[${i}]`,'duplicate_option','Every choice option must differ from the others');seen.add(key);}}
+  }
   else if(c.kind==='region')need(t.model&&t.model.mode!=='partition'&&Array.isArray(c.answer)&&c.answer.length===2&&c.answer.every(regionZ)&&c.answer[0]<c.answer[1],'מפתח תחום אינו ניתן לבחירה בבקרים',path+'.check.answer','region_answer');
   else need(false,'סוג בדיקה לא נתמך',path+'.check.kind','task_check_kind');
   if(object(t.model)&&t.model.mode!=='partition'&&Array.isArray(t.model.states)&&object(t.model.states[0])&&object(c)){

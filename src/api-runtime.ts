@@ -1,3 +1,5 @@
+import { BOOKING_FILE_MESSAGES, BOOKING_FILES } from './lib/booking-files.ts';
+import { allowUploadAttempt } from './lib/server/booking-files/rate-limit.ts';
 import { PERMISSIONS_POLICY } from './lib/server/document-policy.ts';
 import { createRuntimeEvent, rejectCrossSiteForm, type RuntimeEvent } from './lib/server/runtime-http.ts';
 import { isHttpError, isRedirect, json, requestOrigin } from './lib/server/runtime-responses.ts';
@@ -7,6 +9,9 @@ import { observeRequest } from './lib/server/telemetry.ts';
 type Handler = (event: RuntimeEvent<App.Locals, Record<string, string>>) => Response | Promise<Response>;
 type Endpoints = Record<string, Handler | undefined>;
 const bodyLimit = 512 * 1024;
+// The one route that takes a file. Every other body stays small.
+const bodyLimits: Record<string, number> = { '/api/book/files': BOOKING_FILES.maxRequestBytes };
+const UPLOAD_ROUTE = '/api/book/files';
 
 const routes = Object.entries(import.meta.glob<Endpoints>('./routes/**/+server.ts')).map(([file, load]) => {
   const parts = file.slice('./routes/'.length, -'/+server.ts'.length).split('/');
@@ -35,10 +40,25 @@ export function startApiRuntime() {
   return startServer({ dev: process.env.NODE_ENV !== 'production' });
 }
 
-async function checkedRequest(request: Request): Promise<Request | Response> {
+/**
+ * Bounds a request body. A body with no Content-Length has to be read to be
+ * measured, so `beforeReading` runs first: the per-client upload limit is
+ * applied before up to `limit` bytes are buffered, not after. `tooLarge` is
+ * the answer to an over-long body, for a route whose caller is a person.
+ */
+async function checkedRequest(
+  request: Request,
+  limit: number,
+  { beforeReading, tooLarge = () => new Response('Request body too large', { status: 413 }) }: { beforeReading?: () => Response | null; tooLarge?: () => Response } = {},
+): Promise<Request | Response> {
   const length = request.headers.get('content-length');
-  if (Number(length) > bodyLimit) return new Response('Request body too large', { status: 413 });
+  if (Number(length) > limit) return tooLarge();
   if (!request.body || length !== null) return request;
+  const turnedAway = beforeReading?.();
+  if (turnedAway) {
+    void request.body.cancel().catch(() => {});
+    return turnedAway;
+  }
 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -48,9 +68,9 @@ async function checkedRequest(request: Request): Promise<Request | Response> {
       const { value, done } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > bodyLimit) {
+      if (bytes > limit) {
         void reader.cancel().catch(() => {});
-        return new Response('Request body too large', { status: 413 });
+        return tooLarge();
       }
       chunks.push(value);
     }
@@ -87,13 +107,22 @@ async function handleMatchedRequest(
   auth: Awaited<ReturnType<typeof startApiRuntime>>,
   match: NonNullable<ReturnType<typeof findRoute>>,
 ) {
-  const bounded = await checkedRequest(request);
+  let uploadAttemptCounted = false;
+  const upload = match.pattern === UPLOAD_ROUTE ? {
+    beforeReading: () => {
+      if (!allowUploadAttempt(address)) return json({ error: BOOKING_FILE_MESSAGES.rate, code: 'rate' }, { status: 429, headers: { 'Cache-Control': 'no-store' } });
+      uploadAttemptCounted = true;
+      return null;
+    },
+    tooLarge: () => json({ error: BOOKING_FILE_MESSAGES.size, code: 'size' }, { status: 413, headers: { 'Cache-Control': 'no-store' } }),
+  } : undefined;
+  const bounded = await checkedRequest(request, bodyLimits[match.pattern] ?? bodyLimit, upload);
   if (bounded instanceof Response) return bounded;
   const { event, applyResponse } = createRuntimeEvent({
     request: bounded, address, origin, params: match.params,
     readLocals(cookies): App.Locals {
       const tutor = auth.validToken(cookies.get(auth.COOKIE_NAME) ?? null);
-      return { tutor, authenticated: tutor !== null, family: auth.readFamilySession(cookies) };
+      return { tutor, authenticated: tutor !== null, family: auth.readFamilySession(cookies), ...(uploadAttemptCounted ? { uploadAttemptCounted } : {}) };
     },
   });
 

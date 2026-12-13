@@ -16,10 +16,16 @@ test('a choice check whose options read the same is a contract finding', () => {
   clean.tasks[0].check = choice([String.raw`\(-5\)`, String.raw`\(5\)`, String.raw`\(-\frac{1}{5}\)`]);
   assert.deepEqual(duplicates(clean), []);
 
-  for (const pair of [['-5', String.raw`\(-5\)`], ['−5', '-5'], ['x = 3', 'x=3'], [String.raw`\(x+1=5\)`, String.raw`\( x + 1 = 5 \)`]]) {
+  for (const pair of [['-5', String.raw`\(-5\)`], ['−5', '-5'], ['\u20135', '-5'], ['\u20105', '-5'], ['x = 3', 'x=3'], ['X=3', 'x=3'], [String.raw`\(x+1=5\)`, String.raw`\( x + 1 = 5 \)`]]) {
     const lesson = visualDeckFixture();
     lesson.tasks[0].check = choice([pair[0], '7', pair[1]]);
     assert.deepEqual(duplicates(lesson), ['tasks[0].check.options[2]'], JSON.stringify(pair));
+  }
+  // Compatibility forms stay distinct: a superscript is not a digit.
+  for (const pair of [['x\u00b2', 'x2'], ['2\u00b3', '23']]) {
+    const lesson = visualDeckFixture();
+    lesson.tasks[0].check = choice([pair[0], '7', pair[1]]);
+    assert.deepEqual(duplicates(lesson), [], JSON.stringify(pair));
   }
 });
 
@@ -48,5 +54,5 @@ test('the reviewer is told the full-explanation control is host-gated, with the 
   const refusal = 'נסו קודם בעצמכם.';
   assert.ok(evidence.includes(`!=='${refusal}')fail('native_player_privacy')`), 'the host still fails preparation unless the refusal is shown');
   assert.ok(nativeReviewRules().includes(`before an attempt it answers only "${refusal}"`));
-  assert.match(nativeReviewRules(), /judge whether the hint text discloses the answer/);
+  assert.match(nativeReviewRules(), /reveals a hint only on request, so judge whether the hint text discloses the answer/);
 });

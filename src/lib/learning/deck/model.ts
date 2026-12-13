@@ -50,8 +50,9 @@ const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=
 const axisZ=(v:unknown)=>finite(v)&&Math.abs(Number(v))<=2.5&&Number.isInteger(Number(v)*2);
 const regionZ=(v:unknown)=>v===-4||v===4||axisZ(v);
 type Need=(v:unknown,msg:string,path:string,rule:string,reason?:string)=>void;
-/** Options compare as students read them: TeX delimiters, spacing and minus/dash forms do not make two options different. */
-const sameOption=(option:string)=>option.normalize('NFKC').replace(/\\[()]/g,'').replace(/[\u2212\u2013\u2010-]/g,'-').replace(/\s+/g,'').toLowerCase();
+/** Options compare as students read them: TeX delimiters, spacing, case and minus/dash forms do not make two options
+ *  different. NFC, not NFKC, so that x² and x2 stay distinct. */
+const sameOption=(option:string)=>option.normalize('NFC').replace(/\\[()]/g,'').replace(/[\u2212\u2013\u2010-]/g,'-').replace(/\s+/g,'').toLowerCase();
 /** Control characters other than whitespace are never lesson text, and the native renderer cannot draw them. */
 const CONTROL=/[\u0000-\u0008\u000e-\u001f\u007f]/;
 function controlCharacters(need:Need,value:unknown,parts:(string|number)[]=[],found={count:0}):void{

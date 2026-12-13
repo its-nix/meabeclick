@@ -50,6 +50,20 @@ const finite=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=
 const axisZ=(v:unknown)=>finite(v)&&Math.abs(Number(v))<=2.5&&Number.isInteger(Number(v)*2);
 const regionZ=(v:unknown)=>v===-4||v===4||axisZ(v);
 type Need=(v:unknown,msg:string,path:string,rule:string,reason?:string)=>void;
+/** Control characters other than whitespace are never lesson text, and the native renderer cannot draw them. */
+const CONTROL=/[\u0000-\u0008\u000e-\u001f\u007f]/;
+function controlCharacters(need:Need,value:unknown,parts:(string|number)[]=[],found={count:0}):void{
+ if(parts.length>12||found.count>=8)return;
+ if(typeof value==='string'){
+  if(!CONTROL.test(value))return;
+  found.count++;
+  const path=parts.length&&parts.every(part=>typeof part==='number'||/^[a-zA-Z]+$/.test(part))
+   ? parts.map((part,i)=>typeof part==='number'?'['+part+']':(i?'.':'')+part).join('')
+   : '$';
+  need(false,'תו בקרה בטקסט: '+['lesson',...parts].join('.'),path,'control_character','Remove control characters from text');
+ }else if(Array.isArray(value))value.slice(0,200).forEach((v,i)=>controlCharacters(need,v,[...parts,i],found));
+ else if(object(value))for(const [key,v]of Object.entries(value).slice(0,200))controlCharacters(need,v,[...parts,key],found);
+}
 function textCheck(need:Need,v:unknown,max:number,path:string,rule:string,message:string,empty=false){
  const reason=textProblem(v,max,empty);
  need(reason===undefined,message,path,rule,reason);
@@ -242,6 +256,7 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
   else if(object(value))for(const [key,v]of Object.entries(value).slice(0,80))if(!(value.type==='equation'&&key==='text'))proseMath(v,[...parts,key]);
  };
  proseMath(p,[]);
+ controlCharacters(need,p);
  return [...new Set(errors)];
 }
 
@@ -270,5 +285,6 @@ export function visualGamesProblems(games:unknown,objectives:{id:string}[]):stri
  checkGames(list(games,4,1),need,list,checkTask);
  const prose=(v:unknown,d=0):void=>{if(d>10)return;if(typeof v==='string'){const plain=v.replace(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g,'');if(/\\[a-zA-Z]+/.test(plain)||/(?<!\$)\$(?!\$)/.test(plain)||/[\^{}]|(?<![A-Za-z0-9])[A-Za-z]_[A-Za-z0-9{]/.test(plain))errors.push('נוסחה בפרוזה חייבת להיות בין \\( ... \\)');}else if(Array.isArray(v))v.slice(0,80).forEach(x=>prose(x,d+1));else if(object(v))for(const x of Object.values(v).slice(0,80))prose(x,d+1);};
  prose(games);
+ controlCharacters(need,games);
  return [...new Set(errors)];
 }

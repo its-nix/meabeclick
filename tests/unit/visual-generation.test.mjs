@@ -236,3 +236,16 @@ test('Codex home instruction files are checked again before a retry', async () =
   assert.equal(await readFile(join(dir,'count'),'utf8'),'1');
  });
 });
+
+test('a control character in model output is sent back for repair with its field path, not rendered',async()=>{
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ const damaged=visualDeckFixture();damaged.slides[1].prompt='מאורע \u0000 ומאורע';
+ const diagnostics=[];
+ await inert([damaged,visualDeckFixture()],async dir=>{
+  const lesson=await generateVisualLesson({context,sourceIds:[],timeoutMs:3000,onRejected:event=>diagnostics.push(event.diagnostic)});
+  assert.doesNotMatch(JSON.stringify(lesson),/\\u0000/);
+  assert.equal(await readFile(join(dir,'count'),'utf8'),'2');
+  assert.match(await readFile(join(dir,'prompt-1'),'utf8'),/"rule":"control_character","path":"slides\[1\]\.prompt"/);
+ });
+ assert.ok(diagnostics[0].violations.some(v=>v.rule==='control_character'&&v.path==='slides[1].prompt'));
+});

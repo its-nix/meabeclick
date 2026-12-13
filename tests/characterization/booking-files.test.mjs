@@ -29,7 +29,7 @@ const body = (name, extra = {}) => ({
 });
 const book = (baseUrl, payload) => fetch(`${baseUrl}/api/book`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
 const query = (dbPath, sql, ...params) => {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+  const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 5000 });
   try { return db.prepare(sql).all(...params); } finally { db.close(); }
 };
 

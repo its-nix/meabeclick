@@ -42,6 +42,7 @@ function preparationErrorMessage(code:string|null):string|null{
  if(code==='bad-output')return 'השיעור שנוצר לא עבר את הבדיקות האוטומטיות.';
  if(code==='native_review_blocked')return 'ההכנה לא עמדה בדרישות הבדיקה האוטומטית.';
  if(code==='engine-quota')return 'נגמרה המכסה של מנוע היצירה. הטיוטה נשארה פרטית.';
+ if(code==='native_review_input')return 'השיעור שנוצר נעצר בבדיקה אוטומטית ולא הגיע לבודק. הטיוטה נשארה פרטית.';
  if(code.startsWith('native_player_')||code==='native_text_overflow')return 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ונשארה פרטית.';
  if(code.startsWith('native_review_'))return 'הבדיקה העצמאית ביקשה תיקונים או לא הושלמה. הטיוטה נשארה פרטית.';
  if(code==='engine-auth'||code==='engine-missing')return 'מנוע היצירה לא מחובר או לא זמין. בדקו את החיבור בשרת.';

@@ -106,8 +106,7 @@ export async function verifyEmailTransport(
   if (!emailConfigured()) return { configured: false, ok: false, reason: 'not configured' };
 
   const tx = nodemailer.createTransport({
-    service: 'gmail',
-    auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+    ...gmailOptions(process.env.GMAIL_USER!, process.env.GMAIL_APP_PASSWORD!),
     ...overrides,
   });
   try {
@@ -127,7 +126,20 @@ function transport(): Transporter | null {
     console.warn('GMAIL_USER / GMAIL_APP_PASSWORD not set — email skipped');
     return null;
   }
-  return nodemailer.createTransport({ service: 'gmail', auth: { user, pass } });
+  return nodemailer.createTransport(gmailOptions(user, pass));
+}
+
+/**
+ * Gmail SMTP settings, through `SMTP_PROXY` when it is set.
+ *
+ * Staging has no direct route out: its only outbound path is an HTTP
+ * proxy that allows CONNECT to listed hosts (server/staging/learning.compose.yml).
+ * Nodemailer does not read HTTPS_PROXY, so the proxy is named here, and
+ * only where it is set. Production sets no SMTP_PROXY and connects directly.
+ */
+function gmailOptions(user: string, pass: string) {
+  const proxy = process.env.SMTP_PROXY?.trim();
+  return { service: 'gmail', auth: { user, pass }, ...(proxy ? { proxy } : {}) };
 }
 
 export const whenLabel = (iso: string): string => new Intl.DateTimeFormat('he-IL', {

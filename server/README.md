@@ -572,7 +572,11 @@ alongside the staging Compose file. Before deploying, pull the exact Squid image
 digest named in the overlay. The deploy script loads the learning overlay when
 both it and the HTTPS overlay are installed. The app uses the internal client
 bridge. Only the proxy has an outbound bridge and its ACL permits HTTPS CONNECT
-to the listed Google and lesson-authoring hosts.
+to the listed Google and lesson-authoring hosts, and CONNECT to `smtp.gmail.com`
+port 465 for mail. Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `staging.env` to
+send booking mail; the overlay's `SMTP_PROXY` routes it through the proxy. After
+changing `learning-squid.conf`, restart the proxy container: the file is a
+single-file bind mount, so a replaced file is not seen by `squid -k reconfigure`.
 
 Use a private staging Drive folder, a staging-owned workspace configuration and
 a web OAuth client from `meabeclick-stage` with the redirect URI above.

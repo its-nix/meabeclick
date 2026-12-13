@@ -87,6 +87,8 @@ export interface TutorStudentProfile {
   notes: string | null;
   progress: number;
   progressNote: string | null;
+  /** Files the family attached to bookings, with their Drive links and the booking each came with. For tutors only. A file Drive no longer has is listed with `missing` and no link. */
+  attachedFiles: { id: string; bookingId: number; bookingStart: string; name: string; size: number; url: string | null; missing: boolean; claimedAt: string }[];
   enrollments: { id: number; subject: string; teacherId: number | null }[];
   plan: { planId: number; topics: TopicView[] } | null;
   games: {

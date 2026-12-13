@@ -27,6 +27,8 @@ export interface HeldBooking {
   /** Who the hold is with (migration 029); null only for holds older than it. */
   teacherId: number | null;
   intake: Extract<ParseIntakeResult, { ok: true }> | null;
+  /** The receipts verified when the booking was held (migration 086): server-written, as stored; read with heldFilesOf. */
+  heldFiles: unknown;
 }
 
 /** Holds the hour. The caller has already checked it is free, with no
@@ -36,26 +38,35 @@ export function holdBooking(h: {
   body: Record<string, unknown> & { start: string; end: string };
   /** Who it is held with (migration 029). */
   teacherId?: number | null;
+  /** The verified file receipts to keep with the hold (migration 086); never taken from `body`. */
+  heldFiles?: unknown;
   now?: Date;
 }): number {
   const now = h.now ?? new Date();
   const info = handle().prepare(`
-    INSERT INTO pending_bookings (account_id, body, start, "end", at, expires_at, teacher_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO pending_bookings (account_id, body, start, "end", at, expires_at, teacher_id, held_files)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(h.accountId, JSON.stringify(h.body), h.body.start, h.body.end,
-         now.toISOString(), holdExpiry(now, h.body.start), h.teacherId ?? null);
+         now.toISOString(), holdExpiry(now, h.body.start), h.teacherId ?? null,
+         h.heldFiles == null ? null : JSON.stringify(h.heldFiles));
   return Number(info.lastInsertRowid);
 }
 
-type Row = { validated_intake: string | null; id: number; account_id: number; body: string; expires_at: string; teacher_id: number | null };
+type Row = { validated_intake: string | null; held_files: string | null; id: number; account_id: number; body: string; expires_at: string; teacher_id: number | null };
+/** A column nothing else depends on must not break the hold it sits on: a row that does not parse has no files. */
+function parsedOrNull(text: string | null): unknown {
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
 const toHeld = (r: Row): HeldBooking => ({
   id: r.id, accountId: r.account_id, body: JSON.parse(r.body), expiresAt: r.expires_at, teacherId: r.teacher_id, intake: r.validated_intake ? JSON.parse(r.validated_intake) : null,
+  heldFiles: parsedOrNull(r.held_files),
 });
 const LIVE = `status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 /** A hold that can still be confirmed, or null. */
 export function pendingById(id: number): HeldBooking | null {
-  const r = handle().prepare(`SELECT id, account_id, body, expires_at, teacher_id, validated_intake FROM pending_bookings WHERE id = ? AND ${LIVE}`)
+  const r = handle().prepare(`SELECT id, account_id, body, expires_at, teacher_id, validated_intake, held_files FROM pending_bookings WHERE id = ? AND ${LIVE}`)
     .get(id) as Row | undefined;
   return r ? toHeld(r) : null;
 }

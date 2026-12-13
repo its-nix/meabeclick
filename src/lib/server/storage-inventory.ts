@@ -62,6 +62,7 @@ export const STORAGE: Record<string, TableFact> = {
   booking_questionnaires: { status: 'live', note: 'Booking-owned questionnaire versions, context, drafts and completed answers served by the authorized family API.' },
   quiz_tree_approvals: { status: 'live', note: 'Owner approval and revocation of exact quiz content versions.' },
   booking_intake_snapshots: { status: 'live', note: 'Frozen point-in-time intake snapshot recorded for each booking (migration 055).' },
+  booking_files: { status: 'live', note: 'Files a family attached to a booking: the claim on a Drive file, and whether it has been moved into the student\'s Drive folder (migration 086).' },
   teachers:      { status: 'live', note: 'Who teaches. One row in practice.' },
   enrollments:   { status: 'live', note: 'A student in a subject. UNIQUE per (student, subject).' },
   bookings_v2:   { status: 'live', note: 'A booked hour, keyed on student_id.' },

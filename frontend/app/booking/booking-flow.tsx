@@ -16,6 +16,7 @@ import { HEARD_DETAIL_MAX } from '../../../src/lib/marketing-labels';
 import { formatPrice, planFor, PLANS, RECOMMENDED_BADGE, type Plan } from '../../../src/lib/plans';
 import { SUBJECT } from '../../../src/lib/subjects';
 import { cardClass, fieldClass } from './booking-shell';
+import { useAttachments } from './file-attach';
 import { IntakeFields, intakeChanges } from './intake-fields';
 import { BookingSuccess } from './booking-success';
 import { HeardFromFields } from './source-question';
@@ -41,7 +42,7 @@ type Fields = {
   heardDetail: string;
 };
 type FieldErrors = Partial<Record<keyof Fields, string>>;
-type SlotDraft = Partial<Fields> & { at?: number; plan?: number; slot?: BookingSlot; pane?: number; weeks?: number };
+type SlotDraft = Partial<Fields> & { at?: number; plan?: number; slot?: BookingSlot; pane?: number; weeks?: number; files?: unknown };
 
 function slotValue(value: SlotDraft['slot']): value is BookingSlot {
   return !!value && typeof value.start === 'string' && Date.parse(value.start) > Date.now()
@@ -129,6 +130,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
   const [assignment, setAssignment] = useState<BookingPreview['assignment']>();
   const [previewLoading, setPreviewLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Held here, above the sheet and the form, so a slot that is taken or a change of child does not lose the uploads (see useAttachments).
+  const attachments = useAttachments();
   const [submitError, setSubmitError] = useState('');
   const [submitFailed, setSubmitFailed] = useState(false);
   const [outcome, setOutcome] = useState<{ reply: BookingResponse; slot: BookingSlot; unconfirmed: boolean }>();
@@ -189,7 +192,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
 
   function saveDraft() {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...fields, at: Date.now(), plan: plan.minutes, slot, pane }));
+      // The receipts of finished uploads go too: the file itself is already in Drive, and the booking only needs its signed receipt.
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...fields, at: Date.now(), plan: plan.minutes, slot, pane, files: attachments.saved() }));
     } catch { /* Access to storage is optional in private browsers. */ }
   }
 
@@ -227,6 +231,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
       setPlan(resumedPlan);
       setStep('slots');
       void loadSlots(resumedPlan);
+      if (data.fileUploads) attachments.restore(draft.files);
       if (slotValue(draft.slot)) {
         setSlot(draft.slot);
         setPane(draft.pane === 2 && name && draft.level && isLessonMode(draft.mode) ? 2 : 1);
@@ -471,8 +476,14 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                   onSubmit={() => { saveDraft(); setGoogleBusy(true); }}>
                   <input type="hidden" name="intent" value="login" />
                   <input type="hidden" name="next" value="/booking?resume=1" />
-                  <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={googleBusy || submitting}>{googleBusy ? 'עוברים ל־Google…' : 'המשך עם Google'}</Button>
-                  <p className="text-sm text-muted-foreground">השעה שבחרתם תישמר, ונמלא לכם את הפרטים שכבר יש לנו.</p>
+                  <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={googleBusy || submitting || attachments.busy}>
+                    {googleBusy ? 'עוברים ל־Google…' : 'המשך עם Google'}
+                  </Button>
+                  <p className="text-sm text-muted-foreground">
+                    {attachments.busy ? 'אפשר להמשיך עם Google כשהקבצים יסיימו להיות מועלים, או לבטל את ההעלאה.'
+                      : attachments.files.length > 0 ? 'השעה שבחרתם והקבצים שצירפתם יישמרו, ונמלא לכם את הפרטים שכבר יש לנו.'
+                      : 'השעה שבחרתם תישמר, ונמלא לכם את הפרטים שכבר יש לנו.'}
+                  </p>
                 </form>
               )}
               {pane === 1 && (
@@ -575,7 +586,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                       onChange={(heardFrom, heardDetail) => setFields(current => ({ ...current, heardFrom, heardDetail }))} />
                   )}
                   <form ref={intakeRef} id="booking-intake" onSubmit={submitIntake} className="rounded-xl border border-border p-3">
-                    <IntakeFields key={selectedStudent?.code ?? 'new'} intake={intake} grade={fields.level} errors={intakeErrors} disabled={submitting} />
+                    <IntakeFields key={selectedStudent?.code ?? 'new'} intake={intake} grade={fields.level} errors={intakeErrors} disabled={submitting} attachments={data.fileUploads ? attachments : undefined} />
                   </form>
                 </div>
               </div>
@@ -591,8 +602,8 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                     if (validateLearner()) changePane(2);
                   }}>המשך <ArrowLeft aria-hidden="true" className="size-4" /></Button>
                 ) : (
-                  <Button key="booking-confirm" type="submit" form="booking-intake" data-ux-rage className="btn-primary min-h-11 flex-1" disabled={submitting}>
-                    {submitting ? 'שולחים את ההזמנה…' : <>קביעת השיעור · <bdi>{formatPrice(plan.shekels)}</bdi></>}
+                  <Button key="booking-confirm" type="submit" form="booking-intake" data-ux-rage className="btn-primary min-h-11 flex-1" disabled={submitting || attachments.busy}>
+                    {submitting ? 'שולחים את ההזמנה…' : attachments.busy ? 'מעלים את הקבצים…' : <>קביעת השיעור · <bdi>{formatPrice(plan.shekels)}</bdi></>}
                   </Button>
                 )}
               </div>

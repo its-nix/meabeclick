@@ -6,6 +6,7 @@ import { sql as sql082 } from './082_booking_questionnaire_receipt.ts';
 import { sql as sql083 } from './083_booking_questionnaire_outcome.ts';
 import { sql as sql084 } from './084_workflow_recovery.ts';
 import { sql as sql085 } from './085_quiz_questionnaire.ts';
+import { sql as sql086 } from './086_booking_files.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { sql as sql069, apply as apply069 } from './069_booking_event_calendar.ts';
 import { sql as sql070 } from './070_report_retained_material.ts';
@@ -189,4 +190,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 83, name: '083_booking_questionnaire_outcome', sql: sql083 },
   { version: 84, name: '084_workflow_recovery', sql: sql084 },
   { version: 85, name: '085_quiz_questionnaire', sql: sql085 },
+  { version: 86, name: '086_booking_files', sql: sql086 },
 ];

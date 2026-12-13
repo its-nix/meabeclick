@@ -16,6 +16,18 @@ const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 export const centralFileUrl=(file:CentralFile)=>file.mimeType===FOLDER?`https://drive.google.com/drive/folders/${file.id}`:file.mimeType===DOC?`https://docs.google.com/document/d/${file.id}/edit`:file.mimeType===SHEET?`https://docs.google.com/spreadsheets/d/${file.id}/edit`:file.mimeType===SLIDES?`https://docs.google.com/presentation/d/${file.id}/edit`:`https://drive.google.com/file/d/${file.id}/view`;
 export function artifactCategory(a:CentralArtifact){return ['slides','presentation'].includes(a.role)?'Presentations':a.role==='teacher-notes'?'Teacher notes':a.role==='game'?'Games':a.role==='resource'?'Resources':a.role==='curriculum'?'Curriculum':a.role==='plan'?'Lesson plans':'Records';}
 
+/** One process-wide queue: folders that two requests could both create are created one at a time. */
+let folderQueue:Promise<unknown>=Promise.resolve();
+const serial=<T>(job:()=>Promise<T>):Promise<T>=>{const run=folderQueue.then(job,job);folderQueue=run.catch(()=>{});return run;};
+/**
+ * Folders made by this process, by scope, key and parent. Drive's search can lag behind a create by
+ * seconds, so a second request (a booking, the sync loop) would not find a folder just made and
+ * would make a twin; the id is asked for directly instead, which Drive answers at once. A folder
+ * that is gone, trashed or moved is forgotten and searched for as usual.
+ */
+const madeFolders=new Map<string,{id:string;at:number}>();
+const MADE_FOLDER_MS=15*60_000;
+
 export class CentralDriveError extends Error {code:string;constructor(code:string){super(code);this.code=code;}}
 function fail(code:string):never{throw new CentralDriveError(code);}
 
@@ -93,12 +105,29 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   ready();
   return known(`folder:${key}`,FOLDER,parent)??fail('conflict');
  }
+ /** A folder this process made a moment ago, checked by id (never by search). */
+ async function made(logical:string,parent:string){
+  const at=`${scope}:${marker(logical)}:${parent}`,seen=madeFolders.get(at);
+  if(!seen)return null;
+  if(Date.now()-seen.at>MADE_FOLDER_MS){madeFolders.delete(at);return null;}
+  const file=await metadata(seen.id);
+  // Anything but the very folder remembered is simply forgotten; only a real folder of ours is then checked for ownership and privacy.
+  if(!file||file.trashed||file.mimeType!==FOLDER||!file.parents?.includes(parent)||file.appProperties?.meaCentralScope!==scope||file.appProperties.meaCentralKey!==marker(logical)){madeFolders.delete(at);return null;}
+  return validate(file,FOLDER,parent,logical);
+ }
+ function madeNow(logical:string,parent:string,file:CentralFile){madeFolders.set(`${scope}:${marker(logical)}:${parent}`,{id:file.id,at:Date.now()});return file;}
  async function folder(key:string,name:string,parent:string){
   ready();const old=known(`folder:${key}`,FOLDER,parent);if(old){clear(`folder:${key}`);return old;}
-  const logical=`folder:${key}`,id=await reserve(logical);
-  const response=await request(`${API}?fields=${FIELDS}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name,mimeType:FOLDER,parents:[parent],appProperties:props(logical)})},[409]);
-  const file=response.status===409?await metadata(id):await parse(response);
-  remember(validate(file,FOLDER,parent,logical));clear(logical);return file as CentralFile;
+  // Find-or-create runs through the same queue as ensureFolder: a booking and the sync loop may want the same folder at once.
+  return serial(async()=>{
+   const logical=`folder:${key}`,again=known(logical,FOLDER,parent);if(again){clear(logical);return again;}
+   // A booking may have made this folder after this run listed Drive: adopt it instead of creating a twin.
+   const adopted=await made(logical,parent)??await findFolder(key,parent);if(adopted){remember(adopted);madeNow(logical,parent,adopted);clear(logical);return adopted;}
+   const id=await reserve(logical);
+   const response=await request(`${API}?fields=${FIELDS}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name,mimeType:FOLDER,parents:[parent],appProperties:props(logical)})},[409]);
+   const file=response.status===409?await metadata(id):await parse(response);
+   remember(validate(file,FOLDER,parent,logical));madeNow(logical,parent,file);clear(logical);return file as CentralFile;
+  });
  }
  async function native(key:string,name:string,type:string,parent:string,html?:string){
   ready();const old=known(key,type,parent);if(old)return{file:old,reused:true};
@@ -163,5 +192,93 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   const html=`<!doctype html><html lang="he" dir="rtl"><body dir="rtl"><h1>${esc(student.name)} — תיק תלמיד/ה</h1><p>מזהה: ${esc(student.code)} · ${esc(student.subjects)}</p><p><a href="https://docs.google.com/spreadsheets/d/${indexId}/edit">הרישום המרכזי — חומרים והתקדמות מהאתר</a></p><h2>מטרות הלמידה</h2><p>${esc(student.goals)}</p><h2>מה עוזר בלמידה</h2><p>${esc(student.style)}</p><h2>הערות למורה</h2><p>${esc(student.notes)}</p><p>זהו מסמך לעריכה חופשית. הסנכרון אינו מחליף את ההערות שלכם; נתונים שמתעדכנים אוטומטית נמצאים בגיליון הרישום.</p></body></html>`;
   return native(`profile:${student.id}`,`${student.name} — תיק תלמיד`,DOC,parent,html);
  }
- return{scope,ownerEmail:access.config.ownerEmail,prepare,folder,existingFolder,blob,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${marker(`blob:${artifactCategory(a)}:${a.mimeType}:${a.sha256}`)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request};
+ const owned=(f:CentralFile)=>Boolean(f.owners?.some(o=>o.emailAddress?.toLowerCase()===access.config.ownerEmail.toLowerCase()));
+ const privateOnly=(f:CentralFile)=>Array.isArray(f.permissions)&&f.permissions.every(p=>['user','group'].includes(p.type));
+ /** The learning root must still be the owner's private folder; the full prepare() does this and more. */
+ async function checkRoot(){
+  const root=await json(`${API}/${access.config.learningFolderId}?fields=id,mimeType,parents,owners(emailAddress),permissions(type),trashed`);
+  if(root.id!==access.config.learningFolderId||root.mimeType!==FOLDER||root.trashed||!root.parents?.includes(access.config.projectFolderId)||!owned(root))fail('ownership');
+  if(!privateOnly(root))fail('privacy');
+ }
+ /**
+  * A managed folder by key, found in Drive itself (no full listing). Null when it does not exist yet.
+  * Searched by scope and key alone, wherever the folder is and trashed or not: one a tutor moved or
+  * trashed is a conflict for a person to settle, never a reason to make a twin, which would stop the whole sync.
+  */
+ async function findFolder(key:string,parent:string):Promise<CentralFile|null>{
+  if(!validId(parent))fail('google_response');
+  const logical=`folder:${key}`,url=new URL(API);
+  url.searchParams.set('q',`appProperties has { key='meaCentralScope' and value='${scope}' } and appProperties has { key='meaCentralKey' and value='${marker(logical)}' }`);
+  url.searchParams.set('pageSize','10');url.searchParams.set('spaces','drive');url.searchParams.set('fields',`incompleteSearch,files(${FIELDS})`);
+  const page=await json(String(url));if(!Array.isArray(page.files)||page.incompleteSearch)fail('google_response');
+  const matches=(page.files as CentralFile[]).filter(f=>f.appProperties?.meaCentralScope===scope&&f.appProperties.meaCentralKey===marker(logical));
+  if(matches.length>1)fail('conflict');
+  return matches.length?validate(matches[0],FOLDER,parent,logical):null;
+ }
+ /** Find or create a managed folder without a full listing. Uses the same keys as folder(), so the sync loop adopts it. */
+ function ensureFolder(key:string,name:string,parent:string):Promise<CentralFile>{
+  return serial(async()=>{
+   access.assertCurrent();
+   const logical=`folder:${key}`,old=await made(logical,parent)??await findFolder(key,parent);if(old)return madeNow(logical,parent,old);
+   const out=await json(`${API}/generateIds?count=1&space=drive&type=files`);if(!validId(out.ids?.[0]))fail('google_response');
+   const id=out.ids[0] as string;
+   const response=await request(`${API}?fields=${FIELDS}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name,mimeType:FOLDER,parents:[parent],appProperties:props(logical)})},[409]);
+   return madeNow(logical,parent,validate(response.status===409?await metadata(id):await parse(response),FOLDER,parent,logical));
+  });
+ }
+ // Uploads from families: marked with their own property, so the sync loop's listing of managed files never sees them.
+ const HELD='meaUploadScope';
+ function heldCheck(file:CentralFile,parent?:string){
+  if(!validId(file?.id)||file.trashed||file.appProperties?.[HELD]!==scope)fail('conflict');
+  if(!owned(file))fail('ownership');if(!privateOnly(file))fail('privacy');
+  if(parent&&!file.parents?.includes(parent))fail('conflict');
+  return file;
+ }
+ /** One whole file, in one request: multipart when small, a single-request resumable session above Drive's 5 MB multipart guidance. */
+ async function putHeld(parent:string,name:string,mimeType:string,content:Buffer,appProperties:Record<string,string>){
+  access.assertCurrent();if(!validId(parent))fail('google_response');
+  const meta={name,mimeType,parents:[parent],appProperties:{...appProperties,[HELD]:scope}};
+  if(content.length<=4*1024*1024)return heldCheck(await parse(await request(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`,{method:'POST',...multipart(meta,content,mimeType)})),parent);
+  const ids=await json(`${API}/generateIds?count=1&space=drive&type=files`);if(!validId(ids.ids?.[0]))fail('google_response');
+  const started=await request(`${UPLOAD}?uploadType=resumable&fields=${FIELDS}`,{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':mimeType,'X-Upload-Content-Length':String(content.length)},body:JSON.stringify({...meta,id:ids.ids[0]})});
+  const sent=await request(session(started.headers.get('Location')??''),{method:'PUT',headers:{'Content-Type':mimeType,'Content-Length':String(content.length),'Content-Range':`bytes 0-${content.length-1}/${content.length}`},body:Uint8Array.from(content)});
+  return heldCheck(await parse(sent),parent);
+ }
+ /**
+  * What waits in a holding folder. A file that fails the checks (not ours, shared, moved, trashed) is
+  * skipped and counted, not thrown on: one odd file must not stop the others being listed or cleaned.
+  */
+ async function listHeld(parent:string){
+  if(!validId(parent))fail('google_response');
+  const found:CentralFile[]=[],seen=new Set<string>();let pageToken='',skipped=0;
+  do{
+   const url=new URL(API);url.searchParams.set('q',`'${parent}' in parents and trashed=false and appProperties has { key='${HELD}' and value='${scope}' }`);
+   url.searchParams.set('pageSize','200');url.searchParams.set('spaces','drive');url.searchParams.set('fields',`nextPageToken,incompleteSearch,files(${FIELDS})`);if(pageToken)url.searchParams.set('pageToken',pageToken);
+   const page=await json(String(url));if(!Array.isArray(page.files)||page.incompleteSearch)fail('google_response');
+   for(const file of page.files as CentralFile[]){
+    try{found.push(heldCheck(file,parent));}catch(e){if(!(e instanceof CentralDriveError))throw e;skipped++;}
+   }
+   pageToken=page.nextPageToken??'';if(typeof pageToken!=='string'||pageToken.length>4096||pageToken&&seen.has(pageToken)||seen.size>50)fail('google_response');seen.add(pageToken);
+  }while(pageToken);
+  return{files:found,skipped};
+ }
+ /** Move a held file between two folders of ours. Already there is success; a file Drive no longer has is 'missing'. */
+ async function moveHeld(id:string,from:string,to:string){
+  access.assertCurrent();if(!validId(from)||!validId(to))fail('google_response');
+  const file=await metadata(id);if(!file)return fail('missing');
+  heldCheck(file);
+  if(file.parents?.length===1&&file.parents[0]===to)return file;
+  if(file.parents?.length!==1||file.parents[0]!==from)fail('conflict');
+  const moved=await json(`${API}/${id}?addParents=${to}&removeParents=${from}&fields=${FIELDS}`,{method:'PATCH'}) as CentralFile;
+  if(moved.id!==id||moved.parents?.length!==1||moved.parents[0]!==to)fail('conflict');
+  return moved;
+ }
+ async function removeHeld(id:string,from:string){
+  access.assertCurrent();
+  const file=await metadata(id);if(!file)return;
+  heldCheck(file,from);
+  await request(`${API}/${id}`,{method:'DELETE'},[404]);
+ }
+
+ return{scope,epoch:access.epoch,ownerEmail:access.config.ownerEmail,rootId:access.config.learningFolderId,prepare,folder,existingFolder,blob,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${marker(`blob:${artifactCategory(a)}:${a.mimeType}:${a.sha256}`)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request,checkRoot,findFolder,ensureFolder,putHeld,listHeld,moveHeld,removeHeld};
 }

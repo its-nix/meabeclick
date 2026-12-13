@@ -169,7 +169,11 @@ function skipFixture({request='לתרגל משוואות',reportDaysAgo=3,accoun
  };
  const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(60+serial),durationMin:90});
  assert.ok(bookingId);
- const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,...at(-reportDaysAgo-serial/10),durationMin:90});
+ // Past bookings take one of five 2-hour slots before 10:00 UTC, so at any run time they stay clear of the
+ // fixed 12:00–13:30 UTC November bookings above and of each other.
+ const past=new Date(day(-reportDaysAgo-1-Math.floor(serial/5)));past.setUTCHours((serial%5)*2,0,0,0);
+ const previous=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:past.toISOString(),end:new Date(past.getTime()+90*60000).toISOString(),durationMin:90});
+ assert.ok(previous);
  const db=handle(),report=db.prepare("INSERT INTO lesson_reports(booking_id,student_id,enrollment_id,created_at,updated_at) VALUES(?,?,?,?,?)").run(previous,student.id,enrollment.id,day(-reportDaysAgo),day(-reportDaysAgo));
  db.prepare("INSERT INTO lesson_report_notes(report_id,at,teaching_coverage) VALUES(?,?,?)").run(report.lastInsertRowid,day(-reportDaysAgo),JSON.stringify({schema:'drive-report-v1',coverage:{source:'manual',topics:[{title:'משוואות',covered:true}]}}));
  if(request)db.prepare("INSERT INTO lesson_requests(booking_id,student_id,source,text,at) VALUES(?,?,'parent',?,?)").run(bookingId,student.id,request,day(0));

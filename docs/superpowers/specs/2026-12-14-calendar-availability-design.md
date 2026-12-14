@@ -264,11 +264,13 @@ No open questions remain. Approved as written, including the calls above.
    co-candidate may still take it under the existing pass-three rule. The
    offered slots never include such hours, so this arises only from stale or
    crafted requests.
-4. A tutor moving an existing lesson outside their own windows is not
-   supported in this version. Moves are family-scoped; hand-booking is the
-   only exception.
-5. `hours`-mode tutors stay exactly as they are today (see "The title
+4. `hours`-mode tutors stay exactly as they are today (see "The title
    decides").
+
+### Builder's call (not yet confirmed by Lior)
+
+A tutor moving an existing lesson outside their own windows is not supported
+in this version. Moves are family-scoped; hand-booking is the only exception.
 
 ## Left for later
 

@@ -92,7 +92,6 @@ test('parseIntakeForm parses FormData and intake_* named inputs', () => {
   fd.set('intake_goals', 'ציון 90+ בבגרות');
   fd.set('intake_upcoming_exam_date', '2026-12-20');
   fd.set('intake_upcoming_exam_note', 'מבחן מחצית');
-  fd.set('intake_material_links', 'https://drive.google.com/file/d/abc123/view\nhttps://docs.google.com/document/d/xyz789/edit');
 
   const res = I.parseIntakeForm(fd, { today: '2026-11-29' });
   assert.equal(res.ok, true);
@@ -104,10 +103,6 @@ test('parseIntakeForm parses FormData and intake_* named inputs', () => {
     goals: 'ציון 90+ בבגרות',
     upcomingExamDate: '2026-12-20',
     upcomingExamNote: 'מבחן מחצית',
-    materialLinks: [
-      'https://drive.google.com/file/d/abc123/view',
-      'https://docs.google.com/document/d/xyz789/edit',
-    ],
   });
 });
 
@@ -182,38 +177,11 @@ test('parseIntakeForm validates upcomingExamDate format, calendar validity, and 
   }
 });
 
-test('parseIntakeForm validates Google Drive/Docs materialLinks and max 5 limit', () => {
-  const five = [
-    'https://drive.google.com/file/d/1/view',
-    'https://docs.google.com/document/d/2/edit',
-    'https://drive.google.com/drive/folders/3',
-    'https://docs.google.com/spreadsheets/d/4/edit',
-    'https://docs.google.com/presentation/d/5/edit',
-  ];
-  const ok5 = I.parseIntakeForm({ materialLinks: five });
-  assert.equal(ok5.ok, true);
-  assert.deepEqual(ok5.value.materialLinks, five);
-
-  const tooMany = I.parseIntakeForm({
-    materialLinks: [...five, 'https://drive.google.com/file/d/6/view'],
-  });
-  assert.equal(tooMany.ok, false);
-  assert.ok(tooMany.errors.materialLinks);
-
-  const badUrls = [
-    'http://drive.google.com/file/d/1/view',
-    'https://example.com/file',
-    'https://drive.google.com.evil.com/file/d/1',
-    'https://user:pass@drive.google.com/file/d/1',
-    'https://drive.google.com:8443/file/d/1',
-    'javascript:alert(1)',
-    'not-a-url',
-  ];
-  for (const url of badUrls) {
-    const res = I.parseIntakeForm({ materialLinks: [url] });
-    assert.equal(res.ok, false, `${url} must be rejected`);
-    assert.ok(res.errors.materialLinks);
-  }
+test('parseIntakeForm ignores pasted links: families attach files, they do not paste Drive links', () => {
+  const links = ['https://drive.google.com/file/d/1/view', 'https://example.com/file', 'not-a-url'];
+  const res = I.parseIntakeForm({ materialLinks: links, intake_material_links: links.join('\n') });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.materialLinks, undefined);
 });
 
 test('mergeIntake preserves existing values for omitted/empty fields and never invents defaults', () => {
@@ -388,17 +356,6 @@ test('parseIntakeForm supports URLSearchParams, repeated FormData links, and ded
     bagrutUnits: 3,
     goals: 'לשפר ביטחון',
   });
-
-  const fd = new FormData();
-  fd.append('intake_material_links', 'https://drive.google.com/file/d/dup/view');
-  fd.append('intake_material_links', 'https://drive.google.com/file/d/dup/view');
-  fd.append('intake_material_links', 'https://docs.google.com/document/d/doc1/edit');
-  const fromFd = I.parseIntakeForm(fd);
-  assert.equal(fromFd.ok, true);
-  assert.deepEqual(fromFd.value.materialLinks, [
-    'https://drive.google.com/file/d/dup/view',
-    'https://docs.google.com/document/d/doc1/edit',
-  ]);
 });
 
 test('BookingIntake.svelte emits RTL fieldset and named inputs understood by parseIntakeForm', async () => {
@@ -413,7 +370,6 @@ test('BookingIntake.svelte emits RTL fieldset and named inputs understood by par
     'intake_goals',
     'intake_upcoming_exam_date',
     'intake_upcoming_exam_note',
-    'intake_material_links',
   ]) {
     assert.ok(src.includes(`name="${name}"`), `missing named input ${name}`);
   }

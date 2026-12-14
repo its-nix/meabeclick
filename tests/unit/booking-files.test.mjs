@@ -164,7 +164,7 @@ test('one client gets 20 accepted uploads a day, then none until the day is over
   assert.equal(limits.clientHasUploadsToday('2.2.2.2', t + 1000), true);
   assert.equal(limits.clientHasUploadsToday('1.1.1.1', t + day - 1), false);
   assert.equal(limits.clientHasUploadsToday('1.1.1.1', t + day), true);
-  assert.match(BOOKING_FILE_MESSAGES.daily, /הקבצים|קישור/);
+  assert.match(BOOKING_FILE_MESSAGES.daily, /וואטסאפ/);
   limits.resetUploadLimits();
 });
 

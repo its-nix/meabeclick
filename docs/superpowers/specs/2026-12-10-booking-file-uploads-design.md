@@ -11,7 +11,7 @@ Status: approved by the owner on 2026-12-10. Todoist: "upload files in the booki
 
 ## Behaviour
 
-1. The booking form's intake step gets an "attach files" control beside the existing Drive-links field. Links stay.
+1. The booking form's intake step gets an "attach files" control in place of the old Drive-links field, which is removed (decided 2026-12-14: families do not paste links into the tutors' Drive; the field and the server-side parsing are gone, stored links stay visible to tutors).
 2. Choosing a file uploads it at once to the site, which checks it and stores it in a **holding folder** in the central Drive (`02 תלמידים ומעקב / 03 קבצים שהועלו בהזמנה`). The form shows the file name, size and a remove button.
 3. Submitting the booking sends the file tokens with the form. When the booking is created, each file is claimed (a row in `booking_files`) and moved into that student's folder (the one the central Drive sync already creates under `02 תיקי תלמידים`). Tutors see the files, with their Drive links and the booking each came with, on the student's page and in the booking email; a lesson's preparation brief lists only that booking's files. The links are never written into the family's own material links: `booking_files` is the one source, so a family clearing or replacing its links cannot lose a tutor's link to a file.
 4. Files never claimed by a booking are deleted from the holding folder after about a day (a token's 24 hours plus an hour's grace, at the next sync). A booking held for a known family's confirmation keeps its files for as long as the hold lives: the tokens are verified when the hold is made, the verified claims are stored in the hold's own `held_files` column (written only by the server; a `heldFiles` field in a request is dropped before anything reads it), and the cleanup skips files that a live hold names. One malformed row cannot stop the cleanup.
@@ -71,7 +71,7 @@ The privacy page promises deletion when a family asks. Delete the file in Drive 
 - Unit tests for type sniffing (a `%PDF-` marker inside HTML or a ZIP is refused), limits, token expiry and both rate limits.
 - A route test with the Drive faked at Google: a small PDF and one over 4 MB upload, a booking with the receipts files them into the student's folder, and the paused and failed Drive states hide the control.
 - A QA journey on phone and desktop: attach a file, book, check the file sits in the student's folder and that the tutor's student page shows it with its link (Drive faked as in the other central Drive tests); and that a file survives closing the sheet.
-- A journey for each refusal: wrong type, too large, over the limit, Drive paused, the per-client rate limit (booking still works with a link).
+- A journey for each refusal: wrong type, too large, over the limit, Drive paused, the per-client rate limit (booking still works; the family is pointed to WhatsApp).
 - A journey for a stalled upload: cancel it, then book; and one for the one-minute timeout.
 - A journey for "Continue with Google" keeping the attached files.
 - A route test that a forged `heldFiles` in a booking request is ignored and cannot protect a file from the cleanup.

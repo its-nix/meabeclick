@@ -39,7 +39,6 @@
   let goals = $state('');
   let upcomingExamDate = $state('');
   let upcomingExamNote = $state('');
-  let materialLinks = $state('');
   let showKnown = $state(false);
 
   $effect(() => {
@@ -49,7 +48,6 @@
     goals = intake?.goals ?? '';
     upcomingExamDate = intake?.upcomingExamDate ?? '';
     upcomingExamNote = intake?.upcomingExamNote ?? '';
-    materialLinks = intake?.materialLinks?.length ? intake.materialLinks.join('\n') : '';
     showKnown = false;
   });
 
@@ -63,10 +61,8 @@
   const hasExam = $derived(
     Boolean(intake?.upcomingExamDate?.trim() || intake?.upcomingExamNote?.trim()),
   );
-  const hasLinks = $derived(Boolean(intake?.materialLinks && intake.materialLinks.length > 0));
-
   const hasAnyKnown = $derived(
-    hasBagrut || hasTopics || hasDifficulties || hasGoals || hasExam || hasLinks,
+    hasBagrut || hasTopics || hasDifficulties || hasGoals || hasExam,
   );
 
   const hasCollapsedError = $derived(
@@ -75,8 +71,7 @@
       (hasTopics && errors.schoolTopics) ||
       (hasDifficulties && errors.difficulties) ||
       (hasGoals && errors.goals) ||
-      (hasExam && (errors.upcomingExamDate || errors.upcomingExamNote)) ||
-      (hasLinks && errors.materialLinks),
+      (hasExam && (errors.upcomingExamDate || errors.upcomingExamNote)),
     ),
   );
 
@@ -90,7 +85,6 @@
     if (hasGoals) parts.push('מטרות שמורות');
     if (hasExam && intake?.upcomingExamDate) parts.push(`מבחן ב-${intake.upcomingExamDate}`);
     else if (hasExam) parts.push('פרטי מבחן שמורים');
-    if (hasLinks && intake?.materialLinks) parts.push(`${intake.materialLinks.length} קישורים`);
     return parts.join(' · ');
   });
 </script>
@@ -217,34 +211,6 @@
     {#key intake?.studentId}
       <div hidden={!expandedKnown}>
         <label class="clear-option"><input type="checkbox" name="intake_clear" value="exam" /> המבחן כבר עבר — למחוק את פרטי המבחן</label>
-      </div>
-    {/key}
-  {/if}
-
-  {#if !hasLinks || expandedKnown}
-
-    <label for="{idPrefix}-material-links">קישורים לחומרים מ-Google Drive <span class="optional">(לא חובה)</span></label>
-    <textarea
-      id="{idPrefix}-material-links"
-      name="intake_material_links"
-      dir="ltr"
-      bind:value={materialLinks}
-      placeholder="https://drive.google.com/..."
-      aria-invalid={!!errors.materialLinks}
-      aria-describedby={errors.materialLinks ? `${idPrefix}-err-links` : `${idPrefix}-hint-links`}
-    ></textarea>
-    {#if errors.materialLinks}
-      <p class="field-error" id="{idPrefix}-err-links">{errors.materialLinks}</p>
-    {:else}
-      <p class="field-hint" id="{idPrefix}-hint-links">
-        אפשר לצרף עד 5 קישורים מ-Google Drive או Google Docs (קישור אחד בשורה).
-      </p>
-    {/if}
-  {/if}
-  {#if hasLinks}
-    {#key intake?.studentId}
-      <div hidden={!expandedKnown}>
-        <label class="clear-option"><input type="checkbox" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים</label>
       </div>
     {/key}
   {/if}

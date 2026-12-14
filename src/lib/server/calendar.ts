@@ -11,6 +11,8 @@
  * never by its address.
  */
 import ical from 'node-ical';
+import { isAvailabilityTitle } from '../availability-tag.ts';
+import { mergeWindows } from './availability-windows.ts';
 
 const MS_DAY = 86400000;
 
@@ -22,6 +24,8 @@ interface IcalEvent {
   uid?: string;
   type?: string;
   status?: string;
+  /** The title: a string, or { val, params } when the line carries parameters (SUMMARY;LANGUAGE=he:…). */
+  summary?: string | { val?: unknown };
   datetype?: string;
   transparency?: string;
   start?: Date & { dateOnly?: boolean };
@@ -71,52 +75,101 @@ function occurrencesInRange(ev: IcalEvent, from: Date, to: Date): { start: Date;
   return out;
 }
 
-const skip = (ev: IcalEvent | null | undefined): boolean =>
-  !ev || ev.type !== 'VEVENT' ||
-  ev.status === 'CANCELLED' ||
-  ev.datetype === 'date' ||          // all-day: not a teaching conflict
-  ev.transparency === 'TRANSPARENT'; // marked "free" in Google
+/** Not an event at all, or one that no longer happens: neither busy time nor a window. */
+const notAnEvent = (ev: IcalEvent | null | undefined): boolean =>
+  !ev || ev.type !== 'VEVENT' || ev.status === 'CANCELLED';
+
+/** Marked "free" in Google. */
+const isFree = (ev: IcalEvent): boolean => ev.transparency === 'TRANSPARENT';
+
+const titleOf = (ev: IcalEvent): string | undefined => {
+  const s = ev.summary;
+  if (typeof s === 'string') return s;
+  return typeof s?.val === 'string' ? s.val : undefined;
+};
 
 /**
- * Parsed ICS text → busy intervals inside [timeMin, timeMax].
+ * What one feed says: when the tutor is busy, when they have said they are
+ * available to teach, and how many tagged all-day events were left out.
+ */
+export type IcsRead = { busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number };
+
+/**
+ * Parsed ICS text → busy intervals and availability windows inside [timeMin, timeMax].
+ *
+ * An event whose title carries the availability tag is a window, busy or free
+ * in Google alike, and is never busy time: it is the tutor saying "book me
+ * here". Only timed events count — a tagged all-day event is not a window
+ * (it names no hours) and is counted in allDayTagged so the dashboard can
+ * tell the tutor why it was ignored. Everything untagged keeps the busy rules:
+ * all-day and "free" events are not conflicts.
  *
  * Two feed shapes have to work. A private feed keeps RRULE and needs expanding.
  * Google's *public* feed instead ships every occurrence as its own VEVENT sharing
  * one UID — and node-ical keys its result by UID, so those instances live in
  * ev.recurrences and are invisible unless read separately.
+ *
+ * `except` (the lesson being moved) applies to busy only: a lesson is never
+ * a window.
  */
-export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, except?: CalendarOccurrence): BusyInterval[] {
+export function readIcs(icsText: string, timeMin: string, timeMax: string, except?: CalendarOccurrence): IcsRead {
   const parsed = ical.sync.parseICS(icsText) as Record<string, IcalEvent>;
   const from = new Date(timeMin), to = new Date(timeMax);
   const busy: BusyInterval[] = [];
-  const seen = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
-  const push = (start: Date, end: Date, uid?: string, recurrenceId?: Date) => {
+  const windows: BusyInterval[] = [];
+  let allDayTagged = 0;
+  const seenBusy = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
+  const seenWindow = new Set<string>();
+  const pushBusy = (start: Date, end: Date, uid?: string, recurrenceId?: Date) => {
     // Filter before deduplication: another event may occupy exactly the same interval.
     if (except && uid === except.eventId + '@google.com'
       && +(recurrenceId ?? start) === Date.parse(except.start)) return;
     if (!(end > from && start < to)) return;
     const key = `${start.toISOString()}|${end.toISOString()}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (seenBusy.has(key)) return;
+    seenBusy.add(key);
     busy.push({ start: start.toISOString(), end: end.toISOString() });
+  };
+  const pushWindow = (start: Date, end: Date) => {
+    if (!(end > from && start < to)) return;
+    const key = `${start.toISOString()}|${end.toISOString()}`;
+    if (seenWindow.has(key)) return;
+    seenWindow.add(key);
+    windows.push({ start: start.toISOString(), end: end.toISOString() });
+  };
+
+  // One event (or one instance): a window, a counted all-day, a busy time, or nothing.
+  const route = (ev: IcalEvent, uid: string | undefined, o: { start: Date; end: Date; recurrenceId?: Date }) => {
+    if (isAvailabilityTitle(titleOf(ev))) {
+      if (ev.datetype === 'date') { if (o.end > from && o.start < to) allDayTagged++; }
+      else pushWindow(o.start, o.end);
+      return;
+    }
+    if (ev.datetype === 'date' || isFree(ev)) return;   // all-day: not a teaching conflict
+    pushBusy(o.start, o.end, uid, o.recurrenceId);
   };
 
   for (const ev of Object.values(parsed)) {
-    if (skip(ev)) continue;
+    if (notAnEvent(ev)) continue;
 
     // Each booked lesson has its own Google event. A cached feed can show an
     // earlier time after a move, but the UID of a standalone event is stable.
     if (except && ev.uid === except.eventId + '@google.com'
       && !ev.rrule && !ev.recurrenceid && !Object.keys(ev.recurrences ?? {}).length) continue;
 
-    for (const o of occurrencesInRange(ev, from, to)) push(o.start, o.end, ev.uid, o.recurrenceId);
+    for (const o of occurrencesInRange(ev, from, to)) route(ev, ev.uid, o);
 
     for (const inst of Object.values(ev.recurrences || {})) {
-      if (skip(inst) || !inst.start || !inst.end) continue;
-      push(inst.start, inst.end, inst.uid ?? ev.uid, inst.recurrenceid);
+      if (notAnEvent(inst) || !inst.start || !inst.end) continue;
+      route(inst, inst.uid ?? ev.uid, { start: inst.start, end: inst.end, recurrenceId: inst.recurrenceid });
     }
   }
-  return busy;
+  return { busy, windows, allDayTagged };
+}
+
+/** The busy side of a feed (see readIcs). */
+export function busyFromIcs(icsText: string, timeMin: string, timeMax: string, except?: CalendarOccurrence): BusyInterval[] {
+  return readIcs(icsText, timeMin, timeMax, except).busy;
 }
 
 /* A year of expanded occurrences is around a megabyte; re-downloading and
@@ -217,39 +270,49 @@ export function clearSourceIssues(tutorId: number): void {
   for (const [key, issue] of sourceIssues) if (issue.tutorId === tutorId) sourceIssues.delete(key);
 }
 
-/** One tutor's busy times from their own feeds. A feed that fails is
- *  skipped — its hours read as free, the fail-open the booking page then
- *  warns about — and recorded (see calendarSourceIssues), never silently
- *  dropped. */
+/** One tutor's busy times and availability windows from their own feeds. A
+ *  feed that fails is skipped — it contributes nothing, and the fail-open it
+ *  leaves is the one the booking page then warns about — and recorded (see
+ *  calendarSourceIssues), never silently dropped. The windows of the feeds
+ *  that did read are still returned: what to do when `failed > 0` (a tutor
+ *  whose hours come from the calendar is closed rather than guessed at) is
+ *  the caller's decision. */
 export async function fetchTutorBusy(
   tutor: BusySource, timeMin: string, timeMax: string, except?: CalendarOccurrence,
-): Promise<{ busy: BusyInterval[]; failed: number; total: number }> {
+): Promise<{ busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; failed: number; total: number }> {
   const urls = tutor.addresses;
   let failed = 0;
-  const all = await Promise.all(urls.map(async (url, i) => {
+  const empty: IcsRead = { busy: [], windows: [], allDayTagged: 0 };
+  const all = await Promise.all(urls.map(async (url, i): Promise<IcsRead> => {
     const key = `${tutor.id}:${i}`;
     const issue = (at: number, reason: string) => sourceIssues.set(key, {
       tutorId: tutor.id, tutorName: tutor.name, index: i + 1, total: urls.length,
       at: new Date(at).toISOString(), reason,
     });
     try {
-      const busy = busyFromIcs(await calendarText(url), timeMin, timeMax, except);
+      const read = readIcs(await calendarText(url), timeMin, timeMax, except);
       recentFailure.delete(url);
       sourceIssues.delete(key);
-      return busy;
+      return read;
     } catch (err) {
       if (err instanceof RememberedFailure) {
         if (!sourceIssues.has(key)) issue(err.at, err.reason);
         failed++;
-        return [];
+        return empty;
       }
       const reason = classifyReadError(err);
       recentFailure.set(url, { at: Date.now(), reason });
       issue(Date.now(), reason);
       failed++;
       console.error(`[calendar] ${tutor.name}: יומן ${i + 1} מתוך ${urls.length} — קריאה נכשלה: ${reason}`);
-      return [];
+      return empty;
     }
   }));
-  return { busy: all.flat(), failed, total: urls.length };
+  return {
+    busy: all.flatMap(r => r.busy),
+    windows: mergeWindows(all.flatMap(r => r.windows)),
+    allDayTagged: all.reduce((n, r) => n + r.allDayTagged, 0),
+    failed,
+    total: urls.length,
+  };
 }

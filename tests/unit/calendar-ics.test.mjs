@@ -384,3 +384,157 @@ test('a fetch rejection carrying the URL still surfaces nothing derived from it'
     console.error = originalConsoleError;
   }
 });
+
+// ── Tagged availability windows ─────────────────────────────────────────
+// An event whose title contains «זמין להוראה» is bookable time, not a
+// conflict: readIcs returns it as a window whether Google shows it busy or
+// free, and never as busy. Untagged events keep today's rules.
+
+const TAG = 'זמין להוראה';
+const ics = (...events) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//test//EN\r\n${events.join('')}END:VCALENDAR\r\n`;
+const vevent = (lines) => `BEGIN:VEVENT\r\nDTSTAMP:20260101T000000Z\r\n${lines.join('\r\n')}\r\nEND:VEVENT\r\n`;
+
+test('a tagged event marked busy is a window and not busy', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', `SUMMARY:${TAG}`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows, [{ start: '2026-01-10T10:00:00.000Z', end: '2026-01-10T12:00:00.000Z' }]);
+  assert.deepEqual(read.busy, []);
+  assert.equal(read.allDayTagged, 0);
+});
+
+test('a tagged event marked free is a window', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-2@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', 'TRANSP:TRANSPARENT', `SUMMARY:${TAG} - ערב`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows, [{ start: '2026-01-10T10:00:00.000Z', end: '2026-01-10T12:00:00.000Z' }]);
+  assert.deepEqual(read.busy, []);
+});
+
+test('a tagged title whose property carries parameters is still read', async () => {
+  // SUMMARY;LANGUAGE=he:… reaches us as { params, val }, not a string.
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-3@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', `SUMMARY;LANGUAGE=he:${TAG}`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.equal(read.windows.length, 1);
+  assert.deepEqual(read.busy, []);
+});
+
+test('an untagged free event is still ignored', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:free-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'TRANSP:TRANSPARENT', 'SUMMARY:Free',
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0 });
+});
+
+test('an untagged busy event is busy and not a window', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:busy-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'SUMMARY:Dentist',
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.busy, [{ start: '2026-01-10T10:00:00.000Z', end: '2026-01-10T11:00:00.000Z' }]);
+  assert.deepEqual(read.windows, []);
+});
+
+test('a tagged all-day event is not a window and is counted', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-allday@test', 'DTSTART;VALUE=DATE:20260115', 'DTEND;VALUE=DATE:20260116', `SUMMARY:${TAG}`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 1 });
+});
+
+test('a weekly tagged event with one deleted occurrence skips that day only', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-rec@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T120000Z',
+    'RRULE:FREQ=WEEKLY;COUNT=4', 'EXDATE:20260112T100000Z', `SUMMARY:${TAG}`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows.map(w => w.start), [
+    '2026-01-05T10:00:00.000Z',
+    '2026-01-19T10:00:00.000Z',
+    '2026-01-26T10:00:00.000Z',
+  ]);
+  assert.deepEqual(read.busy, []);
+});
+
+test('a moved tagged occurrence uses its new time', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:win-mv@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T120000Z', 'RRULE:FREQ=WEEKLY;COUNT=4', `SUMMARY:${TAG}`]),
+    vevent(['UID:win-mv@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T150000Z', 'DTEND:20260112T170000Z', `SUMMARY:${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  const starts = read.windows.map(w => w.start);
+  assert.ok(!starts.includes('2026-01-12T10:00:00.000Z'), 'the old slot is no longer a window');
+  assert.ok(starts.includes('2026-01-12T15:00:00.000Z'), 'the new slot is');
+  assert.equal(starts.length, 4);
+  assert.deepEqual(read.busy, []);
+});
+
+test('a cancelled tagged event is not a window', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:win-cx@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', 'STATUS:CANCELLED', `SUMMARY:${TAG}`,
+  ])), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0 });
+});
+
+test('a cancelled occurrence of a tagged series is not a window', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:win-cxi@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T120000Z', 'RRULE:FREQ=WEEKLY;COUNT=3', `SUMMARY:${TAG}`]),
+    vevent(['UID:win-cxi@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T120000Z', 'STATUS:CANCELLED', `SUMMARY:${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows.map(w => w.start), ['2026-01-05T10:00:00.000Z', '2026-01-19T10:00:00.000Z']);
+});
+
+test('the lesson being moved is excluded from busy, never from windows', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const text = ics(
+    vevent(['UID:lesson-9@google.com', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'SUMMARY:Lesson']),
+    vevent(['UID:win-ex@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T130000Z', `SUMMARY:${TAG}`]),
+  );
+  const read = readIcs(text, TIME_MIN, TIME_MAX, { eventId: 'lesson-9', start: '2026-01-10T10:00:00.000Z' });
+  assert.deepEqual(read.busy, []);
+  assert.equal(read.windows.length, 1);
+});
+
+test('busyFromIcs returns only the busy side of a feed with windows', async () => {
+  const { busyFromIcs } = await import('../../src/lib/server/calendar.ts');
+  const text = ics(
+    vevent(['UID:b@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'SUMMARY:Dentist']),
+    vevent(['UID:w@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T130000Z', `SUMMARY:${TAG}`]),
+  );
+  assert.deepEqual(busyFromIcs(text, TIME_MIN, TIME_MAX), [{ start: '2026-01-10T10:00:00.000Z', end: '2026-01-10T11:00:00.000Z' }]);
+});
+
+test('fetchTutorBusy keeps the windows of a healthy feed when another feed fails', async () => {
+  const calendar = await import('../../src/lib/server/calendar.ts');
+  const bad = 'https://calendar.google.com/calendar/ical/super-secret-token-hhh/basic.ics';
+  const good = 'https://calendar.google.com/calendar/ical/super-secret-token-iii/basic.ics';
+  const text = ics(
+    vevent(['UID:fw-1@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T110000Z', `SUMMARY:${TAG}`]),
+    vevent(['UID:fw-2@test', 'DTSTART:20260110T110000Z', 'DTEND:20260110T130000Z', `SUMMARY:${TAG}`]),
+    vevent(['UID:fw-3@test', 'DTSTART;VALUE=DATE:20260115', 'DTEND;VALUE=DATE:20260116', `SUMMARY:${TAG}`]),
+    vevent(['UID:fw-4@test', 'DTSTART:20260111T100000Z', 'DTEND:20260111T110000Z', 'SUMMARY:Dentist']),
+  );
+  const originalFetch = global.fetch;
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  global.fetch = async (url) => (url === bad ? { ok: false, status: 500 } : { ok: true, text: async () => text });
+  try {
+    const read = await calendar.fetchTutorBusy(tutor(6, 'שישית', [bad, good]), TIME_MIN, TIME_MAX);
+    assert.deepEqual({ failed: read.failed, total: read.total }, { failed: 1, total: 2 });
+    assert.deepEqual(read.windows, [{ start: '2026-01-10T09:00:00.000Z', end: '2026-01-10T13:00:00.000Z' }], 'touching windows are merged');
+    assert.equal(read.allDayTagged, 1);
+    assert.deepEqual(read.busy, [{ start: '2026-01-11T10:00:00.000Z', end: '2026-01-11T11:00:00.000Z' }]);
+  } finally {
+    calendar.clearSourceIssues(6);
+    global.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});

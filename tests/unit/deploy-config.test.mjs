@@ -392,3 +392,16 @@ test('promotion only accepts a receipt from the latest successful main staging a
   assert.match(validate, /\.run_attempt[\s\S]*--name "staging-release-\$attempt"/);
   assert.match(validate, /if \[\[ "\$receipt" != "\$GITHUB_SHA \$STAGING_DIGEST" \]\]; then[\s\S]*exit 1\n +fi\n +echo "digest=\$STAGING_DIGEST"/);
 });
+
+test('the staging step timeout covers the deploy wait for a native lesson in flight', () => {
+  const stagingScript = readFileSync(join(root, 'server', 'staging', 'deploy.sh'), 'utf8');
+  const capSeconds = Number(stagingScript.match(/^lesson_wait_cap=(\d+)$/m)?.[1]);
+  const pollSeconds = Number(stagingScript.match(/^lesson_poll=(\d+)$/m)?.[1]);
+  const stepMinutes = Number(stagingJob.match(/id: deploy_staging[\s\S]*?timeout-minutes: (\d+)/)?.[1]);
+  assert.ok(capSeconds > 0 && pollSeconds > 0 && stepMinutes > 0);
+  // 24 minutes covered the deploy deadlines before the lesson wait existed.
+  assert.ok(stepMinutes * 60 >= 24 * 60 + capSeconds + pollSeconds,
+    `staging step timeout ${stepMinutes}m must leave the deploy room after a ${capSeconds}s lesson wait`);
+  assert.ok(stagingScript.indexOf('lease_check=') < stagingScript.indexOf('exec 9>.deploy.lock'),
+    'wait outside the deploy lock so newer requests keep their lock deadline');
+});

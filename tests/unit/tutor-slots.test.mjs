@@ -199,3 +199,30 @@ test('a window keeps its local time on the day the clocks change', () => {
   const t = day({ windows: [{ start: '2027-03-26T07:00:00.000Z', end: '2027-03-26T09:00:00.000Z' }] });
   assert.deepEqual(times(tutorSlots([dst], t, 45)), ['10:00', '10:30', '11:00']);
 });
+
+test('calendar mode: an event ending as a window opens still buffers into it; hours mode is unchanged', () => {
+  const meeting = win('07:00', '08:00'); // 09:00–10:00 Israel
+  const t = day({ windows: [MON_10_12], calendar: [meeting] });
+  assert.deepEqual(times(tutorSlots([MON], t, 45)), ['10:30', '11:00']);
+  assert.equal(offers(t, '2027-03-15T08:00:00.000Z', '2027-03-15T08:45:00.000Z'), false, '10:00–10:45 is inside the buffer');
+  assert.equal(offers(t, '2027-03-15T08:30:00.000Z', '2027-03-15T09:15:00.000Z'), true, '10:30–11:15');
+  assert.equal(freeRanges([MON], t)[0].start, '2027-03-15T08:30:00.000Z', 'ranges start 10:30');
+  assert.equal(withinHours(t, '2027-03-15T08:00:00.000Z', '2027-03-15T08:45:00.000Z'), true, 'still inside the window');
+  // Same layout, hours mode with hours starting 10:00: the old rule, 10:00 stays free.
+  const h = day({ hours: { 1: ['10:00', '12:00'] }, calendar: [meeting] });
+  assert.equal(tutorSlots([MON], h, 45)[0].timeLabel, '10:00');
+  assert.equal(offers(h, '2027-03-15T08:00:00.000Z', '2027-03-15T08:45:00.000Z'), true);
+  assert.equal(freeRanges([MON], h)[0].start, '2027-03-15T08:00:00.000Z');
+});
+
+test('offers() agrees with tutorSlots on a window with a meeting buffered into it', () => {
+  const t = day({ windows: [MON_10_12], calendar: [win('07:00', '08:00')], bookings: [win('08:45', '09:15')] });
+  const slots = tutorSlots([MON], t, 30);
+  assert.ok(slots.length > 0);
+  for (const s of slots) assert.equal(offers(t, s.start, s.end), true, s.timeLabel);
+  // Every 15-minute start across the window: offers() and the slots agree on the 30-minute grid points.
+  const starts = new Set(slots.map(s => s.start));
+  for (let at = Date.parse('2027-03-15T08:00:00.000Z'); at <= Date.parse('2027-03-15T09:30:00.000Z'); at += 30 * 60_000) {
+    assert.equal(offers(t, new Date(at).toISOString(), new Date(at + 30 * 60_000).toISOString()), starts.has(new Date(at).toISOString()));
+  }
+});

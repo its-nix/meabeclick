@@ -109,12 +109,19 @@ function windowsOn(day: Date, t: Pick<TutorDay, 'hours' | 'windows'>): [number, 
   return pair ? [[ilMinutesToUTC(day, minutesOf(pair[0])), ilMinutesToUTC(day, minutesOf(pair[1]))]] : [];
 }
 
-/** What is left of one window after the busy events that overlap it (each
+/** What is left of one window after the busy events that apply to it (each
  *  followed by its own buffer), as [start, end) ms gaps in time order. Gaps
- *  either side of an event are NOT merged. */
-function gapsInWindow(winStart: number, winEnd: number, events: BusyEvent[]): [number, number][] {
+ *  either side of an event are NOT merged.
+ *
+ *  This is the ONE subtraction: tutorSlots, freeRanges and offers all call
+ *  it. An event applies when it overlaps the window; in calendar mode
+ *  (`buffered`) also when its buffer does, since a tutor tags time right
+ *  after a meeting and the 30 minutes must still clear. Hours mode keeps
+ *  the old rule: an event that ends before the window opens is ignored. */
+function gapsInWindow(winStart: number, winEnd: number, events: BusyEvent[], buffered: boolean): [number, number][] {
   const dayBusy = events
-    .filter(e => Date.parse(e.start) < winEnd && Date.parse(e.end) > winStart)
+    .filter(e => Date.parse(e.start) < winEnd
+      && Date.parse(e.end) + (buffered ? e.bufferMin * MIN_MS : 0) > winStart)
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
   const gaps: [number, number][] = [];
@@ -138,7 +145,7 @@ export function tutorSlots(days: Date[], t: TutorDay, durationMin: number): Slot
 
   for (const day of days) {
     for (const [winStart, winEnd] of windowsOn(day, t)) {
-      for (const [gapStart, gapEnd] of gapsInWindow(winStart, winEnd, events)) {
+      for (const [gapStart, gapEnd] of gapsInWindow(winStart, winEnd, events, t.windows != null)) {
         for (let at = gapStart; at + durationMs <= gapEnd; at += stepMs) slots.push(makeSlot(at, durationMs));
       }
     }
@@ -154,7 +161,7 @@ export function freeRanges(days: Date[], t: TutorDay): { start: string; end: str
   const out: { start: string; end: string }[] = [];
   for (const day of days) {
     for (const [winStart, winEnd] of windowsOn(day, t)) {
-      for (const [a, b] of gapsInWindow(winStart, winEnd, events)) {
+      for (const [a, b] of gapsInWindow(winStart, winEnd, events, t.windows != null)) {
         out.push({ start: new Date(a).toISOString(), end: new Date(b).toISOString() });
       }
     }
@@ -183,14 +190,9 @@ function israelDate(ms: number): Date {
 export function offers(t: TutorDay, start: string, end: string): boolean {
   const s = Date.parse(start), e = Date.parse(end);
   if (!(s < e)) return false;
-  const win = windowsOn(israelDate(s), t).find(([a, b]) => s >= a && e <= b);
-  if (!win) return false;
-  const [winStart, winEnd] = win;
-  return !eventsOf(t).some(ev => {
-    const es = Date.parse(ev.start), ee = Date.parse(ev.end);
-    if (!(es < winEnd && ee > winStart)) return false; // the slot rules ignore it too
-    return e > es && s < ee + ev.bufferMin * MIN_MS;
-  });
+  const events = eventsOf(t);
+  return windowsOn(israelDate(s), t).some(([winStart, winEnd]) =>
+    gapsInWindow(winStart, winEnd, events, t.windows != null).some(([a, b]) => s >= a && e <= b));
 }
 
 /** Whether anything this tutor has overlaps [start, end) at all. */

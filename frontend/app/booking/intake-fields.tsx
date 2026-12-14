@@ -24,7 +24,6 @@ function savedValues(intake?: LearnerIntake | null) {
     intake_goals: intake?.goals ?? '',
     intake_upcoming_exam_date: intake?.upcomingExamDate ?? '',
     intake_upcoming_exam_note: intake?.upcomingExamNote ?? '',
-    intake_material_links: intake?.materialLinks.join('\n') ?? '',
   };
 }
 
@@ -63,7 +62,6 @@ export function IntakeFields({
   const showBagrut = BAGRUT_GRADES.has(effectiveGrade.replace(/['׳"״]/g, '').replace(/\s+/g, ' '));
   const hasBagrut = showBagrut && Boolean(intake?.bagrutUnits);
   const hasExam = Boolean(intake?.upcomingExamDate || intake?.upcomingExamNote);
-  const hasLinks = Boolean(intake?.materialLinks.length);
   const saved = savedValues(intake);
   const recap = [
     hasBagrut && `${intake?.bagrutUnits} יח״ל`,
@@ -71,13 +69,11 @@ export function IntakeFields({
     intake?.difficulties && 'קשיים שמורים',
     intake?.goals && 'מטרות שמורות',
     hasExam && (intake?.upcomingExamDate ? `מבחן ב־${intake.upcomingExamDate}` : 'פרטי מבחן שמורים'),
-    hasLinks && `${intake?.materialLinks.length} קישורים`,
   ].filter(Boolean).join(' · ');
   const expanded = showKnown || Boolean(
     (hasBagrut && errors.bagrutUnits)
     || notes.some(({ key }) => intake?.[key] && errors[key])
-    || (hasExam && (errors.upcomingExamDate || errors.upcomingExamNote))
-    || (hasLinks && errors.materialLinks),
+    || (hasExam && (errors.upcomingExamDate || errors.upcomingExamNote)),
   );
   function errorAttributes(key: string) {
     return { 'aria-invalid': Boolean(errors[key]), 'aria-describedby': errors[key] ? `err-intake-${key}` : undefined };
@@ -130,16 +126,6 @@ export function IntakeFields({
       {hasExam && (
         <label hidden={!expanded} className="min-h-11 content-center text-sm">
           <input type="checkbox" className="me-2" name="intake_clear" value="exam" /> המבחן כבר עבר — למחוק את פרטי המבחן
-        </label>
-      )}
-        <div hidden={hasLinks && !expanded} className="grid gap-1 [&[hidden]]:hidden">
-          <label htmlFor="intake-material-links">קישורים לחומרים מ־Google Drive <span className="text-muted-foreground">(לא חובה)</span></label>
-          <textarea id="intake-material-links" dir="ltr" name="intake_material_links" disabled={hasLinks && !expanded} defaultValue={saved.intake_material_links} rows={2} className={fieldClass} placeholder="https://drive.google.com/..." aria-invalid={Boolean(errors.materialLinks)} aria-describedby={errors.materialLinks ? 'err-intake-materialLinks' : 'hint-intake-links'} />
-          {errorMessage('materialLinks') || <p id="hint-intake-links" className="text-sm text-muted-foreground">עד 5 קישורים מ־Google Drive או Google Docs, קישור אחד בשורה.</p>}
-        </div>
-      {hasLinks && (
-        <label hidden={!expanded} className="min-h-11 content-center text-sm">
-          <input type="checkbox" className="me-2" name="intake_clear" value="materialLinks" /> להסיר את הקישורים השמורים
         </label>
       )}
       {attachments && <FileAttach disabled={disabled} attachments={attachments} />}

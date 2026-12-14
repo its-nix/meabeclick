@@ -247,7 +247,7 @@ test.describe('files attached to a booking', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'השיעור נקבע!' })).toBeVisible();
   });
 
-  test('public-booking: the upload limit is explained in Hebrew and the family books with a link instead', async ({ qa }) => {
+  test('public-booking: the upload limit is explained in Hebrew and the family books without the file', async ({ qa }) => {
     await connectDrive(qa);
     const page = await qa.page('anonymous');
     const { dialog, picker, attached, confirm } = await openIntake(page, { name: 'תלמיד מגבלה', email: 'files-limit@example.test' });
@@ -269,7 +269,6 @@ test.describe('files attached to a booking', () => {
     await expect(attached).toHaveCount(0);
     await qa.evidence(page, 'upload-rate-limited');
 
-    await dialog.getByRole('textbox', { name: /קישורים לחומרים/ }).fill('https://drive.google.com/file/d/familyLink123456/view');
     await confirm.click();
     await expect(page.getByRole('heading', { level: 1, name: 'השיעור נקבע!' })).toBeVisible();
     expect(qa.row('SELECT count(*) n FROM booking_files').n).toBe(0);
@@ -285,7 +284,7 @@ test.describe('files attached to a booking', () => {
     expect((await driveAction(qa, 'pause')).status).toBe(200);
     const page = await qa.page('anonymous');
     const { dialog, confirm } = await openIntake(page, { name: 'תלמיד מושהה', email: 'files-paused@example.test' });
-    await expect(dialog.getByRole('textbox', { name: /קישורים לחומרים/ })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: /קישורים לחומרים/ })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'צירוף קבצים' })).toHaveCount(0);
     await expect(dialog.getByRole('group', { name: /קבצים לשיעור/ })).toHaveCount(0);
     await qa.evidence(page, 'files-hidden-drive-paused');

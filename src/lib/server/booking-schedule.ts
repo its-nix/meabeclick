@@ -11,7 +11,7 @@ import type { FamilyIdentity } from './family-auth.ts';
 import { assignTutor, type Assignment, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
 import { bookingCandidatesFor, heldCandidates, type Candidates } from './tutor-candidates.ts';
 import { tutorDay, type TutorCalendar } from './tutor-day.ts';
-import { buildBookingWindow, clashes, pickTutor, tutorSlots, unionSlots, withinHours, type Slot } from './tutor-slots.ts';
+import { buildBookingWindow, clashes, pickTutor, tutorSlots, unionSlots, withinHours, type Slot, type TutorDay } from './tutor-slots.ts';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -38,13 +38,16 @@ export function assignBooking(
   if (studentId !== null && learnerSlotTaken(studentId, start, end)) {
     return { tutor: null, tutorBusy: false };
   }
-  const dayOf = (tutor: TeacherRow, cal: TutorCalendar | undefined) =>
-    tutorDay(tutor, cal, readBookingsFor(tutor.id, start, end));
-  const inside = candidates.tutors.filter(tutor => withinHours(dayOf(tutor, calendar.get(tutor.id)), start, end));
-  const eligible = (inside.length ? inside : candidates.tutors).filter(tutor => {
-    const cal = calendar.get(tutor.id);
-    return cal && !clashes(dayOf(tutor, cal), start, end);
-  });
+  // One day per tutor: the filters below would otherwise each read the bookings again.
+  const days = new Map<number, TutorDay>();
+  const dayOf = (tutor: TeacherRow) => {
+    let day = days.get(tutor.id);
+    if (!day) days.set(tutor.id, day = tutorDay(tutor, calendar.get(tutor.id), readBookingsFor(tutor.id, start, end)));
+    return day;
+  };
+  const inside = candidates.tutors.filter(tutor => withinHours(dayOf(tutor), start, end));
+  const eligible = (inside.length ? inside : candidates.tutors).filter(tutor =>
+    calendar.has(tutor.id) && !clashes(dayOf(tutor), start, end));
   if (!eligible.length) {
     return { tutor: null, tutorBusy: assignTutor(candidates, start, end, calendar, undefined, byTutor).tutorBusy };
   }

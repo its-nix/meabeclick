@@ -10,7 +10,13 @@ test('targeted legacy UI matrix opens the actual changed landing and confirmatio
   assert.deepEqual(matrixPaths(paths, { mode: 'selected', routes: ['/confirm-booking'] }), paths.slice(2));
 });
 test('catalog page claims are backed by an executable direct or legacy page check', () => {
-  const checks = new Set([...MATRIX_ROUTES, '/booking/questions/[bookingId]', '/app/receipt/[id]', '/onboarding','/app/library/connection','/app/tutor-setup/callback','/app/native-review-activities','/app/native-review-activities/[bookingId]','/app/student/games/[bookingId]/[gameId]']);
+  const checks = new Set([
+    ...MATRIX_ROUTES, '/booking/questions/[bookingId]', '/app/receipt/[id]', '/onboarding',
+    '/app/library/connection', '/app/tutor-setup/callback', '/app/native-review-activities',
+    '/app/native-review-activities/[bookingId]', '/app/student/games/[bookingId]/[gameId]',
+    // Both owner pages are exercised directly in quiz-questionnaire.spec.mjs.
+    '/app/quiz-content', '/app/quiz-content/[treeId]/[version]',
+  ]);
   for (const journey of JOURNEYS) for (const route of journey.routes) {
     if (route.startsWith('/api/') || route.startsWith('/auth/')) continue;
     const source = new URL(`../../src/routes${route === '/' ? '' : route}/`, import.meta.url);

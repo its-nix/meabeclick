@@ -1,6 +1,8 @@
 import {createHmac} from 'node:crypto';
 import {test,expect} from './fixtures.mjs';
 
+test.use({serverEnv:{QUIZ_QUESTIONNAIRE_ENABLED:'false'}});
+
 test('public-booking: owned single lesson questionnaire saves exact answers on phone and desktop',async({qa})=>{
  const booked=await qa.request('/api/book',{method:'POST',cookie:qa.cookies.parent,json:{
   name:'תלמיד בדיקה qa',email:'learning-qa@example.com',phone:'0509876543',subject:'מתמטיקה',level:'כיתה ט',

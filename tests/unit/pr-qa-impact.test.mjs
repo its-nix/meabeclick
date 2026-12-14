@@ -143,7 +143,7 @@ test('changes to either family move API select parent-history', () => {
 });
 
 test('questionnaire API changes select executable permissions coverage', () => {
-  for (const route of ['/api/booking-questionnaire/[bookingId]', '/api/quiz-tree-approvals/[treeId]/[version]']) {
+  for (const route of ['/api/booking-questionnaire/[bookingId]', '/api/quiz-tree-approvals', '/api/quiz-tree-approvals/[treeId]/[version]']) {
     const path = `src/routes${route}/+server.ts`;
     const plan = run([path], {}, {[path]:'export const GET=()=>new Response();'});
     assert.deepEqual(plan.unmappedRoutes, [], route);

@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export { expect };
+const brandLogo = new URL('../../static/images/logos/logo-slate.svg', import.meta.url);
+
 export const test = base.extend({
   learningConnection:[false,{option:true}],
   nativeAuthoring:[false,{option:true}],
@@ -17,6 +19,7 @@ export const test = base.extend({
   studentAssistant:[false,{option:true}],
   // Extra server environment, such as the fake Google's failure switches.
   serverEnv:[{},{option:true}],
+  serverWorkingDirectory:[undefined,{option:true}],
   tlsCredentials: [async ({}, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'qa-local-tls-'));
     try {
@@ -24,7 +27,7 @@ export const test = base.extend({
       await use({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, { scope: 'worker' }],
-  qa: async ({ browser, tlsCredentials,learningConnection,nativeAuthoring,learningFeedback,studentAssistant,serverEnv }, use, info) => {
+  qa: async ({ browser, tlsCredentials,learningConnection,nativeAuthoring,learningFeedback,studentAssistant,serverEnv,serverWorkingDirectory }, use, info) => {
     let server;
     let learningDir;
     const learningEnv={};
@@ -36,6 +39,11 @@ export const test = base.extend({
     }
     const proxy = createHttpsServer(tlsCredentials, (incoming, response) => {
       if (!server) { response.writeHead(503).end(); return; }
+      // The production ingress serves the shared branding outside Next.js.
+      if (incoming.url.split('?')[0] === '/images/logos/logo-slate.svg') {
+        response.writeHead(200, {'Content-Type':'image/svg+xml'}).end(readFileSync(brandLogo));
+        return;
+      }
       const upstream = httpRequest(server.baseUrl + incoming.url, {
         method: incoming.method, headers: { ...incoming.headers, 'x-forwarded-proto': 'https' },
       }, result => { response.writeHead(result.statusCode, result.headers); result.pipe(response); });
@@ -51,7 +59,7 @@ export const test = base.extend({
     const contexts = [];
     const errors = [];
     try {
-      server = await startServer({ fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
+      server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
       // The QA gates claim to test the runtime production serves: fail fast if Next.js is not answering.
       if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
         expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
@@ -61,13 +69,13 @@ export const test = base.extend({
       const sessionForLink = link => familySession(link.replace(browserUrl, server.baseUrl));
       const tutor = await login(server.baseUrl);
       const learner = await seedLearning(server, 'qa', { sessionForLink });
-      const request = async (path, { method = 'GET', cookie = tutor, json } = {}) => {
+      const request = async (path, { method = 'GET', cookie = tutor, json, origin = false } = {}) => {
         const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
         const response = await fetch(server.baseUrl + path, {
           method, redirect: 'manual',
           headers: {
             Cookie: cookie,
-            ...(isMutation && json === undefined ? { Origin: serverOrigin } : {}),
+            ...(isMutation && (json === undefined || origin) ? { Origin: serverOrigin } : {}),
             ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
           },
           ...(json === undefined ? {} : { body: JSON.stringify(json) }),

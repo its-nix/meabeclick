@@ -47,9 +47,9 @@ export async function verifyCentralAccess(access:CentralAccess,fetchImpl:typeof 
   });
   if(typeof value!=='string'||!value)fail('authorization');
  }catch(e){
-  if(e instanceof CentralDriveError||e instanceof Error&&e.message==='paused')throw e;
-  // No status means no answer: a network failure, a timeout, or this job being stopped. The worker reports
-  // its own stop reason first, so only a genuine transport failure surfaces here, as a retryable `google`.
+  // A stopped job keeps its own reason (ownership change, lease loss, cancellation).
+  if(e instanceof CentralDriveError||e instanceof Error&&e.message==='paused'||access.signal?.aborted)throw e;
+  // 400 also covers a malformed request or client; both need the owner at the connection page, like a dead grant.
   fail(status===400||status===401?'authorization':'google');
  }
 }

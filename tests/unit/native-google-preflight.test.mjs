@@ -71,4 +71,6 @@ test('the grant check maps Google answers without echoing them',async()=>{
  }
  await assert.rejects(verifyCentralAccess(access,async()=>{throw TypeError('fetch failed');}),e=>e instanceof CentralDriveError&&e.code==='google');
  await assert.rejects(verifyCentralAccess({...access,assertCurrent(){throw Error('paused');}},answer(200,{access_token:'x'})),/paused/);
+ const stopped=new AbortController();stopped.abort(Error('native_lease_timeout'));
+ await assert.rejects(verifyCentralAccess({...access,signal:stopped.signal},async(_input,init)=>{init.signal.throwIfAborted();return new Response('{}');}),e=>!(e instanceof CentralDriveError)&&/native_lease_timeout/.test(e.message));
 });

@@ -27,7 +27,7 @@ interface PolicySnapshot{authoringPolicy?:PinnedAuthoringPolicy;reviewerPolicy?:
 export interface NativeRepairFeedback{parentVersion:string;findings:NativeValidation['findings']}
 /** Lineage of the single automatic repair. `count` marks the reservation; the repair is spent once its candidate
  * replaced `parentVersion` as `authored`. A reservation whose attempt died first is re-run by a later attempt, up to MAX_REPAIR_STARTS. */
-interface ReviewRepair{count:number;parentVersion:string;startedAt?:string;findings?:NativeValidation['findings'];attempt?:number;starts?:number}
+interface ReviewRepair{count:number;parentVersion:string;startedAt?:string;findings?:NativeValidation['findings'];attempt?:number;starts?:number;unchanged?:boolean}
 /** Crash or lease-expiry restarts of an unfinished repair. Tutor retries reset retry_failures and lease_expiries (not `attempts`,
  * which only increments at claim, jobs.ts), so this cap bounds model spend on its own. */
 export const MAX_REPAIR_STARTS=3;
@@ -178,7 +178,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
  const priorRepair=snapshot.reviewRepair,reserved=(priorRepair?.count??0)>=1;
  // Reserved for this exact candidate but never replaced it: an earlier attempt stopped mid-repair.
- const unfinished=reserved&&priorRepair!.parentVersion===cached?.version;
+ const unfinished=reserved&&priorRepair!.parentVersion===cached?.version&&priorRepair!.unchanged!==true;
  if(reviewFeedback&&reserved&&(!unfinished||priorRepair!.attempt===job.attempts||(priorRepair!.starts??1)>=MAX_REPAIR_STARTS))throw Error('native_review_repair_limit');
  const repairStarts=unfinished?(priorRepair!.starts??1)+1:1;
  const pinnedMemory=snapshot.studentMemory??memoryForPreparation(current);
@@ -244,7 +244,11 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:'rules' in policy?feedbackPolicyHash(rules):policy})),
   contextHash:hash(JSON.stringify(context)),memoryHash:memory.hash,feedbackPolicyHash:feedbackPolicyHashForBundle,
   ...(runFolder?{runFolderHash:runFolder.hash,feedbackPolicyIds}:{})};
- if(reviewFeedback&&authored.version===cached!.version)throw Error('native_review_revise');
+ if(reviewFeedback&&authored.version===cached!.version){
+  // An unchanged repair is a completed repair: record it so a later retry does not spend another model call on it.
+  handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.reviewRepair.unchanged',json('true')) WHERE id=? AND attempts=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=?`).run(job.id,job.attempts,cached!.version);
+  throw Error('native_review_revise');
+ }
  const now=new Date().toISOString();
  const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:refresh?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.authoringPolicy.hash')=?`:`AND json_extract(snapshot,'$.authored') IS NULL`;
  const snapshotBase=refresh?`json_remove(snapshot,'$.validation','$.validationBinding','$.validationDiagnostics')`:'snapshot';

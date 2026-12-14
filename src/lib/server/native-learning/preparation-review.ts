@@ -270,7 +270,7 @@ export async function prepareReviewedNativeLesson(job:NativeLessonJob,deps:Prepa
   // The one repair is spent once its candidate replaced this one. A reservation still naming this candidate was
   // interrupted before producing a reviewed candidate; authorNativeLesson re-runs it within MAX_REPAIR_STARTS.
   const repair=(current.snapshot as any).reviewRepair;
-  if(round===1||(repair?.count??0)>=1&&repair.parentVersion!==candidate.version)throw Error('native_review_revise');
+  if(round===1||(repair?.count??0)>=1&&(repair.parentVersion!==candidate.version||repair.unchanged===true))throw Error('native_review_revise');
   candidate=await generate(current,{parentVersion:candidate.version,findings:report.findings});
   signal?.throwIfAborted();
  }

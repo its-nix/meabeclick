@@ -1237,6 +1237,18 @@ test('a reservation stored before attempt and start counts existed is re-run onc
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.starts,2);
 });
 
+test('a repair that returns the unchanged lesson counts as the completed repair',async()=>{
+ const job=booking(),d=dependencies();let repairs=0;
+ d.deps.review=async input=>report(input,'revise');
+ const parent=await authorNativeLesson(job,async()=>structuredClone(visualDeckFixture()),()=>({model:'same-model',cliVersion:'fixture'}));
+ const deps={...d.deps,generate:async(current,feedback)=>feedback?authorNativeLesson(current,async()=>{repairs++;return structuredClone(visualDeckFixture());},()=>({model:'same-model',cliVersion:'fixture'}),feedback):parent};
+ await assert.rejects(prepareReviewedNativeLesson(job,deps),/native_review_revise/);
+ assert.equal(repairs,1);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.unchanged,true);
+ await assert.rejects(prepareReviewedNativeLesson(restart(job),deps),/native_review_revise/);
+ assert.equal(repairs,1);
+});
+
 test('restarted repairs stay bounded across repeated crashes and tutor retries',async()=>{
  const job=booking(),d=dependencies();let starts=0,reviews=0;
  d.deps.review=async input=>{reviews++;return report(input,'revise');};

@@ -33,7 +33,7 @@ lesson_poll=30
 if [[ "${STAGING_LESSON_WAIT_SECONDS:-}" =~ ^[0-9]{1,4}$ ]]; then lesson_wait_cap=$STAGING_LESSON_WAIT_SECONDS; fi
 if [[ "${STAGING_LESSON_POLL_SECONDS:-}" =~ ^[1-9][0-9]{0,2}$ ]]; then lesson_poll=$STAGING_LESSON_POLL_SECONDS; fi
 lease_check='const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync("/app/data/results.db", { readOnly: true });
+const db = new DatabaseSync("/app/data/results.db", { readOnly: true, timeout: 5000 });
 const { live } = db.prepare("SELECT COUNT(*) AS live FROM native_lesson_jobs WHERE state = ? AND lease_until > ?")
   .get("preparing", new Date().toISOString());
 db.close();

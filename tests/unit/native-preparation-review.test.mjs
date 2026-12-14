@@ -1225,6 +1225,18 @@ test('after one interrupted start, the same attempt cannot start the repair agai
  assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.starts,2);
 });
 
+test('a reservation stored before attempt and start counts existed is re-run once after reclaim',async()=>{
+ const job=booking(),d=dependencies();let starts=0;
+ d.deps.review=async input=>report(input,'revise');
+ await assert.rejects(prepareReviewedNativeLesson(job,crashingRepair(d,()=>starts++)),/container recreated/);
+ handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_remove(snapshot,'$.reviewRepair.attempt','$.reviewRepair.starts') WHERE booking_id=?").run(job.bookingId);
+ const legacy=J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair;
+ assert.equal(legacy.attempt,undefined);assert.equal(legacy.starts,undefined);assert.equal(legacy.count,1);
+ await assert.rejects(prepareReviewedNativeLesson(restart(job),crashingRepair(d,()=>starts++)),/container recreated/);
+ assert.equal(starts,2);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.starts,2);
+});
+
 test('restarted repairs stay bounded across repeated crashes and tutor retries',async()=>{
  const job=booking(),d=dependencies();let starts=0,reviews=0;
  d.deps.review=async input=>{reviews++;return report(input,'revise');};

@@ -12,7 +12,7 @@
     "src/lib/server/lesson/spawn.ts": "ac4a8363808466036b35db247a297a058f33c8106fe7c21114ee4d30460b71d7",
     "src/lib/server/lesson/structured-output.ts": "288b1f716e7cca075fe0509306ce178b9afa6f5a136a80fdeb14e01ff8a869f5",
     "src/lib/server/lesson/visual-generation.ts": "790fc2c54bf365bc670cbf53f71129edd04a4313bb5cc7249556aaf09ca0808c",
-    "src/lib/server/native-learning/authoring.ts": "5e0d78496f2f21281603f14736386783feddbcef435b3b71c188d8871f92974a",
+    "src/lib/server/native-learning/authoring.ts": "33880fc9b3d3a7c098636dd2f6dead50b9559d72e46cdd49e0c9d8cb819224ef",
     "src/lib/server/native-learning/context.ts": "eb79bf9415e6270c273e7a6fa2f0cbe29fb4f42c1b23b1dbe23d6c0987130254",
     "src/lib/server/native-learning/coverage-practice.ts": "03ac3d206470e8ce497327a2505a63f9b34d362bdb97e379841355da9e3aefd9",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "17ff1d2ae80ad7ea266e41b2137b81c74a849e8b30564ca2dd8bab3cc884c138"
+  "fingerprint": "b68b2414154d109a2782391171b9b8749d6ee0c9efe15a359eff37bab871e170"
 }

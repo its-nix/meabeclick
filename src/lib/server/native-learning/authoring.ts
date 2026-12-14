@@ -246,7 +246,8 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   ...(runFolder?{runFolderHash:runFolder.hash,feedbackPolicyIds}:{})};
  if(reviewFeedback&&authored.version===cached!.version){
   // An unchanged repair is a completed repair: record it so a later retry does not spend another model call on it.
-  handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.reviewRepair.unchanged',json('true')) WHERE id=? AND attempts=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=?`).run(job.id,job.attempts,cached!.version);
+  const marked=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.reviewRepair.unchanged',json('true')),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL AND json_extract(snapshot,'$.reviewRepair.parentVersion')=?`).run(new Date().toISOString(),job.id,job.attempts,new Date().toISOString(),cached!.version);
+  if(!marked.changes)throw Error('paused');
   throw Error('native_review_revise');
  }
  const now=new Date().toISOString();

@@ -7,4 +7,5 @@ test('a failed feed is worded by what it does to that tutor', () => {
   assert.doesNotMatch(sourceIssueConsequence(true), /כפנויות/);
   assert.match(sourceIssueConsequence(false), /כפנויות/);
   assert.doesNotMatch(sourceIssueConsequence(false), /לא מוצע/);
+  assert.match(sourceIssueConsequence(false), /בדקו ידנית/);
 });

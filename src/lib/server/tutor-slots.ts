@@ -9,12 +9,21 @@
  *     for every tutor.
  *   - A tutor's teaching hours give each day's window: a lesson starts at
  *     or after the first time and ends by the second.
+ *   - A tutor who tags calendar events "available to teach" has WINDOWS
+ *     instead: those events, merged where they touch, ARE the bookable time.
+ *     `windows` set (even empty) means calendar mode and the weekly hours
+ *     are ignored; unset means hours mode, exactly as before. A lesson must
+ *     fit inside one window and one Israel calendar day. A window on
+ *     Saturday is ignored.
  *   - 30 minutes clear after a calendar event, 15 after a lesson booked here.
- *   - Slots every 30 minutes within the free gaps.
+ *   - Slots every 30 minutes within the free gaps. gapsInWindow is the one
+ *     place gaps are worked out: slots and freeRanges both come from it, so
+ *     they can never disagree.
  *
  * PURE: no database and no network.
  */
 import type { BusyInterval } from './calendar.ts';
+import { mergeWindows, windowsOnDay } from './availability-windows.ts';
 import { minutesOf, type TeachingHours, type Weekday } from '../teaching-hours.ts';
 
 export const BUFFER_MIN = 30; // after a calendar commitment
@@ -41,6 +50,11 @@ export interface Slot {
 /** Everything that keeps one tutor from an hour. */
 export interface TutorDay {
   hours: TeachingHours;
+  /** Calendar mode: the tagged "available to teach" intervals (already
+   *  merged by the caller; merged again here to be safe). undefined or null
+   *  means hours mode; an array, even an empty one, means calendar mode and
+   *  `hours` is ignored. */
+  windows?: BusyInterval[] | null;
   /** From their own calendars: busy until BUFFER_MIN after each ends. */
   calendar: BusyInterval[];
   /** Lessons and holds they own here: busy until LESSON_BREAK_MIN after. */
@@ -85,10 +99,67 @@ export function ilMinutesToUTC(dayUTC: Date, minutes: number): number {
   return dayUTC.getTime() + (minutes - offsetH * 60) * MIN_MS;
 }
 
-/** This tutor's [start, end) on that date, or null on a day off. */
-function windowOn(day: Date, hours: TeachingHours): [number, number] | null {
-  const pair = hours[day.getUTCDay() as Weekday];
-  return pair ? [ilMinutesToUTC(day, minutesOf(pair[0])), ilMinutesToUTC(day, minutesOf(pair[1]))] : null;
+/** Israel's UTC offset in whole hours at that instant (+2 or +3). */
+function ilOffsetHours(ms: number): number {
+  const il = parseInt(
+    new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)),
+    10,
+  );
+  let diff = il - new Date(ms).getUTCHours();
+  if (diff > 12) diff -= 24;
+  if (diff < -12) diff += 24;
+  return diff;
+}
+
+/** UTC ms of the Israel midnight that starts the date `dayUTC` names. The
+ *  offset is that of the midnight itself, not of noon: on a day the clocks
+ *  change the two differ, and the day is 23 or 25 hours long. */
+function ilMidnightUTC(dayUTC: Date): number {
+  const base = dayUTC.getTime();
+  for (const off of [2, 3]) if (ilOffsetHours(base - off * 3600_000) === off) return base - off * 3600_000;
+  return ilMinutesToUTC(dayUTC, 0);
+}
+
+/** This tutor's bookable [start, end) windows on that date: the one weekly
+ *  window in hours mode (none on a day off), the tagged windows clipped to
+ *  the Israel day in calendar mode. */
+function windowsOn(day: Date, t: Pick<TutorDay, 'hours' | 'windows'>): [number, number][] {
+  if (t.windows != null) {
+    // Saturday is never bookable: a tagged Saturday window is ignored, here,
+    // so slots, free ranges, offers and withinHours all agree.
+    if (day.getUTCDay() === 6) return [];
+    const nextDay = new Date(day.getTime() + 24 * 3600_000);
+    return windowsOnDay(mergeWindows(t.windows), ilMidnightUTC(day), ilMidnightUTC(nextDay));
+  }
+  const pair = t.hours[day.getUTCDay() as Weekday];
+  return pair ? [[ilMinutesToUTC(day, minutesOf(pair[0])), ilMinutesToUTC(day, minutesOf(pair[1]))]] : [];
+}
+
+/** What is left of one window after the busy events that apply to it (each
+ *  followed by its own buffer), as [start, end) ms gaps in time order. Gaps
+ *  either side of an event are NOT merged.
+ *
+ *  This is the ONE subtraction: tutorSlots, freeRanges and offers all call
+ *  it. An event applies when it overlaps the window; in calendar mode
+ *  (`buffered`) also when its buffer does, since a tutor tags time right
+ *  after a meeting and the 30 minutes must still clear. Hours mode keeps
+ *  the old rule: an event that ends before the window opens is ignored. */
+function gapsInWindow(winStart: number, winEnd: number, events: BusyEvent[], buffered: boolean): [number, number][] {
+  const dayBusy = events
+    .filter(e => Date.parse(e.start) < winEnd
+      && Date.parse(e.end) + (buffered ? e.bufferMin * MIN_MS : 0) > winStart)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+
+  const gaps: [number, number][] = [];
+  let cursor = winStart;
+  for (const event of dayBusy) {
+    const busyStart = Math.max(Date.parse(event.start), winStart);
+    const busyEnd = Math.min(Date.parse(event.end), winEnd);
+    if (busyStart > cursor) gaps.push([cursor, busyStart]);
+    cursor = Math.max(cursor, busyEnd + event.bufferMin * MIN_MS);
+  }
+  if (winEnd > cursor) gaps.push([cursor, winEnd]);
+  return gaps;
 }
 
 /** One tutor's free slots over these days. */
@@ -99,25 +170,29 @@ export function tutorSlots(days: Date[], t: TutorDay, durationMin: number): Slot
   const events = eventsOf(t);
 
   for (const day of days) {
-    const win = windowOn(day, t.hours);
-    if (!win) continue;
-    const [winStart, winEnd] = win;
-
-    // Events that overlap this day's window, sorted by start.
-    const dayBusy = events
-      .filter(e => Date.parse(e.start) < winEnd && Date.parse(e.end) > winStart)
-      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-
-    let cursor = winStart;
-    for (const event of dayBusy) {
-      const busyStart = Math.max(Date.parse(event.start), winStart);
-      const busyEnd = Math.min(Date.parse(event.end), winEnd);
-      for (let at = cursor; at + durationMs <= busyStart; at += stepMs) slots.push(makeSlot(at, durationMs));
-      cursor = Math.max(cursor, busyEnd + event.bufferMin * MIN_MS);
+    for (const [winStart, winEnd] of windowsOn(day, t)) {
+      for (const [gapStart, gapEnd] of gapsInWindow(winStart, winEnd, events, t.windows != null)) {
+        for (let at = gapStart; at + durationMs <= gapEnd; at += stepMs) slots.push(makeSlot(at, durationMs));
+      }
     }
-    for (let at = cursor; at + durationMs <= winEnd; at += stepMs) slots.push(makeSlot(at, durationMs));
   }
   return slots;
+}
+
+/** What remains of this tutor's windows (or hours) over these days once
+ *  busy events and their buffers are taken out — not cut by lesson length,
+ *  and not merged across a busy event. */
+export function freeRanges(days: Date[], t: TutorDay): { start: string; end: string }[] {
+  const events = eventsOf(t);
+  const out: { start: string; end: string }[] = [];
+  for (const day of days) {
+    for (const [winStart, winEnd] of windowsOn(day, t)) {
+      for (const [a, b] of gapsInWindow(winStart, winEnd, events, t.windows != null)) {
+        out.push({ start: new Date(a).toISOString(), end: new Date(b).toISOString() });
+      }
+    }
+  }
+  return out;
 }
 
 /** The slots any of these tutors has free: one per start time, in time
@@ -141,15 +216,9 @@ function israelDate(ms: number): Date {
 export function offers(t: TutorDay, start: string, end: string): boolean {
   const s = Date.parse(start), e = Date.parse(end);
   if (!(s < e)) return false;
-  const win = windowOn(israelDate(s), t.hours);
-  if (!win) return false;
-  const [winStart, winEnd] = win;
-  if (s < winStart || e > winEnd) return false;
-  return !eventsOf(t).some(ev => {
-    const es = Date.parse(ev.start), ee = Date.parse(ev.end);
-    if (!(es < winEnd && ee > winStart)) return false; // the slot rules ignore it too
-    return e > es && s < ee + ev.bufferMin * MIN_MS;
-  });
+  const events = eventsOf(t);
+  return windowsOn(israelDate(s), t).some(([winStart, winEnd]) =>
+    gapsInWindow(winStart, winEnd, events, t.windows != null).some(([a, b]) => s >= a && e <= b));
 }
 
 /** Whether anything this tutor has overlaps [start, end) at all. */
@@ -158,12 +227,12 @@ export function clashes(t: Pick<TutorDay, 'calendar' | 'bookings'>, start: strin
   return [...t.calendar, ...t.bookings].some(b => Date.parse(b.end) > s && Date.parse(b.start) < e);
 }
 
-/** Whether [start, end) lies inside this tutor's teaching hours that day. */
-export function withinHours(t: Pick<TutorDay, 'hours'>, start: string, end: string): boolean {
+/** Whether [start, end) lies inside one of this tutor's teaching windows
+ *  (their weekly hours, or their tagged windows) that day. */
+export function withinHours(t: Pick<TutorDay, 'hours' | 'windows'>, start: string, end: string): boolean {
   const s = Date.parse(start), e = Date.parse(end);
   if (!(s < e)) return false;
-  const win = windowOn(israelDate(s), t.hours);
-  return !!win && s >= win[0] && e <= win[1];
+  return windowsOn(israelDate(s), t).some(([a, b]) => s >= a && e <= b);
 }
 
 /**
@@ -174,7 +243,9 @@ export function withinHours(t: Pick<TutorDay, 'hours'>, start: string, end: stri
  *   2. whose hours contain it and who has nothing in it — a buffer is a
  *      preference, a tutor's day is not;
  *   3. only when the hour lies in NO candidate's day, the first who has
- *      nothing in it.
+ *      nothing in it — but not a calendar-mode tutor (their windows are
+ *      their whole day) unless `byTutor`: the tutor themself booking for a
+ *      family may go outside their windows, a visitor may not.
  *
  * Pass 2 never hands a tutor an hour outside their own day because the
  * tutor whose day it is, is busy: that is a stale page meeting a taken
@@ -183,13 +254,13 @@ export function withinHours(t: Pick<TutorDay, 'hours'>, start: string, end: stri
  * on a Saturday — still lands when nothing clashes.
  */
 export function pickTutor<T extends { id: number }>(
-  candidates: T[], start: string, end: string, dayOf: (t: T) => TutorDay,
+  candidates: T[], start: string, end: string, dayOf: (t: T) => TutorDay, byTutor = false,
 ): T | null {
   const free = (t: T) => !clashes(dayOf(t), start, end);
   const inDay = (t: T) => withinHours(dayOf(t), start, end);
   return candidates.find(t => offers(dayOf(t), start, end))
     ?? candidates.find(t => inDay(t) && free(t))
-    ?? (candidates.some(inDay) ? null : candidates.find(free))
+    ?? (candidates.some(inDay) ? null : candidates.find(t => free(t) && (byTutor || dayOf(t).windows == null)))
     ?? null;
 }
 

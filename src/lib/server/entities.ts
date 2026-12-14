@@ -31,6 +31,9 @@ export type TeacherRow = {
   calendar_id: string | null;
   busy_ics: string | null;
   teaching_hours: string | null;
+  /** Migration 087: where bookable hours come from — the weekly template
+   *  (`teaching_hours`) or tagged events in the tutor's Google Calendar. */
+  availability_source: 'hours' | 'calendar';
 };
 export type AccountRow = {
   id: number; name: string; phone: string | null;

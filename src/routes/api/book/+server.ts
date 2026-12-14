@@ -560,7 +560,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
       // The claim, assignment, bookings and ledger writes run without an
       // await so another request cannot take the held hour between them.
       const { student } = target;
-      const assigned = assignBooking(currentCandidates, body.start, body.end, calendar, student?.id ?? null);
+      const assigned = assignBooking(currentCandidates, body.start, body.end, calendar, student?.id ?? null, ctx.byTutor);
       const tutor = assigned.tutor;
       if (!tutor) {
         throw new BookingRejected(noTutorFree(currentCandidates, assigned));

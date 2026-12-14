@@ -8,11 +8,12 @@
  * is at that instant, so the tutor chosen is the tutor reserveBooking
  * claims the hour for, with nothing awaited between.
  */
-import { fetchTutorBusy, type BusyInterval, type CalendarOccurrence } from './calendar.ts';
+import { fetchTutorBusy, type CalendarOccurrence } from './calendar.ts';
 import { readBookingsFor, type TeacherRow } from './entities.ts';
-import { busyAddresses, teachingHours } from './tutor-settings.ts';
+import { busyAddresses } from './tutor-settings.ts';
 import { bookableTutors, type Candidates } from './tutor-candidates.ts';
-import { pickTutor, type TutorDay } from './tutor-slots.ts';
+import { toTutorCalendar, tutorDay, type TutorCalendar } from './tutor-day.ts';
+import { pickTutor } from './tutor-slots.ts';
 
 /** A day either side of the lesson: enough for any buffer or break. */
 const MARGIN_MS = 24 * 3600 * 1000;
@@ -37,18 +38,20 @@ export function tutorsToAsk(c: Candidates): TeacherRow[] {
 }
 
 /**
- * Each tutor's calendar busy times around [start, end), from the same
- * 5-minute cache the hours page fills. A feed that cannot be read counts as
- * free — the fail-open availability already applies — and is recorded for
- * the dashboard's warning (calendar.ts).
+ * Each tutor's calendar around [start, end) — busy times and, in calendar
+ * mode, tagged windows — from the same 5-minute cache the hours page fills.
+ * A feed that cannot be read counts as free in hours mode — the fail-open
+ * availability already applies — and closes a calendar-mode tutor for this
+ * read (toTutorCalendar). Either way it is recorded for the dashboard's
+ * warning (calendar.ts).
  */
 export async function calendarBusyAround(
   tutors: TeacherRow[], start: string, end: string, except?: CalendarOccurrence,
-): Promise<Map<number, BusyInterval[]>> {
+): Promise<Map<number, TutorCalendar>> {
   const { from, to } = around(start, end);
   const reads = await Promise.all(tutors.map(async t => {
     const read = await fetchTutorBusy({ id: t.id, name: t.name, addresses: busyAddresses(t) }, from, to, except);
-    return [t.id, read.busy] as const;
+    return [t.id, toTutorCalendar(t, read)] as const;
   }));
   return new Map(reads);
 }
@@ -62,19 +65,17 @@ export interface Assignment {
 }
 
 /** SYNCHRONOUS — call it inside /api/book's no-await block, right before
- *  enrolment and reserveBooking. */
+ *  enrolment and reserveBooking. `byTutor`: the tutor themself is booking
+ *  for a family, who may go outside a calendar-mode tutor's windows when
+ *  nothing clashes (pickTutor); a family's own booking never may. */
 export function assignTutor(
-  c: Candidates, start: string, end: string, calendar: Map<number, BusyInterval[]>,
-  exceptBookingId?: number,
+  c: Candidates, start: string, end: string, calendar: Map<number, TutorCalendar>,
+  exceptBookingId?: number, byTutor = false,
 ): Assignment {
   const { from, to } = around(start, end);
-  const day = (t: TeacherRow): TutorDay => ({
-    hours: teachingHours(t),
-    calendar: calendar.get(t.id) ?? [],
-    bookings: readBookingsFor(t.id, from, to, exceptBookingId),
-  });
-  const tutor = pickTutor(c.tutors, start, end, day);
+  const day = (t: TeacherRow) => tutorDay(t, calendar.get(t.id), readBookingsFor(t.id, from, to, exceptBookingId));
+  const tutor = pickTutor(c.tutors, start, end, day, byTutor);
   if (tutor || !c.returning) return { tutor, tutorBusy: false };
   const others = bookableTutors().filter(t => !c.tutors.some(x => x.id === t.id));
-  return { tutor: null, tutorBusy: pickTutor(others, start, end, day) !== null };
+  return { tutor: null, tutorBusy: pickTutor(others, start, end, day, byTutor) !== null };
 }

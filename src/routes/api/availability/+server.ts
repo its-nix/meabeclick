@@ -6,8 +6,9 @@
  *
  * The free lesson slots of the coming week: the union of each candidate
  * tutor's own free slots (src/lib/server/tutor-slots.ts holds the rules),
- * from their own teaching hours, their own busy addresses and the lessons
- * they hold here. Another tutor's lesson never blocks a slot.
+ * from their own teaching hours (or, in calendar mode, the tagged windows
+ * of their own calendar), their own busy addresses and the lessons they
+ * hold here. Another tutor's lesson never blocks a slot.
  *
  * Whose hours (docs/superpowers/specs/2026-10-17-per-tutor-booking-design.md):
  *   - ?tutor=<id>: that tutor only, if they take bookings — the reload
@@ -22,7 +23,8 @@ import { resolveFamilyAccess } from '$server/family.ts';
 import { fetchTutorBusy } from '$server/calendar.ts';
 import { readBookingsFor } from '$server/entities.ts';
 import { availabilityCandidates } from '$server/tutor-candidates.ts';
-import { busyAddresses, teachingHours } from '$server/tutor-settings.ts';
+import { toTutorCalendar, tutorDay } from '$server/tutor-day.ts';
+import { busyAddresses } from '$server/tutor-settings.ts';
 import { buildBookingWindow, tutorSlots, unionSlots } from '$server/tutor-slots.ts';
 import type { RequestHandler } from './$types';
 
@@ -71,7 +73,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       /* Lessons booked here are busy too — and they may not be in the
          calendar at all when no service account is configured to write them. */
       const bookings = readBookingsFor(t.id, timeMin, timeMax);
-      return { read, bookings, slots: tutorSlots(days, { hours: teachingHours(t), calendar: read.busy, bookings }, durationMin) };
+      return { read, bookings, slots: tutorSlots(days, tutorDay(t, toTutorCalendar(t, read), bookings), durationMin) };
     }));
 
     return json({

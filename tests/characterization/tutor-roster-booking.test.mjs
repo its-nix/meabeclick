@@ -119,7 +119,7 @@ test('a tutor can create a student whose enrollment is assigned to them', async 
 test('business-wide endpoints require an owner', async t => {
   const f = await fixture(t);
   const routes = [
-    ['GET', '/api/payments/all'], ['PATCH', '/api/enrollments/1', { teacherId: 3 }],
+    ['GET', '/api/payments/all'], ['GET', '/api/teachers/3/availability-preview'], ['PATCH', '/api/enrollments/1', { teacherId: 3 }],
     ['PATCH', '/api/teachers/3', { email: 'other@gmail.com' }], ['POST', '/api/teachers/3/setup-link'],
     ['GET', '/app/metrics'], ['GET', '/app/marketing'], ['GET', '/api/central-drive'],
     ['POST', '/api/central-drive', { action: 'pause' }], ['GET', '/api/learning-feedback'],

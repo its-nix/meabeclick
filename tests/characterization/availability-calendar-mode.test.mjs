@@ -108,3 +108,37 @@ test('a family cannot book a calendar-mode tutor outside the windows; the tutor 
       [WIN_START, OUTSIDE]);
   } finally { await stop(); feed.close(); }
 });
+
+const preview = (baseUrl, id, cookie) =>
+  fetch(`${baseUrl}/api/teachers/${id}/availability-preview`, { headers: cookie ? { cookie } : {} });
+
+test('the dashboard preview is owner-only, shows the tagged window, and never carries an address', async () => {
+  const feed = await feeds();
+  const { baseUrl, dbPath, stop } = await startServer({ env: { CALENDAR_ICS_URLS: feed.nikol } });
+  try {
+    nikolReadsCalendar(dbPath);
+    assert.equal((await preview(baseUrl, 1)).status, 401);
+    const cookie = await login(baseUrl);
+    assert.equal((await preview(baseUrl, 999, cookie)).status, 404);
+
+    const r = await preview(baseUrl, 1, cookie);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const text = await r.text();
+    assert.doesNotMatch(text, /127\.0\.0\.1|nikol\.ics|http/);
+    const body = JSON.parse(text);
+    assert.deepEqual(body.ranges, [{ start: iso(WIN_START), end: iso(WIN_END) }]);
+    assert.deepEqual([body.totalMinutes, body.low, body.failedFeeds, body.allDayTagged, body.saturdayTagged], [120, true, 0, 0, 0]);
+  } finally { await stop(); feed.close(); }
+});
+
+test('the dashboard preview of a feed that cannot be read has no ranges and counts the failure', async () => {
+  const feed = await feeds();
+  feed.state.broken = true;
+  const { baseUrl, dbPath, stop } = await startServer({ env: { CALENDAR_ICS_URLS: feed.nikol } });
+  try {
+    nikolReadsCalendar(dbPath);
+    const body = await (await preview(baseUrl, 1, await login(baseUrl))).json();
+    assert.deepEqual([body.ranges, body.totalMinutes, body.low, body.failedFeeds], [[], 0, true, 1]);
+  } finally { await stop(); feed.close(); }
+});

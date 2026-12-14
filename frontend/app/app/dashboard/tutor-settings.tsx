@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { AVAILABILITY_TAG } from "../../../../src/lib/availability-tag";
 import { waNumber } from "../../../../src/lib/contact";
 import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../../../../src/lib/teaching-hours";
 import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-frontend";
@@ -10,10 +11,121 @@ import { dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
 import { staffPanel } from "./staff-ui";
 
+type AvailabilitySource = TutorBookingSettings["availabilitySource"];
+
+/** The answer of GET /api/teachers/:id/availability-preview. */
+interface AvailabilityPreview {
+  ranges: { start: string; end: string }[];
+  totalMinutes: number;
+  low: boolean;
+  failedFeeds: number;
+  allDayTagged: number;
+  saturdayTagged: number;
+}
+
+type PreviewState = { status: "loading" } | { status: "error" } | { status: "ready"; preview: AvailabilityPreview };
+
+const israelDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" });
+const israelWeekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" });
+const israelClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+
+/** "ראשון 16:00–20:00, 21:00–22:00": the free ranges, one line per Israel day. */
+function rangesByDay(ranges: AvailabilityPreview["ranges"]): string[] {
+  const days: { key: string; name: string; times: string[] }[] = [];
+  for (const range of ranges) {
+    const start = new Date(range.start);
+    const key = israelDate.format(start);
+    let day = days.find(item => item.key === key);
+    if (!day) {
+      day = { key, name: WEEKDAY_NAMES[WEEKDAY_SHORT.indexOf(israelWeekday.format(start))] ?? "", times: [] };
+      days.push(day);
+    }
+    day.times.push(`${israelClock.format(start)}–${israelClock.format(new Date(range.end))}`);
+  }
+  return days.map(day => `${day.name} ${day.times.join(", ")}`);
+}
+
+function previewWarnings(preview: AvailabilityPreview): string[] {
+  const warnings: string[] = [];
+  if (preview.failedFeeds > 0) warnings.push("לא הצלחנו לקרוא את היומן, אז כרגע אין שעות פנויות");
+  else if (preview.low) warnings.push("יש פחות מ-4 שעות פנויות בשבוע הקרוב");
+  if (preview.allDayTagged > 0) warnings.push(`${preview.allDayTagged === 1 ? "אירוע אחד" : `${preview.allDayTagged} אירועים`} של "${AVAILABILITY_TAG}" נמשכ${preview.allDayTagged === 1 ? "" : "ים"} כל היום, ולכן לא נספר${preview.allDayTagged === 1 ? "" : "ים"}. צריך שעת התחלה ושעת סיום`);
+  if (preview.saturdayTagged > 0) warnings.push(`${preview.saturdayTagged === 1 ? "אירוע אחד" : `${preview.saturdayTagged} אירועים`} של "${AVAILABILITY_TAG}" בשבת לא נספר${preview.saturdayTagged === 1 ? "" : "ים"}, כי לא קובעים שיעורים בשבת`);
+  return warnings;
+}
+
+/** Calendar mode: the phrase to put on calendar events, and what families would see. */
+function CalendarAvailability({ tutor }: { tutor: TutorBookingSettings }) {
+  const [state, setState] = useState<PreviewState>({ status: "loading" });
+  const [reload, setReload] = useState(0);
+  const [copied, setCopied] = useState("");
+  // The preview reads what is saved, so it only means something once the tutor is saved in calendar mode.
+  const saved = tutor.availabilitySource === "calendar";
+
+  useEffect(() => {
+    if (!saved) return;
+    let current = true;
+    setState({ status: "loading" });
+    dashboardRequest<AvailabilityPreview>(`/api/teachers/${tutor.id}/availability-preview`)
+      .then(preview => { if (current) setState({ status: "ready", preview }); })
+      .catch(() => { if (current) setState({ status: "error" }); });
+    return () => { current = false; };
+  }, [saved, tutor.id, reload]);
+
+  async function copyTag() {
+    try {
+      await navigator.clipboard.writeText(AVAILABILITY_TAG);
+      setCopied("הביטוי הועתק.");
+    } catch {
+      setCopied("לא הצלחנו להעתיק. אפשר לסמן את הביטוי ולהעתיק אותו ידנית.");
+    }
+  }
+
+  const days = state.status === "ready" ? rangesByDay(state.preview.ranges) : [];
+  const warnings = state.status === "ready" ? previewWarnings(state.preview) : [];
+
+  return (
+    <div className="grid gap-4 rounded-lg border border-border px-3 py-3">
+      <div className="grid gap-2">
+        <p>צרו אירוע חוזר שבועי עם השם הזה, ביומן שאליו מחובר הקישור הפרטי:</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input readOnly value={AVAILABILITY_TAG} aria-label="שם האירוע ביומן" onFocus={event => event.target.select()} className={`${textInput} max-w-60`} />
+          <Button type="button" variant="outline" onClick={copyTag}>העתקה</Button>
+        </div>
+        {copied && <p role="status" className="text-sm text-muted-foreground">{copied}</p>}
+      </div>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>מה משפחות יראו השבוע</strong>
+          {saved && <Button type="button" variant="outline" onClick={() => setReload(count => count + 1)}>רענון</Button>}
+        </div>
+        {!saved ? (
+          <p className="text-sm text-muted-foreground">אחרי השמירה נראה כאן אילו שעות פנויות נשארו.</p>
+        ) : state.status === "loading" ? (
+          <p role="status" className="text-sm text-muted-foreground">בודקים את היומן…</p>
+        ) : state.status === "error" ? (
+          <p role="alert" className="text-sm text-destructive">לא הצלחנו לטעון את התצוגה. אפשר לשמור בכל זאת, ולנסות שוב אחר כך.</p>
+        ) : (
+          <>
+            {days.length ? (
+              <ul className="grid gap-1">{days.map(day => <li key={day}>{day}</li>)}</ul>
+            ) : <p>אין שעות פנויות בשבוע הקרוב</p>}
+            {warnings.length > 0 && (
+              <ul className="grid gap-1 text-sm text-destructive" role="status">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close: () => void }) {
   const router = useRouter();
   const [replacing, setReplacing] = useState(!tutor.busyCount);
   const [selectedDays, setSelectedDays] = useState(WEEKDAYS.filter(day => tutor.teachingHours[day]));
+  const [source, setSource] = useState<AvailabilitySource>(tutor.availabilitySource);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -22,6 +134,7 @@ function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close
     if (busy) return;
     const form = new FormData(event.currentTarget);
     const read = (key: string) => String(form.get(key) ?? "").trim();
+    // Calendar mode leaves the stored hours alone, so the tutor can switch back to them.
     const teachingHours: TeachingHours = {};
     for (const day of selectedDays) teachingHours[day] = [read(`from-${day}`), read(`to-${day}`)];
     const addresses = read("addresses");
@@ -31,7 +144,8 @@ function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close
       await dashboardRequest(`/api/teachers/${tutor.id}`, "PATCH", {
         email: read("email") || null,
         calendarId: read("calendarId") || null,
-        teachingHours,
+        availabilitySource: source,
+        ...(source === "hours" ? { teachingHours } : {}),
         ...(replacing && (addresses || !tutor.busyCount) ? { busyIcs: addresses } : {}),
       });
       close();
@@ -67,6 +181,18 @@ function CalendarSettings({ tutor, close }: { tutor: TutorBookingSettings; close
         </div>
       )}
       <fieldset className="rounded-lg border border-border px-3">
+        <legend className="px-2 font-semibold">מתי אפשר לקבוע שיעורים</legend>
+        <div className="flex flex-wrap gap-x-6">
+          {([["hours", "שעות הוראה"], ["calendar", "היומן שלי"]] as const).map(([value, label]) => (
+            <label key={value} className="flex min-h-11 items-center gap-2">
+              <input type="radio" name="availabilitySource" value={value} className="size-5" checked={source === value} onChange={() => setSource(value)} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {source === "calendar" && <CalendarAvailability tutor={tutor} />}
+      <fieldset className={source === "calendar" ? "hidden" : "rounded-lg border border-border px-3"}>
         <legend className="px-2 font-semibold">שעות הוראה</legend>
         {WEEKDAYS.map(day => (
           <div key={day} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-2 last:border-0">

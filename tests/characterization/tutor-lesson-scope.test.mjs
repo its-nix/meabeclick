@@ -111,6 +111,7 @@ test('preparation cards explain automatic output failures and the tutor input ne
     ['failed', 'native_authoring_invalid', null, /ההכנה לא הושלמה/],
     ['failed', 'disconnected', null, /אין חיבור שמור ל-Google/],
     ['failed', 'api_setup', null, /ממשקי Google הנדרשים עדיין לא הופעלו/],
+    ['failed', 'authorization', null, /Google דחה את ההרשאה השמורה.*חברו מחדש את Google בעמוד החיבור, ואז בקשו טיוטה לשיעור/],
     ['needs-preparation', null, 'missing_brief', /הפרטים שנשמרו אינם מספיקים/, { readiness: 'unknown' }, true],
     ['needs-preparation', null, 'missing_brief', /לא ניתן להכין את השיעור אוטומטית לפי פרטי ההכנה שנשמרו/,
       { readiness: 'tutor-reported', request: 'הכנה כללית למבחן', priorKnowledge: 'טרם נבדק' }, true],
@@ -127,7 +128,7 @@ test('preparation cards explain automatic output failures and the tutor input ne
     const message = `${card.error ?? card.reason} ${card.nextStep}`;
     assert.match(message, expected);
     assert.doesNotMatch(message, /הבודק העצמאי|הבדיקה העצמאית/);
-    if (code !== 'disconnected' && code !== 'api_setup') assert.doesNotMatch(message, /Google/);
+    if (!['disconnected', 'api_setup', 'authorization'].includes(code)) assert.doesNotMatch(message, /Google/);
     if (needsGoal) assert.match(card.nextStep, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.equal(card.nextStep, 'השלימו את הפרטים בכרטיס השיעור והכנה תתחיל מחדש.');
     const rendered = await renderedDashboard(f, tutorCookie(3));

@@ -6,7 +6,7 @@ import {nativeAuthoringContext,preparationBriefForBooking} from './preparation-b
 const OPEN_STATES=['queued','needs-preparation','failed'];
 const INTERRUPTED_FAILURES=['native_lease_expired','native_lease_timeout'];
 const RESUMABLE_INFRASTRUCTURE_FAILURES=[
- 'native_preparation_failed','paused','quota','disconnected','api_setup',
+ 'native_preparation_failed','paused','quota','disconnected','api_setup','authorization',
  'engine-quota','engine-auth','engine-missing','engine-timeout','engine-failed',
 ];
 /** Subject, level and duration come from the confirmed booking; only the lesson goal and prior knowledge are tutor input. */

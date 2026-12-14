@@ -39,6 +39,7 @@ const { live } = db.prepare("SELECT COUNT(*) AS live FROM native_lesson_jobs WHE
 db.close();
 process.stdout.write(String(live));'
 lesson_waited=0
+lesson_started=$SECONDS
 while :; do
   current_app=$(timeout --kill-after=5s 10s docker ps --quiet \
     --filter label=com.docker.compose.project=meabeclick-staging \
@@ -66,7 +67,8 @@ while :; do
   printf '%s waiting for %s live native lesson lease(s) before recreating staging (%ss of %ss)\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$live_leases" "$lesson_waited" "$lesson_wait_cap"
   sleep "$lesson_poll"
-  lesson_waited=$((lesson_waited + lesson_poll))
+  # Wall-clock time, so slow docker checks count against the cap too.
+  lesson_waited=$((SECONDS - lesson_started))
 done
 
 exec 9>.deploy.lock

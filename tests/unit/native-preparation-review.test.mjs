@@ -1208,6 +1208,23 @@ test('a stored review verdict survives a restart and is not requested again for 
  }
 });
 
+test('after one interrupted start, the same attempt cannot start the repair again; the next attempt can',async()=>{
+ const job=booking(),d=dependencies();let starts=0;
+ d.deps.review=async input=>report(input,'revise');
+ await assert.rejects(prepareReviewedNativeLesson(job,crashingRepair(d,()=>starts++)),/container recreated/);
+ assert.equal(starts,1);
+ const stored=J.getNativeLessonJob(job.bookingId);
+ assert.equal(stored.snapshot.reviewRepair.starts,1);
+ assert.equal(stored.snapshot.reviewRepair.attempt,job.attempts);
+ // Same claim (same attempts value) calling again: refused before any model call.
+ await assert.rejects(authorNativeLesson(job,async()=>{starts++;return visualDeckFixture();},()=>({model:'same-model',cliVersion:'fixture'}),{parentVersion:stored.snapshot.authored.version,findings:stored.snapshot.validation.findings}),/native_review_repair_limit/);
+ assert.equal(starts,1);
+ // A new claim re-runs it.
+ await assert.rejects(prepareReviewedNativeLesson(restart(job),crashingRepair(d,()=>starts++)),/container recreated/);
+ assert.equal(starts,2);
+ assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.starts,2);
+});
+
 test('restarted repairs stay bounded across repeated crashes and tutor retries',async()=>{
  const job=booking(),d=dependencies();let starts=0,reviews=0;
  d.deps.review=async input=>{reviews++;return report(input,'revise');};

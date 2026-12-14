@@ -131,6 +131,23 @@ test('a family cannot book a calendar-mode tutor outside the windows; the tutor 
   } finally { await stop(); feed.close(); }
 });
 
+test('with the feed unreadable a family cannot book an hour that was inside a window; the tutor can', async () => {
+  const feed = await feeds();
+  feed.state.broken = true;
+  const { baseUrl, dbPath, stop } = await startServer({ env: { CALENDAR_ICS_URLS: feed.nikol } });
+  try {
+    nikolReadsCalendar(dbPath);
+    const start = iso(WIN_START);
+    const refused = await book(baseUrl, start);
+    assert.equal(refused.status, 409, await refused.text());
+    assert.deepEqual(rows(dbPath, 'SELECT id FROM bookings_v2'), [], 'no booking is created while the feed is unreadable');
+
+    const byTutor = await book(baseUrl, start, { Cookie: await login(baseUrl) });
+    assert.equal(byTutor.status, 200, await byTutor.text());
+    assert.deepEqual(rows(dbPath, 'SELECT start FROM bookings_v2').map(r => Date.parse(r.start)), [WIN_START]);
+  } finally { await stop(); feed.close(); }
+});
+
 const preview = (baseUrl, id, cookie) =>
   fetch(`${baseUrl}/api/teachers/${id}/availability-preview`, { headers: cookie ? { cookie } : {} });
 

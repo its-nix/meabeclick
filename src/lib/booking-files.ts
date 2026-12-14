@@ -56,19 +56,19 @@ export const BOOKING_FILE_ACCEPT = Object.values(BOOKING_FILE_TYPES)
 export type BookingFileRefusal =
   | 'type' | 'size' | 'empty' | 'count' | 'rate' | 'daily' | 'full' | 'unavailable' | 'invalid' | 'timeout';
 
-const LINK_OR_WHATSAPP = 'אפשר להדביק קישור מ־Google Drive, או לכתוב לנו בוואטסאפ.';
+const WHATSAPP = 'אפשר לשלוח לנו את הקובץ בוואטסאפ.';
 
 export const BOOKING_FILE_MESSAGES: Record<BookingFileRefusal, string> = {
   type: 'הקובץ לא נשמר כי אנחנו מקבלים רק PDF, תמונה (JPG, PNG, HEIC) או קובץ Word (DOCX).',
-  size: 'הקובץ לא נשמר כי הוא גדול מדי. אפשר לצרף קובץ עד 10 MB, או להדביק קישור מ־Google Drive.',
+  size: 'הקובץ לא נשמר כי הוא גדול מדי. אפשר לצרף קובץ עד 10 MB, או לשלוח לנו אותו בוואטסאפ.',
   empty: 'הקובץ ריק ולכן לא נשמר. בחרו קובץ אחר.',
   count: `אפשר לצרף עד ${BOOKING_FILES.maxFiles} קבצים. הסירו קובץ כדי לצרף אחר.`,
-  rate: 'העלתם הרבה קבצים בזמן קצר. נסו שוב בעוד כמה דקות. בינתיים אפשר להדביק קישור מ־Google Drive.',
-  daily: `העלתם היום הרבה קבצים ואי אפשר להעלות עוד. ${LINK_OR_WHATSAPP}`,
-  full: `העלאת קבצים לא זמינה כרגע. ${LINK_OR_WHATSAPP}`,
-  unavailable: `לא הצלחנו לשמור את הקובץ. נסו שוב. ${LINK_OR_WHATSAPP}`,
+  rate: 'העלתם הרבה קבצים בזמן קצר. נסו שוב בעוד כמה דקות. בינתיים אפשר לשלוח לנו את הקובץ בוואטסאפ.',
+  daily: `העלתם היום הרבה קבצים ואי אפשר להעלות עוד. ${WHATSAPP}`,
+  full: `העלאת קבצים לא זמינה כרגע. ${WHATSAPP}`,
+  unavailable: `לא הצלחנו לשמור את הקובץ. נסו שוב. ${WHATSAPP}`,
   invalid: 'לא הצלחנו לקרוא את הקובץ. נסו לבחור אותו שוב.',
-  timeout: `ההעלאה לקחה יותר מדי זמן ולכן הופסקה. נסו שוב. ${LINK_OR_WHATSAPP}`,
+  timeout: `ההעלאה לקחה יותר מדי זמן ולכן הופסקה. נסו שוב. ${WHATSAPP}`,
 };
 
 /** Shown on the confirmation when the booking went through but a file did not come along. */

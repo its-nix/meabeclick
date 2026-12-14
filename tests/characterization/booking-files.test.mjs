@@ -81,7 +81,7 @@ test('the fifth attempt in ten minutes is the last; the sixth is asked to wait',
   } finally { await stop(); }
 });
 
-test('a booking with valid receipts claims them and keeps the family\'s own links apart from the files', async () => {
+test('a booking with valid receipts claims them, and a link typed in by hand is ignored', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
     const a = signFileToken({ id: 'heldFileAAAA1111', size: 1000, name: 'a.pdf' }).token;
@@ -93,9 +93,9 @@ test('a booking with valid receipts claims them and keeps the family\'s own link
     const rows = query(dbPath, 'SELECT file_id, state, name, size FROM booking_files ORDER BY file_id');
     assert.deepEqual(rows.map(r => [r.file_id, r.state, r.name, r.size]), [['heldFileAAAA1111', 'claimed', 'a.pdf', 1000], ['heldFileBBBB2222', 'claimed', 'b.png', 2000]]);
     const [snapshot] = query(dbPath, `SELECT i.intake_json FROM booking_intake_snapshots i JOIN students_v2 s ON s.id = i.student_id WHERE s.name = ?`, 'קבצים בהזמנה');
-    assert.deepEqual(JSON.parse(snapshot.intake_json).materialLinks, [typed], 'the links a family can edit hold only what the family typed');
+    assert.deepEqual(JSON.parse(snapshot.intake_json).materialLinks, [], 'families do not paste links: the one typed in is dropped');
     const [saved] = query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'קבצים בהזמנה');
-    assert.deepEqual(JSON.parse(saved.material_links), [typed]);
+    assert.deepEqual(JSON.parse(saved?.material_links ?? '[]'), []);
   } finally { await stop(); }
 });
 
@@ -136,30 +136,31 @@ test('a booking without files is unchanged', async () => {
   } finally { await stop(); }
 });
 
-test('a family clearing or replacing its links never loses the tutors\' links to its files', async () => {
+test('a returning family sending links of its own never loses the tutors\' links to its files', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
-    const mine = 'https://docs.google.com/document/d/mine12345678/edit';
-    const first = await book(baseUrl, body('משפחה חוזרת', { intake: { intake_material_links: mine, intake_file_tokens: [signFileToken({ id: 'heldFileKEEP0001', size: 5, name: 'keep.pdf' }).token] } }));
+    const first = await book(baseUrl, body('משפחה חוזרת', { intake: { intake_file_tokens: [signFileToken({ id: 'heldFileKEEP0001', size: 5, name: 'keep.pdf' }).token] } }));
     assert.equal(first.status, 200, await first.clone().text());
     const cookie = first.headers.getSetCookie().find(c => c.startsWith('maab_family='))?.split(';')[0];
     assert.ok(cookie, 'the first booking signs the family in');
-    const saved = () => JSON.parse(query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'משפחה חוזרת')[0].material_links);
+    // A link stored before the field was removed.
+    const legacy = 'https://docs.google.com/document/d/legacy1234567/edit';
+    const db = new DatabaseSync(dbPath);
+    db.prepare(`UPDATE learner_intake SET material_links = ? WHERE student_id = (SELECT id FROM students_v2 WHERE name = ?)`).run(JSON.stringify([legacy]), 'משפחה חוזרת');
+    db.close();
     const filed = () => query(dbPath, `SELECT f.file_id FROM booking_files f JOIN students_v2 s ON s.id = f.student_id WHERE s.name = ? AND f.state != 'missing'`, 'משפחה חוזרת').map(r => r.file_id);
-    assert.deepEqual(saved(), [mine], 'the family-editable links hold the family\'s links only');
 
     const page = await (await fetch(`${baseUrl}/api/frontend/booking`, { headers: { Cookie: cookie } })).json();
-    assert.deepEqual(page.students[0].intake.materialLinks, [mine], 'the form shows the family what it typed');
+    assert.deepEqual(page.students[0].intake.materialLinks, [legacy], 'only the link stored before is given back; the files are not');
 
     const again = (day, intake) => fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify(body('משפחה חוזרת', { start: `2027-05-${day}T10:00:00+03:00`, end: `2027-05-${day}T10:45:00+03:00`, intake })),
     });
     assert.equal((await again(14, { intake_material_links: 'https://docs.google.com/document/d/other12345678/edit' })).status, 200);
-    assert.deepEqual(saved(), ['https://docs.google.com/document/d/other12345678/edit'], 'replaced');
     assert.equal((await again(15, { intake_clear: ['materialLinks'] })).status, 200);
-    assert.deepEqual(saved(), [], '"remove my saved links" clears the family\'s links');
-    assert.equal((await again(16, { intake_clear: ['materialLinks'], intake_material_links: 'https://docs.google.com/document/d/third1234567/edit' })).status, 200);
+    const stored = () => JSON.parse(query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'משפחה חוזרת')[0].material_links);
+    assert.deepEqual(stored(), [legacy], 'nothing a family sends adds, replaces or clears the links already stored');
     assert.deepEqual(filed(), ['heldFileKEEP0001'], 'through all of that the file stays on file for the tutors');
   } finally { await stop(); }
 });

@@ -113,25 +113,6 @@ function isValidIsoDate(value: string): boolean {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-function isAllowedMaterialUrl(raw: string): boolean {
-  if (raw.length > MAX_INTAKE_TEXT_LENGTH) return false;
-  if (!raw.startsWith('https://drive.google.com/') && !raw.startsWith('https://docs.google.com/')) {
-    return false;
-  }
-  try {
-    const parsed = new URL(raw);
-    return (
-      parsed.protocol === 'https:' &&
-      ALLOWED_MATERIAL_HOSTS.has(parsed.hostname) &&
-      !parsed.username &&
-      !parsed.password &&
-      !parsed.port
-    );
-  } catch {
-    return false;
-  }
-}
-
 function readRawField(
   source: FormData | URLSearchParams | Record<string, unknown>,
   keys: readonly string[],
@@ -275,7 +256,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
 
   const rawClear = readRepeatedField(source, ['intake_clear', 'clear']);
   const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
-    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
+    .filter((c): c is IntakeClear => c === 'exam' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
   const clear = [...new Set(clearList)];
   if (!clear.includes('exam')) {
     const rawExamDate = readRawField(source, ['intake_upcoming_exam_date', 'upcomingExamDate', 'upcoming_exam_date']);
@@ -307,37 +288,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
     if (upcomingExamNote !== undefined) value.upcomingExamNote = upcomingExamNote;
   }
 
-  const rawLinks = readRepeatedField(source, ['intake_material_links', 'materialLinks', 'material_links']);
-  if (rawLinks !== undefined && rawLinks !== null) {
-    let entries: string[] | null = null;
-    if (typeof rawLinks === 'string') {
-      entries = rawLinks
-        .split(/\r?\n/)
-        .map(s => s.trim())
-        .filter(Boolean);
-    } else if (Array.isArray(rawLinks)) {
-      if (!rawLinks.every(item => typeof item === 'string')) {
-        errors.materialLinks = 'הדביקו את הקישורים כטקסט, קישור אחד בשורה.';
-      } else {
-        entries = rawLinks
-          .flatMap(item => item.split(/\r?\n/))
-          .map(s => s.trim())
-          .filter(Boolean);
-      }
-    } else {
-      errors.materialLinks = 'לא הצלחנו לקרוא את הקישורים. הדביקו קישורים מ־Google Drive או Google Docs, קישור אחד בשורה.';
-    }
-
-    if (entries !== null && entries.length > 0) {
-      if (entries.length > MAX_MATERIAL_LINKS) {
-        errors.materialLinks = `אפשר לצרף עד ${MAX_MATERIAL_LINKS} קישורים`;
-      } else if (!entries.every(isAllowedMaterialUrl)) {
-        errors.materialLinks = 'אפשר לצרף רק קישורים מ־Google Drive או Google Docs (https://drive.google.com/ או https://docs.google.com/)';
-      } else {
-        value.materialLinks = [...new Set(entries)];
-      }
-    }
-  }
+  // Families do not paste material links: files they attach are filed in the tutors' Drive instead, so any link input is ignored.
 
   for (const field of clear) {
     if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') {
@@ -345,7 +296,6 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
       delete errors[field];
     }
   }
-  if (clear.includes('materialLinks')) { delete value.materialLinks; delete errors.materialLinks; }
 
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };

@@ -13,7 +13,8 @@
  *     instead: those events, merged where they touch, ARE the bookable time.
  *     `windows` set (even empty) means calendar mode and the weekly hours
  *     are ignored; unset means hours mode, exactly as before. A lesson must
- *     fit inside one window and one Israel calendar day.
+ *     fit inside one window and one Israel calendar day. A window on
+ *     Saturday is ignored.
  *   - 30 minutes clear after a calendar event, 15 after a lesson booked here.
  *   - Slots every 30 minutes within the free gaps. gapsInWindow is the one
  *     place gaps are worked out: slots and freeRanges both come from it, so
@@ -103,6 +104,9 @@ export function ilMinutesToUTC(dayUTC: Date, minutes: number): number {
  *  the Israel day in calendar mode. */
 function windowsOn(day: Date, t: Pick<TutorDay, 'hours' | 'windows'>): [number, number][] {
   if (t.windows != null) {
+    // Saturday is never bookable: a tagged Saturday window is ignored, here,
+    // so slots, free ranges, offers and withinHours all agree.
+    if (day.getUTCDay() === 6) return [];
     return windowsOnDay(mergeWindows(t.windows), ilMinutesToUTC(day, 0), ilMinutesToUTC(day, 1440));
   }
   const pair = t.hours[day.getUTCDay() as Weekday];

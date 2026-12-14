@@ -285,13 +285,6 @@
     border-color: var(--danger);
   }
 
-  .field-hint {
-    font-size: 0.8rem;
-    color: var(--text-muted);
-    margin-top: 0.35rem;
-    line-height: 1.5;
-  }
-
   .field-error {
     font-size: 0.85rem;
     color: var(--danger);

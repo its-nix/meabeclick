@@ -140,7 +140,8 @@ function checkGames(games:unknown[],need:Need,list:(v:unknown,max:number,min:num
  for(const [i,g] of games.entries()){
   const path='games['+i+']';
   if(!object(g)){need(false,message,path,'invalid_game','Expected a game object');continue;}
-  need(id(g.id)&&!gameIds.has(g.id),message,path+'.id','game_id');
+  need(id(g.id),message,path+'.id','game_id','Use lowercase Latin letters, digits and hyphens only');
+  need(!id(g.id)||!gameIds.has(g.id),message,path+'.id','game_id','Every game ID must be unique');
   textCheck(need,g.title,120,path+'.title','game_text',message);
   textCheck(need,g.intro,300,path+'.intro','game_text',message);
   need(['region','axis','quiz'].includes(g.kind),message,path+'.kind','game_kind');

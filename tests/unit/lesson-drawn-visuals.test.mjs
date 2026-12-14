@@ -37,6 +37,10 @@ test('a malformed ID is reported as malformed, not as a duplicate or as keyboard
   assert.ok(findings(duplicate, 'task_id').some(f => f.reason === 'Every task ID must be unique'));
   assert.ok(!findings(duplicate, 'task_id').some(f => f.reason === 'Use lowercase Latin letters, digits and hyphens only'));
 
+  const game = visualDeckFixture();
+  game.games[0].id = 'Game_1';
+  assert.deepEqual(findings(game, 'game_id').map(f => f.reason), ['Use lowercase Latin letters, digits and hyphens only']);
+
   const slide = visualDeckFixture();
   slide.slides[1].id = 'S1';
   assert.ok(findings(slide, 'slide_id').some(f => f.reason === 'Use lowercase Latin letters, digits and hyphens only'));

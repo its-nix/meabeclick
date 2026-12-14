@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { forbidden, unauthorized } from 'next/navigation';
+import { forbidden, notFound, unauthorized } from 'next/navigation';
 import { TutorHeader } from '@/components/tutor-header';
 import { backendFetch } from '@/lib/backend';
 import { cn } from '@/lib/utils';
@@ -20,7 +20,13 @@ export async function ownerQuizData<T>(path: string, allowValidationError = fals
   const response = await backendFetch(path);
   if (response.status === 401) unauthorized();
   if (response.status === 403) forbidden();
-  if (!response.ok && !(allowValidationError && response.status === 404)) throw new Error('Quiz review unavailable');
+  if (response.status === 404 && allowValidationError) {
+    // A 404 carries a review only when the version file exists but is invalid.
+    const body = await response.json().catch(() => null) as { state?: unknown } | null;
+    if (!body || typeof body.state !== 'string') notFound();
+    return body as T;
+  }
+  if (!response.ok) throw new Error('Quiz review unavailable');
   return response.json();
 }
 

@@ -494,7 +494,10 @@ test('permissions: owner reviews the exact tree hash and approves then revokes w
   await page.getByRole('link', {name:'מאגר השאלות הכללי גרסה 2'}).click();
   await expect(page.getByText(/missing key/)).toBeVisible();
   await expect(page.getByRole('button', {name:'אישור הגרסה'})).toHaveCount(0);
-  await page.getByRole('link', {name:'חזרה לגרסאות המשחק'}).click();
+  await page.goto('/app/quiz-content/generic/99');
+  await expect(page.getByText('קובץ הגרסה חסר.')).toBeVisible();
+  await expect(page.getByRole('button', {name:'אישור הגרסה'})).toHaveCount(0);
+  await page.goto('/app/quiz-content');
   await page.getByRole('link', {name:'מאגר השאלות הכללי גרסה 1'}).click();
   await expect(page.getByRole('heading', {name:'סדר השאלות וכללי דילוג'})).toBeVisible();
   await expect(page.getByText(/מדלגים אם כבר נמסר אחד מהפרטים/)).toBeVisible();

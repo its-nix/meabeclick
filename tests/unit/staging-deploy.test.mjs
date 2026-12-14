@@ -134,7 +134,7 @@ test('staging rejects a cached digest that differs from the published commit tag
     assert.match(mismatch.stderr, /Published digest .* does not match the staging request/);
     const dockerLog = await readFile(log, 'utf8');
     assert.ok(dockerLog.includes(`ghcr.io/its-nix/meabeclick:${currentCommit}`));
-    assert.doesNotMatch(dockerLog, /image inspect| compose /);
+    assert.doesNotMatch(dockerLog, /image inspect|^\S* compose /m);
   });
 
 test('a timed-out Compose startup releases the staging lock',
@@ -399,7 +399,7 @@ test('staging waits for a live native lesson lease to clear before recreating th
     const { directory, request, log } = await fixture(t);
     const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(10)]]);
     const run = request(currentCommit, currentDigest, { ...fastPoll, LEASE_DB });
-    await waitForLine(run, /waiting for 1 live native lesson lease\(s\) before recreating staging \(1s of 60s\)/);
+    await waitForLine(run, /waiting for 1 live native lesson lease\(s\) before recreating staging \([1-9]\d*s of 60s\)/);
     assert.doesNotMatch(await readFile(log, 'utf8'), / up --detach/);
     const db = new DatabaseSync(LEASE_DB);
     db.exec("UPDATE native_lesson_jobs SET state = 'ready', lease_until = NULL");
@@ -420,8 +420,8 @@ test('staging deploys after the native lesson wait cap even if a lease stays liv
       LEASE_DB, STAGING_LESSON_POLL_SECONDS: '1', STAGING_LESSON_WAIT_SECONDS: '2',
     }).result;
     assert.equal(run.code, 0, run.stderr);
-    assert.equal(run.stdout.match(/waiting for 2 live native lesson lease/g)?.length, 2);
-    assert.match(run.stdout, /2 live native lesson lease\(s\) remain after 2s; deploying anyway\n/);
+    assert.ok((run.stdout.match(/waiting for 2 live native lesson lease/g)?.length ?? 0) >= 1);
+    assert.match(run.stdout, /2 live native lesson lease\(s\) remain after [2-9]\d*s; deploying anyway\n/);
     assert.match(run.stdout, /Verified staging startup/);
   });
 

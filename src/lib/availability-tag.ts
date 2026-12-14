@@ -15,9 +15,11 @@
 
 export const AVAILABILITY_TAG = 'זמין להוראה';
 
-// Niqqud and cantillation U+0591–U+05C7; LRM/RLM U+200E/F; embeddings and
-// overrides U+202A–U+202E; isolates U+2066–U+2069.
-const IGNORED = /[\u0591-\u05C7\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+// Niqqud and cantillation U+0591–U+05C7 except the four punctuation marks in
+// that block (maqaf U+05BE, paseq U+05C0, sof pasuq U+05C3, nun hafukha
+// U+05C6), which separate words and must not be stripped; LRM/RLM U+200E/F;
+// embeddings and overrides U+202A–U+202E; isolates U+2066–U+2069.
+const IGNORED = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 
 function normalise(text: string): string {
   return text.normalize('NFC').replace(IGNORED, '').toLowerCase().replace(/\s+/g, ' ').trim();

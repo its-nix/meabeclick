@@ -66,3 +66,11 @@ test('near misses are titles with one of the words that are not windows', () => 
   assert.equal(isNearMissTitle('שיעור — דנה'), false);
   assert.equal(isNearMissTitle(undefined), false);
 });
+
+test('a maqaf is punctuation, not niqqud: it does not make the tag', () => {
+  assert.equal(isAvailabilityTitle('זמין־להוראה'), false, 'maqaf U+05BE between the words');
+  assert.equal(isAvailabilityTitle('זמין\u05C0להוראה'), false, 'paseq');
+  assert.equal(isAvailabilityTitle('זמין\u05C3 להוראה'), false, 'sof pasuq');
+  assert.equal(isAvailabilityTitle('זָמִין לְהוֹרָאָה'), true, 'niqqud variants still match');
+  assert.equal(isAvailabilityTitle('זֹמֽין להוראה'), true, 'cantillation (meteg U+05BD) still ignored');
+});

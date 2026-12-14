@@ -49,7 +49,19 @@ test('a feed that fails is reported to the dashboard by tutor and position, neve
     assert.deepEqual([r.calendars, r.calendarFailures], [2, 1], "Nikol's feed answered, Lior's did not");
     const issues = await (await fetch(`${baseUrl}/api/calendar-failures`, { headers: { cookie: await login(baseUrl) } })).json();
     assert.deepEqual(issues.sourceIssues.map(s => [s.tutorName, s.index, s.total]), [['ליאור', 1, 1]]);
+    assert.equal(issues.sourceIssues[0].calendarMode, false, 'hours mode: busy hours may be offered as free');
     assert.doesNotMatch(JSON.stringify(issues), /127\.0\.0\.1|lior\.ics/);
+  } finally { await stop(); }
+});
+
+test('a failed feed of a tutor on calendar mode is marked so the dashboard says they are not offered', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    liorTakesBookings(dbPath);
+    run(dbPath, `UPDATE teachers SET availability_source = 'calendar' WHERE name = 'ליאור'`);
+    await hours(baseUrl);
+    const issues = await (await fetch(`${baseUrl}/api/calendar-failures`, { headers: { cookie: await login(baseUrl) } })).json();
+    assert.deepEqual(issues.sourceIssues.map(s => [s.tutorName, s.calendarMode]), [['ליאור', true]]);
   } finally { await stop(); }
 });
 

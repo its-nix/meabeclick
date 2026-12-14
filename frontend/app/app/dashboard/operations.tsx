@@ -73,7 +73,12 @@ export function CalendarNotices({ engine }: { engine: TutorDashboard["engineAler
       {calendar.sourceIssues.length > 0 && (
         <section className={alertBox} role="alert">
           <h2 className="font-bold">קריאת יומן נכשלה</h2>
-          <p>ייתכן ששעות תפוסות מוצגות כפנויות בטופס ההזמנה. בדקו ידנית עד שהיומן יחזור להתעדכן.</p>
+          {calendar.sourceIssues.some(issue => !issue.calendarMode) && (
+            <p>ייתכן ששעות תפוסות מוצגות כפנויות בטופס ההזמנה. בדקו ידנית עד שהיומן יחזור להתעדכן.</p>
+          )}
+          {calendar.sourceIssues.some(issue => issue.calendarMode) && (
+            <p>מורים שהזמינות שלהם נקראת מהיומן לא מוצעים בטופס ההזמנה עד שהיומן יחזור להתעדכן.</p>
+          )}
           <ul className="mt-2 list-disc ps-5">
             {calendar.sourceIssues.map(issue => (
               <li key={`${issue.tutorId}-${issue.index}`}>

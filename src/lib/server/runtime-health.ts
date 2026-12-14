@@ -11,7 +11,7 @@ import { nativePreparationHorizonHours, nativeQuestionnaireGraceDays, NATIVE_QUE
 import { CURRENT_FEEDBACK_RUN_SQL } from './learning-feedback/current-run.ts';
 import { replayEnabled } from './learning-feedback/replay.ts';
 import { checkedPolicyScope } from './learning-feedback/rules.ts';
-import { resolveQuizVersion } from './quiz/approvals.ts';
+import { countUnavailableCurrentQuizVersions, resolveQuizVersion } from './quiz/approvals.ts';
 
 export interface SanitizedMarketingWorkerHealth {
   available: boolean;
@@ -72,6 +72,7 @@ export interface WorkflowHealth {
   quizSelectionFallbacks?: number;
   quizCoverageGaps?: number;
   quizUnavailableVersions?: number;
+  quizUnavailableCurrentVersions?: number;
   quizUnassignedRecent?: number;
   alerts: string[];
 }
@@ -89,6 +90,7 @@ export const WORKFLOW_ALERT_ACTIONS: Record<string, string> = {
   ENGINE_STATE_UNREADABLE: 'engine_status could not be read; check the app database and migrations.',
   W1_QUESTIONNAIRE_FALLBACKS: 'Questionnaires fell back to the fixed questions; check the failure codes and Codex.',
   W1_QUIZ_VERSION_UNAVAILABLE: 'Restore the exact approved quiz file and hash so saved quiz progress and evidence can resolve.',
+  W1_QUIZ_CURRENT_VERSION_UNAVAILABLE: 'Restore the exact file and hash for the newest unrevoked approval for each affected quiz tree or generic pool.',
   W1_QUIZ_GENERIC_UNAVAILABLE: 'Make an approved generic quiz pool available and verify its file hash. The next family status request can complete the assignment.',
   W2_LESSON_JOB_FAILED: 'A lesson draft failed with no retry left; open the dashboard generation notice and the job error code.',
   W2_LESSON_JOB_STALLED: 'An eligible job or expired lease was not picked up. Check the worker, app restarts and job state.',
@@ -263,11 +265,13 @@ export function workflowHealth(now: Date = new Date(), marketing: SanitizedMarke
       for (const [code, n] of Object.entries(failures)) codes[code] = (codes[code] ?? 0) + n;
     }
     const failedRecent = sum(codes);
+    const quizUnavailableCurrentVersions = countUnavailableCurrentQuizVersions();
     // Keep an interrupted claim visible through the daily check even though its fallback is usable.
-    return { failedRecent, ...s, codes, ...quizStats,
+    return { failedRecent, ...s, codes, ...quizStats, ...(quizUnavailableCurrentVersions ? {quizUnavailableCurrentVersions} : {}),
       alerts: [
         ...(s.stalled || failedRecent >= T.questionnaireFallbackLimit ? ['W1_QUESTIONNAIRE_FALLBACKS'] : []),
         ...(quizStats.quizUnavailableVersions ? ['W1_QUIZ_VERSION_UNAVAILABLE'] : []),
+        ...(quizUnavailableCurrentVersions ? ['W1_QUIZ_CURRENT_VERSION_UNAVAILABLE'] : []),
         ...(quizStats.quizUnassignedRecent ? ['W1_QUIZ_GENERIC_UNAVAILABLE'] : []),
       ] };
   });

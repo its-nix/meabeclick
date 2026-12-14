@@ -1,30 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import type { Questionnaire, QuestionnaireResponse } from '../../../src/lib/booking-frontend';
+import type { QuizResponse } from '../../../src/lib/server/quiz/types';
 import { cardClass, fieldClass } from './booking-shell';
 import { IntakeFields } from './intake-fields';
 
-export function BookingQuestions({ bookingId, initial }: { bookingId: number; initial?: QuestionnaireResponse }) {
+export function BookingQuestions({ bookingId, initial, onQuiz }: {
+  bookingId: number; initial: QuestionnaireResponse; onQuiz: (quiz: QuizResponse) => void;
+}) {
   const [data, setData] = useState(initial);
-  const [busy, setBusy] = useState(!initial);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const url = `/api/booking-questionnaire/${bookingId}`;
-
-  useEffect(() => {
-    if (initial) return;
-    const controller = new AbortController();
-    void fetch(url, { signal: controller.signal, cache: 'no-store' })
-      .then(async response => {
-        if (!response.ok) throw new Error();
-        setData(await response.json() as QuestionnaireResponse);
-      })
-      .catch(() => { if (!controller.signal.aborted) setError('לא הצלחנו לטעון את השאלון. נסו לרענן את הדף.'); })
-      .finally(() => { if (!controller.signal.aborted) setBusy(false); });
-    return () => controller.abort();
-  }, [url, initial]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,9 +28,13 @@ export function BookingQuestions({ bookingId, initial }: { bookingId: number; in
       : { action: 'generate', intake: { ...Object.fromEntries(fields), intake_clear: fields.getAll('intake_clear') } };
     try {
       const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const result: { error?: string; questionnaire?: Questionnaire } = await response.json().catch(() => ({}));
+      const result: { error?: string; questionnaire?: Questionnaire | QuizResponse } = await response.json().catch(() => ({}));
       if (!response.ok || !result.questionnaire) {
         setError(result.error || (questionnaire ? 'התשובות לא נשמרו. נסו שוב בעוד רגע.' : 'לא הצלחנו להכין את השאלות. נסו שוב בעוד רגע.'));
+        return;
+      }
+      if (result.questionnaire.version === 3) {
+        onQuiz(result.questionnaire);
         return;
       }
       setData({ ...data, questionnaire: result.questionnaire });

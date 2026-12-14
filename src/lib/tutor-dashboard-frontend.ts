@@ -10,7 +10,7 @@ export interface TutorDashboardStudent {
   name: string;
   subjects: string | null;
   tutorNames: string[];
-  nextLesson: { start: string; tutor: string | null } | null;
+  nextLesson: { start: string; tutor: string | null; quizBookingId?: number } | null;
   pendingHomework: number;
   dueAgorot: number | null;
 }

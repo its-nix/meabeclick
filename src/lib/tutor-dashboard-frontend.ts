@@ -50,6 +50,7 @@ export interface TutorBookingSettings {
   calendarId: string | null;
   busyCount: number;
   teachingHours: TeachingHours;
+  availabilitySource: 'hours' | 'calendar';
   missing: ('calendar' | 'busy')[];
 }
 

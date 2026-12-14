@@ -1,7 +1,7 @@
 /**
  * A tutor's booking settings, from the "מורים" card: lesson calendar,
- * private busy addresses and teaching hours (migration 029,
- * $server/tutor-settings.ts).
+ * private busy addresses, teaching hours and where bookable hours come
+ * from (migrations 029 and 087, $server/tutor-settings.ts).
  *
  * The answer is the card's view of the tutor, with the addresses as a COUNT.
  * No response from this route, or any other, carries a busy_ics value.
@@ -12,7 +12,7 @@ import { readJson } from '$server/http.ts';
 import { isValidEmailAddress } from '$server/email-address.ts';
 import { getTeacher, normalizeEmail, teacherByEmail } from '$server/entities.ts';
 import { clearSourceIssues } from '$server/calendar.ts';
-import { parseBusyAddresses, tutorCardView, updateTutorSettings, type TutorSettingsPatch } from '$server/tutor-settings.ts';
+import { parseAvailabilitySource, parseBusyAddresses, tutorCardView, updateTutorSettings, type TutorSettingsPatch } from '$server/tutor-settings.ts';
 import { parseTeachingHours } from '$lib/teaching-hours.ts';
 import type { RequestHandler } from './$types';
 
@@ -62,6 +62,11 @@ export const PATCH: RequestHandler = async (event) => {
       return json({ error: 'שעות ההוראה לא תקינות. בכל יום, ראשון עד שישי, שעת ההתחלה צריכה להיות לפני שעת הסיום.' }, { status: 400 });
     }
     patch.teachingHours = hours;
+  }
+  if (body.availabilitySource !== undefined) {
+    const source = parseAvailabilitySource(body.availabilitySource);
+    if (!source) return json({ error: 'מצב הזמינות לא תקין. אפשר לבחור שעות הוראה או היומן שלי.' }, { status: 400 });
+    patch.availabilitySource = source;
   }
 
   const updated = updateTutorSettings(teacher.id, patch)!;

@@ -33,6 +33,13 @@ export function teachingHours(t: Pick<TeacherRow, 'teaching_hours'>): TeachingHo
   try { return parseTeachingHours(JSON.parse(t.teaching_hours)) ?? DEFAULT_HOURS; } catch { return DEFAULT_HOURS; }
 }
 
+export type AvailabilitySource = 'hours' | 'calendar';
+
+/** The dashboard's choice of where bookable hours come from; null = refused. */
+export function parseAvailabilitySource(raw: unknown): AvailabilitySource | null {
+  return raw === 'hours' || raw === 'calendar' ? raw : null;
+}
+
 export type MissingSetting = 'calendar' | 'busy';
 
 /** What stands between a tutor and their first booking; [] = ready. */
@@ -56,6 +63,8 @@ export interface TutorSettingsPatch {
   busyIcs?: string[];
   /** null = back to the default window. */
   teachingHours?: TeachingHours | null;
+  /** Switching never touches the stored teachingHours. */
+  availabilitySource?: AvailabilitySource;
 }
 
 /** Writes only what the patch names: an omitted key leaves its column as it was. */
@@ -66,6 +75,7 @@ export function updateTutorSettings(id: number, p: TutorSettingsPatch): TeacherR
   if (p.calendarId !== undefined) { sets.push('calendar_id = ?'); params.push(p.calendarId?.trim() || null); }
   if (p.busyIcs !== undefined) { sets.push('busy_ics = ?'); params.push(p.busyIcs.length ? p.busyIcs.join('\n') : null); }
   if (p.teachingHours !== undefined) { sets.push('teaching_hours = ?'); params.push(p.teachingHours ? JSON.stringify(p.teachingHours) : null); }
+  if (p.availabilitySource !== undefined) { sets.push('availability_source = ?'); params.push(p.availabilitySource); }
   if (sets.length) handle().prepare(`UPDATE teachers SET ${sets.join(', ')} WHERE id = ?`).run(...params, id);
   return getTeacher(id);
 }
@@ -78,6 +88,7 @@ export function tutorCardView(t: TeacherRow) {
     calendarId: t.calendar_id, email: t.email,
     busyCount: busyAddresses(t).length,
     teachingHours: teachingHours(t),
+    availabilitySource: t.availability_source,
     missing: missingForBookings(t),
   };
 }

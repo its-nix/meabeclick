@@ -144,6 +144,11 @@ a secret, and two tests assert that nothing derived from it reaches any
 surfaced string, including when a fetch rejection carries the URL in its
 own message.
 
+A tutor who takes their bookable hours from tagged calendar events
+(`availability_source = 'calendar'`, set on the "מורים" card) is the
+exception: with no readable feed there are no hours, so `/api/availability`
+offers that tutor nothing instead of showing slots that may be taken.
+
 **Not verified here.** That a change or cancellation made in Google appears
 in the feed within a stated time. That is a property of Google's publishing
 lag rather than of this code, and measuring it needs a calendar carrying no

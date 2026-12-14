@@ -13,6 +13,10 @@ const E = await import('../../src/lib/server/entities.ts');
 const S = await import('../../src/lib/server/tutor-settings.ts');
 const C = await import('../../src/lib/server/tutor-candidates.ts');
 const A = await import('../../src/lib/server/tutor-assign.ts');
+const D = await import('../../src/lib/server/tutor-day.ts');
+
+/** A tutor's calendar as the booking paths read it: hours mode has no windows. */
+const cal = (busy, windows = null) => ({ busy, windows });
 
 const [nikol, lior] = E.listTeachers();
 for (const t of [nikol, lior]) {
@@ -36,12 +40,12 @@ test("a returning family's busy tutor, with another tutor free, is TUTOR_BUSY", 
 
 test('busy in her calendar counts as busy', () => {
   const at = MON('11');
-  assert.equal(A.assignTutor(newFamily('a@example.com'), at.start, at.end, new Map([[nikol.id, [at]]])).tutor.id, lior.id);
+  assert.equal(A.assignTutor(newFamily('a@example.com'), at.start, at.end, new Map([[nikol.id, cal([at])]])).tutor.id, lior.id);
 });
 
 test('nobody free and nobody else: a plain refusal', () => {
   const at = MON('18');
-  assert.deepEqual(A.assignTutor(newFamily('b@example.com'), at.start, at.end, new Map([[nikol.id, [at]], [lior.id, [at]]])),
+  assert.deepEqual(A.assignTutor(newFamily('b@example.com'), at.start, at.end, new Map([[nikol.id, cal([at])], [lior.id, cal([at])]])),
     { tutor: null, tutorBusy: false });
 });
 
@@ -61,7 +65,7 @@ test('a feed that cannot be read counts as free, and says so without the address
   console.error = (...a) => errors.push(a.map(String).join(' '));
   try {
     const busy = await A.calendarBusyAround([E.getTeacher(nikol.id)], MON('25').start, MON('25').end);
-    assert.deepEqual(busy.get(nikol.id), []);
+    assert.deepEqual(busy.get(nikol.id), { busy: [], windows: null });
     assert.equal(errors.length, 1);
     assert.doesNotMatch(errors[0], /feeds\.example/);
   } finally {
@@ -78,10 +82,52 @@ test("each tutor's busy times come from their own feeds", async () => {
   Date.now = () => realNow() + 2 * 60 * 1000 + 1000;
   try {
     const busy = await A.calendarBusyAround([E.getTeacher(nikol.id), E.getTeacher(lior.id)], MON('25').start, MON('25').end);
-    assert.equal(busy.get(nikol.id).length, 1);
-    assert.equal(busy.get(lior.id).length, 0);
+    assert.equal(busy.get(nikol.id).busy.length, 1);
+    assert.equal(busy.get(lior.id).busy.length, 0);
   } finally {
     globalThis.fetch = original;
     Date.now = realNow;
   }
+});
+
+test('calendar mode: a family is never given a calendar-mode tutor outside their windows', () => {
+  S.updateTutorSettings(nikol.id, { availabilitySource: 'calendar' });
+  try {
+    const at = MON('12');
+    const only = { ...newFamily('cal@example.com'), tutors: [E.getTeacher(nikol.id)] };
+    const closed = new Map([[nikol.id, cal([], [])]]);
+    assert.deepEqual(A.assignTutor(only, at.start, at.end, closed), { tutor: null, tutorBusy: false });
+    assert.equal(A.assignTutor(only, at.start, at.end, closed, undefined, true).tutor.id, nikol.id,
+      'the tutor booking by hand may go outside their windows when nothing clashes');
+    assert.equal(A.assignTutor(only, at.start, at.end, new Map(), undefined, false).tutor, null,
+      'a calendar-mode tutor whose calendar was not read is closed');
+    const inside = new Map([[nikol.id, cal([], [{ start: '2030-03-12T07:00:00.000Z', end: '2030-03-12T10:00:00.000Z' }])]]);
+    assert.equal(A.assignTutor(only, at.start, at.end, inside).tutor.id, nikol.id, 'inside a window, a family is assigned');
+    const elsewhere = new Map([[nikol.id, cal([], [{ start: '2030-03-12T12:00:00.000Z', end: '2030-03-12T14:00:00.000Z' }])]]);
+    assert.equal(A.assignTutor(only, at.start, at.end, elsewhere).tutor, null, 'outside every window, a family is refused');
+    assert.equal(A.assignTutor(only, at.start, at.end, elsewhere, undefined, true).tutor.id, nikol.id);
+  } finally {
+    S.updateTutorSettings(nikol.id, { availabilitySource: 'hours' });
+  }
+});
+
+test('toTutorCalendar: windows are null in hours mode, empty on any failed feed in calendar mode', () => {
+  const win = [{ start: '2030-03-12T07:00:00.000Z', end: '2030-03-12T10:00:00.000Z' }];
+  const read = (failed) => ({ busy: [], windows: win, taggedBusy: [], failed });
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, read(0)), { busy: [], windows: null });
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read(0)), { busy: [], windows: win });
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read(1)), { busy: [], windows: [] });
+});
+
+test('toTutorCalendar: an opaque tagged event blocks an hours-mode tutor, never a calendar-mode one', () => {
+  const win = [{ start: '2030-03-12T07:00:00.000Z', end: '2030-03-12T10:00:00.000Z' }];
+  const other = { start: '2030-03-12T12:00:00.000Z', end: '2030-03-12T13:00:00.000Z' };
+  const read = { busy: [other], windows: win, taggedBusy: win, failed: 0 };
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, read),
+    { busy: [other, ...win], windows: null }, 'hours mode: unchanged, the opaque tagged event is busy');
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read),
+    { busy: [other], windows: win }, 'calendar mode: a tagged event is never busy');
+  // A TRANSPARENT tagged event arrives with taggedBusy empty: it blocks nobody.
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, { ...read, taggedBusy: [] }),
+    { busy: [other], windows: null });
 });

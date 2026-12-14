@@ -442,7 +442,11 @@ One noun each, everywhere — these replace the older, drifting mix of
 - **Calendar** — per tutor, set on the dashboard's "מורים" card: private
   iCal feeds for reading their busy times, and their own lesson calendar,
   which a Google service account writes booked events into. Each booking
-  records its tutor (`bookings_v2.teacher_id`).
+  records its tutor (`bookings_v2.teacher_id`). A tutor may instead take
+  their bookable hours from timed events in their own calendar whose title
+  contains `זמין להוראה`, in place of the weekly template; this is a per-tutor
+  opt-in set on the same card (Lior pilots it first), and a tutor in that mode
+  whose feed cannot be read offers nothing.
 - **Email + cron** — booking and portal-link mail via Gmail/nodemailer;
   scheduled reminders run as VPS `systemd --user` timers.
 

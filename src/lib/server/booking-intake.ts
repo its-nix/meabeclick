@@ -32,7 +32,7 @@ export type IntakeField = (typeof INTAKE_FIELDS)[number];
 export type IntakeErrors = Partial<Record<IntakeField | '_form', string>>;
 
 /** Saved fields a family explicitly asked to remove (empty inputs never clear). */
-export type IntakeClear = 'exam' | 'schoolTopics' | 'difficulties' | 'goals';
+export type IntakeClear = 'exam' | 'materialLinks' | 'schoolTopics' | 'difficulties' | 'goals';
 
 export type ParseIntakeResult =
   | { ok: true; value: Partial<LearnerIntake>; clear: IntakeClear[] }
@@ -412,6 +412,7 @@ export function saveLearnerIntake(
       updatedAt: new Date().toISOString(),
     });
     if (clear.includes('exam')) { merged.upcomingExamDate = null; merged.upcomingExamNote = null; }
+    if (clear.includes('materialLinks')) merged.materialLinks = [];
     for (const field of clear) {
       if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') merged[field] = null;
     }

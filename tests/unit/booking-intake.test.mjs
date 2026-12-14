@@ -411,6 +411,8 @@ test('a family can clear a past exam explicitly, and cannot clear saved links; a
   assert.equal(saved.upcomingExamDate, null);
   assert.equal(saved.upcomingExamNote, null);
   assert.deepEqual(saved.materialLinks, ['https://drive.google.com/file/d/x/view']);
+  // The data model can still clear links (a tutor-side tool); only the family's parser refuses to.
+  assert.deepEqual(I.saveLearnerIntake(s.id, {}, ['materialLinks']).materialLinks, []);
   assert.equal(saved.goals, 'להצליח', 'fields not cleared are kept');
 });
 

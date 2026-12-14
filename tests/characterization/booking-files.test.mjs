@@ -143,10 +143,15 @@ test('a returning family sending links of its own never loses the tutors\' links
     assert.equal(first.status, 200, await first.clone().text());
     const cookie = first.headers.getSetCookie().find(c => c.startsWith('maab_family='))?.split(';')[0];
     assert.ok(cookie, 'the first booking signs the family in');
+    // A link stored before the field was removed.
+    const legacy = 'https://docs.google.com/document/d/legacy1234567/edit';
+    const db = new DatabaseSync(dbPath);
+    db.prepare(`UPDATE learner_intake SET material_links = ? WHERE student_id = (SELECT id FROM students_v2 WHERE name = ?)`).run(JSON.stringify([legacy]), 'משפחה חוזרת');
+    db.close();
     const filed = () => query(dbPath, `SELECT f.file_id FROM booking_files f JOIN students_v2 s ON s.id = f.student_id WHERE s.name = ? AND f.state != 'missing'`, 'משפחה חוזרת').map(r => r.file_id);
 
     const page = await (await fetch(`${baseUrl}/api/frontend/booking`, { headers: { Cookie: cookie } })).json();
-    assert.deepEqual(page.students[0].intake.materialLinks, [], 'the form has nothing to show the family: files are not listed back to it');
+    assert.deepEqual(page.students[0].intake.materialLinks, [legacy], 'only the link stored before is given back; the files are not');
 
     const again = (day, intake) => fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
@@ -155,7 +160,7 @@ test('a returning family sending links of its own never loses the tutors\' links
     assert.equal((await again(14, { intake_material_links: 'https://docs.google.com/document/d/other12345678/edit' })).status, 200);
     assert.equal((await again(15, { intake_clear: ['materialLinks'] })).status, 200);
     const stored = () => JSON.parse(query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'משפחה חוזרת')[0].material_links);
-    assert.deepEqual(stored(), [], 'nothing a family sends adds or clears links');
+    assert.deepEqual(stored(), [legacy], 'nothing a family sends adds, replaces or clears the links already stored');
     assert.deepEqual(filed(), ['heldFileKEEP0001'], 'through all of that the file stays on file for the tutors');
   } finally { await stop(); }
 });

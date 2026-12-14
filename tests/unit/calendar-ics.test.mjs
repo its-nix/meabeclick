@@ -566,6 +566,28 @@ test('a tagged series with one instance retitled as busy: that time is busy, not
   ]);
 });
 
+// Intended: an instance is classified by its own transparency, as Google shows it.
+test('an untagged busy series with one instance overridden to TRANSPARENT: only that instance is not busy', async () => {
+  const { busyFromIcs } = await import('../../src/lib/server/calendar.ts');
+  const busy = busyFromIcs(ics(
+    vevent(['UID:tr-a@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:Dentist']),
+    vevent(['UID:tr-a@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T110000Z', 'TRANSP:TRANSPARENT', 'SUMMARY:Dentist']),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(busy.map(b => b.start), [
+    '2026-01-05T10:00:00.000Z', '2026-01-19T10:00:00.000Z', '2026-01-26T10:00:00.000Z',
+  ]);
+});
+
+// Intended: an instance is classified by its own transparency, as Google shows it.
+test('an untagged TRANSPARENT series with one instance overridden to opaque: only that instance is busy', async () => {
+  const { busyFromIcs } = await import('../../src/lib/server/calendar.ts');
+  const busy = busyFromIcs(ics(
+    vevent(['UID:tr-b@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', 'RRULE:FREQ=WEEKLY;COUNT=4', 'TRANSP:TRANSPARENT', 'SUMMARY:Reminder']),
+    vevent(['UID:tr-b@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T110000Z', 'TRANSP:OPAQUE', 'SUMMARY:Reminder']),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(busy, [{ start: '2026-01-12T10:00:00.000Z', end: '2026-01-12T11:00:00.000Z' }]);
+});
+
 test('a tagged all-day instance of a series is counted once', async () => {
   // All-day expansion lands on local midnight, so the series date and the
   // override's key only line up in UTC; pin it for this test.

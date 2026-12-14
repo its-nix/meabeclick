@@ -538,3 +538,60 @@ test('fetchTutorBusy keeps the windows of a healthy feed when another feed fails
     console.error = originalConsoleError;
   }
 });
+
+// A moved or retitled instance replaces its occurrence and is classified by
+// ITS title, once — never also under the series' title.
+
+test('an untagged series with one instance retitled as available: that time is a window, not busy', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:rt-a@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:Dentist']),
+    vevent(['UID:rt-a@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T110000Z', `SUMMARY:${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows, [{ start: '2026-01-12T10:00:00.000Z', end: '2026-01-12T11:00:00.000Z' }]);
+  assert.deepEqual(read.busy.map(b => b.start), [
+    '2026-01-05T10:00:00.000Z', '2026-01-19T10:00:00.000Z', '2026-01-26T10:00:00.000Z',
+  ]);
+});
+
+test('a tagged series with one instance retitled as busy: that time is busy, not a window', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:rt-b@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', 'RRULE:FREQ=WEEKLY;COUNT=4', `SUMMARY:${TAG}`]),
+    vevent(['UID:rt-b@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T110000Z', 'SUMMARY:Dentist']),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.busy, [{ start: '2026-01-12T10:00:00.000Z', end: '2026-01-12T11:00:00.000Z' }]);
+  assert.deepEqual(read.windows.map(w => w.start), [
+    '2026-01-05T10:00:00.000Z', '2026-01-19T10:00:00.000Z', '2026-01-26T10:00:00.000Z',
+  ]);
+});
+
+test('a tagged all-day instance of a series is counted once', async () => {
+  // All-day expansion lands on local midnight, so the series date and the
+  // override's key only line up in UTC; pin it for this test.
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const realTz = process.env.TZ;
+  process.env.TZ = 'UTC';
+  let read;
+  try {
+    read = readIcs(ics(
+    vevent(['UID:rt-d@test', 'DTSTART;VALUE=DATE:20260105', 'DTEND;VALUE=DATE:20260106', 'RRULE:FREQ=WEEKLY;COUNT=2', `SUMMARY:${TAG}`]),
+    vevent(['UID:rt-d@test', 'RECURRENCE-ID;VALUE=DATE:20260112', 'DTSTART;VALUE=DATE:20260113', 'DTEND;VALUE=DATE:20260114', `SUMMARY:${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  } finally {
+    if (realTz === undefined) delete process.env.TZ; else process.env.TZ = realTz;
+  }
+  assert.deepEqual({ busy: read.busy, windows: read.windows }, { busy: [], windows: [] });
+  assert.equal(read.allDayTagged, 2, 'the Jan 5 occurrence and the moved Jan 13 instance, each once');
+});
+
+test('a feed that ships each occurrence as its own instance still reads (public-feed shape)', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:pub@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', `SUMMARY:${TAG}`]),
+    vevent(['UID:pub@test', 'RECURRENCE-ID:20260112T100000Z', 'DTSTART:20260112T100000Z', 'DTEND:20260112T110000Z', `SUMMARY:${TAG}`]),
+    vevent(['UID:pub@test', 'RECURRENCE-ID:20260119T100000Z', 'DTSTART:20260119T100000Z', 'DTEND:20260119T110000Z', 'SUMMARY:Dentist']),
+  ), TIME_MIN, TIME_MAX);
+  assert.deepEqual(read.windows.map(w => w.start), ['2026-01-05T10:00:00.000Z', '2026-01-12T10:00:00.000Z']);
+  assert.deepEqual(read.busy.map(b => b.start), ['2026-01-19T10:00:00.000Z']);
+});

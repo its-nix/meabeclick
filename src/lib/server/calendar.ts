@@ -60,13 +60,12 @@ function occurrencesInRange(ev: IcalEvent, from: Date, to: Date): { start: Date;
     const override = overrides[key] || Object.entries(overrides)
       .find(([k]) => k.slice(0, 10) === key)?.[1];
 
-    if (override) {
-      if (override.status === 'CANCELLED') continue;
-      if (override.end > from && override.start < to) {
-        out.push({ start: override.start, end: override.end, recurrenceId: override.recurrenceid ?? date });
-      }
-      continue;
-    }
+    // A moved, retitled or cancelled instance replaces this occurrence. It is
+    // not emitted here: readIcs reads every ev.recurrences entry itself, under
+    // the instance's OWN title, so emitting it too would classify it twice
+    // (under the series' title as well) and could make one time both busy
+    // and a window.
+    if (override) continue;
     if ([...excluded].some(x => x.slice(0, 10) === key)) continue;
 
     const end = new Date(date.getTime() + durationMs);

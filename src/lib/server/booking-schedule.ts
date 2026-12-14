@@ -2,16 +2,16 @@ import { meetUrl, type LessonMode } from '../lesson-mode.ts';
 import { planFor } from '../plans.ts';
 import { SUBJECT } from '../subjects.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, UpcomingBooking } from './booking-contracts.ts';
-import type { BusyInterval } from './calendar.ts';
 import { bookingInstant, bookingInterval, bookingIso, handle, inTransaction } from './db.ts';
 import {
   accountForStudent, cancelBooking as markCancelled, learnerSlotTaken, lessonTeacher, readBookingsFor,
+  type TeacherRow,
 } from './entities.ts';
 import type { FamilyIdentity } from './family-auth.ts';
 import { assignTutor, type Assignment, calendarBusyAround, calendarWindowFits, tutorsToAsk } from './tutor-assign.ts';
 import { bookingCandidatesFor, heldCandidates, type Candidates } from './tutor-candidates.ts';
+import { tutorDay, type TutorCalendar } from './tutor-day.ts';
 import { buildBookingWindow, clashes, pickTutor, tutorSlots, unionSlots, withinHours, type Slot } from './tutor-slots.ts';
-import { teachingHours } from './tutor-settings.ts';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -30,19 +30,25 @@ type AssignmentRequest = {
   mode: LessonMode | null;
 };
 
-export function assignBooking(candidates: Candidates, start: string, end: string, calendar: Map<number, BusyInterval[]>, studentId: number | null): Assignment {
+/** `byTutor`: the tutor themself is booking by hand (see assignTutor). */
+export function assignBooking(
+  candidates: Candidates, start: string, end: string, calendar: Map<number, TutorCalendar>,
+  studentId: number | null, byTutor = false,
+): Assignment {
   if (studentId !== null && learnerSlotTaken(studentId, start, end)) {
     return { tutor: null, tutorBusy: false };
   }
-  const inside = candidates.tutors.filter(tutor => withinHours({ hours: teachingHours(tutor) }, start, end));
+  const dayOf = (tutor: TeacherRow, cal: TutorCalendar | undefined) =>
+    tutorDay(tutor, cal, readBookingsFor(tutor.id, start, end));
+  const inside = candidates.tutors.filter(tutor => withinHours(dayOf(tutor, calendar.get(tutor.id)), start, end));
   const eligible = (inside.length ? inside : candidates.tutors).filter(tutor => {
-    const busy = calendar.get(tutor.id);
-    return busy && !clashes({ calendar: busy, bookings: readBookingsFor(tutor.id, start, end) }, start, end);
+    const cal = calendar.get(tutor.id);
+    return cal && !clashes(dayOf(tutor, cal), start, end);
   });
   if (!eligible.length) {
-    return { tutor: null, tutorBusy: assignTutor(candidates, start, end, calendar).tutorBusy };
+    return { tutor: null, tutorBusy: assignTutor(candidates, start, end, calendar, undefined, byTutor).tutorBusy };
   }
-  return assignTutor({ ...candidates, tutors: eligible }, start, end, calendar);
+  return assignTutor({ ...candidates, tutors: eligible }, start, end, calendar, undefined, byTutor);
 }
 
 export async function previewAssignment(input: AssignmentRequest): Promise<AssignmentPreview | null> {
@@ -203,12 +209,10 @@ function moveCandidates(booking: ScopedBooking, accountId: number) {
 }
 
 // Read local conflicts synchronously so the final move can recheck them inside its transaction.
-function moveSchedule(candidates: ReturnType<typeof moveCandidates>, calendar: Map<number, BusyInterval[]>,
+function moveSchedule(candidates: ReturnType<typeof moveCandidates>, calendar: Map<number, TutorCalendar>,
   studentId: number, bookingId: number, from: string, to: string) {
-  const days = new Map(candidates.all.map(t => [t.id, {
-    hours: teachingHours(t), calendar: calendar.get(t.id) ?? [],
-    bookings: readBookingsFor(t.id, from, to, bookingId),
-  }]));
+  const days = new Map(candidates.all.map(t => [t.id,
+    tutorDay(t, calendar.get(t.id), readBookingsFor(t.id, from, to, bookingId))]));
   const dayOf = (t: { id: number }) => days.get(t.id)!;
   const tutorFor = (start: string, end: string) => {
     if (learnerSlotTaken(studentId, start, end, bookingId)) return null;

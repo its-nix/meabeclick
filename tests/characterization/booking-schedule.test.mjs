@@ -337,6 +337,31 @@ test('move keeps the free tutor, ignores its own reservation, and refreshes queu
   assert.equal(getNativeLessonJob(bookingId).snapshot.start, newStart);
 });
 
+test('a move offers only in-window slots for a calendar-mode tutor', async t => {
+  const { moveAvailability } = await import('../../src/lib/server/booking-schedule.ts');
+  const { buildBookingWindow, ilMinutesToUTC } = await import('../../src/lib/server/tutor-slots.ts');
+  const { account, student, actor } = family('windowed');
+  const tutor = bookableTutor('Windowed');
+  db.prepare("UPDATE teachers SET availability_source = 'calendar', busy_ics = ? WHERE id = ?")
+    .run('https://calendar.example.test/windows', tutor.id);
+  enrollment(student, tutor);
+  const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
+  const day = buildBookingWindow().days[0];
+  const ics = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flat(), 'END:VCALENDAR'].join('\r\n');
+  const stamp = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const winStart = ilMinutesToUTC(day, 10 * 60), winEnd = ilMinutesToUTC(day, 12 * 60);
+  t.mock.method(globalThis, 'fetch', async () => new Response(ics([
+    'BEGIN:VEVENT', 'UID:window@test', `DTSTART:${stamp(winStart)}`, `DTEND:${stamp(winEnd)}`,
+    'SUMMARY:זמין להוראה', 'END:VEVENT',
+  ])));
+  const result = await moveAvailability({ bookingId, accountId: account.id, actor });
+  assert.ok(result.ok);
+  assert.ok(result.slots.length > 0, 'the tagged window offers slots');
+  for (const slot of result.slots) {
+    assert.ok(Date.parse(slot.start) >= winStart && Date.parse(slot.end) <= winEnd, `${slot.start} is outside the window`);
+  }
+});
+
 test('moving a booking updates its failed draft snapshot without refreshing the failure age', async () => {
   const { moveBooking } = await import('../../src/lib/server/booking-schedule.ts');
   const { enqueueNativeLesson, getNativeLessonJob } = await import('../../src/lib/server/native-learning/jobs.ts');

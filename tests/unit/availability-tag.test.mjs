@@ -63,6 +63,9 @@ test('near misses are titles with one of the words that are not windows', () => 
   assert.equal(isNearMissTitle('פנוי להוראה'), true);
   assert.equal(isNearMissTitle('לא זמין להוראה'), true, 'the negated tag');
   assert.equal(isNearMissTitle('זמין להוראה'), false, 'a window is not a near miss');
+  assert.equal(isNearMissTitle('זמינות'), false, 'a longer word that starts with זמין');
+  assert.equal(isNearMissTitle('הכנה להוראה'), false, 'ordinary text that ends with the second word');
+  assert.equal(isNearMissTitle('זמין־להוראה'), true, 'with a maqaf the words are separate but it is not the tag');
   assert.equal(isNearMissTitle('שיעור — דנה'), false);
   assert.equal(isNearMissTitle(undefined), false);
 });

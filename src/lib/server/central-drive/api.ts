@@ -31,6 +31,29 @@ const MADE_FOLDER_MS=15*60_000;
 export class CentralDriveError extends Error {code:string;constructor(code:string){super(code);this.code=code;}}
 function fail(code:string):never{throw new CentralDriveError(code);}
 
+/**
+ * One token exchange before a lesson is generated, so a revoked or expired grant is found in seconds
+ * instead of after a full generation and review. Google refuses a dead grant with 400 (invalid_grant)
+ * or 401 (invalid_client); anything else, such as a network failure, stays a transient `google` failure.
+ */
+export async function verifyCentralAccess(access:CentralAccess,fetchImpl:typeof fetch=fetch):Promise<void>{
+ let status=0;
+ try{
+  const value=await accessToken(access.credentials,async(input,body)=>{
+   access.assertCurrent();
+   const limit=AbortSignal.timeout(20000);
+   const response=await fetchImpl(input,{...body,redirect:'manual',signal:access.signal?AbortSignal.any([access.signal,limit]):limit});
+   status=response.status;return response;
+  });
+  if(typeof value!=='string'||!value)fail('authorization');
+ }catch(e){
+  // A stopped job keeps its own reason (ownership change, lease loss, cancellation).
+  if(e instanceof CentralDriveError||e instanceof Error&&e.message==='paused'||access.signal?.aborted)throw e;
+  // 400 also covers a malformed request or client; both need the owner at the connection page, like a dead grant.
+  fail(status===400||status===401?'authorization':'google');
+ }
+}
+
 export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetch;checkpoint:CheckpointStore}){
  const {access,checkpoint}=options,fetchImpl=options.fetch??fetch;
  const scope=hash(JSON.stringify(['meabeclick-central-v1',access.config.ownerEmail,access.config.learningFolderId]));

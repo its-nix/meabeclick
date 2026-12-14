@@ -15,6 +15,7 @@ const {quizVersionForOwner, approveQuiz, revokeQuiz} = await import('../../src/l
 const {getBookingDiagnosticEvidence, questionnaireEvidence, questionnaireForBooking, questionnaireNotNeeded} = await import('../../src/lib/server/booking-questionnaire.ts');
 const {getBookingIntakeSnapshot, getLearnerIntake} = await import('../../src/lib/server/booking-intake.ts');
 const {preparationBriefForBooking} = await import('../../src/lib/server/native-learning/preparation-brief.ts');
+const {bookingGenerationContext} = await import('../../src/lib/server/native-learning/authoring.ts');
 const {workflowHealth, WORKFLOW_ALERT_ACTIONS} = await import('../../src/lib/server/runtime-health.ts');
 const {handle} = await import('../../src/lib/server/db.ts');
 const E = await import('../../src/lib/server/entities.ts');
@@ -132,6 +133,13 @@ test('flag, eligibility, immutable versions, final choices, atomic completion an
   assert.equal(reported.outcome.id, 'outcome-7');
   assert.equal(reported.signals, undefined);
   assert.ok(reported.answers['q2-1']);
+  const authoring = bookingGenerationContext(preparationBriefForBooking({bookingId:parentId, studentId:student.id}));
+  const parentEvidence = authoring.preparationEvidence.questionnaire;
+  assert.equal(parentEvidence.answeredBy, 'parent');
+  assert.equal(parentEvidence.provenance, 'parent-reported');
+  assert.deepEqual(parentEvidence.answers, reported.answers);
+  assert.deepEqual(parentEvidence.outcome, reported.outcome);
+  assert.equal(Object.hasOwn(parentEvidence, 'signals'), false);
   const later = booking('חשבון דיפרנציאלי');
   const history = questionnaireEvidence(later, family.id);
   assert.ok(history.previousAnswers.every(q => q.answeredBy !== 'parent'));
@@ -139,6 +147,37 @@ test('flag, eligibility, immutable versions, final choices, atomic completion an
   assert.equal(questionnaireNotNeeded({...history, quizTemplateId:'math-4u'}, Date.now(), true), false);
   assert.equal(questionnaireNotNeeded({...history, quizTemplateId:'math-5u'}, Date.now(), true), true);
   assert.equal(open(later, noModel).total, 3, 'a completed student tree covered this request');
+});
+
+test('W1 checks the newest unrevoked approvals independently of booking assignments and the flag', () => {
+  const flag = process.env.QUIZ_QUESTIONNAIRE_ENABLED;
+  process.env.QUIZ_QUESTIONNAIRE_ENABLED = 'false';
+  const unusedTree = {...treeFixture(), id:'unused-tree'};
+  const latestPool = {...poolFixture(), version:2};
+  write(unusedTree);
+  write(latestPool);
+  const treeHash = approve(unusedTree.id, unusedTree.version);
+  const poolHash = approve(latestPool.id, latestPool.version);
+  const alert = 'W1_QUIZ_CURRENT_VERSION_UNAVAILABLE';
+  try {
+    assert.ok(!workflowHealth().alerts.includes(alert));
+    rmSync(join(dir, 'unused-tree.v1.json'));
+    latestPool.questions[0].prompt = 'איזה נושא תרצו לתרגל?';
+    write(latestPool);
+    const health = workflowHealth();
+    assert.ok(health.alerts.includes(alert));
+    assert.equal(health.workflows[0].quizUnavailableCurrentVersions, 2);
+    assert.equal(health.workflows[0].quizUnavailableVersions, 0);
+    assert.match(WORKFLOW_ALERT_ACTIONS[alert], /hash/);
+    write(unusedTree);
+    assert.equal(workflowHealth().workflows[0].quizUnavailableCurrentVersions, 1);
+    revokeQuiz(latestPool.id, latestPool.version, poolHash, actor);
+    assert.ok(!workflowHealth().alerts.includes(alert));
+  } finally {
+    revokeQuiz(unusedTree.id, unusedTree.version, treeHash, actor);
+    revokeQuiz(latestPool.id, latestPool.version, poolHash, actor);
+    process.env.QUIZ_QUESTIONNAIRE_ENABLED = flag;
+  }
 });
 
 test('confirmed plan status chooses a short entry that skips the confirmed skill', async () => {

@@ -13,7 +13,7 @@
     "src/lib/server/lesson/structured-output.ts": "288b1f716e7cca075fe0509306ce178b9afa6f5a136a80fdeb14e01ff8a869f5",
     "src/lib/server/lesson/visual-generation.ts": "790fc2c54bf365bc670cbf53f71129edd04a4313bb5cc7249556aaf09ca0808c",
     "src/lib/server/native-learning/authoring.ts": "c700e539b33a643dab59334b36d061a6ca28f98a4704992db0715379ee3b3258",
-    "src/lib/server/native-learning/context.ts": "6d7b219f2823800e23fc527035e6c8090ce9a7c0e638b6964adac38cf3c88c6d",
+    "src/lib/server/native-learning/context.ts": "eb79bf9415e6270c273e7a6fa2f0cbe29fb4f42c1b23b1dbe23d6c0987130254",
     "src/lib/server/native-learning/coverage-practice.ts": "03ac3d206470e8ce497327a2505a63f9b34d362bdb97e379841355da9e3aefd9",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
     "src/lib/server/native-learning/jobs.ts": "6cadbd8ba0bd11bb6321ba337272bbcbf67628ba5cc10c78b6707c4f97424cef",
@@ -24,16 +24,16 @@
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
-    "src/lib/server/native-learning/worker.ts": "1f40333db318be75b6d07ee511451d9c9839e251f5a0e08fe852acced9f1af7b",
+    "src/lib/server/native-learning/worker.ts": "de0094c2460fc37211556e8a391cb61d6bb1a2c7d78db6631a3726664a1aa439",
     "src/lib/server/plans/templates.ts": "fe3c4929a01a53ed701a0508b6869d4305df200110e07de0b9937f49e6d933e9",
-    "src/lib/server/quiz/approvals.ts": "2500eb6461abef0be41251e5b341f076ac2cbfb4d601ab10738eaaa41b310797",
-    "src/lib/server/quiz/content.ts": "6940c46e1f5d6637021ea388372d3b67aa63b544a6cefc82c1ce28eff9f9439d",
+    "src/lib/server/quiz/approvals.ts": "fc023cc363962096c182c34f25c1b9cdd1c3388cb19bcf05447dc6d15b6c557a",
+    "src/lib/server/quiz/content.ts": "fb028d73185f1c19dc73ac1897478f89937706c2f6d4463f6a99799e26e27411",
     "src/lib/server/quiz/evidence.ts": "f59149ffe0bc7feea8117ee91a816e93c0b0602f1a5d2a0c7a0d433f58376a74",
     "src/lib/server/quiz/play.ts": "11fc6665e52f19230a5518d884665ebea5e04d0a701406c74bc186c648cb1716",
     "src/lib/server/quiz/rules.ts": "64b590a3f011d678f0b4bb0cec6adf5a8d65061ec96c4952211f0792f324388f",
-    "src/lib/server/quiz/types.ts": "fc88375c3cd80bd16d08836124a69fa6c96cc0451c0e0262871c316e81cbf4b5",
+    "src/lib/server/quiz/types.ts": "82af04fad3127988e6e94efb540557f5b8fbc95c8934054b391e2ffda0526fc6",
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "0fe2bde1ebc034b86673cb3d8a649e51b725e945b528aca37b5886dbb4fa3259"
+  "fingerprint": "92299a6c6c77dcde4c6f4ff55cdef57b96d5eea189e1f85663d0e2896cbe0b80"
 }

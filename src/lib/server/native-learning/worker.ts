@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {engineDown} from '../lesson/engine-health.ts';
 import {nativeWorkspace,type NativeWorkspace} from '../learning-archive.ts';
 import {learningService} from '../learning-google.ts';
-import {centralDriveApi,centralFileUrl,type CentralAccess} from '../central-drive/api.ts';
+import {centralDriveApi,centralFileUrl,verifyCentralAccess,type CentralAccess} from '../central-drive/api.ts';
 import {getStudentById,enrollmentsForStudent} from '../entities.ts';
 import {type AuthoredLesson} from './authoring.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
@@ -17,6 +17,8 @@ import {nativeDraftRecords,appendNativeDraftRecords,validateNativeDraftFiles,wri
 interface Receipt {version:1;state:'draft';sourceHash:string;reviewFolderId:string;slides:{id:string;url:string;mimeType:string};notesLocation?:'slides';tutorNotes?:{id:string;url:string;mimeType:string};homework:{id:string;url:string;mimeType:string};activities:{id:string;title:string;url:string}[];provenance?:{kind:string;bundleVersion:string;sourceIds:string[];context:Record<string,unknown>;generation?:Omit<AuthoredLesson,'bundle'>}}
 interface Options {
  enabled:()=>boolean;workspace:()=>NativeWorkspace|null;access:()=>CentralAccess;
+ /** Checks the Google grant before generation; it throws `authorization` when the grant is dead. */
+ verifyAccess?:(access:CentralAccess)=>Promise<void>;
  generate:(job:NativeLessonJob,signal:AbortSignal)=>Promise<AuthoredLesson>;
  publish:(input:{bundle:VisualLesson;key:string;activityBaseUrl:string},dependencies:{access:CentralAccess;workspace:NativeWorkspace})=>Promise<Receipt>;
  register:(access:CentralAccess,workspace:NativeWorkspace,job:NativeLessonJob,receipt:Receipt,bundle?:VisualLesson)=>Promise<void>;
@@ -110,6 +112,7 @@ export function nativeLessonWorker(options:Options){
    heartbeat.unref();
    const rawAccess=options.access(),access={...rawAccess,signal:controller.signal,assertCurrent(){check();rawAccess.assertCurrent();check();if(!options.enabled()||options.workspace()?.archiveId!==workspace.archiveId)throw Error('paused');}};
    access.assertCurrent();
+   if(options.verifyAccess){await bounded(options.verifyAccess(access));access.assertCurrent();}
    const source=await bounded(observeOperation('lesson.prepare', () => options.generate(job,controller.signal)));
    const reviewedJob=getNativeLessonJob(job.bookingId);if(!reviewedJob)throw Error('paused');
    const contextHash=nativeReviewSubmission(reviewedJob.snapshot,source).contextHash;
@@ -149,6 +152,7 @@ export function nativeLessonWorker(options:Options){
 let worker:ReturnType<typeof nativeLessonWorker>|undefined;
 export function nativeLearningWorker(){return worker??=nativeLessonWorker({
  enabled:()=>process.env.NATIVE_LESSON_AUTHORING_ENABLED==='true',workspace:nativeWorkspace,access:()=>learningService().syncAccess(),
+ verifyAccess:access=>verifyCentralAccess(access),
  async generate(job,signal){
   const {prepareReviewedNativeLesson}=await import('./preparation-review.ts');
   return prepareReviewedNativeLesson(job,{signal});

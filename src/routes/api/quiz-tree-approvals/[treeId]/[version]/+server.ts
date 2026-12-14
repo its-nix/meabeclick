@@ -1,7 +1,7 @@
 import {json, type RequestHandler} from '@sveltejs/kit';
 import {ownerDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
-import {approveQuiz, quizVersionForOwner, revokeQuiz} from '$server/quiz/approvals.ts';
+import {approveQuiz, quizReviewForOwner, revokeQuiz} from '$server/quiz/approvals.ts';
 
 const headers = {'Cache-Control':'private, no-store'};
 type ApprovalHandler = RequestHandler<{treeId: string; version: string}>;
@@ -19,7 +19,8 @@ export const GET: ApprovalHandler = event => {
   const denied = ownerDenied(event);
   if (denied) return denied;
   try {
-    return json(quizVersionForOwner(event.params.treeId, Number(event.params.version)), {headers});
+    const review = quizReviewForOwner(event.params.treeId, Number(event.params.version));
+    return json(review, {status:review.content || review.approval ? 200 : 404, headers});
   } catch (error) {
     return approvalError(error);
   }

@@ -111,6 +111,7 @@ test('preparation cards explain automatic output failures and the tutor input ne
     ['failed', 'native_authoring_invalid', null, /ההכנה לא הושלמה/],
     ['failed', 'disconnected', null, /אין חיבור שמור ל-Google/],
     ['failed', 'api_setup', null, /ממשקי Google הנדרשים עדיין לא הופעלו/],
+    ['failed', 'authorization', null, /Google דחה את ההרשאה השמורה.*חברו מחדש את Google בעמוד החיבור, ואז בקשו טיוטה לשיעור/],
     ['needs-preparation', null, 'missing_brief', /הפרטים שנשמרו אינם מספיקים/, { readiness: 'unknown' }, true],
     ['needs-preparation', null, 'missing_brief', /לא ניתן להכין את השיעור אוטומטית לפי פרטי ההכנה שנשמרו/,
       { readiness: 'tutor-reported', request: 'הכנה כללית למבחן', priorKnowledge: 'טרם נבדק' }, true],
@@ -127,13 +128,29 @@ test('preparation cards explain automatic output failures and the tutor input ne
     const message = `${card.error ?? card.reason} ${card.nextStep}`;
     assert.match(message, expected);
     assert.doesNotMatch(message, /הבודק העצמאי|הבדיקה העצמאית/);
-    if (code !== 'disconnected' && code !== 'api_setup') assert.doesNotMatch(message, /Google/);
+    if (!['disconnected', 'api_setup', 'authorization'].includes(code)) assert.doesNotMatch(message, /Google/);
     if (needsGoal) assert.match(card.nextStep, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.equal(card.nextStep, 'השלימו את הפרטים בכרטיס השיעור והכנה תתחיל מחדש.');
     const rendered = await renderedDashboard(f, tutorCookie(3));
     assert.match(rendered, expected);
     if (needsGoal) assert.match(rendered, /מטרת שיעור ממוקדת.*מה התלמיד\/ה כבר יודע\/ת/);
     else if (reason) assert.ok(rendered.includes(card.nextStep));
+  }
+});
+
+test('an expired Google grant tells the tutor to reconnect, then resume a saved draft or prepare manually', async t => {
+  for (const enabled of ['true', 'false']) {
+    const f = await fixture(t, { env: { NATIVE_LESSON_AUTHORING_ENABLED: enabled } });
+    f.db.prepare("UPDATE native_lesson_jobs SET state='failed', error_code='authorization', reason=NULL, retry_at=NULL, snapshot=json_set(snapshot,'$.brief',json(?),'$.authored',json(?)) WHERE booking_id=?")
+      .run(JSON.stringify({ subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, missing: [], readiness: 'tutor-reported', request: 'משוואות ממעלה ראשונה', priorKnowledge: 'מתקשה בפתיחת סוגריים' }),
+        JSON.stringify({ version: 'a'.repeat(64) }), f.bBooking);
+    const response = await f.request(tutorCookie(3), 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    assert.match(card.error, /Google דחה את ההרשאה השמורה/);
+    assert.equal(card.nextStep, enabled === 'true'
+      ? 'חברו מחדש את Google בעמוד החיבור, ואז נסו שוב מהמצב שנשמר.'
+      : 'חברו מחדש את Google בעמוד החיבור, או הכינו את השיעור ידנית.');
   }
 });
 

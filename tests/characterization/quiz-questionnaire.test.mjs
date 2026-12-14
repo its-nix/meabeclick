@@ -118,11 +118,14 @@ test('quiz HTTP approves with the flag off, keeps owned play receipts and shows 
     assert.equal((await off.post(path,{action:'note',note:'מבחן מחר'},family)).status, 400);
     assert.equal((await off.post(path,{action:'note',receipt,note:'מבחן מחר'},family)).status, 200);
     const report = `/api/frontend/report/${bookingId}`;
-    assert.equal((await (await off.get(report,owner)).json()).quiz, undefined);
+    const upcoming = await (await off.get(report,owner)).json();
+    assert.equal(upcoming.reportable, false);
+    assert.equal(upcoming.quiz.note, 'מבחן מחר');
     db.prepare(`UPDATE bookings_v2 SET start='2026-01-05T10:00:00Z', "end"='2026-01-05T11:30:00Z' WHERE id=?`).run(bookingId);
     const finished = await off.get(report,owner);
     assert.equal(finished.status, 200);
     const diagnostic = (await finished.json()).quiz;
+    assert.deepEqual(diagnostic, upcoming.quiz);
     assert.equal(diagnostic.revoked, true);
     assert.equal(diagnostic.note, 'מבחן מחר');
     assert.equal(diagnostic.prompts['question-1'], poolFixture().questions[1].prompt);

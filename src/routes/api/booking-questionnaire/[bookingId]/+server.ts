@@ -40,6 +40,10 @@ export const POST:RequestHandler=async({locals,params,request})=>{
   return json({questionnaire},{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){
   const kind=(e as Error).message;
+  const quizAction = body?.action==='player' || body?.action==='note' || (body?.action==='answer' && Object.hasOwn(body,'node'));
+  if (quizAction && ['already-answered','already-saved-player','unexpected-node','stale-questionnaire'].includes(kind)) {
+   return json({code:'quiz-state-changed',error:'המשחק התעדכן. אפשר לנסות שוב.'},{status:400,headers:{'Cache-Control':'private, no-store'}});
+  }
   return json({error:kind==='not-allowed'?'אין גישה':'לא הצלחנו לשמור. רעננו ונסו שוב.'},{status:kind==='not-allowed'?404:400});
  }
 };

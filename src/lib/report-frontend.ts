@@ -1,6 +1,7 @@
 import type { SkillStatus } from './plan-status.ts';
 import type { Suggestion } from './skill-suggestion.ts';
 import type { Topic } from '../routes/app/report/[booking]/coverage-skills.ts';
+import type { Outcome, Player, SignalCounts } from './server/quiz/types.ts';
 
 export interface ReportSkill {
   id: number;
@@ -50,6 +51,22 @@ interface ReportBase {
   booking: { id: number; start: string; end: string };
   student: { code: string; name: string };
   subject: string | null;
+  quiz?: ReportQuiz;
+  upcoming?: boolean;
+}
+
+/** The quiz block of the tutor report. It mirrors BookingDiagnosticEvidence without importing server modules into the frontend. */
+export interface ReportQuiz {
+  answeredBy: Player;
+  provenance?: 'parent-reported' | 'student-answered';
+  revoked?: boolean;
+  unavailable?: boolean;
+  answers: Record<string, string>;
+  prompts?: Record<string, string>;
+  outcome?: Omit<Outcome, 'when'>;
+  signals?: SignalCounts;
+  note?: string;
+  skillTitles: Record<string, string>;
 }
 
 export interface ReportableLesson extends ReportBase {

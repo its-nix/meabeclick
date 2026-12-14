@@ -1,8 +1,11 @@
+import {basename} from 'node:path';
 import {handle, inTransaction} from '../db.ts';
-import {loadQuizVersion} from './content.ts';
-import type {Assignment, Pool, Tree} from './types.ts';
+import {templateById} from '../plans/templates.ts';
+import {inspectQuizVersion, loadQuizVersion, quizContentFiles} from './content.ts';
+import type {Assignment, Pool, QuizApproval, QuizCatalog, QuizReview, QuizVersionReview, Tree} from './types.ts';
+import {QUIZ_FILE} from './validate.ts';
 
-type Approval = {tree_id: string; version: number; content_hash: string; approved_by: number; approved_at: string; revoked_at: string | null};
+type Approval = QuizApproval;
 
 function approval(id: string, version: number) {
   return handle().prepare('SELECT * FROM quiz_tree_approvals WHERE tree_id=? AND version=?').get(id, version) as Approval | undefined;
@@ -12,6 +15,65 @@ export function quizVersionForOwner(id: string, version: number) {
   const file = loadQuizVersion(id, version);
   if (!file) throw Error('quiz-version-unavailable');
   return {...file, approval: approval(id, version) ?? null};
+}
+
+function reviewVersion(id: string, version: number, current: Approval | null): QuizVersionReview {
+  const {file, validationError} = inspectQuizVersion(id, version);
+  return {
+    id, version, content: file?.content ?? null, hash: file?.hash ?? null, approval: current,
+    validationError: validationError ?? (current && file?.hash !== current.content_hash
+      ? 'טביעת האצבע של הקובץ שונה מזו שנשמרה באישור.' : null),
+    state: current?.revoked_at ? 'revoked' as const : current ? 'approved' as const : 'unapproved' as const,
+  };
+}
+
+export function quizReviewForOwner(id: string, version: number): QuizReview {
+  const review = reviewVersion(id, version, approval(id, version) ?? null);
+  const tree = review.content && 'nodes' in review.content ? review.content : null;
+  const reviewedSkills = new Set(Object.values(tree?.nodes ?? {}).map(node => node.skillRef));
+  const curriculum = tree ? tree.topicRefs.flatMap(ref => {
+    const template = templateById(ref);
+    if (!template) return [];
+    const topics = template.topics.filter(topic => topic.branches.some(branch => branch.skills.some(skill => reviewedSkills.has(skill.key))));
+    return [{id: ref, track: template.track, topics: topics.map(topic => topic.title),
+      skills: Object.fromEntries(template.topics.flatMap(topic =>
+        topic.branches.flatMap(branch => branch.skills.map(skill => [skill.key, skill.title])))) as Record<string, string>}];
+  }) : [];
+  return {...review, curriculum};
+}
+
+export function listQuizVersionsForOwner(): QuizCatalog {
+  const rows = handle().prepare('SELECT * FROM quiz_tree_approvals').all() as Approval[];
+  const key = (id: string, version: number) => `${id}.v${version}`;
+  const approvals = new Map(rows.map(row => [key(row.tree_id, row.version), row]));
+  const versions = new Map(rows.map(row => [key(row.tree_id, row.version), {id: row.tree_id, version: row.version}]));
+  const invalidFiles: string[] = [];
+  for (const path of quizContentFiles()) {
+    const name = basename(path);
+    const match = QUIZ_FILE.exec(name);
+    if (!match || !Number.isSafeInteger(Number(match[2]))) {
+      invalidFiles.push(name);
+      continue;
+    }
+    const [, id, rawVersion] = match;
+    const version = Number(rawVersion);
+    versions.set(key(id, version), {id, version});
+  }
+  return {
+    versions: Array.from(versions.values()).sort((a, b) => a.id.localeCompare(b.id) || b.version - a.version)
+      .map(({id, version}) => {
+        const {hash, validationError, state} = reviewVersion(id, version, approvals.get(key(id, version)) ?? null);
+        return {id, version, hash, validationError, state};
+      }),
+    invalidFiles,
+  };
+}
+
+export function countUnavailableCurrentQuizVersions() {
+  const rows = handle().prepare(`SELECT a.* FROM quiz_tree_approvals a JOIN (
+    SELECT tree_id, MAX(version) AS version FROM quiz_tree_approvals WHERE revoked_at IS NULL GROUP BY tree_id
+  ) newest USING (tree_id, version)`).all() as Approval[];
+  return rows.filter(row => loadQuizVersion(row.tree_id, row.version)?.hash !== row.content_hash).length;
 }
 
 export function approveQuiz(id: string, version: number, reviewedHash: unknown, ownerId: number) {

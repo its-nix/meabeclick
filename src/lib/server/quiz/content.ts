@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import {basename, join, resolve} from 'node:path';
 import type {QuizContent} from './types.ts';
-import {validateQuizContent} from './validate.ts';
+import {QUIZ_FILE, validateQuizContent} from './validate.ts';
 
 const QUIZ_DIRECTORY = 'src/lib/server/quiz-trees';
 const MAX_CACHED_QUIZZES = 32;
@@ -21,7 +21,12 @@ export function canonicalJson(value: unknown): string {
 export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export function quizContentFiles(): string[] {
-  return readdirSync(QUIZ_DIRECTORY).filter(name => name.endsWith('.json')).sort().map(name => join(QUIZ_DIRECTORY, name));
+  try {
+    return readdirSync(QUIZ_DIRECTORY).filter(name => name.endsWith('.json')).sort().map(name => join(QUIZ_DIRECTORY, name));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
 }
 
 function freezeContent(value: unknown): void {
@@ -50,10 +55,21 @@ export function loadQuizFile(path: string): LoadedQuiz {
 }
 
 export function loadQuizVersion(id: string, version: number) {
-  if (!/^[a-z][a-z0-9-]*$/.test(id) || !Number.isSafeInteger(version) || version < 1) return null;
+  return inspectQuizVersion(id, version).file;
+}
+
+export function inspectQuizVersion(id: string, version: number) {
+  const filename = `${id}.v${version}.json`;
+  if (!QUIZ_FILE.test(filename) || !Number.isSafeInteger(version)) {
+    return {file: null, validationError: 'שם קובץ הגרסה לא תקין.'};
+  }
   try {
-    return loadQuizFile(join(QUIZ_DIRECTORY, `${id}.v${version}.json`));
-  } catch {
-    return null;
+    return {file: loadQuizFile(join(QUIZ_DIRECTORY, filename)), validationError: null};
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return {file: null, validationError: code === 'ENOENT' ? 'קובץ הגרסה חסר.'
+      : code ? 'לא הצלחנו לקרוא את קובץ הגרסה.'
+      : error instanceof SyntaxError ? 'הקובץ אינו בפורמט JSON תקין.'
+      : error instanceof Error ? error.message : 'קובץ הגרסה לא עבר בדיקה.'};
   }
 }

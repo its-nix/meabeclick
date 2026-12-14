@@ -61,7 +61,10 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
   return (
     <main id="workspace-content" className={staffContent}>
       <StaffPageHeading title="לוח בקרה" eyebrow={dashboard.dateLabel}
-        actions={<NewStudent role={dashboard.role} />} />
+        actions={<div className="flex flex-wrap gap-2">
+          {dashboard.role === 'owner' && <a href="/app/quiz-content" className={buttonVariants({ variant: "outline" })}>אישור משחקים</a>}
+          <NewStudent role={dashboard.role} />
+        </div>} />
       {dashboard.role === "owner" && <CalendarNotices engine={dashboard.engineAlert} />}
 
       <dl className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -95,6 +98,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                 <li key={lesson.code} className="flex flex-wrap items-center justify-between gap-x-3 py-1">
                   <a className={link} href={studentHref(lesson.code)}>{lesson.name}</a>
                   <span className="text-sm text-muted-foreground"><bdi>{formatDateTime(lesson.start)}</bdi>{lesson.tutor ? ` · ${lesson.tutor}` : ""}</span>
+                  {lesson.quizBookingId && <a className={`${link} basis-full`} href={`/app/report/${lesson.quizBookingId}?returnTo=%2Fapp%2Fdashboard`}>תשובות מהמשחק</a>}
                 </li>
               ))}
             </ul>

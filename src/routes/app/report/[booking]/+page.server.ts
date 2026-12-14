@@ -24,13 +24,29 @@ import { planData, lastLessonAt } from '$server/plans/store.ts';
 import { evidenceForSkill } from '$server/plans/evidence.ts';
 import { suggestStatus } from '$server/plans/suggest.ts';
 import { buildTree, type TopicView } from '$server/plans/view.ts';
-import { templatesForSubject } from '$server/plans/templates.ts';
+import { parseFoundationRef, templateById, templatesForSubject } from '$server/plans/templates.ts';
 import { planObjectiveSkills, prepopulatedSkillIds } from '$server/reports/prepopulate.ts';
 import { deliverableMaterials, lessonDelivery, publicDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
 import type { SkillStatus } from '$lib/plan-status.ts';
+import type { ReportQuiz } from '$lib/report-frontend.ts';
 
 const IN_PROGRESS = ['needs_review', 'guided', 'with_help', 'started'];
+
+function quizForReport(bookingId: number, studentId: number): ReportQuiz | undefined {
+  const diagnostic = getBookingDiagnosticEvidence(bookingId, studentId, true);
+  if (!diagnostic?.answeredBy) return undefined;
+  const {answeredBy, provenance, revoked, unavailable, answers, prompts, outcome, signals, note} = diagnostic;
+  const refs = new Set([...Object.keys(signals ?? {}), ...(outcome?.lessonFocus ?? [])]);
+  const skillTitles = Object.fromEntries([...refs].flatMap(ref => {
+    const parsed = parseFoundationRef(ref);
+    if (!parsed) return [];
+    const skill = templateById(parsed.templateId)?.topics.flatMap(topic => topic.branches.flatMap(branch => branch.skills))
+      .find(candidate => candidate.key === parsed.skillKey);
+    return skill ? [[ref, skill.title]] : [];
+  }));
+  return {answeredBy, provenance, revoked, unavailable, answers, prompts, outcome, signals, note, skillTitles};
+}
 
 export async function load(event: Parameters<typeof requireAuth>[0]) {
   const tutor = requireAuth(event);
@@ -71,10 +87,12 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
   if (new Date(booking.end).getTime() > Date.now()) {
     return {
       reportable: false as const,
+      upcoming: true,
       reason: 'השיעור הזה עוד לא הסתיים. אפשר לדווח עליו אחרי שהוא נגמר.',
       booking: { id: booking.id, start: booking.start, end: booking.end },
       student: { code: student.code, name: student.name },
       subject: enrollment?.subject ?? null,
+      quiz: quizForReport(booking.id, student.id),
     };
   }
 
@@ -147,14 +165,10 @@ export async function load(event: Parameters<typeof requireAuth>[0]) {
   const homeworkApproval=bundle?await readHomeworkApproval(bundle.homeworkId).catch(()=>null):null;
   if (!currentTutor(tutor)) error(401, 'unauthorized');
   if (!bookingForReport(booking.id, teacherId)) error(404, 'לא נמצא');
-  const diagnostic = getBookingDiagnosticEvidence(booking.id, student.id, true);
   return {
     reportable: true as const,
     booking: { id: booking.id, start: booking.start, end: booking.end },
-    ...(diagnostic?.answeredBy ? {quiz: {
-      answeredBy: diagnostic.answeredBy, provenance: diagnostic.provenance, revoked: diagnostic.revoked, unavailable: diagnostic.unavailable,
-      answers: diagnostic.answers, prompts: diagnostic.prompts, outcome: diagnostic.outcome, signals: diagnostic.signals, note: diagnostic.note,
-    }} : {}),
+    quiz: quizForReport(booking.id, student.id),
     student: { code: student.code, name: student.name },
     subject: enrollment?.subject ?? null,
     planId: plan?.id ?? null,

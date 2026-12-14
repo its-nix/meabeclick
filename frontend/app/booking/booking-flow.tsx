@@ -607,7 +607,6 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
                   </Button>
                 )}
               </div>
-              {pane === 2 && <p className="text-xs text-muted-foreground">לפעמים נבקש לאשר את ההזמנה במייל. השעה שמורה לכם עד שתאשרו, לכל היותר יממה.</p>}
               <p className="text-xs text-muted-foreground">
                 בהזמנת שיעור אתם מאשרים את{' '}
                 <a href="/terms" target="_blank" rel="noopener" className="underline underline-offset-2">התקנון</a>{' '}

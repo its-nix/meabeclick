@@ -5,9 +5,9 @@ import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 const model = await import('../../src/lib/learning/deck/model.ts');
 const {visualAuthoringRules} = await import('../../src/lib/learning/deck/rules.ts');
 const {nativeReviewRules} = await import('../../src/lib/learning/deck/review-rules.ts');
-const findings = (lesson, rule) => {
+const findings = (lesson, rule, options = {}) => {
   const found = [];
-  model.visualLessonProblems(lesson, {onFinding: f => { if (!rule || f.rule === rule) found.push(f); }});
+  model.visualLessonProblems(lesson, {...options, onFinding: f => { if (!rule || f.rule === rule) found.push(f); }});
   return found;
 };
 
@@ -19,9 +19,12 @@ test('presenter-note minutes must add up to the lesson length', () => {
   const lesson = visualDeckFixture();
   lesson.slides[0].presenterNotes.minutes += 1;
   const total = lesson.slides.reduce((t, s) => t + s.presenterNotes.minutes, 0);
-  const [finding] = findings(lesson, 'notes_duration');
+  const [finding] = findings(lesson, 'notes_duration', {durationMin: lesson.durationMin});
   assert.equal(finding.path, 'slides');
   assert.match(finding.reason, new RegExp(`sum to ${lesson.durationMin}, found ${total}`));
+  // Rendering, delivery and practice validate stored lessons without durationMin; an approved lesson stays valid.
+  assert.deepEqual(findings(lesson, 'notes_duration'), []);
+  assert.deepEqual(model.visualLessonProblems(lesson), []);
 });
 
 test('a malformed ID is reported as malformed, not as a duplicate or as keyboard maths', () => {

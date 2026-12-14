@@ -216,7 +216,8 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
   }
  }
  need(new Set(slides.filter(object).map(s=>s.layout)).size>=4,'המצגת דורשת פריסות מגוונות','slides','slide_layout_variety');
- if([45,90,135].includes(p.durationMin)&&slides.every(s=>object(s)&&object(s.presenterNotes)&&finite(s.presenterNotes.minutes))){
+ // Authoring only (callers pass durationMin): stored and approved lessons keep rendering and delivering as before.
+ if(options.durationMin!==undefined&&[45,90,135].includes(p.durationMin)&&slides.every(s=>object(s)&&object(s.presenterNotes)&&finite(s.presenterNotes.minutes))){
   const notesTotal=Math.round(slides.reduce((t,s)=>t+s.presenterNotes.minutes,0)*100)/100;
   need(notesTotal===p.durationMin,`זמני הערות המורה אינם שווים למשך השיעור (נדרשות ${p.durationMin} דקות, התקבלו ${notesTotal}): slides.presenterNotes.minutes`,'slides','notes_duration',`Expected presenter-note minutes to sum to ${p.durationMin}, found ${notesTotal}`);
  }

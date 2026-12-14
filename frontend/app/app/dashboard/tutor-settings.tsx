@@ -6,6 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { AVAILABILITY_TAG } from "../../../../src/lib/availability-tag";
 import { waNumber } from "../../../../src/lib/contact";
 import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../../../../src/lib/teaching-hours";
+import type { AvailabilityPreview } from "../../../../src/lib/server/availability-preview";
 import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
@@ -13,23 +14,15 @@ import { staffPanel } from "./staff-ui";
 
 type AvailabilitySource = TutorBookingSettings["availabilitySource"];
 
-/** The answer of GET /api/teachers/:id/availability-preview. */
-interface AvailabilityPreview {
-  ranges: { start: string; end: string }[];
-  totalMinutes: number;
-  low: boolean;
-  failedFeeds: number;
-  allDayTagged: number;
-  saturdayTagged: number;
-  nearMiss: number;
-}
-
 type PreviewState = { status: "loading" } | { status: "error" } | { status: "ready"; preview: AvailabilityPreview };
 
 const israelDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" });
 const israelWeekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" });
 const israelClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"];
+/** Indexed by weekday name, so a Saturday cannot turn into index -1 (it is never offered, but must not break). */
+const WEEKDAY_NAME_BY_SHORT: Record<string, string> = {
+  Sun: WEEKDAY_NAMES[0], Mon: WEEKDAY_NAMES[1], Tue: WEEKDAY_NAMES[2], Wed: WEEKDAY_NAMES[3], Thu: WEEKDAY_NAMES[4], Fri: WEEKDAY_NAMES[5], Sat: "שבת",
+};
 
 /** "ראשון 16:00–20:00, 21:00–22:00": the free ranges, one line per Israel day. */
 function rangesByDay(ranges: AvailabilityPreview["ranges"]): string[] {
@@ -39,7 +32,7 @@ function rangesByDay(ranges: AvailabilityPreview["ranges"]): string[] {
     const key = israelDate.format(start);
     let day = days.find(item => item.key === key);
     if (!day) {
-      day = { key, name: WEEKDAY_NAMES[WEEKDAY_SHORT.indexOf(israelWeekday.format(start))] ?? "", times: [] };
+      day = { key, name: WEEKDAY_NAME_BY_SHORT[israelWeekday.format(start)] ?? "", times: [] };
       days.push(day);
     }
     day.times.push(`${israelClock.format(start)}–${israelClock.format(new Date(range.end))}`);

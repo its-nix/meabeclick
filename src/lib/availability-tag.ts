@@ -6,7 +6,9 @@
  * book. The title only has to CONTAIN the phrase ("זמין להוראה - ערב"),
  * so it is matched after normalising: NFC, no Hebrew niqqud, no Unicode
  * directional marks (Calendar and phone keyboards insert them), lowercase,
- * whitespace collapsed.
+ * whitespace collapsed. A negation word directly before the phrase ("לא זמין
+ * להוראה", "אינו זמין להוראה") makes it the opposite, so that title is not a
+ * window; a negation anywhere else ("זמין להוראה (לא בקיץ)") changes nothing.
  *
  * PURE: no database and no network.
  */
@@ -23,7 +25,21 @@ function normalise(text: string): string {
 
 const NEEDLE = normalise(AVAILABILITY_TAG);
 
+/** Hebrew negations that, standing directly before the phrase, cancel it. */
+const NEGATIONS = ['לא', 'אינו', 'אינה', 'אין'];
+
+/** The normalised text before position `at` ends in a negation WORD (not the tail of a longer one). */
+function negatedBefore(text: string, at: number): boolean {
+  const before = text.slice(0, at).trimEnd();
+  return NEGATIONS.some(word => before.endsWith(word)
+    && !/\p{L}/u.test(before.charAt(before.length - word.length - 1)));
+}
+
 export function isAvailabilityTitle(title: string | undefined): boolean {
   if (!title) return false;
-  return normalise(title).includes(NEEDLE);
+  const text = normalise(title);
+  for (let at = text.indexOf(NEEDLE); at !== -1; at = text.indexOf(NEEDLE, at + 1)) {
+    if (!negatedBefore(text, at)) return true;
+  }
+  return false;
 }

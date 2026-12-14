@@ -37,3 +37,22 @@ test('other titles do not match', () => {
   assert.equal(isAvailabilityTitle(undefined), false);
   assert.equal(isAvailabilityTitle(''), false);
 });
+
+test('a negation directly before the tag makes it not a window', () => {
+  assert.equal(isAvailabilityTitle('לא זמין להוראה'), false);
+  assert.equal(isAvailabilityTitle('אינו זמין להוראה'), false);
+  assert.equal(isAvailabilityTitle('אינה זמין להוראה'), false);
+  assert.equal(isAvailabilityTitle('אין זמין להוראה'), false);
+  assert.equal(isAvailabilityTitle('  לא   זמין להוראה - ערב'), false, 'extra spaces');
+  assert.equal(isAvailabilityTitle('\u200Fלא\u200F זמין להוראה'), false, 'direction marks');
+  assert.equal(isAvailabilityTitle('לֹא זמין להוראה'), false, 'niqqud on the negation');
+  assert.equal(isAvailabilityTitle('היום: לא זמין להוראה'), false, 'negation after other words');
+});
+
+test('a negation anywhere but directly before the tag does not cancel it', () => {
+  assert.equal(isAvailabilityTitle('פנוי - זמין להוראה'), true);
+  assert.equal(isAvailabilityTitle('זמין להוראה (לא בקיץ)'), true);
+  assert.equal(isAvailabilityTitle('לא לשכוח: זמין להוראה'), true);
+  assert.equal(isAvailabilityTitle('מלא זמין להוראה'), true, 'לא is only the end of another word');
+  assert.equal(isAvailabilityTitle('זמין להוראה, לא זמין להוראה'), true, 'one clean occurrence is enough');
+});

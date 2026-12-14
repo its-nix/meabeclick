@@ -67,6 +67,9 @@ Matching is case-insensitive, ignores surrounding whitespace, and ignores
 Hebrew niqqud and Unicode directional marks, so `זמין להוראה - ערב` and
 `  זמין להוראה ` both count. The extra words are for the tutor's own eyes and
 carry no meaning.
+A negation word (`לא`, `אינו`, `אינה`, `אין`) directly before the phrase makes
+the event not a window (`לא זמין להוראה`); a negation anywhere else, as in
+`זמין להוראה (לא בקיץ)`, changes nothing.
 
 **The title decides, not the busy/free setting.** A tagged event is a window
 whether Google shows it as busy or free. Free is nicer for the tutor, since

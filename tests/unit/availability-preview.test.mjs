@@ -11,7 +11,7 @@ import { buildBookingWindow } from '../../src/lib/server/tutor-slots.ts';
 const { days } = buildBookingWindow(new Date('2027-03-14T10:00:00.000Z')); // Mon 15 … Sun 21, no Saturday
 const win = (date, from, to) => ({ start: `2027-03-${date}T${from}:00.000Z`, end: `2027-03-${date}T${to}:00.000Z` });
 const calendarDay = (windows, calendar = []) => ({ hours: {}, windows, calendar, bookings: [] });
-const read = (windows, over = {}) => ({ failed: 0, windows, allDayTagged: 0, ...over });
+const read = (windows, over = {}) => ({ failed: 0, windows, allDayTagged: 0, nearMiss: 0, ...over });
 const preview = (windows, calendar, over) => previewOf(days, calendarDay(windows, calendar), read(windows, over));
 
 test('the low-hours line is four hours', () => {
@@ -24,7 +24,7 @@ test('3 free hours is low, and the ranges come back as ISO times', () => {
   assert.deepEqual(p.ranges, windows);
   assert.equal(p.totalMinutes, 180);
   assert.equal(p.low, true);
-  assert.deepEqual([p.failedFeeds, p.allDayTagged, p.saturdayTagged], [0, 0, 0]);
+  assert.deepEqual([p.failedFeeds, p.allDayTagged, p.saturdayTagged, p.nearMiss], [0, 0, 0, 0]);
 });
 
 test('4 free hours is not low', () => {
@@ -77,4 +77,11 @@ test('hours mode previews the weekly template', () => {
   const p = previewOf(days, day, read([], { allDayTagged: 1 }));
   assert.deepEqual(p.ranges, [win('15', '14:00', '16:00')]);
   assert.equal(p.allDayTagged, 1);
+});
+
+test('near misses come through from the read, and do not change the ranges', () => {
+  const windows = [win('15', '14:00', '16:00')];
+  const p = preview(windows, [], { nearMiss: 2 });
+  assert.equal(p.nearMiss, 2);
+  assert.deepEqual(p.ranges, windows);
 });

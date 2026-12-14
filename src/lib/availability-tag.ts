@@ -43,3 +43,16 @@ export function isAvailabilityTitle(title: string | undefined): boolean {
   }
   return false;
 }
+
+const NEAR_MISS_WORDS = [normalise('זמין'), normalise('להוראה')];
+
+/**
+ * A title that looks like an attempt at the tag but is not a window: it has
+ * one of the two words, or it is the tag negated. The dashboard counts these
+ * so a typo ("זמין להוראא") cannot silently remove availability.
+ */
+export function isNearMissTitle(title: string | undefined): boolean {
+  if (!title || isAvailabilityTitle(title)) return false;
+  const text = normalise(title);
+  return NEAR_MISS_WORDS.some(word => text.includes(word));
+}

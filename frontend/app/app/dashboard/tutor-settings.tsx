@@ -21,6 +21,7 @@ interface AvailabilityPreview {
   failedFeeds: number;
   allDayTagged: number;
   saturdayTagged: number;
+  nearMiss: number;
 }
 
 type PreviewState = { status: "loading" } | { status: "error" } | { status: "ready"; preview: AvailabilityPreview };
@@ -52,6 +53,7 @@ function previewWarnings(preview: AvailabilityPreview): string[] {
   else if (preview.low) warnings.push("יש פחות מ-4 שעות פנויות בשבוע הקרוב");
   if (preview.allDayTagged > 0) warnings.push(`${preview.allDayTagged === 1 ? "אירוע אחד" : `${preview.allDayTagged} אירועים`} של "${AVAILABILITY_TAG}" נמשכ${preview.allDayTagged === 1 ? "" : "ים"} כל היום, ולכן לא נספר${preview.allDayTagged === 1 ? "" : "ים"}. צריך שעת התחלה ושעת סיום`);
   if (preview.saturdayTagged > 0) warnings.push(`${preview.saturdayTagged === 1 ? "אירוע אחד" : `${preview.saturdayTagged} אירועים`} של "${AVAILABILITY_TAG}" בשבת לא נספר${preview.saturdayTagged === 1 ? "" : "ים"}, כי לא קובעים שיעורים בשבת`);
+  if (preview.nearMiss > 0) warnings.push(`נמצאו ${preview.nearMiss} אירועים שנראים כמו זמינות אבל הכותרת לא מדויקת — בדקו שהכותרת היא "${AVAILABILITY_TAG}"`);
   return warnings;
 }
 

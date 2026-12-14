@@ -24,6 +24,8 @@ export interface AvailabilityPreview {
   allDayTagged: number;
   /** Tagged windows that start on a Saturday in Israel: ignored, nobody books Saturday. */
   saturdayTagged: number;
+  /** Timed events whose title looks like the tag but is not exactly it (a typo, a negation): not windows. */
+  nearMiss: number;
 }
 
 const israelWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' });
@@ -32,7 +34,7 @@ const startsOnSaturday = (w: BusyInterval) => israelWeekday.format(new Date(w.st
 export function previewOf(
   days: Date[],
   day: TutorDay,
-  read: { failed: number; windows: BusyInterval[]; allDayTagged: number },
+  read: { failed: number; windows: BusyInterval[]; allDayTagged: number; nearMiss: number },
 ): AvailabilityPreview {
   // Fail closed, as the booking page does: an unreadable feed may have held
   // the window that matters, so nothing is offered.
@@ -45,6 +47,7 @@ export function previewOf(
     low: totalMinutes < LOW_AVAILABILITY_MINUTES,
     failedFeeds: read.failed,
     allDayTagged: read.allDayTagged,
+    nearMiss: read.nearMiss,
     saturdayTagged: read.windows.filter(startsOnSaturday).length,
   };
 }

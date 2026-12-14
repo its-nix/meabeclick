@@ -3,7 +3,7 @@
 // Which calendar event titles mark a bookable window. Pure.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AVAILABILITY_TAG, isAvailabilityTitle } from '../../src/lib/availability-tag.ts';
+import { AVAILABILITY_TAG, isAvailabilityTitle, isNearMissTitle } from '../../src/lib/availability-tag.ts';
 
 test('the tag is the Hebrew phrase', () => {
   assert.equal(AVAILABILITY_TAG, 'זמין להוראה');
@@ -55,4 +55,14 @@ test('a negation anywhere but directly before the tag does not cancel it', () =>
   assert.equal(isAvailabilityTitle('לא לשכוח: זמין להוראה'), true);
   assert.equal(isAvailabilityTitle('מלא זמין להוראה'), true, 'לא is only the end of another word');
   assert.equal(isAvailabilityTitle('זמין להוראה, לא זמין להוראה'), true, 'one clean occurrence is enough');
+});
+
+test('near misses are titles with one of the words that are not windows', () => {
+  assert.equal(isNearMissTitle('זמין להוראא'), true);
+  assert.equal(isNearMissTitle('זמין'), true);
+  assert.equal(isNearMissTitle('פנוי להוראה'), true);
+  assert.equal(isNearMissTitle('לא זמין להוראה'), true, 'the negated tag');
+  assert.equal(isNearMissTitle('זמין להוראה'), false, 'a window is not a near miss');
+  assert.equal(isNearMissTitle('שיעור — דנה'), false);
+  assert.equal(isNearMissTitle(undefined), false);
 });

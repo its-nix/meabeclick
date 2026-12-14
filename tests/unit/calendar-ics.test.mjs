@@ -428,7 +428,7 @@ test('an untagged free event is still ignored', async () => {
   const read = readIcs(ics(vevent([
     'UID:free-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'TRANSP:TRANSPARENT', 'SUMMARY:Free',
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0 });
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 });
 });
 
 test('an untagged busy event is busy and not a window', async () => {
@@ -445,7 +445,7 @@ test('a tagged all-day event is not a window and is counted', async () => {
   const read = readIcs(ics(vevent([
     'UID:win-allday@test', 'DTSTART;VALUE=DATE:20260115', 'DTEND;VALUE=DATE:20260116', `SUMMARY:${TAG}`,
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 1 });
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 1, nearMiss: 0 });
 });
 
 test('a weekly tagged event with one deleted occurrence skips that day only', async () => {
@@ -480,7 +480,7 @@ test('a cancelled tagged event is not a window', async () => {
   const read = readIcs(ics(vevent([
     'UID:win-cx@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', 'STATUS:CANCELLED', `SUMMARY:${TAG}`,
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0 });
+  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 });
 });
 
 test('a cancelled occurrence of a tagged series is not a window', async () => {
@@ -616,4 +616,64 @@ test('a feed that ships each occurrence as its own instance still reads (public-
   ), TIME_MIN, TIME_MAX);
   assert.deepEqual(read.windows.map(w => w.start), ['2026-01-05T10:00:00.000Z', '2026-01-12T10:00:00.000Z']);
   assert.deepEqual(read.busy.map(b => b.start), ['2026-01-19T10:00:00.000Z']);
+});
+
+// Near misses: titles that look like an attempt at the tag but are not a
+// window. Counted for the dashboard preview only; they keep their busy rules.
+
+test('timed events that look like the tag but are not it are counted as near misses', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:nm-1@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T110000Z', 'SUMMARY:זמין להוראא']),
+    vevent(['UID:nm-2@test', 'DTSTART:20260111T090000Z', 'DTEND:20260111T110000Z', 'SUMMARY:זמין']),
+    vevent(['UID:nm-3@test', 'DTSTART:20260112T090000Z', 'DTEND:20260112T110000Z', 'SUMMARY:פנוי להוראה']),
+    vevent(['UID:nm-4@test', 'DTSTART:20260113T090000Z', 'DTEND:20260113T110000Z', `SUMMARY:לא ${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  assert.equal(read.nearMiss, 4);
+  assert.deepEqual(read.windows, [], 'none of them is a window');
+  assert.equal(read.busy.length, 4, 'and they keep their busy rules');
+});
+
+test('real windows, other events, all-day, cancelled and out-of-range events are not near misses', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:nm-ok-1@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T110000Z', `SUMMARY:${TAG} - ערב`]),
+    vevent(['UID:nm-ok-2@test', 'DTSTART:20260111T090000Z', 'DTEND:20260111T110000Z', 'SUMMARY:Dentist']),
+    vevent(['UID:nm-ok-3@test', 'DTSTART;VALUE=DATE:20260115', 'DTEND;VALUE=DATE:20260116', 'SUMMARY:זמין']),
+    vevent(['UID:nm-ok-4@test', 'DTSTART:20260112T090000Z', 'DTEND:20260112T110000Z', 'STATUS:CANCELLED', 'SUMMARY:זמין להוראא']),
+    vevent(['UID:nm-ok-5@test', 'DTSTART:20260301T090000Z', 'DTEND:20260301T110000Z', 'SUMMARY:זמין להוראא']),
+    vevent(['UID:nm-ok-6@test', 'DTSTART:20251201T090000Z', 'DTEND:20251201T110000Z', 'SUMMARY:זמין להוראא']),
+  ), TIME_MIN, TIME_MAX);
+  assert.equal(read.nearMiss, 0);
+});
+
+test('a near-miss series counts each occurrence in range once', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(vevent([
+    'UID:nm-series@test', 'DTSTART:20260105T100000Z', 'DTEND:20260105T110000Z', 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:זמין להוראא',
+  ])), TIME_MIN, TIME_MAX);
+  assert.equal(read.nearMiss, 3);
+});
+
+test('fetchTutorBusy adds up near misses across feeds', async () => {
+  const calendar = await import('../../src/lib/server/calendar.ts');
+  const a = 'https://calendar.google.com/calendar/ical/super-secret-token-nm-a/basic.ics';
+  const b = 'https://calendar.google.com/calendar/ical/super-secret-token-nm-b/basic.ics';
+  const texts = {
+    [a]: ics(vevent(['UID:nmf-1@test', 'DTSTART:20260110T090000Z', 'DTEND:20260110T110000Z', 'SUMMARY:זמין להוראא'])),
+    [b]: ics(
+      vevent(['UID:nmf-2@test', 'DTSTART:20260111T090000Z', 'DTEND:20260111T110000Z', `SUMMARY:לא ${TAG}`]),
+      vevent(['UID:nmf-3@test', 'DTSTART:20260112T090000Z', 'DTEND:20260112T110000Z', `SUMMARY:${TAG}`]),
+    ),
+  };
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => ({ ok: true, text: async () => texts[url] });
+  try {
+    const read = await calendar.fetchTutorBusy(tutor(7, 'שביעית', [a, b]), TIME_MIN, TIME_MAX);
+    assert.equal(read.nearMiss, 2);
+    assert.equal(read.windows.length, 1);
+  } finally {
+    calendar.clearSourceIssues(7);
+    global.fetch = originalFetch;
+  }
 });

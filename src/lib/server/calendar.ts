@@ -11,7 +11,7 @@
  * never by its address.
  */
 import ical from 'node-ical';
-import { isAvailabilityTitle } from '../availability-tag.ts';
+import { isAvailabilityTitle, isNearMissTitle } from '../availability-tag.ts';
 import { mergeWindows } from './availability-windows.ts';
 
 const MS_DAY = 86400000;
@@ -90,8 +90,11 @@ const titleOf = (ev: IcalEvent): string | undefined => {
 /**
  * What one feed says: when the tutor is busy, when they have said they are
  * available to teach, and how many tagged all-day events were left out.
+ * `nearMiss` counts timed events in range whose title looks like an attempt
+ * at the tag (see isNearMissTitle) but is not one: for the dashboard preview
+ * only, never for booking.
  */
-export type IcsRead = { busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number };
+export type IcsRead = { busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; nearMiss: number };
 
 /**
  * Parsed ICS text → busy intervals and availability windows inside [timeMin, timeMax].
@@ -117,8 +120,10 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
   const busy: BusyInterval[] = [];
   const windows: BusyInterval[] = [];
   let allDayTagged = 0;
+  let nearMiss = 0;
   const seenBusy = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
   const seenWindow = new Set<string>();
+  const seenNearMiss = new Set<string>();
   const pushBusy = (start: Date, end: Date, uid?: string, recurrenceId?: Date) => {
     // Filter before deduplication: another event may occupy exactly the same interval.
     if (except && uid === except.eventId + '@google.com'
@@ -137,6 +142,14 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
     windows.push({ start: start.toISOString(), end: end.toISOString() });
   };
 
+  const countNearMiss = (start: Date, end: Date) => {
+    if (!(end > from && start < to)) return;
+    const key = `${start.toISOString()}|${end.toISOString()}`;
+    if (seenNearMiss.has(key)) return;
+    seenNearMiss.add(key);
+    nearMiss++;
+  };
+
   // One event (or one instance): a window, a counted all-day, a busy time, or nothing.
   const route = (ev: IcalEvent, uid: string | undefined, o: { start: Date; end: Date; recurrenceId?: Date }) => {
     if (isAvailabilityTitle(titleOf(ev))) {
@@ -144,6 +157,7 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
       else pushWindow(o.start, o.end);
       return;
     }
+    if (ev.datetype !== 'date' && isNearMissTitle(titleOf(ev))) countNearMiss(o.start, o.end);
     if (ev.datetype === 'date' || isFree(ev)) return;   // all-day: not a teaching conflict
     pushBusy(o.start, o.end, uid, o.recurrenceId);
   };
@@ -163,7 +177,7 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
       route(inst, inst.uid ?? ev.uid, { start: inst.start, end: inst.end, recurrenceId: inst.recurrenceid });
     }
   }
-  return { busy, windows, allDayTagged };
+  return { busy, windows, allDayTagged, nearMiss };
 }
 
 /** The busy side of a feed (see readIcs). */
@@ -278,10 +292,10 @@ export function clearSourceIssues(tutorId: number): void {
  *  the caller's decision. */
 export async function fetchTutorBusy(
   tutor: BusySource, timeMin: string, timeMax: string, except?: CalendarOccurrence,
-): Promise<{ busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; failed: number; total: number }> {
+): Promise<{ busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; nearMiss: number; failed: number; total: number }> {
   const urls = tutor.addresses;
   let failed = 0;
-  const empty: IcsRead = { busy: [], windows: [], allDayTagged: 0 };
+  const empty: IcsRead = { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 };
   const all = await Promise.all(urls.map(async (url, i): Promise<IcsRead> => {
     const key = `${tutor.id}:${i}`;
     const issue = (at: number, reason: string) => sourceIssues.set(key, {
@@ -311,6 +325,7 @@ export async function fetchTutorBusy(
     busy: all.flatMap(r => r.busy),
     windows: mergeWindows(all.flatMap(r => r.windows)),
     allDayTagged: all.reduce((n, r) => n + r.allDayTagged, 0),
+    nearMiss: all.reduce((n, r) => n + r.nearMiss, 0),
     failed,
     total: urls.length,
   };

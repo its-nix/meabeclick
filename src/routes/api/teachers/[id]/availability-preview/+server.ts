@@ -23,7 +23,7 @@ export const GET: RequestHandler = async (event) => {
   const headers = { 'Cache-Control': 'no-store' };
   const { days, timeMin, timeMax } = buildBookingWindow();
   /* The window always has days; the null case only satisfies the types. */
-  if (!timeMin || !timeMax) return json(previewOf([], { hours: {}, windows: null, calendar: [], bookings: [] }, { failed: 0, windows: [], allDayTagged: 0 }), { headers });
+  if (!timeMin || !timeMax) return json(previewOf([], { hours: {}, windows: null, calendar: [], bookings: [] }, { failed: 0, windows: [], allDayTagged: 0, nearMiss: 0 }), { headers });
 
   const read = await fetchTutorBusy({ id: teacher.id, name: teacher.name, addresses: busyAddresses(teacher) }, timeMin, timeMax);
   const day = tutorDay(teacher, toTutorCalendar(teacher, read), readBookingsFor(teacher.id, timeMin, timeMax));

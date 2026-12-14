@@ -37,7 +37,7 @@ test('signed-in intake prefill and partial updates preserve earlier snapshots', 
 
 test('invalid intake and recurring requests are rejected before booking', async t => {
   const { db, book } = await fixture(t);
-  assert.equal((await book({ intake: { materialLinks: 'https://example.test/document' } })).status, 400);
+  assert.equal((await book({ intake: { upcomingExamDate: '2099-02-30' } })).status, 400);
   for (const weeks of [2, 3, 12]) assert.equal((await book({ weeks })).status, 400);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pending_bookings').get().n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n, 0);

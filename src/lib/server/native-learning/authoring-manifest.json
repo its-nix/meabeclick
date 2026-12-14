@@ -12,14 +12,14 @@
     "src/lib/server/lesson/spawn.ts": "ac4a8363808466036b35db247a297a058f33c8106fe7c21114ee4d30460b71d7",
     "src/lib/server/lesson/structured-output.ts": "288b1f716e7cca075fe0509306ce178b9afa6f5a136a80fdeb14e01ff8a869f5",
     "src/lib/server/lesson/visual-generation.ts": "790fc2c54bf365bc670cbf53f71129edd04a4313bb5cc7249556aaf09ca0808c",
-    "src/lib/server/native-learning/authoring.ts": "c700e539b33a643dab59334b36d061a6ca28f98a4704992db0715379ee3b3258",
+    "src/lib/server/native-learning/authoring.ts": "866c72cc94709b351246ef98abdc2a3ad57360f33bd090827d343fb6f1ffde12",
     "src/lib/server/native-learning/context.ts": "eb79bf9415e6270c273e7a6fa2f0cbe29fb4f42c1b23b1dbe23d6c0987130254",
     "src/lib/server/native-learning/coverage-practice.ts": "03ac3d206470e8ce497327a2505a63f9b34d362bdb97e379841355da9e3aefd9",
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
     "src/lib/server/native-learning/jobs.ts": "6cadbd8ba0bd11bb6321ba337272bbcbf67628ba5cc10c78b6707c4f97424cef",
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
     "src/lib/server/native-learning/preparation-brief.ts": "954b6ec3dd17c481c424341155cccf90d77168c593e482607f862d931ac1756a",
-    "src/lib/server/native-learning/preparation-review.ts": "1d61c58ad635bb42710303387469e87c048a2d23c38c3e61783cddf62675eaba",
+    "src/lib/server/native-learning/preparation-review.ts": "605d6fa81143409c7bbc1a16df0d63a6daccf6de5a49f2c23a74869bb8e84608",
     "src/lib/server/native-learning/review-alignment.ts": "bcf794e89b43cadfa7afb48ae06ef01185a704bb01c154a1354c6ebb5b1de52a",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "119fa3aebc9320ea8a393c2508b3d2890da1f9f5eb5161cd153414fd9f01b08b"
+  "fingerprint": "68a00c35e9459ad742611147d4569f53ec6c58f9c6e7f7669cb0945caa687ee4"
 }

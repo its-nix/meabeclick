@@ -1138,3 +1138,93 @@ test('the reviewer is told a new lesson has not been taught, without changing sa
  assert.equal(diagnostic.length,1);
  assert.match(diagnostic[0],/^Both when context\.stage is coverage-practice-native-homework and when context\.history lists diagnosticObjectives/);
 });
+
+// A container restart kills the worker without recording a failure; the expired lease is reclaimed by a new attempt.
+// When the lease-expiry limit ends the job, the tutor's retry (same brief) re-queues it with fresh claim counters.
+function restart(job){
+ handle().prepare("UPDATE native_lesson_jobs SET lease_until='2000-01-01T00:00:00.000Z' WHERE id=?").run(job.id);
+ const reclaimed=J.claimNativeLessonJob({bookingId:job.bookingId});
+ if(reclaimed)return reclaimed;
+ assert.equal(J.getNativeLessonJob(job.bookingId).errorCode,'native_lease_expired');
+ bindNativePreparation({bookingId:job.bookingId,studentId:job.studentId,request:job.snapshot.brief.request,priorKnowledge:job.snapshot.brief.priorKnowledge});
+ return J.claimNativeLessonJob({bookingId:job.bookingId});
+}
+const crashingRepair=(d,onRepair)=>({...d.deps,generate:(current,feedback)=>feedback
+ ?authorNativeLesson(current,async()=>{onRepair();throw Error('container recreated');},()=>({model:'same-model',cliVersion:'fixture'}),feedback)
+ :d.deps.generate(current)});
+
+test('a repair interrupted by a restart runs again after reclaim and its candidate reaches review',async()=>{
+ for(const outcome of ['pass','revise']){
+  const job=booking(),d=dependencies();let interrupted=0;const reviewed=[];
+  d.deps.review=async input=>{reviewed.push(hash(JSON.stringify(input.bundle)));return report(input,reviewed.length===1?'revise':outcome);};
+  await assert.rejects(prepareReviewedNativeLesson(job,crashingRepair(d,()=>interrupted++)),/container recreated/);
+  const stopped=J.getNativeLessonJob(job.bookingId).snapshot,parent=stopped.authored.version;
+  assert.equal(stopped.reviewRepair.parentVersion,parent);
+  assert.equal(stopped.validation.status,'revise');
+  const reclaimed=restart(job);
+  assert.equal(reclaimed.attempts,job.attempts+1);
+  const run=prepareReviewedNativeLesson(reclaimed,d.deps);
+  if(outcome==='revise')await assert.rejects(run,/native_review_revise/);
+  else assert.equal((await run).validation.status,'pass');
+  const snapshot=J.getNativeLessonJob(job.bookingId).snapshot,child=snapshot.authored.version;
+  assert.notEqual(child,parent);
+  assert.equal(interrupted,1);
+  assert.deepEqual(d.counts(),{authored:2,reviewed:0,rendered:2});
+  // The parent's stored verdict was reused; only the repaired candidate went back to the reviewer.
+  assert.deepEqual(reviewed,[parent,child]);
+  assert.equal(snapshot.reviewRepair.count,1);
+  assert.equal(snapshot.reviewRepair.starts,2);
+  assert.equal(snapshot.reviewRepair.attempt,reclaimed.attempts);
+  assert.equal(snapshot.authoredParent.version,parent);
+  assert.equal(snapshot.reviewParentValidation.contentHash,parent);
+  assert.equal(snapshot.validation.contentHash,child);
+  assert.equal(snapshot.validation.status,outcome);
+  if(outcome==='revise'){
+   // The completed repair is spent: retries and restarts end without another repair or review.
+   await assert.rejects(prepareReviewedNativeLesson(retry(reclaimed),d.deps),/native_review_revise/);
+   assert.equal(reviewed.length,2);
+   assert.equal(d.counts().authored,2);
+  }
+ }
+});
+
+test('a stored review verdict survives a restart and is not requested again for the same candidate',async()=>{
+ for(const stage of ['before-repair','mid-repair']){
+  const job=booking(),d=dependencies();const reviewed=[];
+  d.deps.review=async input=>{reviewed.push(hash(JSON.stringify(input.bundle)));return report(input,reviewed.length===1?'revise':'pass');};
+  const crashing=stage==='mid-repair'?crashingRepair(d,()=>{}):{...d.deps,generate:(current,feedback)=>{if(feedback)throw Error('container recreated');return d.deps.generate(current);}};
+  await assert.rejects(prepareReviewedNativeLesson(job,crashing),/container recreated/);
+  const stored=J.getNativeLessonJob(job.bookingId).snapshot;
+  assert.equal(stored.validation.status,'revise');
+  assert.equal(stored.validation.contentHash,stored.authored.version);
+  assert.equal(stored.validationBinding.contentHash,stored.authored.version);
+  assert.equal(stored.reviewRepair?.parentVersion,stage==='mid-repair'?stored.authored.version:undefined);
+  const result=await prepareReviewedNativeLesson(restart(job),d.deps);
+  assert.equal(result.validation.status,'pass');
+  assert.equal(reviewed.length,2,stage);
+  assert.equal(reviewed[0],stored.authored.version);
+  assert.equal(reviewed[1],result.version);
+  assert.equal(d.counts().rendered,2);
+ }
+});
+
+test('restarted repairs stay bounded across repeated crashes and tutor retries',async()=>{
+ const job=booking(),d=dependencies();let starts=0,reviews=0;
+ d.deps.review=async input=>{reviews++;return report(input,'revise');};
+ let current=job;
+ for(let i=0;i<5;i++){
+  if(i)current=restart(current);
+  await assert.rejects(prepareReviewedNativeLesson(current,crashingRepair(d,()=>starts++)),i<3?/container recreated/:/native_review_repair_limit/);
+ }
+ assert.equal(starts,3);
+ assert.equal(reviews,1);
+ assert.equal(d.counts().authored,1);
+ const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;
+ assert.equal(snapshot.reviewRepair.starts,3);
+ assert.equal(snapshot.reviewRepair.parentVersion,snapshot.authored.version);
+ assert.equal(snapshot.validation.status,'revise');
+ // The same attempt can never start the repair twice, even if called again directly.
+ const live=restart(current),again=J.getNativeLessonJob(job.bookingId);
+ await assert.rejects(authorNativeLesson(live,async()=>{starts++;return visualDeckFixture();},()=>({model:'same-model',cliVersion:'fixture'}),{parentVersion:again.snapshot.authored.version,findings:again.snapshot.validation.findings}),/native_review_repair_limit/);
+ assert.equal(starts,3);
+});

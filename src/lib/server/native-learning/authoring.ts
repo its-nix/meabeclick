@@ -28,7 +28,8 @@ export interface NativeRepairFeedback{parentVersion:string;findings:NativeValida
 /** Lineage of the single automatic repair. `count` marks the reservation; the repair is spent once its candidate
  * replaced `parentVersion` as `authored`. A reservation whose attempt died first is re-run by a later attempt, up to MAX_REPAIR_STARTS. */
 interface ReviewRepair{count:number;parentVersion:string;startedAt?:string;findings?:NativeValidation['findings'];attempt?:number;starts?:number}
-/** Crash or lease-expiry restarts of an unfinished repair; tutor retries reset the claim counters, so this bounds model spend on its own. */
+/** Crash or lease-expiry restarts of an unfinished repair. Tutor retries reset retry_failures and lease_expiries (not `attempts`,
+ * which only increments at claim, jobs.ts), so this cap bounds model spend on its own. */
 export const MAX_REPAIR_STARTS=3;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 

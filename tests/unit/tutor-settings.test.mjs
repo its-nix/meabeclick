@@ -70,3 +70,37 @@ test('the card sees a count of addresses, never the addresses', () => {
   assert.equal(view.busyCount, 2);
   assert.doesNotMatch(JSON.stringify(view), /SECRET|private-/);
 });
+
+test('availability source: only "hours" and "calendar" parse', () => {
+  assert.equal(S.parseAvailabilitySource('calendar'), 'calendar');
+  assert.equal(S.parseAvailabilitySource('hours'), 'hours');
+  for (const bad of ['x', '', 'Calendar', undefined, null, 3, {}]) {
+    assert.equal(S.parseAvailabilitySource(bad), null, String(bad));
+  }
+});
+
+test('every tutor starts on the weekly hours, and the column refuses any other word', () => {
+  for (const t of E.listTeachers()) assert.equal(E.getTeacher(t.id).availability_source, 'hours');
+  assert.throws(() => handle().prepare(`UPDATE teachers SET availability_source = 'x' WHERE id = ?`).run(LIOR), /CHECK/);
+  assert.throws(() => handle().prepare(`UPDATE teachers SET availability_source = NULL WHERE id = ?`).run(LIOR), /NOT NULL/);
+});
+
+test('switching the availability source keeps the stored hours; omitting it changes nothing', () => {
+  const hours = { 0: ['10:00', '14:00'] };
+  S.updateTutorSettings(LIOR, { teachingHours: hours });
+  const stored = E.getTeacher(LIOR).teaching_hours;
+  assert.ok(stored);
+
+  const onCalendar = S.updateTutorSettings(LIOR, { availabilitySource: 'calendar' });
+  assert.equal(onCalendar.availability_source, 'calendar');
+  assert.equal(onCalendar.teaching_hours, stored, 'switching modes never clears the hours');
+  assert.equal(S.tutorCardView(onCalendar).availabilitySource, 'calendar');
+
+  const other = S.updateTutorSettings(LIOR, { calendarId: 'keep@group.calendar.google.com' });
+  assert.equal(other.availability_source, 'calendar', 'a patch that omits the key leaves the mode as it was');
+
+  const back = S.updateTutorSettings(LIOR, { availabilitySource: 'hours' });
+  assert.equal(back.availability_source, 'hours');
+  assert.equal(back.teaching_hours, stored);
+  assert.equal(S.tutorCardView(back).availabilitySource, 'hours');
+});

@@ -16,7 +16,7 @@ const patch = (baseUrl, cookie, id, body) => fetch(`${baseUrl}/api/teachers/${id
 });
 function lior(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  try { return { ...db.prepare(`SELECT calendar_id, busy_ics, teaching_hours FROM teachers WHERE id = 2`).get() }; } finally { db.close(); }
+  try { return { ...db.prepare(`SELECT calendar_id, busy_ics, teaching_hours, availability_source FROM teachers WHERE id = 2`).get() }; } finally { db.close(); }
 }
 
 test('only a dashboard session changes a tutor, and only a real one', async () => {
@@ -77,12 +77,17 @@ test('a bad address, bad hours or a bad calendar id is refused and nothing is sa
       [{ teachingHours: { 6: ['08:00', '12:00'] } }, /שעות/],
       [{ teachingHours: { 0: ['12:00', '09:00'] } }, /שעות/],
       [{ calendarId: 'not a calendar' }, /יומן/],
+      [{ availabilitySource: 'nope' }, /מצב הזמינות/],
+      [{ availabilitySource: null }, /מצב הזמינות/],
+      [{ availabilitySource: 3 }, /מצב הזמינות/],
+      // One bad field refuses the whole request: the good one is not saved.
+      [{ availabilitySource: 'calendar', calendarId: 'not a calendar' }, /יומן/],
     ]) {
       const r = await patch(baseUrl, cookie, 2, body);
       assert.equal(r.status, 400, JSON.stringify(body));
       assert.match((await r.json()).error, error);
     }
-    assert.deepEqual(lior(dbPath), { calendar_id: null, busy_ics: null, teaching_hours: null });
+    assert.deepEqual(lior(dbPath), { calendar_id: null, busy_ics: null, teaching_hours: null, availability_source: 'hours' });
   } finally { await stop(); }
 });
 
@@ -93,5 +98,23 @@ test('leaving the addresses out keeps the ones saved', async () => {
     await patch(baseUrl, cookie, 2, { busyIcs: SECRET_A });
     await patch(baseUrl, cookie, 2, { calendarId: 'lior-lessons@group.calendar.google.com', teachingHours: null });
     assert.equal(lior(dbPath).busy_ics, SECRET_A);
+  } finally { await stop(); }
+});
+
+test('the availability source is chosen from the card and keeps the stored hours', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const cookie = await login(baseUrl);
+    await patch(baseUrl, cookie, 2, { teachingHours: { 0: ['09:00', '18:00'] } });
+    const r = await patch(baseUrl, cookie, 2, { availabilitySource: 'calendar' });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).tutor.availabilitySource, 'calendar');
+    assert.deepEqual(JSON.parse(lior(dbPath).teaching_hours), { 0: ['09:00', '18:00'] });
+    assert.equal(lior(dbPath).availability_source, 'calendar');
+    // A patch that leaves it out leaves it as it was.
+    await patch(baseUrl, cookie, 2, { teachingHours: null });
+    assert.equal(lior(dbPath).availability_source, 'calendar');
+    const dash = await (await fetch(`${baseUrl}/api/frontend/dashboard`, { headers: { cookie } })).json();
+    assert.equal(dash.tutors.find(t => t.id === 2).availabilitySource, 'calendar');
   } finally { await stop(); }
 });

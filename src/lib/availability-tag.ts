@@ -15,7 +15,7 @@ export const AVAILABILITY_TAG = 'זמין להוראה';
 
 // Niqqud and cantillation U+0591–U+05C7; LRM/RLM U+200E/F; embeddings and
 // overrides U+202A–U+202E; isolates U+2066–U+2069.
-const IGNORED = /[֑-ׇ‎‏‪-‮⁦-⁩]/g;
+const IGNORED = /[\u0591-\u05C7\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 
 function normalise(text: string): string {
   return text.normalize('NFC').replace(IGNORED, '').toLowerCase().replace(/\s+/g, ' ').trim();

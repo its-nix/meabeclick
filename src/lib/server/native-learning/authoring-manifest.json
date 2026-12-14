@@ -5,7 +5,7 @@
     "src/lib/learning/deck/review-rules.ts": "6be74c4f3bba0c56dc3df56f28f99f2746ad8b17d5d605ccafe37158a18bd4f5",
     "src/lib/learning/deck/rules.ts": "95a37f5a6cf63d1cb000def8a596a244e78cad78b42f6b0756a80f081ac06df0",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
-    "src/lib/server/booking-questionnaire.ts": "ab19895a549825684e66a95d95d69275e27bac9e9c4618b82bd5651efd53a305",
+    "src/lib/server/booking-questionnaire.ts": "fdac738fdaa791a74dea3814af9a2213f7e2d9239d325ddfb6dccc07ed56d7a8",
     "src/lib/server/learning-feedback/rules.ts": "2c3493bc5415e51b53caa0ac5193559af2c5e35b89f5a31ad820806cea9c73f9",
     "src/lib/server/lesson/official-questions.ts": "07d4e7d00acf879092fd8c8a7bfe5143885bfa884ea2a874daea5010a53867b2",
     "src/lib/server/lesson/prompt.ts": "1b876cda3f21139d64426e39df92f9b711af534f444eacc45da9e3faae9dbfe3",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "92299a6c6c77dcde4c6f4ff55cdef57b96d5eea189e1f85663d0e2896cbe0b80"
+  "fingerprint": "119fa3aebc9320ea8a393c2508b3d2890da1f9f5eb5161cd153414fd9f01b08b"
 }

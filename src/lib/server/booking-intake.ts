@@ -32,7 +32,7 @@ export type IntakeField = (typeof INTAKE_FIELDS)[number];
 export type IntakeErrors = Partial<Record<IntakeField | '_form', string>>;
 
 /** Saved fields a family explicitly asked to remove (empty inputs never clear). */
-export type IntakeClear = 'exam' | 'materialLinks' | 'schoolTopics' | 'difficulties' | 'goals';
+export type IntakeClear = 'exam' | 'schoolTopics' | 'difficulties' | 'goals';
 
 export type ParseIntakeResult =
   | { ok: true; value: Partial<LearnerIntake>; clear: IntakeClear[] }
@@ -256,7 +256,7 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
 
   const rawClear = readRepeatedField(source, ['intake_clear', 'clear']);
   const clearList = (Array.isArray(rawClear) ? rawClear : rawClear == null ? [] : [rawClear])
-    .filter((c): c is IntakeClear => c === 'exam' || c === 'materialLinks' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
+    .filter((c): c is IntakeClear => c === 'exam' || c === 'schoolTopics' || c === 'difficulties' || c === 'goals');
   const clear = [...new Set(clearList)];
   if (!clear.includes('exam')) {
     const rawExamDate = readRawField(source, ['intake_upcoming_exam_date', 'upcomingExamDate', 'upcoming_exam_date']);
@@ -296,7 +296,6 @@ export function parseIntakeForm(input: unknown, options?: ParseIntakeOptions): P
       delete errors[field];
     }
   }
-  if (clear.includes('materialLinks')) { delete value.materialLinks; delete errors.materialLinks; }
 
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
@@ -413,7 +412,6 @@ export function saveLearnerIntake(
       updatedAt: new Date().toISOString(),
     });
     if (clear.includes('exam')) { merged.upcomingExamDate = null; merged.upcomingExamNote = null; }
-    if (clear.includes('materialLinks')) merged.materialLinks = [];
     for (const field of clear) {
       if (field === 'schoolTopics' || field === 'difficulties' || field === 'goals') merged[field] = null;
     }

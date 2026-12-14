@@ -99,6 +99,33 @@ test('a booking with valid receipts claims them, and a link typed in by hand is 
   } finally { await stop(); }
 });
 
+test('a forged, expired or repeated receipt never fails the booking; it is ignored and the family is told', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const expired = signFileToken({ id: 'heldFileOLD00001', size: 5, name: 'old.pdf' }, Date.now() - 3 * 24 * 60 * 60_000).token;
+    const good = signFileToken({ id: 'heldFileGOOD0001', size: 5, name: 'good.pdf' }).token;
+    const reply = await book(baseUrl, body('קבצים פגומים', { intake: { intake_file_tokens: [expired, 'v1.forged.token', good, good, 7] } }));
+    assert.equal(reply.status, 200, await reply.clone().text());
+    const result = await reply.json();
+    assert.match(result.filesNotice, /ההזמנה נשמרה/);
+    assert.match(result.filesNotice, /3 קבצים לא צורפו/);
+    assert.deepEqual(query(dbPath, 'SELECT file_id FROM booking_files').map(r => r.file_id), ['heldFileGOOD0001']);
+    assert.equal(query(dbPath, `SELECT count(*) n FROM bookings_v2 b JOIN students_v2 s ON s.id = b.student_id WHERE s.name = ?`, 'קבצים פגומים')[0].n, 1);
+  } finally { await stop(); }
+});
+
+test('a receipt is good for one booking; a second family using it is told and still books', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const token = signFileToken({ id: 'heldFileONCE0001', size: 5, name: 'once.pdf' }).token;
+    assert.equal((await (await book(baseUrl, body('ראשון', { intake: { intake_file_tokens: [token] } }))).json()).filesNotice, undefined);
+    const second = await book(baseUrl, body('שני', { start: '2027-05-13T10:00:00+03:00', end: '2027-05-13T10:45:00+03:00', intake: { intake_file_tokens: [token] } }));
+    assert.equal(second.status, 200);
+    assert.match((await second.json()).filesNotice, /קובץ אחד לא צורף/);
+    assert.equal(query(dbPath, 'SELECT count(*) n FROM booking_files')[0].n, 1);
+  } finally { await stop(); }
+});
+
 test('a booking without files is unchanged', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
@@ -127,6 +154,8 @@ test('a returning family sending links of its own never loses the tutors\' links
     });
     assert.equal((await again(14, { intake_material_links: 'https://docs.google.com/document/d/other12345678/edit' })).status, 200);
     assert.equal((await again(15, { intake_clear: ['materialLinks'] })).status, 200);
+    const stored = () => JSON.parse(query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'משפחה חוזרת')[0].material_links);
+    assert.deepEqual(stored(), [], 'nothing a family sends adds or clears links');
     assert.deepEqual(filed(), ['heldFileKEEP0001'], 'through all of that the file stays on file for the tutors');
   } finally { await stop(); }
 });

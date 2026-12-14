@@ -387,7 +387,7 @@ test('snapshotIntakeForBooking refuses a booking that belongs to another student
   assert.equal(I.getBookingIntakeSnapshot(b.id), null, 'nothing is frozen on a mismatch');
 });
 
-test('a family can clear a past exam and saved links explicitly; an unchanged past date is not an error', () => {
+test('a family can clear a past exam explicitly, and cannot clear saved links; an unchanged past date is not an error', () => {
   const s = makeStudent('intake-clear', 'טל');
   I.saveLearnerIntake(s.id, {
     upcomingExamDate: '2027-01-10', upcomingExamNote: 'מחצית',
@@ -406,19 +406,18 @@ test('a family can clear a past exam and saved links explicitly; an unchanged pa
 
   const parsed = I.parseIntakeForm({ intake_clear: ['exam', 'materialLinks', 'bogus'] }, { today: '2027-02-01', existing });
   assert.equal(parsed.ok, true);
-  assert.deepEqual(parsed.clear, ['exam', 'materialLinks']);
+  assert.deepEqual(parsed.clear, ['exam'], 'saved links are not the family\'s to clear');
   const saved = I.saveLearnerIntake(s.id, parsed.value, parsed.clear);
   assert.equal(saved.upcomingExamDate, null);
   assert.equal(saved.upcomingExamNote, null);
-  assert.deepEqual(saved.materialLinks, []);
+  assert.deepEqual(saved.materialLinks, ['https://drive.google.com/file/d/x/view']);
   assert.equal(saved.goals, 'להצליח', 'fields not cleared are kept');
 });
 
-test('both checked clear controls survive native form submission', () => {
+test('a checked clear control survives native form submission', () => {
   for (const form of [new FormData(), new URLSearchParams()]) {
     form.append('intake_clear', 'exam');
-    form.append('intake_clear', 'materialLinks');
-    assert.deepEqual(I.parseIntakeForm(form), { ok: true, value: {}, clear: ['exam', 'materialLinks'] });
+    assert.deepEqual(I.parseIntakeForm(form), { ok: true, value: {}, clear: ['exam'] });
   }
 });
 

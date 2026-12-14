@@ -1,6 +1,6 @@
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {poolFixture, treeFixture} from './quiz-fixtures.mjs';
@@ -11,8 +11,8 @@ process.env.DB_PATH = join(tmp, 'quiz.sqlite');
 const {templateById} = await import('../../src/lib/server/plans/templates.ts');
 assert.ok(templateById('math-5u'));
 const Q = await import('../../src/lib/server/quiz/booking.ts');
-const {quizVersionForOwner, approveQuiz, revokeQuiz} = await import('../../src/lib/server/quiz/approvals.ts');
-const {getBookingDiagnosticEvidence, questionnaireEvidence, questionnaireForBooking, questionnaireNotNeeded} = await import('../../src/lib/server/booking-questionnaire.ts');
+const {quizVersionForOwner, approveQuiz, revokeQuiz, listQuizVersionsForOwner} = await import('../../src/lib/server/quiz/approvals.ts');
+const {bookingsWithGameAnswers, getBookingDiagnosticEvidence, questionnaireEvidence, questionnaireForBooking, questionnaireNotNeeded} = await import('../../src/lib/server/booking-questionnaire.ts');
 const {getBookingIntakeSnapshot, getLearnerIntake} = await import('../../src/lib/server/booking-intake.ts');
 const {preparationBriefForBooking} = await import('../../src/lib/server/native-learning/preparation-brief.ts');
 const {bookingGenerationContext} = await import('../../src/lib/server/native-learning/authoring.ts');
@@ -97,6 +97,10 @@ test('flag, eligibility, immutable versions, final choices, atomic completion an
   assert.ok(read(id).answered_at);
   const evidence = getBookingDiagnosticEvidence(id, student.id);
   assert.equal(evidence.answeredBy, 'student');
+  const noGame = booking();
+  assert.deepEqual([...bookingsWithGameAnswers([{bookingId:id, studentId:student.id}, {bookingId:noGame, studentId:student.id},
+    {bookingId:id, studentId:student.id + 1000}])], [id]);
+  assert.deepEqual([...bookingsWithGameAnswers([])], []);
   assert.equal(evidence.revoked, true);
   assert.equal(evidence.outcome.id, 'outcome-0');
   assert.deepEqual(Object.keys(evidence.prompts), Object.keys(evidence.answers));
@@ -444,4 +448,35 @@ test('a later note and revocation keep the claimed W2 creator and reviewer input
   assert.equal(retry.attempts, first.attempts + 1);
   assert.equal(JSON.stringify(bookingGenerationContext(retry.snapshot.brief)), authoring);
   assert.equal(nativeReviewSubmission(retry.snapshot, candidate).contextHash, review);
+});
+
+test('owner catalog lists files and approvals, names invalid files, sorts newest first and survives a missing directory', () => {
+  const orphan = {...treeFixture(), id:'orphan-tree'};
+  write(orphan);
+  const hash = approve(orphan.id, orphan.version);
+  rmSync(join(dir, 'orphan-tree.v1.json'));
+  writeFileSync(join(dir, 'Bad Name.v1.json'), '{}');
+  write({...poolFixture(), version:7});
+  try {
+    const catalog = listQuizVersionsForOwner();
+    assert.ok(catalog.invalidFiles.includes('Bad Name.v1.json'));
+    assert.deepEqual(catalog.versions.find(entry => entry.id === 'orphan-tree'),
+      {id:'orphan-tree', version:1, hash:null, validationError:'קובץ הגרסה חסר.', state:'approved'});
+    assert.equal(catalog.versions.find(entry => entry.id === 'generic').version, 7);
+    const order = catalog.versions.map(entry => [entry.id, entry.version]);
+    assert.deepEqual(order, [...order].sort((a, b) => a[0].localeCompare(b[0]) || b[1] - a[1]));
+    renameSync(dir, `${dir}-away`);
+    try {
+      const empty = listQuizVersionsForOwner();
+      assert.deepEqual(empty.invalidFiles, []);
+      assert.ok(empty.versions.some(entry => entry.id === 'orphan-tree' && entry.validationError === 'קובץ הגרסה חסר.'));
+      assert.ok(!empty.versions.some(entry => entry.id === 'generic' && entry.version === 7));
+    } finally {
+      renameSync(`${dir}-away`, dir);
+    }
+  } finally {
+    revokeQuiz(orphan.id, orphan.version, hash, actor);
+    rmSync(join(dir, 'Bad Name.v1.json'));
+    rmSync(join(dir, 'generic.v7.json'));
+  }
 });

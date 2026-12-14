@@ -146,7 +146,9 @@ tutor makes by hand (`locals.tutor`, `ctx.byTutor` in `/api/book`), never to
 a family's own booking.** A family can only be given an hour inside a window
 that is currently readable; a stale page that submits an hour the tutor has
 since closed, or a request that arrives while the feed is unreadable, gets
-the ordinary "slot no longer free" answer (409). This closes the gap where
+the ordinary "slot no longer free" answer (409), when no candidate tutor is
+free for it (an `hours`-mode co-candidate may still take it; see "Decided
+during review"). This closes the gap where
 fail-closed offering would still be undone by fail-open assigning.
 
 Builder note: the family-versus-tutor distinction does not reach
@@ -244,6 +246,17 @@ and `tests/characterization/availability-per-tutor.test.mjs`:
    chooses otherwise.
 
 No open questions remain. Approved as written, including the calls above.
+
+### Decided during review (the controller's rulings, not Lior's)
+
+1. A family booking on an hour closed for a calendar-mode tutor is refused
+   (409) only when **no candidate tutor** is free for it. An `hours`-mode
+   co-candidate may still take it under the existing pass-three rule. The
+   offered slots never include such hours, so this arises only from stale or
+   crafted requests.
+2. A tutor moving an existing lesson outside their own windows is not
+   supported in this version. Moves are family-scoped; hand-booking is the
+   only exception.
 
 ## Left for later
 

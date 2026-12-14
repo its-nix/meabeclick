@@ -553,6 +553,21 @@ test('permissions: changed approved quiz file shows both hashes and can only be 
   await expect(page.getByRole('heading', {name:'האישור בוטל', exact:true})).toBeVisible();
 });
 
+test('permissions: an approved version whose file was removed shows the file is missing and can still be revoked', async ({qa, serverWorkingDirectory}) => {
+  const approvedHash = await approve(qa, 'derivatives');
+  rmSync(join(serverWorkingDirectory, 'src/lib/server/quiz-trees/derivatives.v1.json'));
+  const api = '/api/quiz-tree-approvals/derivatives/1';
+  const page = await pageFor(qa, 'tutor');
+  await page.goto('/app/quiz-content/derivatives/1');
+  await expect(page.getByText('קובץ הגרסה חסר.')).toBeVisible();
+  await expect(page.getByRole('button', {name:'אישור הגרסה', exact:true})).toHaveCount(0);
+  await page.getByRole('button', {name:'ביטול האישור', exact:true}).click();
+  const mutation = page.waitForRequest(request => request.url().endsWith(api) && request.method() === 'POST');
+  await page.getByRole('dialog').getByRole('button', {name:'ביטול האישור', exact:true}).click();
+  expect((await mutation).postDataJSON()).toEqual({action:'revoke', hash:approvedHash});
+  await expect(page.getByRole('heading', {name:'האישור בוטל', exact:true})).toBeVisible();
+});
+
 test('permissions: tutor and family cannot read the owner pages or list API', async ({qa}) => {
   for (const [role, status] of [[unassignedTutor(qa), 403], ['parent', 401]]) {
     const page = await pageFor(qa, role);

@@ -42,13 +42,15 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
         console.error('Could not load owner reconciliation', error instanceof Error ? error.name : 'UnknownError');
       }
     }
+    const quizOn = process.env.QUIZ_QUESTIONNAIRE_ENABLED === 'true';
     const students = view.roster.map(student => {
       // The same reader as the report decides whether game answers exist (answeredBy is set only for a
       // completed game). A running lesson stays listed only when it has them, so the tutor keeps that
       // link during the lesson; every other running lesson leaves the list as before.
       // One evidence read for most students; a second only when a running lesson has no answers.
-      const hasQuiz = (lessonId: number) => !!getBookingDiagnosticEvidence(lessonId, student.id, true)?.answeredBy;
-      const current = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: true});
+      // With the game off nothing is read and the next lesson is the same as before the game.
+      const hasQuiz = (lessonId: number) => quizOn && !!getBookingDiagnosticEvidence(lessonId, student.id, true)?.answeredBy;
+      const current = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: quizOn});
       const currentHasQuiz = !!current && hasQuiz(current.id);
       const running = !!current && new Date(current.start).getTime() <= now.getTime();
       const booking = running && !currentHasQuiz ? nextBookingForStudent(student.id, now.toISOString(), teacherId) : current;

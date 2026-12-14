@@ -1,0 +1,877 @@
+{
+  "id": "derivatives",
+  "version": 1,
+  "topicRefs": [
+    "math-4u",
+    "math-5u"
+  ],
+  "grades": [
+    "כיתה י",
+    "כיתה יא",
+    "כיתה יב"
+  ],
+  "start": "q1-power",
+  "nodes": {
+    "q1-power": {
+      "prompt": "מהי הנגזרת של f(x) = x³ − 4x + 5?",
+      "skillRef": "calc.rules.power",
+      "options": [
+        {
+          "id": "a",
+          "text": "3x² + 1",
+          "signal": "misconception:constant-kept",
+          "next": "q2-meaning"
+        },
+        {
+          "id": "b",
+          "text": "3x² − 4",
+          "signal": "correct",
+          "next": "q2-chain"
+        },
+        {
+          "id": "c",
+          "text": "3x³ − 4x",
+          "signal": "misconception:exponent-not-reduced",
+          "next": "q2-meaning"
+        },
+        {
+          "id": "d",
+          "text": "3x² − 4x",
+          "signal": "misconception:linear-term-unchanged",
+          "next": "q2-meaning"
+        }
+      ],
+      "unsure": {
+        "next": "q2-meaning"
+      }
+    },
+    "q2-chain": {
+      "prompt": "מהי הנגזרת של f(x) = (2x − 1)⁴?",
+      "skillRef": "calc.rules.product",
+      "options": [
+        {
+          "id": "a",
+          "text": "4(2x − 1)³",
+          "signal": "misconception:chain-inner-missing",
+          "next": "q3-tangent-line"
+        },
+        {
+          "id": "b",
+          "text": "64x³",
+          "signal": "misconception:power-over-sum",
+          "next": "q3-tangent-line"
+        },
+        {
+          "id": "c",
+          "text": "8(2x − 1)³",
+          "signal": "correct",
+          "next": "q3-minimum"
+        },
+        {
+          "id": "d",
+          "text": "8x(2x − 1)³",
+          "signal": "misconception:inner-function-not-derivative",
+          "next": "q3-tangent-line"
+        }
+      ],
+      "unsure": {
+        "next": "q3-tangent-line"
+      }
+    },
+    "q2-meaning": {
+      "prompt": "נתון: f'(2) = 5. מה זה אומר?",
+      "skillRef": "calc.meaning.rate",
+      "options": [
+        {
+          "id": "a",
+          "text": "שיפוע המשיק לגרף בנקודה שבה x = 2 הוא 5",
+          "signal": "correct",
+          "next": "q3-tangent-line"
+        },
+        {
+          "id": "b",
+          "text": "הנקודה (2, 5) נמצאת על הגרף של f",
+          "signal": "misconception:value-vs-slope",
+          "next": "q3-power-value"
+        },
+        {
+          "id": "c",
+          "text": "שיפוע המשיק לגרף בנקודה שבה x = 5 הוא 2",
+          "signal": "misconception:input-output-swap",
+          "next": "q3-power-value"
+        },
+        {
+          "id": "d",
+          "text": "בין x = 0 ל־x = 2 הפונקציה עלתה ב־5",
+          "signal": "misconception:average-vs-instant",
+          "next": "q3-power-value"
+        }
+      ],
+      "unsure": {
+        "next": "q3-power-value"
+      }
+    },
+    "q3-power-value": {
+      "prompt": "נתון f(x) = 6x² − 2x + 1. מהו f'(3)?",
+      "skillRef": "calc.rules.power",
+      "options": [
+        {
+          "id": "a",
+          "text": "49",
+          "signal": "misconception:value-not-derivative",
+          "next": "q4-slope-at-top"
+        },
+        {
+          "id": "b",
+          "text": "102",
+          "signal": "misconception:exponent-not-reduced",
+          "next": "q4-slope-at-top"
+        },
+        {
+          "id": "c",
+          "text": "30",
+          "signal": "misconception:linear-term-unchanged",
+          "next": "q4-slope-at-top"
+        },
+        {
+          "id": "d",
+          "text": "34",
+          "signal": "correct",
+          "next": "q4-tangent-slope"
+        }
+      ],
+      "unsure": {
+        "next": "q4-slope-at-top"
+      }
+    },
+    "q3-tangent-line": {
+      "prompt": "מהי משוואת המשיק לגרף f(x) = x² − 3x בנקודה שבה x = 4?",
+      "skillRef": "calc.meaning.tangent",
+      "options": [
+        {
+          "id": "a",
+          "text": "y = 5x + 4",
+          "signal": "misconception:intercept-is-value",
+          "next": "q4-tangent-slope"
+        },
+        {
+          "id": "b",
+          "text": "y = 5x − 16",
+          "signal": "correct",
+          "next": "q4-increasing"
+        },
+        {
+          "id": "c",
+          "text": "y = 4x − 12",
+          "signal": "misconception:value-as-slope",
+          "next": "q4-tangent-slope"
+        },
+        {
+          "id": "d",
+          "text": "y = 2x − 3",
+          "signal": "misconception:derivative-as-tangent",
+          "next": "q4-tangent-slope"
+        }
+      ],
+      "unsure": {
+        "next": "q4-tangent-slope"
+      }
+    },
+    "q3-minimum": {
+      "prompt": "באיזה x יש לפונקציה f(x) = x³ − 12x נקודת מינימום?",
+      "skillRef": "calc.investigate.polynomial",
+      "options": [
+        {
+          "id": "a",
+          "text": "x = −2",
+          "signal": "misconception:min-max-swapped",
+          "next": "q4-increasing"
+        },
+        {
+          "id": "b",
+          "text": "x = 2√3",
+          "signal": "misconception:root-not-critical",
+          "next": "q4-increasing"
+        },
+        {
+          "id": "c",
+          "text": "x = 2",
+          "signal": "correct",
+          "next": "q4-fprime-graph"
+        },
+        {
+          "id": "d",
+          "text": "x = 2 וגם x = −2",
+          "signal": "misconception:critical-not-classified",
+          "next": "q4-increasing"
+        }
+      ],
+      "unsure": {
+        "next": "q4-increasing"
+      }
+    },
+    "q4-slope-at-top": {
+      "prompt": "מהו ערך הנגזרת של f(x) = −x² + 4x בקודקוד הפרבולה?",
+      "skillRef": "calc.meaning.rate",
+      "options": [
+        {
+          "id": "a",
+          "text": "0",
+          "signal": "correct",
+          "next": "q5-extremum"
+        },
+        {
+          "id": "b",
+          "text": "4",
+          "signal": "misconception:value-vs-slope",
+          "next": "q5-rate-context"
+        },
+        {
+          "id": "c",
+          "text": "2",
+          "signal": "misconception:location-as-slope",
+          "next": "q5-rate-context"
+        },
+        {
+          "id": "d",
+          "text": "−2x + 4",
+          "signal": "misconception:derivative-not-evaluated",
+          "next": "q5-rate-context"
+        }
+      ],
+      "unsure": {
+        "next": "q5-rate-context"
+      }
+    },
+    "q4-tangent-slope": {
+      "prompt": "מהו שיפוע המשיק לגרף f(x) = x² + 1 בנקודה שבה x = 3?",
+      "skillRef": "calc.meaning.tangent",
+      "options": [
+        {
+          "id": "a",
+          "text": "10",
+          "signal": "misconception:value-as-slope",
+          "next": "q5-rate-context"
+        },
+        {
+          "id": "b",
+          "text": "2x",
+          "signal": "misconception:derivative-not-evaluated",
+          "next": "q5-rate-context"
+        },
+        {
+          "id": "c",
+          "text": "7",
+          "signal": "misconception:constant-kept",
+          "next": "q5-rate-context"
+        },
+        {
+          "id": "d",
+          "text": "6",
+          "signal": "correct",
+          "next": "q5-tangent-line"
+        }
+      ],
+      "unsure": {
+        "next": "q5-rate-context"
+      }
+    },
+    "q4-increasing": {
+      "prompt": "באיזה תחום הפונקציה f(x) = x³ − 3x² עולה?",
+      "skillRef": "calc.investigate.polynomial",
+      "options": [
+        {
+          "id": "a",
+          "text": "0 < x < 2",
+          "signal": "misconception:monotonic-sign-swap",
+          "next": "q5-extremum"
+        },
+        {
+          "id": "b",
+          "text": "x < 0 או x > 2",
+          "signal": "correct",
+          "next": "q5-fence"
+        },
+        {
+          "id": "c",
+          "text": "x > 3",
+          "signal": "misconception:positive-vs-increasing",
+          "next": "q5-extremum"
+        },
+        {
+          "id": "d",
+          "text": "x = 0, x = 2",
+          "signal": "misconception:critical-point-as-interval",
+          "next": "q5-extremum"
+        }
+      ],
+      "unsure": {
+        "next": "q5-extremum"
+      }
+    },
+    "q4-fprime-graph": {
+      "prompt": "גרף הנגזרת f'(x) הוא ישר עולה שחותך את ציר x ב־x = 2, ו־f(2) = 3. מה יש לגרף של f ב־x = 2?",
+      "skillRef": "calc.meaning.graphs",
+      "options": [
+        {
+          "id": "a",
+          "text": "נקודת מקסימום",
+          "signal": "misconception:min-max-swapped",
+          "next": "q5-fence"
+        },
+        {
+          "id": "b",
+          "text": "נקודת חיתוך עם ציר x",
+          "signal": "misconception:fprime-read-as-f",
+          "next": "q5-fence"
+        },
+        {
+          "id": "c",
+          "text": "נקודת מינימום",
+          "signal": "correct",
+          "next": "q5-quotient"
+        },
+        {
+          "id": "d",
+          "text": "אין שם קיצון – f עולה",
+          "signal": "misconception:fprime-rising-as-f-rising",
+          "next": "q5-fence"
+        }
+      ],
+      "unsure": {
+        "next": "q5-fence"
+      }
+    },
+    "q5-extremum": {
+      "prompt": "באיזה x יש לפונקציה f(x) = x² − 8x נקודת קיצון?",
+      "skillRef": "calc.investigate.polynomial",
+      "options": [
+        {
+          "id": "a",
+          "text": "x = 4",
+          "signal": "correct",
+          "next": null
+        },
+        {
+          "id": "b",
+          "text": "x = −4",
+          "signal": "misconception:sign-slip",
+          "next": null
+        },
+        {
+          "id": "c",
+          "text": "x = 0 או x = 8",
+          "signal": "misconception:root-not-critical",
+          "next": null
+        },
+        {
+          "id": "d",
+          "text": "x = −16",
+          "signal": "misconception:extremum-value-as-location",
+          "next": null
+        }
+      ],
+      "unsure": {
+        "next": null
+      }
+    },
+    "q5-rate-context": {
+      "prompt": "h(t) הוא הגובה של כדור (במטרים) אחרי t שניות. נתון: h'(3) = −2. מה זה אומר?",
+      "skillRef": "calc.meaning.rate",
+      "options": [
+        {
+          "id": "a",
+          "text": "אחרי 3 שניות הכדור נמצא 2 מטר מתחת לקרקע",
+          "signal": "misconception:value-vs-slope",
+          "next": null
+        },
+        {
+          "id": "b",
+          "text": "אחרי 3 שניות הכדור יורד בקצב של 2 מטר לשנייה",
+          "signal": "correct",
+          "next": null
+        },
+        {
+          "id": "c",
+          "text": "אחרי 3 שניות הכדור עולה בקצב של 2 מטר לשנייה",
+          "signal": "misconception:rate-sign-ignored",
+          "next": null
+        },
+        {
+          "id": "d",
+          "text": "בשלוש השניות הראשונות הכדור ירד 2 מטר",
+          "signal": "misconception:average-vs-instant",
+          "next": null
+        }
+      ],
+      "unsure": {
+        "next": null
+      }
+    },
+    "q5-tangent-line": {
+      "prompt": "מהי משוואת המשיק לגרף f(x) = x³ בנקודה שבה x = 1?",
+      "skillRef": "calc.meaning.tangent",
+      "options": [
+        {
+          "id": "a",
+          "text": "y = 3x + 1",
+          "signal": "misconception:intercept-is-value",
+          "next": null
+        },
+        {
+          "id": "b",
+          "text": "y = x",
+          "signal": "misconception:value-as-slope",
+          "next": null
+        },
+        {
+          "id": "c",
+          "text": "y = 3x²",
+          "signal": "misconception:derivative-as-tangent",
+          "next": null
+        },
+        {
+          "id": "d",
+          "text": "y = 3x − 2",
+          "signal": "correct",
+          "next": null
+        }
+      ],
+      "unsure": {
+        "next": null
+      }
+    },
+    "q5-fence": {
+      "prompt": "עם 40 מטר גדר סוגרים מלבן צמוד לקיר (גדר רק בשלוש צלעות). מהו השטח הגדול ביותר?",
+      "skillRef": "calc.extrema.polynomial",
+      "options": [
+        {
+          "id": "a",
+          "text": "100 מ״ר",
+          "signal": "misconception:wall-ignored",
+          "next": null
+        },
+        {
+          "id": "b",
+          "text": "10 מ״ר",
+          "signal": "misconception:location-as-value",
+          "next": null
+        },
+        {
+          "id": "c",
+          "text": "200 מ״ר",
+          "signal": "correct",
+          "next": null
+        },
+        {
+          "id": "d",
+          "text": "400 מ״ר",
+          "signal": "misconception:model-setup-error",
+          "next": null
+        }
+      ],
+      "unsure": {
+        "next": null
+      }
+    },
+    "q5-quotient": {
+      "prompt": "מהי הנגזרת של f(x) = x / (x + 1)?",
+      "skillRef": "calc.rules.quotient",
+      "options": [
+        {
+          "id": "a",
+          "text": "1 / (x + 1)²",
+          "signal": "correct",
+          "next": null
+        },
+        {
+          "id": "b",
+          "text": "1",
+          "signal": "misconception:quotient-as-ratio-of-derivatives",
+          "next": null
+        },
+        {
+          "id": "c",
+          "text": "−1 / (x + 1)²",
+          "signal": "misconception:quotient-numerator-swapped",
+          "next": null
+        },
+        {
+          "id": "d",
+          "text": "(2x + 1) / (x + 1)²",
+          "signal": "misconception:quotient-plus-sign",
+          "next": null
+        }
+      ],
+      "unsure": {
+        "next": null
+      }
+    }
+  },
+  "entryNodes": {
+    "q3-minimum": {
+      "select": [
+        {
+          "skillRef": "calc.rules.power",
+          "statusIn": [
+            "with_help",
+            "independent"
+          ]
+        },
+        {
+          "skillRef": "calc.rules.product",
+          "statusIn": [
+            "with_help",
+            "independent"
+          ]
+        }
+      ]
+    },
+    "q3-tangent-line": {
+      "select": [
+        {
+          "skillRef": "calc.rules.power",
+          "statusIn": [
+            "with_help",
+            "independent"
+          ]
+        },
+        {
+          "skillRef": "calc.rules.product",
+          "statusIn": [
+            "not_checked",
+            "started",
+            "guided",
+            "needs_review"
+          ]
+        }
+      ]
+    },
+    "q3-power-value": {
+      "select": [
+        {
+          "skillRef": "calc.rules.power",
+          "statusIn": [
+            "not_checked",
+            "started",
+            "guided",
+            "needs_review"
+          ]
+        }
+      ]
+    }
+  },
+  "outcomes": [
+    {
+      "id": "foundation-meaning-and-rules",
+      "level": "foundation",
+      "label": "יסודות: חישוב נגזרת בנקודה ומשמעות הנגזרת (שיפוע 0 בקודקוד) עדיין לא יציבים – להתחיל מהבסיס",
+      "when": [
+        {
+          "skillRef": "calc.meaning.tangent",
+          "signal": "asked",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.meaning.rate",
+        "calc.rules.power"
+      ]
+    },
+    {
+      "id": "foundation-rules",
+      "level": "foundation",
+      "label": "יסודות: יודע/ת שבקודקוד הנגזרת היא 0, אבל חישוב נגזרת בנקודה (כללי גזירה והצבה) לא מדויק",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "asked",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.rules.power"
+      ]
+    },
+    {
+      "id": "foundation-derivative-at-point",
+      "level": "foundation",
+      "label": "יסודות: שיפוע המשיק בנקודה עדיין לא יציב – לגזור, להציב את x ולפרש את התוצאה כשיפוע",
+      "when": [
+        {
+          "skillRef": "calc.meaning.tangent",
+          "signal": "asked",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.meaning.tangent",
+          "signal": "correct",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.meaning.tangent",
+        "calc.rules.power",
+        "calc.meaning.rate"
+      ]
+    },
+    {
+      "id": "core-tangent-equation",
+      "level": "core",
+      "label": "ליבה: שיפוע בנקודה בסדר; הפער הוא בניית משוואת המשיק (נקודה + שיפוע)",
+      "when": [
+        {
+          "skillRef": "calc.meaning.tangent",
+          "signal": "correct",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.meaning.tangent"
+      ]
+    },
+    {
+      "id": "core-ready-for-investigation",
+      "level": "core",
+      "label": "ליבה: שיפוע בנקודה ומשוואת משיק נכונים בסוף השאלון; השלב הבא הוא חקירה – עלייה, ירידה וקיצון",
+      "when": [
+        {
+          "skillRef": "calc.meaning.tangent",
+          "signal": "correct",
+          "min": 2
+        },
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.investigate.polynomial",
+        "calc.meaning.tangent"
+      ]
+    },
+    {
+      "id": "core-investigation",
+      "level": "core",
+      "label": "ליבה: תחומי עלייה וירידה לא יציבים – סימן הנגזרת, נקודות חשודות וסיווג קיצון",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "min": 2
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "asked",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.investigate.polynomial"
+      ]
+    },
+    {
+      "id": "core-optimization",
+      "level": "core",
+      "label": "ליבה: תחום עלייה נמצא נכון; הפער הוא בבעיות קיצון מילוליות – בניית הפונקציה מהסיפור",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 1
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "asked",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "correct",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.extrema.polynomial"
+      ]
+    },
+    {
+      "id": "core-classify-and-optimization",
+      "level": "core",
+      "label": "ליבה: תחום עלייה נמצא נכון, אבל סיווג מינימום/מקסימום ובעיית קיצון מילולית לא יציבים",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "min": 2
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "asked",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "correct",
+          "max": 0
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.investigate.polynomial",
+        "calc.extrema.polynomial"
+      ]
+    },
+    {
+      "id": "core-ready-for-graphs",
+      "level": "core",
+      "label": "ליבה: תחום עלייה ובעיית קיצון מילולית נכונים; השלב הבא הוא הקשר בין גרף f לגרף הנגזרת",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "max": 1
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "correct",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.meaning.graphs",
+        "calc.investigate.polynomial"
+      ]
+    },
+    {
+      "id": "core-classify-extrema",
+      "level": "core",
+      "label": "ליבה: תחום עלייה ובעיית קיצון נכונים, אבל סיווג מינימום/מקסימום לא יציב – לפי סימן הנגזרת",
+      "when": [
+        {
+          "skillRef": "calc.investigate.polynomial",
+          "signal": "asked",
+          "min": 2
+        },
+        {
+          "skillRef": "calc.extrema.polynomial",
+          "signal": "correct",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.investigate.polynomial",
+        "calc.meaning.graphs"
+      ]
+    },
+    {
+      "id": "advanced-graphs",
+      "level": "advanced",
+      "label": "מתקדם: מציאת מינימום נכונה; הפער הוא קריאת גרף הנגזרת והסקת מסקנות על f",
+      "when": [
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "asked",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "correct",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.meaning.graphs"
+      ]
+    },
+    {
+      "id": "advanced-quotient",
+      "level": "advanced",
+      "label": "מתקדם: מינימום וגרף הנגזרת נכונים; הפער הוא נגזרת של מנה (וחקירת פונקציה רציונלית)",
+      "when": [
+        {
+          "skillRef": "calc.meaning.graphs",
+          "signal": "correct",
+          "min": 1
+        },
+        {
+          "skillRef": "calc.rules.quotient",
+          "signal": "correct",
+          "max": 0
+        }
+      ],
+      "lessonFocus": [
+        "calc.rules.quotient",
+        "calc.investigate.asymptotic"
+      ]
+    },
+    {
+      "id": "advanced-strong",
+      "level": "advanced",
+      "label": "מתקדם: מינימום, גרף הנגזרת ונגזרת של מנה – הכול נכון; להמשיך לחקירה עם פרמטר ולפונקציות משולבות",
+      "when": [
+        {
+          "skillRef": "calc.rules.quotient",
+          "signal": "correct",
+          "min": 1
+        }
+      ],
+      "lessonFocus": [
+        "calc.investigate.parameter",
+        "calc.investigate.combined"
+      ]
+    }
+  ]
+}

@@ -48,6 +48,8 @@ export async function verifyCentralAccess(access:CentralAccess,fetchImpl:typeof 
   if(typeof value!=='string'||!value)fail('authorization');
  }catch(e){
   if(e instanceof CentralDriveError||e instanceof Error&&e.message==='paused')throw e;
+  // No status means no answer: a network failure, a timeout, or this job being stopped. The worker reports
+  // its own stop reason first, so only a genuine transport failure surfaces here, as a retryable `google`.
   fail(status===400||status===401?'authorization':'google');
  }
 }

@@ -138,6 +138,22 @@ test('preparation cards explain automatic output failures and the tutor input ne
   }
 });
 
+test('an expired Google grant tells the tutor to reconnect, then resume a saved draft or prepare manually', async t => {
+  for (const enabled of ['true', 'false']) {
+    const f = await fixture(t, { env: { NATIVE_LESSON_AUTHORING_ENABLED: enabled } });
+    f.db.prepare("UPDATE native_lesson_jobs SET state='failed', error_code='authorization', reason=NULL, retry_at=NULL, snapshot=json_set(snapshot,'$.brief',json(?),'$.authored',json(?)) WHERE booking_id=?")
+      .run(JSON.stringify({ subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, missing: [], readiness: 'tutor-reported', request: 'משוואות ממעלה ראשונה', priorKnowledge: 'מתקשה בפתיחת סוגריים' }),
+        JSON.stringify({ version: 'a'.repeat(64) }), f.bBooking);
+    const response = await f.request(tutorCookie(3), 'GET', '/api/frontend/dashboard');
+    assert.equal(response.status, 200);
+    const card = (await response.json()).nativePreparations.find(p => p.bookingId === f.bBooking);
+    assert.match(card.error, /Google דחה את ההרשאה השמורה/);
+    assert.equal(card.nextStep, enabled === 'true'
+      ? 'חברו מחדש את Google בעמוד החיבור, ואז נסו שוב מהמצב שנשמר.'
+      : 'חברו מחדש את Google בעמוד החיבור, או הכינו את השיעור ידנית.');
+  }
+});
+
 test('failed preparations and a missing record tell the tutor what happened', async t => {
   const f = await fixture(t, { env: { NATIVE_LESSON_AUTHORING_ENABLED: 'true' } });
   const overflow = 'בדיקת התצוגה לא עברה. הטיוטה נשמרה לבדיקה ונשארה פרטית.';

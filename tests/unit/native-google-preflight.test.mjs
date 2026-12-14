@@ -49,6 +49,14 @@ test('a transient failure of the grant check stays retryable',async()=>{
  assert.ok(job.retryAt);
 });
 
+test('a grant check stopped by a consent or ownership change pauses the job without generating',async()=>{
+ const bookingId=booking();let generated=0;
+ const w=worker({verifyAccess:async()=>{throw Error('paused');},generate:async()=>{generated++;throw Error('must not generate');}});
+ w.queue();await w.settled();
+ assert.equal(generated,0);
+ assert.equal(J.getNativeLessonJob(bookingId).errorCode,'paused');
+});
+
 test('a lesson that failed on authorization after it was authored can resume from the saved draft',()=>{
  const job={state:'failed',retryAt:null,errorCode:'authorization',snapshot:{...J.getNativeLessonJob(booking()).snapshot,authored:{version:'a'.repeat(64)}}};
  assert.equal(C.nativePreparationCanRetry(job),true);

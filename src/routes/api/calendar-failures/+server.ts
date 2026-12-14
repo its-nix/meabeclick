@@ -19,6 +19,7 @@ export const GET: RequestHandler = async (event) => {
   // tutor is offered nothing (fail closed), so the dashboard words them
   // differently.
   const sourceIssues = calendarSourceIssues().map(i => ({
+    // A tutor no longer on file gets the milder wording, as hours mode does.
     ...i, calendarMode: getTeacher(i.tutorId)?.availability_source === 'calendar',
   }));
   return json({ failures: listUnresolvedCalendarFailures(), sourceIssues });

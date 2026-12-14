@@ -4,7 +4,7 @@
 // no network. Monday 2027-03-15 and Friday 2027-03-19 are UTC+2 in Israel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tutorSlots, unionSlots, offers, pickTutor, ilMinutesToUTC } from '../../src/lib/server/tutor-slots.ts';
+import { tutorSlots, unionSlots, offers, pickTutor, ilMinutesToUTC, withinHours, freeRanges } from '../../src/lib/server/tutor-slots.ts';
 import { DEFAULT_HOURS } from '../../src/lib/teaching-hours.ts';
 
 const SUN = new Date('2027-03-14T00:00:00.000Z');
@@ -111,4 +111,91 @@ test('inside their day, a tutor with nothing at that hour still takes it, even i
   // Nikol alone, a calendar event ending exactly at the lesson's start: no clash, inside her hours.
   const at = ['2027-03-15T10:00:00.000Z', '2027-03-15T10:45:00.000Z'];
   assert.equal(pickTutor([NIKOL], ...at, days({ 1: { calendar: [{ start: '2027-03-15T09:00:00.000Z', end: at[0] }] } })), NIKOL);
+});
+
+/* Calendar mode: a tutor's tagged "available to teach" events are the
+   hours. Monday 2027-03-15 is UTC+2, so 10:00 Israel is 08:00Z. */
+const win = (from, to, date = '2027-03-15') => ({ start: `${date}T${from}:00.000Z`, end: `${date}T${to}:00.000Z` });
+const MON_10_12 = win('08:00', '10:00'); // 10:00–12:00 Israel
+
+test('windows replace the hours', () => {
+  const t = day({ windows: [MON_10_12] }); // DEFAULT_HOURS stay present but are ignored
+  assert.deepEqual(times(tutorSlots([MON], t, 45)), ['10:00', '10:30', '11:00'], 'the last lesson ends 11:45');
+  assert.deepEqual(tutorSlots([SUN], t, 45), [], 'no window that day');
+});
+
+test('touching windows offer a lesson across the boundary', () => {
+  const t = day({ windows: [win('08:00', '09:00'), win('09:00', '10:00')] }); // 10:00–11:00 + 11:00–12:00
+  const got = times(tutorSlots([MON], t, 90));
+  assert.ok(got.includes('10:00') && got.includes('10:30'), got.join());
+});
+
+test('an empty windows list offers nothing, while undefined still offers the default hours', () => {
+  assert.deepEqual(tutorSlots([MON], day({ windows: [] }), 45), []);
+  assert.equal(offers(day({ windows: [] }), '2027-03-15T08:00:00.000Z', '2027-03-15T08:45:00.000Z'), false);
+  assert.equal(withinHours(day({ windows: [] }), '2027-03-15T08:00:00.000Z', '2027-03-15T08:45:00.000Z'), false);
+  assert.equal(tutorSlots([MON], day({ windows: undefined }), 45)[0].timeLabel, '08:00');
+  assert.equal(tutorSlots([MON], day({ windows: null }), 45)[0].timeLabel, '08:00');
+});
+
+test('busy events and booked lessons carve a window with the 30/15-minute buffers', () => {
+  // Window 10:00–14:00; calendar 11:00–11:30; lesson 12:30–13:00 (Israel).
+  const t = day({
+    windows: [win('08:00', '12:00')],
+    calendar: [win('09:00', '09:30')],
+    bookings: [win('10:30', '11:00')],
+  });
+  assert.deepEqual(times(tutorSlots([MON], t, 30)), ['10:00', '10:30', '12:00', '13:15']);
+});
+
+test('offers() and withinHours() agree with tutorSlots across a window-mode day', () => {
+  const t = day({ windows: [win('08:00', '12:00')], calendar: [win('09:00', '09:30')] });
+  const slots = tutorSlots([MON], t, 45);
+  assert.ok(slots.length > 0);
+  for (const s of slots) {
+    assert.equal(offers(t, s.start, s.end), true, s.timeLabel);
+    assert.equal(withinHours(t, s.start, s.end), true, s.timeLabel);
+  }
+  const out = (a, b) => [`2027-03-15T${a}:00.000Z`, `2027-03-15T${b}:00.000Z`];
+  assert.equal(offers(t, ...out('07:15', '08:00')), false, 'before the window');
+  assert.equal(withinHours(t, ...out('07:15', '08:00')), false);
+  assert.equal(offers(t, ...out('11:30', '12:15')), false, 'runs past the window');
+  assert.equal(withinHours(t, ...out('11:30', '12:15')), false);
+  assert.equal(withinHours(t, ...out('09:00', '09:30')), true, 'inside the window, busy or not');
+  assert.equal(offers(t, ...out('09:00', '09:30')), false);
+  assert.equal(offers(t, '2027-03-14T08:00:00.000Z', '2027-03-14T08:45:00.000Z'), false, 'a day with no window');
+});
+
+test('freeRanges is what remains of the windows, not cut by lesson length', () => {
+  const t = day({ windows: [win('08:00', '12:00')], calendar: [win('09:00', '09:30')] });
+  assert.deepEqual(freeRanges([MON], t), [
+    { start: '2027-03-15T08:00:00.000Z', end: '2027-03-15T09:00:00.000Z' },
+    { start: '2027-03-15T10:00:00.000Z', end: '2027-03-15T12:00:00.000Z' },
+  ]);
+  assert.deepEqual(freeRanges([MON], day({ windows: [] })), []);
+  // Hours mode too: Monday 10:00–14:00 Israel with nothing busy.
+  assert.deepEqual(freeRanges([MON], day({ hours: { 1: ['10:00', '14:00'] } })), [
+    { start: '2027-03-15T08:00:00.000Z', end: '2027-03-15T12:00:00.000Z' },
+  ]);
+});
+
+test('pickTutor: a calendar-mode tutor takes an hour outside their windows only when asked by tutor', () => {
+  // 15:00–15:45 Israel on Monday: outside the window, outside the hours of hours-mode Lior.
+  const at = ['2027-03-15T13:00:00.000Z', '2027-03-15T13:45:00.000Z'];
+  const cal = { windows: [MON_10_12] };
+  const closed = { hours: { 1: ['10:00', '12:00'] } }; // a day that excludes `at`: pass three is open to anyone
+  assert.equal(pickTutor([NIKOL], ...at, days({ 1: { ...cal, hours: {} } })), null, 'calendar mode: no');
+  assert.equal(pickTutor([NIKOL], ...at, days({ 1: { ...cal, hours: {} } }), true), NIKOL, 'byTutor: yes');
+  assert.equal(pickTutor([NIKOL], ...at, days({ 1: { ...cal, calendar: [{ start: at[0], end: at[1] }] } }), true), null, 'byTutor but busy');
+  assert.equal(pickTutor([LIOR], ...at, days({ 2: closed })), LIOR, 'hours mode unchanged');
+  assert.equal(pickTutor([LIOR], ...at, days({ 2: closed }), true), LIOR, 'hours mode unchanged by byTutor');
+  // Another candidate in hours mode still takes it by pass three.
+  assert.equal(pickTutor([NIKOL, LIOR], ...at, days({ 1: cal, 2: closed })), LIOR);
+});
+
+test('a window keeps its local time on the day the clocks change', () => {
+  // Friday 2027-03-26 is UTC+3: 10:00–12:00 Israel is 07:00–09:00Z.
+  const dst = new Date('2027-03-26T00:00:00.000Z');
+  const t = day({ windows: [{ start: '2027-03-26T07:00:00.000Z', end: '2027-03-26T09:00:00.000Z' }] });
+  assert.deepEqual(times(tutorSlots([dst], t, 45)), ['10:00', '10:30', '11:00']);
 });

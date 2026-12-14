@@ -4,7 +4,8 @@
  * can never disagree about whose hours come from where.
  *
  * What the calendar read gives is a TutorCalendar: the busy times, and — in
- * calendar mode only — the tagged windows. A calendar-mode tutor whose feed
+ * calendar mode only — the tagged windows. Tagged events are never busy in
+ * calendar mode; in hours mode (unchanged) an opaque one still is. A calendar-mode tutor whose feed
  * could not be read, or whose calendar was not read at all, has NO windows:
  * closed, never guessed at.
  */
@@ -22,9 +23,10 @@ export interface TutorCalendar {
 /** Any failed address closes a calendar-mode tutor for that read (fail
  *  closed): the failed feed may have held the window that matters. */
 export function toTutorCalendar(
-  t: TeacherRow, read: { busy: BusyInterval[]; windows: BusyInterval[]; failed: number },
+  t: TeacherRow, read: { busy: BusyInterval[]; windows: BusyInterval[]; taggedBusy: BusyInterval[]; failed: number },
 ): TutorCalendar {
-  if (t.availability_source !== 'calendar') return { busy: read.busy, windows: null };
+  // Hours mode is as it was before the tag existed: an opaque tagged event blocks.
+  if (t.availability_source !== 'calendar') return { busy: [...read.busy, ...read.taggedBusy], windows: null };
   return { busy: read.busy, windows: read.failed > 0 ? [] : read.windows };
 }
 

@@ -76,7 +76,10 @@ whether Google shows it as busy or free. Free is nicer for the tutor, since
 it does not make their calendar look booked to other people, but a tutor who
 forgets it must not lose the window. Today `calendar.ts` skips every event
 marked free (`TRANSPARENT`); that stays true for *untagged* events, and a
-tagged event is never counted as busy.
+tagged event is never counted as busy. That rule applies in `calendar` mode
+only; `hours` mode is unchanged, so there an opaque tagged event still blocks
+time, as every opaque event did before this feature, and a `TRANSPARENT` one
+does not.
 
 ### Which events count
 

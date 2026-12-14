@@ -94,14 +94,21 @@ const titleOf = (ev: IcalEvent): string | undefined => {
  * at the tag (see isNearMissTitle) but is not one: for the dashboard preview
  * only, never for booking.
  */
-export type IcsRead = { busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; nearMiss: number };
+export type IcsRead = {
+  busy: BusyInterval[]; windows: BusyInterval[];
+  /** Timed tagged events that are opaque (busy) in Google: not busy for a calendar-mode tutor, still busy for an hours-mode one. */
+  taggedBusy: BusyInterval[];
+  allDayTagged: number; nearMiss: number;
+};
 
 /**
  * Parsed ICS text → busy intervals and availability windows inside [timeMin, timeMax].
  *
  * An event whose title carries the availability tag is a window, busy or free
- * in Google alike, and is never busy time: it is the tutor saying "book me
- * here". Only timed events count — a tagged all-day event is not a window
+ * in Google alike, and for a calendar-mode tutor is never busy time: it is the
+ * tutor saying "book me here". An hours-mode tutor is unchanged from before
+ * the tag existed: such an event that is opaque still blocks them, so it is
+ * also reported in `taggedBusy` for toTutorCalendar to use in hours mode only. Only timed events count — a tagged all-day event is not a window
  * (it names no hours) and is counted in allDayTagged so the dashboard can
  * tell the tutor why it was ignored. Everything untagged keeps the busy rules:
  * all-day and "free" events are not conflicts.
@@ -119,10 +126,12 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
   const from = new Date(timeMin), to = new Date(timeMax);
   const busy: BusyInterval[] = [];
   const windows: BusyInterval[] = [];
+  const taggedBusy: BusyInterval[] = [];
   let allDayTagged = 0;
   let nearMiss = 0;
   const seenBusy = new Set<string>();   // one occurrence can arrive both as the base event and as an instance
   const seenWindow = new Set<string>();
+  const seenTaggedBusy = new Set<string>();
   const seenNearMiss = new Set<string>();
   const pushBusy = (start: Date, end: Date, uid?: string, recurrenceId?: Date) => {
     // Filter before deduplication: another event may occupy exactly the same interval.
@@ -141,6 +150,13 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
     seenWindow.add(key);
     windows.push({ start: start.toISOString(), end: end.toISOString() });
   };
+  const pushTaggedBusy = (start: Date, end: Date) => {
+    if (!(end > from && start < to)) return;
+    const key = `${start.toISOString()}|${end.toISOString()}`;
+    if (seenTaggedBusy.has(key)) return;
+    seenTaggedBusy.add(key);
+    taggedBusy.push({ start: start.toISOString(), end: end.toISOString() });
+  };
 
   const countNearMiss = (start: Date, end: Date) => {
     if (!(end > from && start < to)) return;
@@ -154,7 +170,10 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
   const route = (ev: IcalEvent, uid: string | undefined, o: { start: Date; end: Date; recurrenceId?: Date }) => {
     if (isAvailabilityTitle(titleOf(ev))) {
       if (ev.datetype === 'date') { if (o.end > from && o.start < to) allDayTagged++; }
-      else pushWindow(o.start, o.end);
+      else {
+        pushWindow(o.start, o.end);
+        if (!isFree(ev)) pushTaggedBusy(o.start, o.end);
+      }
       return;
     }
     if (ev.datetype !== 'date' && isNearMissTitle(titleOf(ev))) countNearMiss(o.start, o.end);
@@ -177,7 +196,7 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
       route(inst, inst.uid ?? ev.uid, { start: inst.start, end: inst.end, recurrenceId: inst.recurrenceid });
     }
   }
-  return { busy, windows, allDayTagged, nearMiss };
+  return { busy, windows, taggedBusy, allDayTagged, nearMiss };
 }
 
 /** The busy side of a feed (see readIcs). */
@@ -292,10 +311,10 @@ export function clearSourceIssues(tutorId: number): void {
  *  the caller's decision. */
 export async function fetchTutorBusy(
   tutor: BusySource, timeMin: string, timeMax: string, except?: CalendarOccurrence,
-): Promise<{ busy: BusyInterval[]; windows: BusyInterval[]; allDayTagged: number; nearMiss: number; failed: number; total: number }> {
+): Promise<{ busy: BusyInterval[]; windows: BusyInterval[]; taggedBusy: BusyInterval[]; allDayTagged: number; nearMiss: number; failed: number; total: number }> {
   const urls = tutor.addresses;
   let failed = 0;
-  const empty: IcsRead = { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 };
+  const empty: IcsRead = { busy: [], windows: [], taggedBusy: [], allDayTagged: 0, nearMiss: 0 };
   const all = await Promise.all(urls.map(async (url, i): Promise<IcsRead> => {
     const key = `${tutor.id}:${i}`;
     const issue = (at: number, reason: string) => sourceIssues.set(key, {
@@ -324,6 +343,7 @@ export async function fetchTutorBusy(
   return {
     busy: all.flatMap(r => r.busy),
     windows: mergeWindows(all.flatMap(r => r.windows)),
+    taggedBusy: all.flatMap(r => r.taggedBusy),
     allDayTagged: all.reduce((n, r) => n + r.allDayTagged, 0),
     nearMiss: all.reduce((n, r) => n + r.nearMiss, 0),
     failed,

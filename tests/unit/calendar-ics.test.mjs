@@ -404,6 +404,17 @@ test('a tagged event marked busy is a window and not busy', async () => {
   assert.equal(read.allDayTagged, 0);
 });
 
+test('readIcs reports an opaque tagged event as taggedBusy, and a TRANSPARENT one not', async () => {
+  const { readIcs } = await import('../../src/lib/server/calendar.ts');
+  const read = readIcs(ics(
+    vevent(['UID:tb-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', `SUMMARY:${TAG}`]),
+    vevent(['UID:tb-2@test', 'DTSTART:20260111T100000Z', 'DTEND:20260111T120000Z', 'TRANSP:TRANSPARENT', `SUMMARY:${TAG}`]),
+  ), TIME_MIN, TIME_MAX);
+  assert.equal(read.windows.length, 2);
+  assert.deepEqual(read.taggedBusy, [{ start: '2026-01-10T10:00:00.000Z', end: '2026-01-10T12:00:00.000Z' }]);
+  assert.deepEqual(read.busy, [], 'tagged events are never in busy itself');
+});
+
 test('a tagged event marked free is a window', async () => {
   const { readIcs } = await import('../../src/lib/server/calendar.ts');
   const read = readIcs(ics(vevent([
@@ -428,7 +439,7 @@ test('an untagged free event is still ignored', async () => {
   const read = readIcs(ics(vevent([
     'UID:free-1@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T110000Z', 'TRANSP:TRANSPARENT', 'SUMMARY:Free',
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 });
+  assert.deepEqual(read, { busy: [], windows: [], taggedBusy: [], allDayTagged: 0, nearMiss: 0 });
 });
 
 test('an untagged busy event is busy and not a window', async () => {
@@ -445,7 +456,7 @@ test('a tagged all-day event is not a window and is counted', async () => {
   const read = readIcs(ics(vevent([
     'UID:win-allday@test', 'DTSTART;VALUE=DATE:20260115', 'DTEND;VALUE=DATE:20260116', `SUMMARY:${TAG}`,
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 1, nearMiss: 0 });
+  assert.deepEqual(read, { busy: [], windows: [], taggedBusy: [], allDayTagged: 1, nearMiss: 0 });
 });
 
 test('a weekly tagged event with one deleted occurrence skips that day only', async () => {
@@ -480,7 +491,7 @@ test('a cancelled tagged event is not a window', async () => {
   const read = readIcs(ics(vevent([
     'UID:win-cx@test', 'DTSTART:20260110T100000Z', 'DTEND:20260110T120000Z', 'STATUS:CANCELLED', `SUMMARY:${TAG}`,
   ])), TIME_MIN, TIME_MAX);
-  assert.deepEqual(read, { busy: [], windows: [], allDayTagged: 0, nearMiss: 0 });
+  assert.deepEqual(read, { busy: [], windows: [], taggedBusy: [], allDayTagged: 0, nearMiss: 0 });
 });
 
 test('a cancelled occurrence of a tagged series is not a window', async () => {

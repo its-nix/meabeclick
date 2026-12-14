@@ -113,8 +113,21 @@ test('calendar mode: a family is never given a calendar-mode tutor outside their
 
 test('toTutorCalendar: windows are null in hours mode, empty on any failed feed in calendar mode', () => {
   const win = [{ start: '2030-03-12T07:00:00.000Z', end: '2030-03-12T10:00:00.000Z' }];
-  const read = (failed) => ({ busy: [], windows: win, failed });
+  const read = (failed) => ({ busy: [], windows: win, taggedBusy: [], failed });
   assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, read(0)), { busy: [], windows: null });
   assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read(0)), { busy: [], windows: win });
   assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read(1)), { busy: [], windows: [] });
+});
+
+test('toTutorCalendar: an opaque tagged event blocks an hours-mode tutor, never a calendar-mode one', () => {
+  const win = [{ start: '2030-03-12T07:00:00.000Z', end: '2030-03-12T10:00:00.000Z' }];
+  const other = { start: '2030-03-12T12:00:00.000Z', end: '2030-03-12T13:00:00.000Z' };
+  const read = { busy: [other], windows: win, taggedBusy: win, failed: 0 };
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, read),
+    { busy: [other, ...win], windows: null }, 'hours mode: unchanged, the opaque tagged event is busy');
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'calendar' }, read),
+    { busy: [other], windows: win }, 'calendar mode: a tagged event is never busy');
+  // A TRANSPARENT tagged event arrives with taggedBusy empty: it blocks nobody.
+  assert.deepEqual(D.toTutorCalendar({ ...nikol, availability_source: 'hours' }, { ...read, taggedBusy: [] }),
+    { busy: [other], windows: null });
 });

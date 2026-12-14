@@ -249,3 +249,15 @@ test('a control character in model output is sent back for repair with its field
  });
  assert.ok(diagnostics[0].violations.some(v=>v.rule==='control_character'&&v.path==='slides[1].prompt'));
 });
+
+test('presenter-note minutes that miss the lesson length are sent back for repair',async()=>{
+ const {generateVisualLesson}=await import('../../src/lib/server/lesson/visual-generation.ts');
+ const short=visualDeckFixture();short.slides[0].presenterNotes.minutes-=1;
+ const diagnostics=[];
+ await inert([short,visualDeckFixture()],async dir=>{
+  await generateVisualLesson({context,sourceIds:[],timeoutMs:3000,onRejected:event=>diagnostics.push(event.diagnostic)});
+  assert.equal(await readFile(join(dir,'count'),'utf8'),'2');
+  assert.match(await readFile(join(dir,'prompt-1'),'utf8'),/"rule":"notes_duration","path":"slides"/);
+ });
+ assert.ok(diagnostics[0].violations.some(v=>v.rule==='notes_duration'&&v.path==='slides'));
+});

@@ -38,6 +38,7 @@ const MANUAL_PREPARATION_NEXT_STEP='בדקו את פרטי ההזמנה והכי
 function preparationErrorMessage(code:string|null):string|null{
  if(!code)return null;
  if(code==='disconnected')return 'הכנת השיעור נעצרה כי אין חיבור שמור ל-Google.';
+ if(code==='authorization')return 'הכנת השיעור נעצרה כי Google דחה את ההרשאה השמורה. צריך לחבר מחדש את Google.';
  if(code==='api_setup')return 'הכנת השיעור נעצרה כי ממשקי Google הנדרשים עדיין לא הופעלו.';
  if(code==='bad-output')return 'השיעור שנוצר לא עבר את הבדיקות האוטומטיות.';
  if(code==='native_review_blocked')return 'ההכנה לא עמדה בדרישות הבדיקה האוטומטית.';
@@ -144,6 +145,9 @@ export async function loadTutorWorkspace(event: RequestEvent, selectedStudentCod
      if(job.state==='failed'&&job.errorCode!=='disconnected'&&job.errorCode!=='api_setup'){
       status.nextStep=nativeAuthoringEnabled&&canRetry?'אפשר לנסות שוב מהמצב שנשמר.':MANUAL_PREPARATION_NEXT_STEP;
      }
+     if(job.state==='failed'&&job.errorCode==='authorization')status.nextStep=!nativeAuthoringEnabled
+      ? 'חברו מחדש את Google בעמוד החיבור, או הכינו את השיעור ידנית.'
+      : canRetry?'חברו מחדש את Google בעמוד החיבור, ואז נסו שוב מהמצב שנשמר.':'חברו מחדש את Google בעמוד החיבור, ואז בקשו טיוטה לשיעור.';
      if(job.errorCode==='bad-output'&&!canRetry)status.nextStep=authoringRejections.length
       ? 'בדקו את פרטי הניסיונות או הכינו את השיעור ידנית.'
       : briefOrManual;

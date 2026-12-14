@@ -22,18 +22,20 @@ const TAGGED = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:window@te
   `DTSTART:${stamp(WIN_START)}`, `DTEND:${stamp(WIN_END)}`, 'SUMMARY:זמין להוראה', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 const EMPTY = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
 
-/** Serves `/nikol.ics` (tagged window, or a 500 when `broken`) and `/lior.ics` (empty). */
+/** Serves `/nikol.ics` (tagged window, or a 500 when `broken`), `/lior.ics` (empty)
+ *  and `/second.ics` (always a 500: a second address that cannot be read). */
 async function feeds() {
   const state = { broken: false };
   const server = createServer((req, res) => {
     if (req.url === '/nikol.ics' && state.broken) { res.writeHead(500); res.end(); return; }
+    if (req.url === '/second.ics') { res.writeHead(500); res.end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/calendar' });
     res.end(req.url === '/nikol.ics' ? TAGGED : EMPTY);
   });
   server.unref();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, nikol: `${base}/nikol.ics`, lior: `${base}/lior.ics`, close: () => server.close() };
+  return { state, nikol: `${base}/nikol.ics`, lior: `${base}/lior.ics`, second: `${base}/second.ics`, close: () => server.close() };
 }
 
 function run(dbPath, sql, ...params) {
@@ -85,6 +87,26 @@ test('a calendar-mode tutor whose feed cannot be read offers nothing, and the fa
     assert.deepEqual(r.slots, []);
     assert.equal(r.calendarFailures, 1);
     assert.doesNotMatch(JSON.stringify(r), /127\.0\.0\.1|nikol\.ics/);
+  } finally { await stop(); feed.close(); }
+});
+
+test('a calendar-mode tutor with two addresses, one unreadable, offers nothing until the bad address is removed', async () => {
+  const feed = await feeds();
+  const { baseUrl, dbPath, stop } = await startServer({ env: { CALENDAR_ICS_URLS: `${feed.nikol} ${feed.second}` } });
+  try {
+    nikolReadsCalendar(dbPath);
+    const closed = await slots(baseUrl, '&tutor=1');
+    assert.deepEqual(closed.slots, [], 'the readable address has a window with free time, but the tutor fails closed');
+    assert.equal(closed.calendarFailures, 1);
+    assert.doesNotMatch(JSON.stringify(closed), /127\.0\.0\.1|\.ics/);
+
+    run(dbPath, `UPDATE teachers SET busy_ics = ? WHERE id = 1`, feed.nikol);
+    const open = await slots(baseUrl, '&tutor=1');
+    assert.ok(open.slots.length > 0, 'with the bad address removed the window offers slots');
+    for (const s of open.slots) {
+      assert.ok(Date.parse(s.start) >= WIN_START && Date.parse(s.end) <= WIN_END, `${s.start} is outside the window`);
+    }
+    assert.equal(open.calendarFailures, 0);
   } finally { await stop(); feed.close(); }
 });
 

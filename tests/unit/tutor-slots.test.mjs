@@ -242,3 +242,43 @@ test('offers() agrees with tutorSlots on a window with a meeting buffered into i
     assert.equal(offers(t, new Date(at).toISOString(), new Date(at + 30 * 60_000).toISOString()), starts.has(new Date(at).toISOString()));
   }
 });
+
+/* Israel's clocks change on 2027-03-26 (forward, at 02:00) and 2026-10-25
+   (back, at 02:00): those Israel days are 23 and 25 hours long. A tagged
+   window is clipped to the Israel day, so its edges must come from that
+   day's own local midnights, not from the offset at noon. */
+const startsOf = (days, t, minutes) => tutorSlots(days, t, minutes).map(s => s.start);
+
+test('a window across Israel midnight into the day clocks go forward: no hour on both days', () => {
+  const THU = new Date('2027-03-25T00:00:00.000Z'), FRI_DST = new Date('2027-03-26T00:00:00.000Z');
+  // Thu 22:00 (UTC+2) to Fri 03:00 (UTC+3) Israel = 20:00Z to 00:00Z. Midnight is 22:00Z.
+  const t = day({ windows: [{ start: '2027-03-25T20:00:00.000Z', end: '2027-03-26T00:00:00.000Z' }] });
+  assert.deepEqual(startsOf([THU], t, 60), ['2027-03-25T20:00:00.000Z', '2027-03-25T20:30:00.000Z', '2027-03-25T21:00:00.000Z']);
+  assert.deepEqual(startsOf([FRI_DST], t, 60), ['2027-03-25T22:00:00.000Z', '2027-03-25T22:30:00.000Z', '2027-03-25T23:00:00.000Z']);
+  const both = startsOf([THU, FRI_DST], t, 30);
+  assert.equal(new Set(both).size, both.length, 'no hour is offered on two days');
+  assert.equal(both.length, 8, 'and none is lost: 4 hours of 30-minute lessons');
+});
+
+test('a window ending at 24:00 on the day clocks go forward ends at that Israel midnight', () => {
+  const FRI_DST = new Date('2027-03-26T00:00:00.000Z');
+  // Fri 18:00 Israel (UTC+3) to Sat 02:00 = 15:00Z to 23:00Z; Friday's Israel day ends 21:00Z.
+  const t = day({ windows: [{ start: '2027-03-26T15:00:00.000Z', end: '2027-03-26T23:00:00.000Z' }] });
+  const starts = startsOf([FRI_DST], t, 60);
+  assert.equal(starts.at(0), '2027-03-26T15:00:00.000Z');
+  assert.equal(starts.at(-1), '2027-03-26T20:00:00.000Z', 'the last hour ends at 24:00 Israel, 21:00Z');
+});
+
+test('a window from 00:00 on the day clocks go back keeps its first hour', () => {
+  const SUN_DST = new Date('2026-10-25T00:00:00.000Z');
+  // Sun 00:00 Israel is still UTC+3 (21:00Z Sat); the day is 25 hours long.
+  const t = day({ windows: [{ start: '2026-10-24T21:00:00.000Z', end: '2026-10-25T01:00:00.000Z' }] });
+  const starts = startsOf([SUN_DST], t, 60);
+  assert.equal(starts.at(0), '2026-10-24T21:00:00.000Z', 'the hour after 00:00 is not lost');
+  assert.equal(starts.at(-1), '2026-10-25T00:00:00.000Z');
+  // And the day's end: Sun 22:00 (UTC+2) to Mon 02:00 = 20:00Z to 00:00Z; Sunday ends at 22:00Z.
+  const MON_DST = new Date('2026-10-26T00:00:00.000Z');
+  const late = day({ windows: [{ start: '2026-10-25T20:00:00.000Z', end: '2026-10-26T00:00:00.000Z' }] });
+  assert.deepEqual(startsOf([SUN_DST], late, 120), ['2026-10-25T20:00:00.000Z']);
+  assert.deepEqual(startsOf([MON_DST], late, 120), ['2026-10-25T22:00:00.000Z']);
+});

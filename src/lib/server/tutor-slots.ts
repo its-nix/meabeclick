@@ -99,6 +99,27 @@ export function ilMinutesToUTC(dayUTC: Date, minutes: number): number {
   return dayUTC.getTime() + (minutes - offsetH * 60) * MIN_MS;
 }
 
+/** Israel's UTC offset in whole hours at that instant (+2 or +3). */
+function ilOffsetHours(ms: number): number {
+  const il = parseInt(
+    new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)),
+    10,
+  );
+  let diff = il - new Date(ms).getUTCHours();
+  if (diff > 12) diff -= 24;
+  if (diff < -12) diff += 24;
+  return diff;
+}
+
+/** UTC ms of the Israel midnight that starts the date `dayUTC` names. The
+ *  offset is that of the midnight itself, not of noon: on a day the clocks
+ *  change the two differ, and the day is 23 or 25 hours long. */
+function ilMidnightUTC(dayUTC: Date): number {
+  const base = dayUTC.getTime();
+  for (const off of [2, 3]) if (ilOffsetHours(base - off * 3600_000) === off) return base - off * 3600_000;
+  return ilMinutesToUTC(dayUTC, 0);
+}
+
 /** This tutor's bookable [start, end) windows on that date: the one weekly
  *  window in hours mode (none on a day off), the tagged windows clipped to
  *  the Israel day in calendar mode. */
@@ -107,7 +128,8 @@ function windowsOn(day: Date, t: Pick<TutorDay, 'hours' | 'windows'>): [number, 
     // Saturday is never bookable: a tagged Saturday window is ignored, here,
     // so slots, free ranges, offers and withinHours all agree.
     if (day.getUTCDay() === 6) return [];
-    return windowsOnDay(mergeWindows(t.windows), ilMinutesToUTC(day, 0), ilMinutesToUTC(day, 1440));
+    const nextDay = new Date(day.getTime() + 24 * 3600_000);
+    return windowsOnDay(mergeWindows(t.windows), ilMidnightUTC(day), ilMidnightUTC(nextDay));
   }
   const pair = t.hours[day.getUTCDay() as Weekday];
   return pair ? [[ilMinutesToUTC(day, minutesOf(pair[0])), ilMinutesToUTC(day, minutesOf(pair[1]))]] : [];

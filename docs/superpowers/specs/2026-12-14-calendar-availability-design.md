@@ -147,8 +147,8 @@ a family's own booking.** A family can only be given an hour inside a window
 that is currently readable; a stale page that submits an hour the tutor has
 since closed, or a request that arrives while the feed is unreadable, gets
 the ordinary "slot no longer free" answer (409), when no candidate tutor is
-free for it (an `hours`-mode co-candidate may still take it; see "Decided
-during review"). This closes the gap where
+free for it (an `hours`-mode co-candidate may still take it; see "Decided by Lior
+(2026-12-14)" below). This closes the gap where
 fail-closed offering would still be undone by fail-open assigning.
 
 Builder note: the family-versus-tutor distinction does not reach
@@ -247,16 +247,25 @@ and `tests/characterization/availability-per-tutor.test.mjs`:
 
 No open questions remain. Approved as written, including the calls above.
 
-### Decided during review (the controller's rulings, not Lior's)
+### Decided by Lior (2026-12-14)
 
-1. A family booking on an hour closed for a calendar-mode tutor is refused
+1. A negation word directly before the tag (`לא זמין להוראה`) makes the event
+   not a window (see "The tag"); a negation elsewhere in the title changes
+   nothing.
+2. The dashboard warns about near-miss titles: timed events that look like an
+   attempt at the tag (one of its two words, or the tag negated) but are not
+   a window, so a typo cannot silently remove availability. It is a warning
+   only and never affects booking.
+3. A family booking on an hour closed for a calendar-mode tutor is refused
    (409) only when **no candidate tutor** is free for it. An `hours`-mode
    co-candidate may still take it under the existing pass-three rule. The
    offered slots never include such hours, so this arises only from stale or
    crafted requests.
-2. A tutor moving an existing lesson outside their own windows is not
+4. A tutor moving an existing lesson outside their own windows is not
    supported in this version. Moves are family-scoped; hand-booking is the
    only exception.
+5. `hours`-mode tutors stay exactly as they are today (see "The title
+   decides").
 
 ## Left for later
 

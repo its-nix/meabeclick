@@ -400,7 +400,9 @@ test('the staging step timeout covers the deploy wait for a native lesson in fli
   const stepMinutes = Number(stagingJob.match(/id: deploy_staging[\s\S]*?timeout-minutes: (\d+)/)?.[1]);
   assert.ok(capSeconds > 0 && pollSeconds > 0 && stepMinutes > 0);
   // 24 minutes covered the deploy deadlines before the lesson wait existed.
-  assert.ok(stepMinutes * 60 >= 24 * 60 + capSeconds + pollSeconds,
+  // The cap is tested before each sleep, so the wait can overshoot it by one poll plus two bounded docker
+  // checks (ps: 10+5 s, exec: 15+5 s).
+  assert.ok(stepMinutes * 60 >= 24 * 60 + capSeconds + pollSeconds + 35,
     `staging step timeout ${stepMinutes}m must leave the deploy room after a ${capSeconds}s lesson wait`);
   assert.ok(stagingScript.indexOf('lease_check=') < stagingScript.indexOf('exec 9>.deploy.lock'),
     'wait outside the deploy lock so newer requests keep their lock deadline');

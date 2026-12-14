@@ -95,7 +95,8 @@ function taskCheckers(need:Need,list:(v:unknown,max:number,min:number,path:strin
  };
  const checkTask=(t:unknown,path:string)=>{
   if(!object(t)){need(false,'משימה לא תקינה',path,'invalid_task','Expected a task object');return;}
-  need(id(t.id)&&!taskIds.has(t.id),'מזהי משימות חייבים להיות ייחודיים',path+'.id','task_id');taskIds.add(t.id);
+  need(id(t.id),'מזהה משימה לא תקין: אותיות לטיניות קטנות, ספרות ומקפים בלבד',path+'.id','task_id','Use lowercase Latin letters, digits and hyphens only');
+  need(!id(t.id)||!taskIds.has(t.id),'מזהי משימות חייבים להיות ייחודיים',path+'.id','task_id','Every task ID must be unique');taskIds.add(t.id);
   const fields='נתוני משימה חסרים',feedback='משוב משימה לא תקין',hints='חסרים רמזים מדורגים';
   for(const [key,max] of Object.entries({title:140,prompt:900,givens:1000}))textCheck(need,t[key],max,path+'.'+key,'task_field',fields);
   need(goals.has(t.objectiveId),fields,path+'.objectiveId','task_field','Expected an existing objective ID');
@@ -181,7 +182,8 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
  for(const [i,s] of slides.entries()){
   const path=`slides[${i}]`;
   if(!object(s)){need(false,'שקף לא תקין',path,'invalid_slide','Expected a slide object');continue;}
-  need(id(s.id)&&!slideIds.has(s.id),'מזהי שקפים חייבים להיות ייחודיים',path+'.id','slide_id');slideIds.add(s.id);
+  need(id(s.id),'מזהה שקף לא תקין: אותיות לטיניות קטנות, ספרות ומקפים בלבד',path+'.id','slide_id','Use lowercase Latin letters, digits and hyphens only');
+  need(!id(s.id)||!slideIds.has(s.id),'מזהי שקפים חייבים להיות ייחודיים',path+'.id','slide_id','Every slide ID must be unique');slideIds.add(s.id);
   const layoutMessage='טקסט או פריסה לא תקינים';
   textCheck(need,s.title,130,path+'.title','slide_text',layoutMessage);
   textCheck(need,s.kicker,90,path+'.kicker','slide_text',layoutMessage);
@@ -213,6 +215,10 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
   }
  }
  need(new Set(slides.filter(object).map(s=>s.layout)).size>=4,'המצגת דורשת פריסות מגוונות','slides','slide_layout_variety');
+ if([45,90,135].includes(p.durationMin)&&slides.every(s=>object(s)&&object(s.presenterNotes)&&finite(s.presenterNotes.minutes))){
+  const notesTotal=Math.round(slides.reduce((t,s)=>t+s.presenterNotes.minutes,0)*100)/100;
+  need(notesTotal===p.durationMin,`זמני הערות המורה אינם שווים למשך השיעור (נדרשות ${p.durationMin} דקות, התקבלו ${notesTotal}): slides.presenterNotes.minutes`,'slides','notes_duration',`Expected presenter-note minutes to sum to ${p.durationMin}, found ${notesTotal}`);
+ }
  let total=0;
  for(const [i,a] of agenda.entries()){
   const path=`agenda[${i}]`,message='סדר שיעור לא תקין';
@@ -260,7 +266,8 @@ export function visualLessonProblems(raw:unknown,options:DeckValidation={}):stri
     else need(false,'סימני מקלדת (^ _ { }) בפרוזה: יש לכתוב נוסחה בין \\( ... \\): '+legacyPath,path,'keyboard_math',reason);
    }
   }else if(Array.isArray(value))value.slice(0,80).forEach((v,i)=>proseMath(v,[...parts,i]));
-  else if(object(value))for(const [key,v]of Object.entries(value).slice(0,80))if(!(value.type==='equation'&&key==='text'))proseMath(v,[...parts,key]);
+  // Identifiers have their own format check; scanning them as prose would misreport an underscore as math.
+  else if(object(value))for(const [key,v]of Object.entries(value).slice(0,80))if(!(value.type==='equation'&&key==='text')&&key!=='id'&&!/Id$/.test(key))proseMath(v,[...parts,key]);
  };
  proseMath(p,[]);
  controlCharacters(need,p);

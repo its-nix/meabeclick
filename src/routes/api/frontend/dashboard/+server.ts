@@ -6,7 +6,7 @@ import { getTeacher, nextBookingForStudent } from '$server/entities.ts';
 import { homeworkForStudent } from '$server/lessons.ts';
 import { chargesForStudent, financeDefaultFrom, financeSummary, todayInIsrael } from '$server/payments.ts';
 import { inTransaction } from '$server/db.ts';
-import { getBookingDiagnosticEvidence } from '$server/booking-questionnaire.ts';
+import { bookingsWithGameAnswers } from '$server/booking-questionnaire.ts';
 import { filedFiles } from '$server/booking-files/claims.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
@@ -43,20 +43,21 @@ export const GET: RequestHandler = event => frontendPage(async (setHeaders): Pro
       }
     }
     const quizOn = process.env.QUIZ_QUESTIONNAIRE_ENABLED === 'true';
-    const students = view.roster.map(student => {
-      // The same reader as the report decides whether game answers exist (answeredBy is set only for a
-      // completed game). A running lesson stays listed only when it has them, so the tutor keeps that
-      // link during the lesson; every other running lesson leaves the list as before.
-      // One evidence read for most students; a second only when a running lesson has no answers.
-      // With the game off nothing is read and the next lesson is the same as before the game.
-      const hasQuiz = (lessonId: number) => quizOn && !!getBookingDiagnosticEvidence(lessonId, student.id, true)?.answeredBy;
+    // A running lesson stays listed only when it has game answers, so the tutor keeps that link during
+    // the lesson; every other running lesson leaves the list as before. With the game off nothing is
+    // read and the next lesson is the same as before the game. All answers are read in one query.
+    const lessons = view.roster.map(student => {
       const current = nextBookingForStudent(student.id, now.toISOString(), teacherId, {includeInProgress: quizOn});
-      const currentHasQuiz = !!current && hasQuiz(current.id);
       const running = !!current && new Date(current.start).getTime() <= now.getTime();
-      const booking = running && !currentHasQuiz ? nextBookingForStudent(student.id, now.toISOString(), teacherId) : current;
-      const quizBookingId = !booking ? undefined
-        : booking.id === current?.id ? (currentHasQuiz ? booking.id : undefined)
-        : hasQuiz(booking.id) ? booking.id : undefined;
+      return {current, upcoming: running ? nextBookingForStudent(student.id, now.toISOString(), teacherId) : current};
+    });
+    const answered = quizOn ? bookingsWithGameAnswers(view.roster.flatMap((student, i) =>
+      [...new Set([lessons[i].current, lessons[i].upcoming])].flatMap(lesson =>
+        lesson ? [{bookingId: lesson.id, studentId: student.id}] : []))) : new Set<number>();
+    const students = view.roster.map((student, i) => {
+      const {current, upcoming} = lessons[i];
+      const booking = current && current !== upcoming && !answered.has(current.id) ? upcoming : current;
+      const quizBookingId = booking && answered.has(booking.id) ? booking.id : undefined;
       const nextTutor = booking?.teacherId != null ? getTeacher(booking.teacherId)?.name ?? null : null;
       return {
         id: student.id,

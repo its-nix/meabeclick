@@ -331,6 +331,14 @@ export function answerQuestionnaire(bookingId:number,accountId:number,answers:un
   return {...current,answers:normalized};
  });
 }
+/** The bookings among these whose evidence holds a completed game (the same reader as the report), in one query. */
+export function bookingsWithGameAnswers(pairs:{bookingId:number;studentId:number}[]):Set<number>{
+ const found=new Set<number>();
+ if(!pairs.length)return found;
+ const rows=handle().prepare(`SELECT q.* FROM booking_questionnaires q JOIN bookings_v2 b ON b.id=q.booking_id AND b.student_id=q.student_id WHERE q.answers_json IS NOT NULL AND (q.booking_id,q.student_id) IN (VALUES ${pairs.map(()=>'(?,?)').join(',')})`).all(...pairs.flatMap(p=>[p.bookingId,p.studentId]));
+ for(const row of rows)if(readDiagnosticEvidence(row,true)?.answeredBy)found.add(Number(row.booking_id));
+ return found;
+}
 /** Server-only reader for preparation: exact booking ownership, no inferred readiness. */
 export function getBookingDiagnosticEvidence(bookingId:number,studentId:number,forTutor=false){
  const row=handle().prepare(`SELECT q.* FROM booking_questionnaires q JOIN bookings_v2 b ON b.id=q.booking_id AND b.student_id=q.student_id WHERE q.booking_id=? AND q.student_id=? AND q.answers_json IS NOT NULL`).get(bookingId,studentId);

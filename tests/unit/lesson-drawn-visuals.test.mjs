@@ -58,5 +58,5 @@ test('the author is told to mention only pictures the lesson draws, and the revi
   assert.match(nativeReviewRules(), /asks the tutor to sketch on the board is a teaching instruction/);
   // Rehearsal 7: the reviewer twice asked for a tree diagram, which the lesson has no way to draw.
   assert.match(nativeReviewRules(), /can draw only partition bars \(fractions\) and the normal-distribution model/);
-  assert.match(nativeReviewRules(), /Never request another diagram, including a probability tree, and never report its absence as a finding/);
+  assert.match(nativeReviewRules(), /Never request another diagram, including a probability tree, and never report its absence as a finding unless the text claims it is already shown/);
 });

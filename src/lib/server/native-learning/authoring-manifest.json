@@ -2,7 +2,7 @@
   "version": 1,
   "files": {
     "src/lib/learning/deck/model.ts": "cdc8e06de6fb99c6b1b35ddb6e19223cd411621a2a43f9dafd61de0e859cd8e5",
-    "src/lib/learning/deck/review-rules.ts": "f1d2818b4adf6e7220e055180957e4e8e459ef5302500cb4d2fd53a60838023c",
+    "src/lib/learning/deck/review-rules.ts": "3524717d32ed88c1e9c3b79a66ddc7a57c1e050d98622094d4d86119507b9742",
     "src/lib/learning/deck/rules.ts": "05116cf29ab3c50fe7b0c61e634cd59897f6d23b8cd7b0626a1f17f91eca9123",
     "src/lib/learning/deck/schema.ts": "52781be9dc773a5f8fff4e5265033e74866fbfaa94d6d5aee52c7f9815147738",
     "src/lib/server/booking-questionnaire.ts": "fdac738fdaa791a74dea3814af9a2213f7e2d9239d325ddfb6dccc07ed56d7a8",
@@ -20,7 +20,7 @@
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
     "src/lib/server/native-learning/preparation-brief.ts": "049657e1a9847fdb6e5ac47a712605b5248bc4a9178af49db7a6356ce7a7f266",
     "src/lib/server/native-learning/preparation-review.ts": "db9107d1d39e55f6f757b19d7036add2dcb91e470a1f904b44d47e74bc1717cf",
-    "src/lib/server/native-learning/review-alignment.ts": "04f1ba9e78eab17e60930080da5d7276d9bc2a98127ba9a0966b090b209d8ed4",
+    "src/lib/server/native-learning/review-alignment.ts": "5376fc12b265e03af847daf32b669c3836f85e2aca6bc2030ca8bfb6f438270a",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "b4b5cb3e3b8922a475c683ed221f28f630ba5bab5c289f6cc67f69cce8d1f9e3"
+  "fingerprint": "f30790cb02674d65dead89c1f09a26c0906521c14b42934d311570367066731b"
 }

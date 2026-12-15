@@ -1,5 +1,5 @@
 import{test}from'node:test';import assert from'node:assert/strict';
-import{hasAlignmentEvidence,sealedAlignmentV1}from'../../src/lib/server/native-learning/review-alignment.ts';
+import{hasAlignmentEvidence,sealedAlignmentV1,tutorAlignment}from'../../src/lib/server/native-learning/review-alignment.ts';
 import{visualDeckFixture}from'../visual-deck-fixture.mjs';
 const alignment=concept=>({goal:{status:'verified',clauses:[{concept,action:'teach'}]},priorKnowledge:{status:'verified',clauses:[]}});
 const empty=()=>({...visualDeckFixture(),slides:[],tasks:[],homework:[],games:[]});
@@ -46,6 +46,9 @@ test('a probability question counts as probability work however the word is pref
   ['מהי ההסתברות שלפחות נורה אחת פועלת?',true],
   ['חשבו את ההסתברות לקבל עץ פעמיים.',true],
   ['חשבו הסתברות של מסלול אחד.',true],
+  ['חשבו את הסיכוי בעזרת ההסתברות של כל מסלול.',true],
+  ['בקופסה 4 נורות. ומה ההסתברות ששתיהן פועלות?',true],
+  ['מצאו בהסתברות של המסלול את הגורם השני.',true],
   ['ההסתברות בשיעור הבא.',false],
   ['מה למדנו בשיעור על הסתברות?',false],
   ['מה ההבדל בין הסתברות לסטטיסטיקה?',false],
@@ -55,8 +58,15 @@ test('a probability question counts as probability work however the word is pref
   assert.equal(hasAlignmentEvidence(alignment('probability'),b),expected,prompt);
  }
 });
+test('newer receipts read the goal as whole clauses, so the word lookup cannot change them',()=>{
+ const projected=request=>tutorAlignment({readiness:'tutor-reported',request,priorKnowledge:'מתקשה בהסתברות'});
+ const expected={goal:{status:'verified',clauses:[{action:'understand',concept:'probability'}]},
+  priorKnowledge:{status:'verified',clauses:[{action:'needs-support',concept:'probability'}]}};
+ assert.deepEqual(projected('ללמוד את ההסתברות'),expected);
+ assert.deepEqual(projected('ללמוד הסתברות'),expected);
+});
 test('the frozen v1 projection still reads prefixed words the way sealed receipts recorded them',()=>{
  const projected=request=>sealedAlignmentV1({readiness:'tutor-reported',request,priorKnowledge:''}).goal;
- assert.deepEqual(projected('ללמוד את ההסתברות'),[]);
+ for(const request of ['ללמוד את ההסתברות','תרגול בהסתברות','וההסתברות'])assert.deepEqual(projected(request),[],request);
  assert.deepEqual(projected('ללמוד הסתברות'),['probability']);
 });

@@ -177,12 +177,15 @@ function quizTargets(brief:PreparationBrief,mapping:ReturnType<typeof curriculum
  const topics=goalTopics(goal.text,mapping.templateId);
  const inTopic=new Set(topics.flatMap(t=>t.branches.flatMap(b=>b.skills.map(s=>`${mapping.templateId}:${s.key}`))));
  // This grade and earlier grades of the same track; a later grade's skill is not a target yet.
+ // An unknown grade (indexOf -1) gives no earlier grades on purpose: we cannot tell which ones are behind the student.
  const grades=templateById(mapping.templateId)?.grades??[];
  const earlier=grades.slice(0,Math.max(0,grades.indexOf(grade??''))).flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===mapping.templateId));
  const eligible=new Set([mapping,...earlier].flatMap(m=>m.skills.map(s=>s.ref)));
  const {questionnaire,answers}=quiz;
- // A parent-played quiz stays context; it is not the student's own diagnostic evidence.
- const pointed=questionnaire.version===3?quiz.answeredBy==='student'?quiz.outcome?.lessonFocus??[]:[]
+ // Of a v3 quiz only the outcome of an approved topic tree that the student played counts. A parent-played quiz, the
+ // generic quiz (source 'quiz-generic') and the free-text "anything else?" note stay context and never narrow.
+ // v2 answers are the family's diagnostic answers about the student and carry no player, so they count.
+ const pointed=questionnaire.version===3?questionnaire.source==='quiz-tree'&&quiz.answeredBy==='student'?quiz.outcome?.lessonFocus??[]:[]
   :topics.flatMap(topic=>questionnaire.questions.flatMap(q=>answerSelectsSkills(answers[q.id]??'',q.text,topic).map(key=>`${mapping.templateId}:${key}`)));
  return[...new Set(pointed)].filter(ref=>inTopic.has(ref)&&eligible.has(ref)&&!hiddenRefs.has(ref)).slice(0,3);
 }
@@ -240,10 +243,15 @@ function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEv
   return scoped?.skills.some(s=>m.skills.some(chosen=>chosen.ref===s.ref))?{...scoped,skills:scoped.skills.filter(s=>m.skills.some(chosen=>chosen.ref===s.ref))}:{...m,restrictions:m.questionnaires.flatMap(questionnaire=>curriculumForLevel({level:grade??null,units,questionnaire}).find(c=>c.templateId===m.templateId)?.restrictions??[])};
  });
  // Skills of two grades in one track make one entry: the first (current) grade's, with every selected skill.
- const curriculum=tracks.map(templateId=>scopedEntries.filter(m=>m.templateId===templateId).reduce((entry,m)=>({...entry,
-  questionnaires:[...new Set([...entry.questionnaires,...m.questionnaires])],
-  skills:[...entry.skills,...m.skills.filter(s=>!entry.skills.some(own=>own.ref===s.ref))],
-  restrictions:[...new Map([...entry.restrictions,...m.restrictions].map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()]})));
+ // This holds for every selection source (plan, request, goal or quiz answers), not only for narrowing.
+ const curriculum=tracks.map(templateId=>{
+  // `tracks` comes from the same entries, so each track has a first one.
+  const [first,...rest]=scopedEntries.filter(m=>m.templateId===templateId);
+  return rest.reduce((entry,m)=>({...entry,
+   questionnaires:[...new Set([...entry.questionnaires,...m.questionnaires])],
+   skills:[...entry.skills,...m.skills.filter(s=>!entry.skills.some(own=>own.ref===s.ref))],
+   restrictions:[...new Map([...entry.restrictions,...m.restrictions].map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()]}),first);
+ });
  return{curriculum,prerequisiteDiagnostics,officialSourceIds,excludedCurriculumRefs:[...hiddenRefs]};
 }
 

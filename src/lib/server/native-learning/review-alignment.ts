@@ -232,6 +232,13 @@ export function goalTopics(raw: unknown, templateId: string) {
  return goal.status!=='verified'?[]:(templateById(templateId)?.topics??[]).filter(topic=>goal.clauses.some(c=>c.concept===title(normalize(topic.title))));
 }
 
+// --- Reading an open questionnaire answer (answerSelectsSkills) ---
+// Design rule: reject unless a whole affirmative difficulty or practice clause ("X קשה לי"), or a bare skill name
+// given to a question that asks only about difficulty or practice, names skills of the named topic. When unsure,
+// select nothing: a missed skill leaves the lesson without a target, a wrong one teaches the wrong thing.
+// A new phrasing needs a row in tests/unit/answer-selects-skills.test.mjs, accepted or rejected.
+// Answers are at most 500 characters (answerQuestionnaire in booking-questionnaire.ts).
+
 // Whole-clause frames that say a skill is hard or wanted. Anything left around the skill name rejects the clause.
 const verb='(?:אני |אנחנו )?(?:עדיין |הכי |מאוד |ממש |בעיקר )?',much='(?: בעיקר| הכי| מאוד| במיוחד| ביותר)?';
 const hard='(?:קש(?:ה|ים|ות)|מאתגר(?:ת|ים|ות)?)(?: ביותר)?(?: לי| אותי)?(?: ביותר)?';
@@ -280,7 +287,11 @@ export function answerSelectsSkills(answer: string, question: string, topic: Pla
   const own=[...parts,...parts.map(p=>p.trim().replace(/\s*(?:\([^()]*\)|[A-Za-z][^א-ת]*)$/u,'')),...parts.map(p=>p.split(':')[0]),...(branch.skills.length===1?[branch.title]:[])];
   for(const name of new Set(own.map(normalize)))if(name)names.set(name,names.has(name)?null:skill.key);
  }
- const one=(text:string)=>[text,text.replace(/^ב-?/u,''),text.replace(/^ה/u,'')].map(name=>names.get(name)).find(Boolean);
+ // The first known spelling decides. An ambiguous one (null) names no skill and never falls through to a shorter name.
+ const one=(text:string)=>{
+  const known=[text,text.replace(/^ב-?/u,''),text.replace(/^ה/u,'')].find(name=>names.has(name));
+  return known===undefined?null:names.get(known)??null;
+ };
  // Every part of a coordination must be a name. Take the longest name first and never backtrack.
  const named=(text:string):string[]|null=>{
   const whole=one(text);if(whole)return [whole];

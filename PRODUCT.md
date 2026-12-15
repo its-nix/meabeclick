@@ -241,7 +241,8 @@ Todoist: label `@Infra`
      teaching rules. Run one generator and one independent reviewer, with at
      most one automatic repair per candidate. When the booking's goal names a
      whole curriculum topic, the student's quiz answers narrow it to at most
-     three skills of that topic (Lior, 2026-12-15). Keep Google Slides, Docs and
+     three skills of that topic (Lior, 2026-12-15). When the answers point at no
+     skill, the lesson has no curriculum target. Keep Google Slides, Docs and
      candidate games private until the tutor approves the exact version.
      For games, tutor approval verifies the exact Drive revision, including
      revisions the tutor edited after independent review.

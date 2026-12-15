@@ -497,6 +497,39 @@ test('a student quiz outcome narrows a whole-topic goal in preparation; a parent
   const refs = brief => brief.curriculum.flatMap(m => m.skills.map(s => s.ref));
   assert.deepEqual(refs(play('student', 'חשבון דיפרנציאלי')), ['math-5u:calc.meaning.tangent']);
   assert.deepEqual(refs(play('parent', 'חשבון דיפרנציאלי')), []);
-  // A goal that names one skill is not a whole topic, so the outcome never replaces it.
+  // A goal that names one skill is not a whole topic, so the outcome never replaces it. Nothing is selected here
+  // because this skill belongs to an earlier grade (כיתה י): a goal's skill name is matched only in the current
+  // grade (כיתה יא) and in earlier templates, and narrowing is the only step that reads this track's earlier grades.
   assert.deepEqual(refs(play('student', 'math-5u:calc.rules.power')), []);
+});
+
+test('a generic quiz and the free-text note never narrow a whole-topic goal', async () => {
+  process.env.QUIZ_QUESTIONNAIRE_ENABLED = 'true';
+  // Every prompt and choice, and the note, name a skill in words that would select it in an open answer.
+  const pool = {...poolFixture(), version:20};
+  for (const question of pool.questions) {
+    question.prompt = 'מה הכי קשה לך?';
+    question.choices.forEach((choice, i) => {choice.text = ['הסתברות מותנית', 'עץ הסתברויות', 'טבלה דו-ממדית', 'התפלגות בינומית'][i];});
+  }
+  write(pool);
+  const hash = approve(pool.id, pool.version);
+  try {
+    const request = 'הסתברות', id = booking(request);
+    open(id, {run: async () => ({treeId:null})}, {goals:request, schoolTopics:request});
+    await new Promise(resolve => setImmediate(resolve));
+    const {receipt} = open(id, noModel);
+    let state = post(id, {action:'player', answeredBy:'student'});
+    while (state.question) state = post(id, {action:'answer', receipt, node:state.question.id, choice:'choice-0'});
+    post(id, {action:'note', receipt, note:'הסתברות מותנית קשה לי'});
+    const brief = preparationBriefForBooking({bookingId:id, studentId:student.id});
+    assert.equal(brief.questionnaire.questionnaire.source, 'quiz-generic');
+    assert.equal(brief.questionnaire.questionnaire.identity.poolVersion, pool.version);
+    assert.equal(brief.questionnaire.answeredBy, 'student');
+    assert.equal(brief.questionnaire.note, 'הסתברות מותנית קשה לי');
+    assert.deepEqual(brief.curriculum, []);
+    assert.deepEqual(brief.prerequisiteDiagnostics, []);
+  } finally {
+    revokeQuiz(pool.id, pool.version, hash, actor);
+    rmSync(join(dir, `generic.v${pool.version}.json`));
+  }
 });

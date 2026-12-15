@@ -186,7 +186,7 @@ function quizTargets(brief:PreparationBrief,mapping:ReturnType<typeof curriculum
  // generic quiz (source 'quiz-generic') and the free-text "anything else?" note stay context and never narrow.
  // v2 answers are the family's diagnostic answers about the student and carry no player, so they count.
  const pointed=questionnaire.version===3?questionnaire.source==='quiz-tree'&&quiz.answeredBy==='student'?quiz.outcome?.lessonFocus??[]:[]
-  :topics.flatMap(topic=>questionnaire.questions.flatMap(q=>answerSelectsSkills(answers[q.id]??'',q.text,topic).map(key=>`${mapping.templateId}:${key}`)));
+  :topics.flatMap(topic=>questionnaire.questions.flatMap(q=>answerSelectsSkills(typeof answers[q.id]==='string'?answers[q.id]:'',String(q.text??''),topic).map(key=>`${mapping.templateId}:${key}`)));
  return[...new Set(pointed)].filter(ref=>inTopic.has(ref)&&eligible.has(ref)&&!hiddenRefs.has(ref)).slice(0,3);
 }
 

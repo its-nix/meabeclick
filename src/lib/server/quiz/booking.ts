@@ -14,7 +14,12 @@ import {shortEntry} from './rules.ts';
 import {isQuizResult, type Assignment, type Draft, type Pending, type QuizResponse, type Tree} from './types.ts';
 import {quizNote} from './validate.ts';
 
-const SELECTION_MS = 10_000;
+// The questionnaire model answers in 5-18 s on the VPS, so 10 s timed out about half the time.
+const SELECTION_MS = 20_000;
+// Everyday names for a curriculum topic that families type instead of its
+// title. They count as exact matches, so the common request needs no model.
+const TOPIC_ALIASES: Record<string, string[]> = {calc: ['נגזרות', 'נגזרת', 'derivative', 'derivatives']};
+const aliases = (topicKey: string) => TOPIC_ALIASES[topicKey] ?? [];
 const UNAVAILABLE = 'המשחק לא זמין כרגע. השיעור שלכם מאושר.';
 const ENGINE_FAILURES = ['engine-missing', 'engine-auth', 'engine-quota', 'engine-timeout', 'engine-failed'];
 type Evidence = ReturnType<typeof questionnaireEvidence>;
@@ -49,7 +54,7 @@ function candidates(evidence: Evidence, catalog: Catalog) {
     return [tree.id, ...topics.flatMap(topic => {
       const topicSkills = topic.branches.flatMap(b => b.skills);
       const relevant = topicSkills.filter(s => skills.has(s.key));
-      const topicLabels = relevant.length === skills.size ? [topic.key, topic.title] : [];
+      const topicLabels = relevant.length === skills.size ? [topic.key, topic.title, ...aliases(topic.key)] : [];
       return [...topicLabels, ...relevant.flatMap(s => [s.key, s.title, `${templateId}:${s.key}`])];
     })].map(normalize);
   };
@@ -60,7 +65,7 @@ function candidates(evidence: Evidence, catalog: Catalog) {
     const keys = new Set(mapping.skills.map(s => s.key));
     return (templateById(mapping.templateId)?.topics ?? []).flatMap(topic => {
       const relevant = topic.branches.flatMap(b => b.skills).filter(s => keys.has(s.key));
-      return relevant.length ? [topic.key, topic.title, ...relevant.flatMap(s => [s.key, s.title, `${mapping.templateId}:${s.key}`])] : [];
+      return relevant.length ? [topic.key, topic.title, ...aliases(topic.key), ...relevant.flatMap(s => [s.key, s.title, `${mapping.templateId}:${s.key}`])] : [];
     });
   }).map(normalize));
   const coverageGap = exact.length === 0 && statements.some(s => knownLabels.has(normalize(s)));

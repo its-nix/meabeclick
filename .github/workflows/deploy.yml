@@ -312,7 +312,10 @@ jobs:
     steps:
       - name: Deploy and verify the published digest in staging
         id: deploy_staging
-        timeout-minutes: 24
+        # 24 minutes of deploy deadlines plus deploy.sh's 30-minute wait for
+        # a native lesson preparation in flight; the last poll can overshoot
+        # the cap by its sleep plus two bounded docker checks (~80 s).
+        timeout-minutes: 60
         env:
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           STAGING_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}

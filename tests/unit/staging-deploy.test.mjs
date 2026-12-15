@@ -4,6 +4,7 @@ import { on, once } from 'node:events';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
 const currentCommit = 'a'.repeat(40);
@@ -30,6 +31,7 @@ case "$1" in
   login) IFS= read -r token; [[ "$token" == synthetic-token ]] ;;
   buildx) printf '%s\\n' '${currentDigest}' ;;
   image|inspect) printf 'test-image\\n' ;;
+  ps) [[ "\${NO_RUNNING_APP:-}" == 1 ]] || printf 'stage-container\\n' ;;
   compose)
     if [[ " $* " == *' ps '* ]]; then printf 'stage-container\\n'; fi
     if [[ " $* " == *' up '* && "\${STALL_STARTUP:-}" == 1 ]]; then
@@ -42,6 +44,10 @@ case "$1" in
   exec)
     if [[ "$2" == "-i" ]]; then
       cat >/dev/null
+    elif [[ "$*" == *native_lesson_jobs* ]]; then
+      shift 2
+      db="\${LEASE_DB:-$PWD/missing.db}"
+      exec "\${@//\\/app\\/data\\/results.db/$db}"
     else
       shift 2
       if [[ -f staging.env ]]; then
@@ -128,7 +134,7 @@ test('staging rejects a cached digest that differs from the published commit tag
     assert.match(mismatch.stderr, /Published digest .* does not match the staging request/);
     const dockerLog = await readFile(log, 'utf8');
     assert.ok(dockerLog.includes(`ghcr.io/its-nix/meabeclick:${currentCommit}`));
-    assert.doesNotMatch(dockerLog, /image inspect|compose/);
+    assert.doesNotMatch(dockerLog, /image inspect|^\S* compose /m);
   });
 
 test('a timed-out Compose startup releases the staging lock',
@@ -361,4 +367,80 @@ test('staging loads the learning overlay over HTTPS only with a proxy configurat
     const run = await request(currentCommit, currentDigest, env).result;
     assert.equal(run.code, 0, run.stderr);
     assert.match(await readFile(log, 'utf8'), /-f compose\.yml -f https\.compose\.yml -f learning\.compose\.yml up /);
+  });
+
+function leaseDb(directory, rows) {
+  const path = join(directory, 'results.db');
+  const db = new DatabaseSync(path);
+  db.exec('CREATE TABLE IF NOT EXISTS native_lesson_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, lease_until TEXT)');
+  const insert = db.prepare('INSERT INTO native_lesson_jobs (state, lease_until) VALUES (?, ?)');
+  for (const [state, leaseUntil] of rows) insert.run(state, leaseUntil);
+  db.close();
+  return path;
+}
+const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString();
+const fastPoll = { STAGING_LESSON_POLL_SECONDS: '1', STAGING_LESSON_WAIT_SECONDS: '60' };
+
+test('staging deploys at once when no native lesson job holds a live lease',
+  { skip: process.platform !== 'linux', timeout: 10_000 }, async t => {
+    const { directory, request, log } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(-1)], ['ready', null], ['failed', inMinutes(5)]]);
+    const run = await request(currentCommit, currentDigest, { ...fastPoll, LEASE_DB }).result;
+    assert.equal(run.code, 0, run.stderr);
+    assert.doesNotMatch(run.stdout, /native lesson/);
+    assert.match(run.stdout, /Verified staging startup/);
+    const commands = await readFile(log, 'utf8');
+    assert.match(commands, /ps --quiet --filter label=com\.docker\.compose\.project=meabeclick-staging --filter label=com\.docker\.compose\.service=app/);
+    assert.ok(commands.indexOf('exec stage-container node --no-warnings -e') < commands.indexOf(' up --detach'));
+  });
+
+test('staging waits for a live native lesson lease to clear before recreating the app',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async t => {
+    const { directory, request, log } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(10)]]);
+    const run = request(currentCommit, currentDigest, { ...fastPoll, LEASE_DB });
+    await waitForLine(run, /waiting for 1 live native lesson lease\(s\) before recreating staging \([1-9]\d*s of 60s\)/);
+    assert.doesNotMatch(await readFile(log, 'utf8'), / up --detach/);
+    const db = new DatabaseSync(LEASE_DB);
+    db.exec("UPDATE native_lesson_jobs SET state = 'ready', lease_until = NULL");
+    db.close();
+    const result = await run.result;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ waiting for 1 live native lesson lease\(s\) before recreating staging \(0s of 60s\)$/m);
+    assert.match(result.stdout, /Native lesson leases cleared after \d+s; deploying\n/);
+    assert.match(result.stdout, /Verified staging startup/);
+    assert.match(await readFile(log, 'utf8'), / up --detach/);
+  });
+
+test('staging deploys after the native lesson wait cap even if a lease stays live',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async t => {
+    const { directory, request } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(10)], ['preparing', inMinutes(10)]]);
+    const run = await request(currentCommit, currentDigest, {
+      LEASE_DB, STAGING_LESSON_POLL_SECONDS: '1', STAGING_LESSON_WAIT_SECONDS: '2',
+    }).result;
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok((run.stdout.match(/waiting for 2 live native lesson lease/g)?.length ?? 0) >= 1);
+    assert.match(run.stdout, /2 live native lesson lease\(s\) remain after [2-9]\d*s; deploying anyway\n/);
+    assert.match(run.stdout, /Verified staging startup/);
+  });
+
+test('staging deploys without waiting when the native lesson check cannot run',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async t => {
+    const { directory, request } = await fixture(t);
+    const unreadable = await request(currentCommit, currentDigest, fastPoll).result;
+    assert.equal(unreadable.code, 0, unreadable.stderr);
+    assert.match(unreadable.stdout, /Could not check native lesson jobs in the running staging app; deploying without waiting\n/);
+    assert.match(unreadable.stdout, /Verified staging startup/);
+
+    const emptyDb = join(directory, 'empty.db');
+    new DatabaseSync(emptyDb).close();
+    const noTable = await request(currentCommit, currentDigest, { ...fastPoll, LEASE_DB: emptyDb }).result;
+    assert.equal(noTable.code, 0, noTable.stderr);
+    assert.match(noTable.stdout, /Could not check native lesson jobs/);
+
+    const stopped = await request(currentCommit, currentDigest, { ...fastPoll, NO_RUNNING_APP: '1' }).result;
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.match(stopped.stdout, /No running staging app; not waiting for native lesson jobs\n/);
+    assert.match(stopped.stdout, /Verified staging startup/);
   });

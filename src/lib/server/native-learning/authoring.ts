@@ -25,6 +25,12 @@ interface PinnedScopedPolicy{hash:string;context:RunRuleContext;rules:FeedbackRu
 export type PinnedAuthoringPolicy=PinnedScopedPolicy|{hash:string;guidance:string[]};
 interface PolicySnapshot{authoringPolicy?:PinnedAuthoringPolicy;reviewerPolicy?:PinnedScopedPolicy}
 export interface NativeRepairFeedback{parentVersion:string;findings:NativeValidation['findings']}
+/** Lineage of the single automatic repair. `count` marks the reservation; the repair is spent once its candidate
+ * replaced `parentVersion` as `authored`. A reservation whose attempt died first is re-run by a later attempt, up to MAX_REPAIR_STARTS. */
+interface ReviewRepair{count:number;parentVersion:string;startedAt?:string;findings?:NativeValidation['findings'];attempt?:number;starts?:number;unchanged?:boolean}
+/** Crash or lease-expiry restarts of an unfinished repair. Tutor retries reset retry_failures and lease_expiries (not `attempts`,
+ * which only increments at claim, jobs.ts), so this cap bounds model spend on its own. */
+export const MAX_REPAIR_STARTS=3;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 function slideRepairIds(parent:VisualLesson,feedback:NativeRepairFeedback):string[]{
@@ -157,7 +163,7 @@ export function memoryForPreparation(job:NativeLessonJob):CompiledMemory{
 
 export async function authorNativeLesson(job:NativeLessonJob,generate:typeof generateVisualLesson=generateVisualLesson,engineInfo=nativeEngineInfo,reviewFeedback?:NativeRepairFeedback,signal?:AbortSignal):Promise<AuthoredLesson>{
  signal?.throwIfAborted();
- const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:{count:number};validation?:NativeValidation;authoringDiagnostics?:NativeAuthoringDiagnostics};
+ const current=currentAuthoringJob(job),snapshot=current.snapshot as typeof current.snapshot&PolicySnapshot&{authored?:AuthoredLesson;reviewRepair?:ReviewRepair;validation?:NativeValidation;authoringDiagnostics?:NativeAuthoringDiagnostics};
  const brief=snapshot.brief;
  const cached=snapshot.authored;
  const refresh=Boolean(cached&&!reviewFeedback&&authoringPolicyNeedsRefresh(current));
@@ -170,7 +176,11 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   const source=officialQuestion(id);if(!source?.answers)throw Error('native_authoring_invalid');return source;
  });
  if(reviewFeedback&&(!cached||reviewFeedback.parentVersion!==cached.version||snapshot.validation?.status!=='revise'||snapshot.validation.contentHash!==cached.version||JSON.stringify(snapshot.validation.findings)!==JSON.stringify(reviewFeedback.findings)))throw Error('native_review_invalid');
- if(reviewFeedback&&(snapshot.reviewRepair?.count??0)>=1)throw Error('native_review_repair_limit');
+ const priorRepair=snapshot.reviewRepair,reserved=(priorRepair?.count??0)>=1;
+ // Reserved for this exact candidate but never replaced it: an earlier attempt stopped mid-repair.
+ const unfinished=reserved&&priorRepair!.parentVersion===cached?.version&&priorRepair!.unchanged!==true;
+ if(reviewFeedback&&reserved&&(!unfinished||priorRepair!.attempt===job.attempts||(priorRepair!.starts??1)>=MAX_REPAIR_STARTS))throw Error('native_review_repair_limit');
+ const repairStarts=unfinished?(priorRepair!.starts??1)+1:1;
  const pinnedMemory=snapshot.studentMemory??memoryForPreparation(current);
  const memory=factualPinnedMemory(pinnedMemory);
  const context=bookingGenerationContext(brief,memory);
@@ -191,9 +201,10 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  const info=engineInfo(),model=reviewFeedback?cached!.model:info.model,cliVersion=info.cliVersion;
  if(!model)throw Error('native_review_invalid');
  if(reviewFeedback){
-  // Reserve the single automatic repair before spending a model call. Crash/restart cannot repeat it.
-  const now=new Date().toISOString(),lineage={count:1,parentVersion:cached!.version,startedAt:now,findings:reviewFeedback.findings};
-  const r=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authoredParent',json(?),'$.reviewRepair',json(?),'$.reviewParentValidation',json(?),'$.reviewParentValidationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL AND json_extract(snapshot,'$.authored.version')=? AND COALESCE(json_extract(snapshot,'$.reviewRepair.count'),0)=0 AND json_extract(snapshot,'$.validation.status')='revise' AND json_extract(snapshot,'$.validation.contentHash')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(cached),JSON.stringify(lineage),JSON.stringify(snapshot.validation),JSON.stringify((snapshot as any).validationBinding??null),now,job.id,job.attempts,now,cached!.version,cached!.version);
+  // Reserve the single automatic repair before spending a model call. Only a later attempt may re-run an
+  // unfinished reservation (the old attempt's writes are fenced), and only MAX_REPAIR_STARTS times in all.
+  const now=new Date().toISOString(),lineage:ReviewRepair={count:1,parentVersion:cached!.version,startedAt:now,findings:reviewFeedback.findings,attempt:job.attempts,starts:repairStarts};
+  const r=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authoredParent',json(?),'$.reviewRepair',json(?),'$.reviewParentValidation',json(?),'$.reviewParentValidationBinding',json(?)),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL AND json_extract(snapshot,'$.authored.version')=? AND (CASE WHEN COALESCE(json_extract(snapshot,'$.reviewRepair.count'),0)=0 THEN 0 WHEN json_extract(snapshot,'$.reviewRepair.parentVersion')=json_extract(snapshot,'$.authored.version') THEN COALESCE(json_extract(snapshot,'$.reviewRepair.starts'),1) ELSE -1 END)=? AND json_extract(snapshot,'$.reviewRepair.attempt') IS NOT ? AND json_extract(snapshot,'$.validation.status')='revise' AND json_extract(snapshot,'$.validation.contentHash')=? AND EXISTS(SELECT 1 FROM bookings_v2 b WHERE b.id=booking_id AND b.student_id=native_lesson_jobs.student_id AND b.status='confirmed')`).run(JSON.stringify(cached),JSON.stringify(lineage),JSON.stringify(snapshot.validation),JSON.stringify((snapshot as any).validationBinding??null),now,job.id,job.attempts,now,cached!.version,repairStarts-1,job.attempts,cached!.version);
   if(!r.changes)throw Error('paused');
  }
  if(reviewFeedback){
@@ -233,7 +244,12 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
   rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:'rules' in policy?feedbackPolicyHash(rules):policy})),
   contextHash:hash(JSON.stringify(context)),memoryHash:memory.hash,feedbackPolicyHash:feedbackPolicyHashForBundle,
   ...(runFolder?{runFolderHash:runFolder.hash,feedbackPolicyIds}:{})};
- if(reviewFeedback&&authored.version===cached!.version)throw Error('native_review_revise');
+ if(reviewFeedback&&authored.version===cached!.version){
+  // An unchanged repair is a completed repair: record it so a later retry does not spend another model call on it.
+  const marked=handle().prepare(`UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.reviewRepair.unchanged',json('true')),updated_at=? WHERE id=? AND state='preparing' AND attempts=? AND lease_until>? AND bundle IS NULL AND json_extract(snapshot,'$.reviewRepair.parentVersion')=?`).run(new Date().toISOString(),job.id,job.attempts,new Date().toISOString(),cached!.version);
+  if(!marked.changes)throw Error('paused');
+  throw Error('native_review_revise');
+ }
  const now=new Date().toISOString();
  const sql=reviewFeedback?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.reviewRepair.parentVersion')=? AND json_extract(snapshot,'$.reviewRepair.count')=1`:refresh?`AND json_extract(snapshot,'$.authored.version')=? AND json_extract(snapshot,'$.authoringPolicy.hash')=?`:`AND json_extract(snapshot,'$.authored') IS NULL`;
  const snapshotBase=refresh?`json_remove(snapshot,'$.validation','$.validationBinding','$.validationDiagnostics')`:'snapshot';

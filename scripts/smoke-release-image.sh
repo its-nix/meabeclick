@@ -16,7 +16,10 @@ container=$(docker run --detach --pull never --network none --read-only \
   --env CALENDAR_ID=ci-calendar@example.test \
   --env CALENDAR_ICS_URLS=http://127.0.0.1:3001/empty.ics \
   --env NATIVE_LESSON_AUTHORING_ENABLED=false \
+  --env NATIVE_QUESTIONNAIRE_GRACE_MINUTES=0 \
   "$image")
+# The grace is 0 because the near booking below must reach the worker at once; a real
+# booking that close to its lesson waits up to 10 minutes for quiz answers.
 
 cleanup() {
   local status=$?

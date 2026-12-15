@@ -4,7 +4,9 @@ import {seedRetired} from '../learning-archive-fixture.mjs';
 import {formatDateTime} from '../../src/lib/dates.ts';
 const PREPARATION={request:'להבין שטחים בעקומה',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'};
 // The server's preparation horizon is 72h (NATIVE_PREP_HORIZON_HOURS is unset here). Near is claimed by the worker; distant is never claimed.
+// A near booking would otherwise wait 10 minutes for W1 answers, so these tests turn the W1 hold off.
 const NEAR_HOURS=24,DISTANT_HOURS=24*10;
+test.use({serverEnv:{NATIVE_QUESTIONNAIRE_GRACE_MINUTES:'0'}});
 
 async function book(qa,{hoursAhead=DISTANT_HOURS,email='native-calibration@example.test',level='כיתה יא · 3 יחידות'}={}){
  const start=new Date(Date.now()+hoursAhead*3_600_000),end=new Date(start.getTime()+90*60_000);

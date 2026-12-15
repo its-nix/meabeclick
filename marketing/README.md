@@ -15,5 +15,5 @@ fixed page list — verified by grep before this folder existed).
   reorganization is wanted later.
 - `copy/` — campaign copywriting (captions, schedule, platform notes), kept
   separate from code and generated images. Staged here, not yet moved into
-  `mea-beclick-kb/` — that migration is a deliberate later step, not part of
+  `kb/` — that migration is a deliberate later step, not part of
   this reorganization.

@@ -1,6 +1,6 @@
 // tests/unit/no-tracked-student-records.test.mjs
 //
-// Real student records never live in git (CLAUDE.md; the 2026-09-18
+// Real student records never live in git (AGENTS.md; the 2026-09-18
 // student-records spec). portal/noga.json was the last one: a real
 // student's portal file, tracked since the Express days as a bootstrap
 // seed. Production never read it — it reads PORTAL_DIR under the data
@@ -21,7 +21,10 @@ test('no portal record is tracked', () => {
 });
 
 test('the knowledgebase student and payment folders stay untracked', () => {
-  assert.deepEqual(tracked('mea-beclick-kb/students', 'mea-beclick-kb/pricing'), []);
+  assert.deepEqual(tracked(
+    'mea-beclick-kb/students', 'mea-beclick-kb/pricing',
+    'kb/students', 'kb/pricing',
+  ), []);
 });
 
 test('the retired seed game data, which was named after students, is gone', () => {

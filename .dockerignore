@@ -4,6 +4,8 @@
 .github
 docs
 mea-beclick-kb
+# All of kb/, so also kb/students and kb/pricing.
+kb
 marketing
 # prebuild vendors the math renderer and fonts from installed packages.
 # Keep operational scripts excluded while making this build input available.

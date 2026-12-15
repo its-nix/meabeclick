@@ -45,27 +45,39 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
 
+      # main normally holds exactly the files the pull request run tested. Skip only then.
+      - name: Look for a pull request run that passed on these files
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/tested-tree.sh deploy.yml
+
       - uses: actions/setup-node@v4
+        if: steps.tested.outputs.run == ''
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
+        if: steps.tested.outputs.run == ''
         run: npm ci
 
       # tests/characterization/harness.mjs spawns build/index.js (the
       # adapter-node production build) for every characterization test, so
       # the build must exist before npm test runs.
       - name: Build
+        if: steps.tested.outputs.run == ''
         run: npm run build
 
       # Must be green BEFORE the image is built — a broken build must fail
       # here, not on the VPS serving users. svelte-check is the
       # sveltekit-side type/template check.
       - name: Run tests
+        if: steps.tested.outputs.run == ''
         run: npm test
 
       # Runs svelte-check and enforces a ceiling on WARNINGS as well as
@@ -73,6 +85,7 @@ jobs:
       # and each new one joined a pile nobody read — a pile that turned out
       # to hold a real bug (see the script's header, and #79).
       - name: Type-check
+        if: steps.tested.outputs.run == ''
         run: node scripts/check-warnings.mjs
 
   verify-ui:
@@ -225,6 +238,7 @@ jobs:
     uses: ./.github/workflows/next-frontend.yml
     permissions:
       contents: read
+      actions: read
 
   build:
     needs: [verify-code, verify-ui, verify-next]
@@ -274,6 +288,23 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
         run: bash scripts/test-staging-lesson.sh "$IMAGE"
+
+      # Everything above passed on these files. The main run looks for this marker.
+      - name: Name the tested files
+        id: tree
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "id=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/tested-tree.txt"
+
+      - name: Record the tested files
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.id }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          retention-days: 14
+          overwrite: true
 
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

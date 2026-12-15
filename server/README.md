@@ -608,7 +608,10 @@ parent access, and the tutor's filed Slides version.
 
 CI (`.github/workflows/deploy.yml`) runs code checks (`verify-code`),
 impact-selected Playwright suites (`verify-ui`) and Next runtime parity
-(`verify-next`) in parallel. CI cancels superseded PR runs. Once all three pass,
+(`verify-next`) in parallel. On `main`, `verify-code` and `verify-next` do not
+repeat tests that a pull request run already passed on exactly the same files
+(`scripts/tested-tree.sh`); `verify-ui` still runs every journey there. CI
+cancels superseded PR runs. Once all three pass,
 the required `build` job builds and boots the `next-app` image in an isolated
 container. The image smoke
 check signs in as a synthetic tutor, books a synthetic lesson and verifies that

@@ -24,7 +24,25 @@ permissions:
   contents: read
 
 jobs:
+  # main normally holds exactly the files the pull request run tested. Skip `verify` only then.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.tested.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/tested-tree.sh deploy.yml
+
   verify:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.run == '' }}
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: '1'

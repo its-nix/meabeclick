@@ -40,6 +40,8 @@ async function openIntake(page, { name, email }) {
   await dialog.getByLabel('כיתה או רמה').selectOption('כיתה ט');
   await dialog.getByRole('button', { name: /^אונליין/ }).click();
   await dialog.getByRole('button', { name: 'המשך', exact: true }).click();
+  // The sheet moves focus to the email field a frame after this step opens; text typed before that can be lost.
+  await expect(dialog.getByLabel('מייל')).toBeFocused();
   await dialog.getByLabel('מייל').fill(email);
   await dialog.getByLabel('טלפון').fill('0501234567');
   return { dialog, confirm: dialog.getByRole('button', { name: /^קביעת השיעור|^מעלים את הקבצים/ }), picker: dialog.locator('input[type=file]'), attached: dialog.getByRole('list', { name: 'הקבצים שצורפו' }) };
@@ -255,7 +257,8 @@ test.describe('files attached to a booking', () => {
     const attempts = await page.evaluate(async count => {
       const statuses = [];
       for (let i = 0; i < count; i++) {
-        const form = new FormData();
+        // WebKit can free a FormData nothing points to before it is sent, and the file then arrives empty. Keep it.
+        const form = window.sentForm = new FormData();
         form.set('file', new Blob(['%PDF-1.7\n'], { type: 'application/pdf' }), `try-${i}.pdf`);
         statuses.push((await fetch('/api/book/files', { method: 'POST', body: form })).status);
       }
@@ -291,7 +294,7 @@ test.describe('files attached to a booking', () => {
     // A page that was open before the pause is told plainly, with a way forward, and nothing is written.
     const before = calls(qa).filter(r => r.method === 'POST').length;
     const stale = await page.evaluate(async () => {
-      const form = new FormData();
+      const form = window.sentForm = new FormData();
       form.set('file', new Blob(['%PDF-1.7\n'], { type: 'application/pdf' }), 'late.pdf');
       const response = await fetch('/api/book/files', { method: 'POST', body: form });
       return { status: response.status, body: await response.json() };

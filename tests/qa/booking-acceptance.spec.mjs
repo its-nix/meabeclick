@@ -22,6 +22,8 @@ async function prepareBooking(page, { name, email, time, plan }) {
   await dialog.getByLabel('כיתה או רמה').selectOption('כיתה ט');
   await dialog.getByRole('button', { name: /^אונליין/ }).click();
   await dialog.getByRole('button', { name: 'המשך', exact: true }).click();
+  // The sheet moves focus to the email field a frame after this step opens; text typed before that can be lost.
+  await expect(dialog.getByLabel('מייל')).toBeFocused();
   await dialog.getByLabel('מייל').fill(email);
   await dialog.getByLabel('טלפון').fill('0501234567');
   return { label, day, dialog, confirm: dialog.getByRole('button', { name: /^קביעת השיעור/ }) };

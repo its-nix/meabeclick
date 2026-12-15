@@ -104,13 +104,14 @@ export function FamilyTitle({ children, identity, description, actions }: {
   </header>
 }
 
-export function Section({ title, titleId, action, children }: { title: string; titleId?: string; action?: ReactNode; children: ReactNode }) {
+/** `hideTitle` keeps the heading for assistive tech but drops it from the screen, for a card whose page heading already says the same. */
+export function Section({ title, titleId, action, hideTitle, children }: { title: string; titleId?: string; action?: ReactNode; hideTitle?: boolean; children: ReactNode }) {
   return <section className="min-w-0" aria-labelledby={titleId}>
     <Card className="gap-3 py-4 sm:gap-4 sm:py-6">
-      <CardHeader className={action ? "flex items-center justify-between gap-3 px-4 sm:px-6" : "gap-0 px-4 sm:px-6"}>
+      {hideTitle ? <h2 id={titleId} className="sr-only">{title}</h2> : <CardHeader className={action ? "flex items-center justify-between gap-3 px-4 sm:px-6" : "gap-0 px-4 sm:px-6"}>
         <h2 id={titleId} className="min-w-0 flex-1 text-xl font-extrabold leading-snug [overflow-wrap:anywhere]">{title}</h2>
         {action}
-      </CardHeader>
+      </CardHeader>}
       <CardContent className="px-4 sm:px-6">{children}</CardContent>
     </Card>
   </section>
@@ -169,10 +170,10 @@ export function BalanceFigures({ balance }: { balance: Balance }) {
   </div>)}</dl>
 }
 
-export function Progress({ progress, audience, includeDetails = true }: { progress?: ProgressFacts; audience: Audience; includeDetails?: boolean }) {
+export function Progress({ progress, audience, includeDetails = true, hideTitle }: { progress?: ProgressFacts; audience: Audience; includeDetails?: boolean; hideTitle?: boolean }) {
   const title = audience === "learner" ? "ההתקדמות שלי" : "התקדמות"
   const seen = progress?.seen
-  return <Section title={title}>
+  return <Section title={title} hideTitle={hideTitle}>
     <p>{progressWords(progress, audience)}</p>
     {!!progress?.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" value={progress.done} max={progress.total} aria-label={title} />}
     {includeDetails && !!seen?.understood.length && <div className="mt-4">

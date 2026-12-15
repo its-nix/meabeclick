@@ -376,8 +376,13 @@ function linearTask(prompt: string): boolean {
   const direction = /^(?:פתרו|לפתור|solve)(?: את(?: המשוואה)?| the equation)?\s*[:：]?\s+(.+?)[.!?]?$/iu.exec(text);
   return !!direction && firstDegreeEquation(direction[1]);
 }
+// A bare solve direction whose equation is the task's givens, the place the authoring rules put it.
+function linearGivensTask(task: {prompt: string; givens?: string}): boolean {
+  const text=normalize(task.prompt).replace(/(?:\. לאחר מכן בדקו בהצבה\.?| ובדקו בהצבה\.?)$/u,'');
+  return /^(?:פתרו|לפתור|solve)(?: את(?: המשוואה)?| the equation)?[.!?]?$/iu.test(text) && firstDegreeEquation(task.givens ?? '');
+}
 function hasLinearWork(bundle: VisualLesson): boolean {
-  if ([...bundle.tasks,...bundle.homework,...bundle.games.flatMap(g=>g.rounds)].some(t=>linearTask(t.prompt))) return true;
+  if ([...bundle.tasks,...bundle.homework,...bundle.games.flatMap(g=>g.rounds)].some(t=>linearTask(t.prompt)||linearGivensTask(t))) return true;
   return bundle.slides.some(slide=>linearTask(slide.prompt) ||
     /^(?:מחלקים|מחסרים|מכפילים|מוסיפים) (?:את )?שני האגפים ב(?:[0-9]+|אחת|שתיים|שניים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר)[.]?$/u.test(normalize(slide.presenterNotes.explanation)) &&
     slide.blocks.some(block=>firstDegreeEquation(block.text)));

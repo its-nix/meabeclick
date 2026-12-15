@@ -40,8 +40,9 @@ booking flow reads those events as availability windows.
 - Google's own "appointment schedules" or "working hours" settings. Neither
   appears in an iCal feed.
 - Different windows for online and in-person lessons.
-- Changing the 7-day booking window or its Saturday exclusion (`tutor-slots.ts`
-  `BOOKABLE_DAYS`). Both stay as they are.
+- Changing the 7-day booking window. It stays as it is. (Its Saturday
+  exclusion was lifted for calendar mode on 2026-12-15; see "Decided by Lior
+  (2026-12-15)".)
 - Removing "שעות הוראה". It remains as the default mode and as the way back.
 
 ## Anti-goals (a failure even if it technically works)
@@ -91,8 +92,9 @@ does not.
 - Several tagged events on one day are fine. **Overlapping or touching
   windows are merged into one**, so a lesson may span two back-to-back
   windows.
-- Saturday windows are ignored, because the booking window skips Saturday
-  for every tutor.
+- Saturday windows count like any other day's (decided 2026-12-15; this
+  originally said Saturday windows were ignored). Weekly hours have no
+  Saturday, so an `hours`-mode tutor is still never offered it.
 
 ### How slots are built
 
@@ -184,8 +186,7 @@ For a tutor in `calendar` mode, their settings card shows:
   as today. It comes from the same subtraction the booking page uses, not
   from a second implementation, so the two cannot drift;
 - warnings: fewer than **4 hours** of those free ranges in the next 7 days
-  (my call), tagged all-day events that were ignored, tagged Saturday events
-  that were ignored, and an unreadable feed. The 4 hours counts what is
+  (my call), tagged all-day events that were ignored, and an unreadable feed. The 4 hours counts what is
   actually left to offer, so a window fully covered by busy events counts as
   nothing.
 
@@ -233,7 +234,7 @@ and `tests/characterization/availability-per-tutor.test.mjs`:
 2. The title decides; busy/free is ignored for tagged events.
 3. Failed feed in `calendar` mode offers nothing.
 4. Empty-week warning threshold: under 4 hours in the next 7 days.
-5. All-day and Saturday tagged events are ignored with a warning.
+5. All-day tagged events are ignored with a warning. (Saturday ones are no longer ignored; see 2026-12-15.)
 6. Touching windows are merged.
 7. Switching is per tutor and the stored hours are kept.
 8. Spec lives in the repo and is not committed yet.
@@ -266,6 +267,13 @@ No open questions remain. Approved as written, including the calls above.
    crafted requests.
 4. `hours`-mode tutors stay exactly as they are today (see "The title
    decides").
+
+### Decided by Lior (2026-12-15)
+
+Saturday is bookable for a tutor on `calendar` mode: a tagged window on a
+Saturday is offered like any other day's, and the booking window now spans all
+seven days. `hours`-mode tutors still have no Saturday, exactly as before.
+This replaces the earlier rule that ignored Saturday windows.
 
 ### Builder's call (not yet confirmed by Lior)
 

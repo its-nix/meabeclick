@@ -346,7 +346,7 @@ test('a move offers only in-window slots for a calendar-mode tutor', async t => 
     .run('https://calendar.example.test/windows', tutor.id);
   enrollment(student, tutor);
   const bookingId = reserveBooking({ studentId: student.id, teacherId: tutor.id, ...hour });
-  const day = buildBookingWindow().days[0];
+  const day = buildBookingWindow().days.find(d => d.getUTCDay() !== 6); // a weekday: hours mode has no Saturday
   const ics = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flat(), 'END:VCALENDAR'].join('\r\n');
   const stamp = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
   const winStart = ilMinutesToUTC(day, 10 * 60), winEnd = ilMinutesToUTC(day, 12 * 60);

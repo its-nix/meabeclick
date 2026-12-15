@@ -22,14 +22,10 @@ export interface AvailabilityPreview {
   failedFeeds: number;
   /** Tagged all-day events: ignored, they name no hours. */
   allDayTagged: number;
-  /** Tagged windows that start on a Saturday in Israel: ignored, nobody books Saturday. */
-  saturdayTagged: number;
   /** Timed events whose title looks like the tag but is not exactly it (a typo, a negation): not windows. */
   nearMiss: number;
 }
 
-const israelWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' });
-const startsOnSaturday = (w: BusyInterval) => israelWeekday.format(new Date(w.start)) === 'Sat';
 
 export function previewOf(
   days: Date[],
@@ -48,6 +44,5 @@ export function previewOf(
     failedFeeds: read.failed,
     allDayTagged: read.allDayTagged,
     nearMiss: read.nearMiss,
-    saturdayTagged: read.windows.filter(startsOnSaturday).length,
   };
 }

@@ -208,7 +208,7 @@ test('model sees only eligible IDs and booking context; deadlines fence delayed 
   assert.equal(intro.status, 'pending');
   assert.doesNotMatch(seen.prompt, /fixture-sensitive|previousAnswers|studentId|signals/);
   assert.deepEqual(seen.schema.properties.treeId.enum, ['derivatives', null]);
-  assert.ok(seen.timeoutMs <= 10000);
+  assert.ok(seen.timeoutMs <= 20000);
   assert.equal(open(id, noModel).status, 'pending');
   const row = read(id);
   db.prepare('UPDATE booking_questionnaires SET result_json=? WHERE booking_id=?')
@@ -317,6 +317,31 @@ test('a current request controls exact match and coverage, with intake as a fall
   const topics = booking();
   assert.equal(open(topics, noModel, {goals:'בקשה קודמת', schoolTopics:'חשבון דיפרנציאלי'}).status, 'ready');
   assert.equal(JSON.parse(read(topics).result_json).source, 'quiz-tree');
+});
+
+test('everyday topic names select the tree without the model, and longer requests still ask it', async () => {
+  for (const name of ['נגזרות', ' נגזרת ', 'Derivatives']) {
+    const id = booking(name);
+    assert.equal(open(id, noModel).status, 'ready', name);
+    assert.equal(JSON.parse(read(id).result_json).source, 'quiz-tree', name);
+  }
+  const vague = booking('נגזרות של פונקציות מעריכיות');
+  let asked;
+  assert.equal(open(vague, {run: () => (asked = Promise.resolve({treeId:null}))}).status, 'pending');
+  assert.ok(asked, 'a longer request still goes to the model');
+  await asked;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(JSON.parse(read(vague).result_json).source, 'quiz-generic');
+  const older = E.createStudent({code:'quiz-test-12', name:'Older learner', accountId:family.id, credential:'fixture-student-12'});
+  const olderEnrollment = E.upsertEnrollment({studentId:older.id, subject:'מתמטיקה', level:'כיתה יב · 5 יחידות', teacherId:null});
+  const start = Date.now() + (++serial) * 86_400_000;
+  const otherGrade = E.reserveBooking({studentId:older.id, enrollmentId:olderEnrollment.id, start:new Date(start).toISOString(),
+    end:new Date(start + 90 * 60_000).toISOString(), durationMin:90});
+  db.prepare("INSERT INTO lesson_requests(booking_id,student_id,source,text,at) VALUES(?,?,'parent',?,datetime('now'))").run(otherGrade, older.id, 'נגזרות');
+  assert.equal(open(otherGrade, noModel).status, 'ready');
+  const gap = JSON.parse(read(otherGrade).result_json);
+  assert.equal(gap.source, 'quiz-generic');
+  assert.equal(gap.coverageGap, true, 'an everyday name for a known topic with no eligible tree is a coverage gap');
 });
 
 test('a finished assignment with no approved generic pool alerts W1 until recovery', () => {

@@ -346,7 +346,9 @@ questions) and what a parent has (progress by skill, charges with PayBox and
 "I paid", booking), in first-person words. There is no parent dashboard for
 them and `/app/parent` sends them to the home; a child's own session never
 receives payment data (Lior, 2026-11-20). The student dashboard's progress page
-has no lesson log; the parent dashboard keeps it (Lior, 2026-12-07). Payments
+has no lesson log; the parent dashboard keeps it (Lior, 2026-12-07). Their past
+lesson summaries sit in the collapsed "שיעורים אחרונים" list on the home page,
+the same list a child sees (Lior, 2026-12-15). Payments
 live on their own tab, with no payment card on the home page (Lior, 2026-12-08).
 
 **Tutors: Nikol and Lior — the two tutors the site sells by name, so "both

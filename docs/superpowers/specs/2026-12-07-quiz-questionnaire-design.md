@@ -38,6 +38,8 @@ quiz each time. Instead:
   receives. Each starting point is reviewed once, not every path.
 - **Model role at booking time is selection only.** An unambiguous exact
   match to a normalized curriculum topic can select an eligible tree directly.
+  A short code list of everyday names for a topic counts as exact too
+  (for example "נגזרות" for חשבון דיפרנציאלי), so the common request needs no model.
   Otherwise the model may choose an eligible tree using grade, Bagrut track
   and the stated topic. Student memory is excluded from selection. If selection fails
   or finds no eligible tree, use the generic quiz. The model never writes
@@ -130,7 +132,7 @@ versions with the flag off.
   specific booking. The player receives quiz prompts, choices and progress.
   Stored diagnostic evidence, outcomes and booking history stay server-side.
 - **While the quiz is being assigned.** Tree selection starts with a
-  10-second deadline after the first booking intake save or the first
+  20-second deadline after the first booking intake save or the first
   quiz page open, whichever comes first.
   The quiz page opens immediately on a short intro screen with
   "משחק קצר לפני השיעור: 5 שאלות" and shows a loading state on the start

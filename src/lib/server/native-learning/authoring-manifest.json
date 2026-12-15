@@ -18,9 +18,9 @@
     "src/lib/server/native-learning/diagnostics.ts": "0523d47737f3b897ee7bd3d86231c07497a000e63f778347b5972ce3852e2549",
     "src/lib/server/native-learning/jobs.ts": "a8fc4d71cbde96321a6ed13653d2782bd2035f6225ece46f0c51c1b4d333d1e8",
     "src/lib/server/native-learning/persistence.ts": "633d5630b0f27869d2c7922339e51718b289e5e7b0458b0730eb8dfb84592ee3",
-    "src/lib/server/native-learning/preparation-brief.ts": "954b6ec3dd17c481c424341155cccf90d77168c593e482607f862d931ac1756a",
-    "src/lib/server/native-learning/preparation-review.ts": "6e85f7fd27c1346943fb7362bdab483555245bdfc37ed0000140c572f16f9a19",
-    "src/lib/server/native-learning/review-alignment.ts": "011e7f8614804224fbb66b33896296087c33fd66dba21c958902c7e2d22e800e",
+    "src/lib/server/native-learning/preparation-brief.ts": "049657e1a9847fdb6e5ac47a712605b5248bc4a9178af49db7a6356ce7a7f266",
+    "src/lib/server/native-learning/preparation-review.ts": "db9107d1d39e55f6f757b19d7036add2dcb91e470a1f904b44d47e74bc1717cf",
+    "src/lib/server/native-learning/review-alignment.ts": "a57f69e3996871ca600051282d0caff72f1bc2e15896eee8a88bc62efeea437f",
     "src/lib/server/native-learning/rule-context.ts": "64ec63d25230b495ff8d6f2f67172e2dd265c928e4c2db605c068017c6d93eb1",
     "src/lib/server/native-learning/run-folder.ts": "9db0cbdd2374e60de00353d97438e1117d21ad35dbcce96323f30bcf89733cb8",
     "src/lib/server/native-learning/validation.ts": "9064b683df92137ad6fc5cb1fc1e1d36e3fa84dba1da55c0a7b41b6dc3b4c580",
@@ -35,5 +35,5 @@
     "src/lib/server/quiz/validate.ts": "39b8f0f5047707bd376ec506862b5e25e83c4840db2d554caca211c76b3e6046",
     "src/lib/server/student-memory/store.ts": "aacdaefc12b229ca58978dea9197479a315bbd9f328e69f273a0bee7874b4089"
   },
-  "fingerprint": "77c818549ff174af271132488dabde43fc0a7224cc3775660f2e0b6ead6e9692"
+  "fingerprint": "0f635fae15b1d9f0660bbad63d940b970191bf085aaa0174530602c78a07b37c"
 }

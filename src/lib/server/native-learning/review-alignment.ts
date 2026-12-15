@@ -52,7 +52,8 @@ for (const template of templatesForSubject(SUBJECT)) {
 }
 const maxWords = Math.max(...Array.from(vocabulary.keys(), key => key.split(' ').length));
 
-function terms(text: string): Term[] {
+// `frozen` keeps the reading that pre-upgrade receipts were sealed with: it takes two ה off "ההסתברות".
+function terms(text: string, frozen = false): Term[] {
   const tokens = words(text), result: Term[] = [];
   for (let i = 0; i < tokens.length; i++) {
     for (let n = Math.min(maxWords, tokens.length - i); n > 0; n--) {
@@ -60,7 +61,9 @@ function terms(text: string): Term[] {
       // Hebrew articles, prepositions and conjunctions attach to the first word.
       const term = vocabulary.get(phrase)
         ?? vocabulary.get(phrase.replace(/^ו(?=[א-ת])/, ''))
-        ?? vocabulary.get(phrase.replace(/^ו?[בהלמכ]?ה?(?=[א-ת])/, ''));
+        ?? vocabulary.get(phrase.replace(/^ו?[בהלמכ]?ה?(?=[א-ת])/, ''))
+        // A word that itself starts with ה keeps it: "ההסתברות", "בהסתברות".
+        ?? (frozen ? undefined : vocabulary.get(phrase.replace(/^ו?[בהלמכ](?=ה)/, '')));
       if (term) {
         result.push(term);
         i += n - 1;
@@ -74,8 +77,8 @@ function terms(text: string): Term[] {
 // Frozen projection used exclusively to authenticate pre-upgrade sealed receipts.
 export function sealedAlignmentV1(brief: PreparationBrief | undefined) {
   const confirmed = brief?.readiness === 'tutor-reported';
-  const goal = terms(confirmed ? brief.request ?? '' : '');
-  const prior = terms(confirmed ? brief.priorKnowledge ?? '' : '');
+  const goal = terms(confirmed ? brief.request ?? '' : '', true);
+  const prior = terms(confirmed ? brief.priorKnowledge ?? '' : '', true);
   return {
     goal: goal.map(t => t.label),
     priorKnowledge: prior.map(t => t.label),
@@ -445,8 +448,10 @@ function goalEvidence(text: string): string[] {
     // Identify the object of a learner direction or an explained relationship.
     // A concept elsewhere in the same block can be a label or a scope note.
     const activity = /(?:^|\s)(?:calculate|find|compare|solve|add|explain|מהו|מהי|חשבו|מצאו|פתרו|השוו|חברו)\s+(.+?)(?:[.!?;]|$)/iu.exec(sentence);
+    // "מה ההסתברות …" asks for the word right after it. "מה" alone is too common to read further.
+    const asked = /(?:^|\s)מה\s+(ה\p{L}+)/iu.exec(sentence);
     const relation = /(?:^|\s)([\p{L} ]{1,80}?)\s+(?:מייצג(?:ת)?|represents)\s+.+/iu.exec(sentence);
-    if (activity) for (const term of terms(activity[1])) if (term.concept && !['equations','linear equations','normal distribution'].includes(term.label)) evidence.add(term.label);
+    for (const object of [activity, asked]) if (object) for (const term of terms(object[1])) if (term.concept && !['equations','linear equations','normal distribution'].includes(term.label)) evidence.add(term.label);
     if (relation) {
       const subject = terms(relation[1].replace(/(?:^|\s)שה(?=[א-ת])/gu, ' ה')).at(-1);
       if (subject?.concept && !['equations','linear equations','normal distribution'].includes(subject.label)) evidence.add(subject.label);

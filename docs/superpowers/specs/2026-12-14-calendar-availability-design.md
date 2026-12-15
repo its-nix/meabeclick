@@ -186,9 +186,9 @@ For a tutor in `calendar` mode, their settings card shows:
   as today. It comes from the same subtraction the booking page uses, not
   from a second implementation, so the two cannot drift;
 - warnings: fewer than **4 hours** of those free ranges in the next 7 days
-  (my call), tagged all-day events that were ignored, and an unreadable feed. The 4 hours counts what is
-  actually left to offer, so a window fully covered by busy events counts as
-  nothing.
+  (my call), tagged all-day events that were ignored, and an unreadable
+  feed. The 4 hours counts what is actually left to offer, so a window fully
+  covered by busy events counts as nothing.
 
 ### Rollout
 

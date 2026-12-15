@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
 import { buildBookingWindow, ilMinutesToUTC } from '../../src/lib/server/tutor-slots.ts';
 
-const day = buildBookingWindow().days.find(d => d.getUTCDay() !== 6); // a weekday: hours mode has no Saturday
+const day = buildBookingWindow().days.find(d => d.getUTCDay() !== 6); // a weekday, so the hours-mode tutor in these tests has hours that day
 const WIN_START = ilMinutesToUTC(day, 10 * 60);
 const WIN_END = ilMinutesToUTC(day, 12 * 60);
 const OUTSIDE = ilMinutesToUTC(day, 15 * 60);

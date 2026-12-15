@@ -26,7 +26,6 @@ export interface AvailabilityPreview {
   nearMiss: number;
 }
 
-
 export function previewOf(
   days: Date[],
   day: TutorDay,

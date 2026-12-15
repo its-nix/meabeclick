@@ -19,7 +19,7 @@ type PreviewState = { status: "loading" } | { status: "error" } | { status: "rea
 const israelDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" });
 const israelWeekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" });
 const israelClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-/** Indexed by weekday name, so a Saturday cannot turn into index -1 (it is never offered, but must not break). */
+/** Indexed by weekday name, so Saturday, which a calendar-mode tutor can offer, never turns into index -1. */
 const WEEKDAY_NAME_BY_SHORT: Record<string, string> = {
   Sun: WEEKDAY_NAMES[0], Mon: WEEKDAY_NAMES[1], Tue: WEEKDAY_NAMES[2], Wed: WEEKDAY_NAMES[3], Thu: WEEKDAY_NAMES[4], Fri: WEEKDAY_NAMES[5], Sat: "שבת",
 };
@@ -45,7 +45,6 @@ function previewWarnings(preview: AvailabilityPreview): string[] {
   if (preview.failedFeeds > 0) warnings.push("לא הצלחנו לקרוא את היומן, אז כרגע אין שעות פנויות");
   else if (preview.low) warnings.push("יש פחות מ-4 שעות פנויות בשבוע הקרוב");
   if (preview.allDayTagged > 0) warnings.push(`${preview.allDayTagged === 1 ? "אירוע אחד" : `${preview.allDayTagged} אירועים`} של "${AVAILABILITY_TAG}" נמשכ${preview.allDayTagged === 1 ? "" : "ים"} כל היום, ולכן לא נספר${preview.allDayTagged === 1 ? "" : "ים"}. צריך שעת התחלה ושעת סיום`);
-  if (preview.saturdayTagged > 0) warnings.push(`${preview.saturdayTagged === 1 ? "אירוע אחד" : `${preview.saturdayTagged} אירועים`} של "${AVAILABILITY_TAG}" בשבת לא נספר${preview.saturdayTagged === 1 ? "" : "ים"}, כי לא קובעים שיעורים בשבת`);
   if (preview.nearMiss > 0) warnings.push(`נמצאו ${preview.nearMiss} אירועים שנראים כמו זמינות אבל הכותרת לא מדויקת — בדקו שהכותרת היא "${AVAILABILITY_TAG}"`);
   return warnings;
 }

@@ -19,7 +19,8 @@
 | `server/` | תצורת פריסה עצמית: Dockerfile-adjacent scripts, Caddyfile, גיבוי, ותיעוד ה-VPS המלא — [`server/README.md`](server/README.md) |
 | `scripts/` | כלי שורת פקודה למפתחת (למשל `vision-metrics.mjs`) |
 | `tests/` | `tests/unit` — מבחני יחידה; `tests/characterization` — מריץ את ה-build המלא (`build/index.js`) ומאמת מול ההתנהגות המתועדת |
-| `mea-beclick-kb/` | מסמך הדרישות והחזון הוא `PRODUCT.md` בשורש הריפו; בכספת נשארות רק תיקיות `students/` ו-`pricing/` המקומיות, שאינן במעקב git |
+| `kb/` | בסיס הידע של המיזם — מתחילים ב-[`kb/README.md`](kb/README.md). מסמך הדרישות והחזון הוא `PRODUCT.md` בשורש הריפו |
+| `mea-beclick-kb/` | הכספת הקודמת: נשארו בה שלושה מסמכים שמכונת התוכן אורזת לפי הנתיב הזה, ותיקיות `students/` ו-`pricing/` המקומיות, שאינן במעקב git |
 
 ## כניסה לדף האישי
 

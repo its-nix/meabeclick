@@ -56,3 +56,19 @@ test('the reviewer is told the full-explanation control is host-gated, with the 
   assert.ok(nativeReviewRules().includes(`before an attempt it answers only "${refusal}"`));
   assert.match(nativeReviewRules(), /reveals a hint only on request, so judge whether the hint text discloses the answer/);
 });
+
+// Rehearsal 7: after a repair, the reviewer gets only where the earlier findings were (native-preparation-review
+// tests pin [{section, position}] and {section: 'lesson'}). It called their missing text a major finding and the
+// one repair was already spent, so the lesson ended without reaching the tutor.
+test('the pre-lesson reviewer knows repair feedback is position-only on purpose', async () => {
+  const {nativeReviewRules, PRE_LESSON_REVIEW_STAGE} = await import('../../src/lib/learning/deck/review-rules.ts');
+  const rule = nativeReviewRules().split('\n').find(line => line.includes('feedback entries are markers, not messages'));
+  assert.ok(rule, 'the reviewer contract explains feedback markers');
+  assert.ok(rule.startsWith(`When context.stage is ${PRE_LESSON_REVIEW_STAGE},`), 'scoped to the pre-lesson review');
+  for (const part of ['only the section and position', 'section lesson means the lesson as a whole', 'context.failedChecks',
+    'withheld on purpose for privacy', 'set feedbackAddressed by whether the marked items now satisfy every check',
+    'Missing feedback text is never a finding, never insufficient evidence, and never a reason to revise or block',
+    'A marker is not an ambiguous or unsupported request']) {
+    assert.ok(rule.includes(part), part);
+  }
+});

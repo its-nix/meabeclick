@@ -1106,6 +1106,13 @@ The script is read-only and can be piped into the production container.
 
     ssh mea 'docker exec -i $(docker ps -qf name=mea-beclick-app) node --input-type=module -' < scripts/vision-metrics.mjs
 
+### Clearing a booking file
+
+When a family asks to delete a file they attached to a booking, delete it in Drive first and empty it from the trash. Then clear its `booking_files` row, so no tutor page, email or brief keeps a dead link. The script imports nothing from `src/`, so it can be piped into the production container. Without `--yes` it only shows the row.
+
+    ssh mea 'docker exec -i $(docker ps -qf name=mea-beclick-app) node --input-type=module - <Drive link or file id>' < scripts/clear-booking-file.mjs
+    ssh mea 'docker exec -i $(docker ps -qf name=mea-beclick-app) node --input-type=module - <Drive link or file id> --yes' < scripts/clear-booking-file.mjs
+
 ### Skills covered (weekly, for Growth)
 
 `scripts/skills-covered.mjs` counts the skills marked covered (`plan_events`

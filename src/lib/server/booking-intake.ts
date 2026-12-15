@@ -13,15 +13,9 @@ import type { BagrutUnits, LearnerIntake } from './booking-contracts.ts';
 export type { BagrutUnits, LearnerIntake };
 
 export const MAX_INTAKE_TEXT_LENGTH = 1000;
-export const MAX_MATERIAL_LINKS = 5;
 
 /** Grades 10–12 in the booking form's Hebrew vocabulary (normalized without geresh/gershayim). */
 export const BAGRUT_GRADES: ReadonlySet<string> = new Set(['כיתה י', 'כיתה יא', 'כיתה יב']);
-
-const ALLOWED_MATERIAL_HOSTS: ReadonlySet<string> = new Set([
-  'drive.google.com',
-  'docs.google.com',
-]);
 
 export const INTAKE_FIELDS = [
   'grade', 'bagrutUnits', 'schoolTopics', 'difficulties', 'goals',

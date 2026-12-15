@@ -85,7 +85,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/app/stud
       {!portal ? <FamilyError href={boardHref(board.code, active)} /> : <div id="app" className="grid min-w-0 gap-4 sm:gap-6">
         {active === "home" && <StudentHome board={board} portal={portal} upcoming={upcoming} />}
         {active === "hw" && <StudentHomework key={board.code} initial={portal} student={board} />}
-        {active === "progress" && <Progress progress={portal.progress} audience="learner" />}
+        {active === "progress" && <Progress progress={portal.progress} audience="learner" hideTitle />}
         {active === "payments" && <Payments balance={portal.balance} charges={portal.charges} audience="learner" />}
         {active === "games" && <Section title="המשחקים שלי">
           <p className={muted}>משחקי התרגול שלך מחכים בעמוד המשחקים.</p>

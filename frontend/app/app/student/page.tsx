@@ -54,7 +54,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
       ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
         <ChartNoAxesCombined className="text-primary" aria-hidden="true" />{progressWords(portal.progress, "learner")}<ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
       </a> : <Progress progress={portal.progress} audience="learner" includeDetails={false} />)}
-    {!board.isSelf && !!portal.lessons?.length && !isDayOne && <details className={familyPanel}>
+    {!!portal.lessons?.length && !isDayOne && <details className={familyPanel}>
       <summary className="min-h-11 cursor-pointer py-2 font-bold">שיעורים אחרונים ({portal.lessons.length})</summary>
       <ul className="divide-y">{portal.lessons.map((lesson, index) => <li className="py-3" key={index}>
         <p className="font-semibold">{lesson.topic}</p>

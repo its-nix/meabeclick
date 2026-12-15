@@ -270,7 +270,7 @@ first token refresh and then starts failing as an auth error — the most
 confusing form of this failure.
 
 `codex-home/` is git-ignored and holds a live credential: don't commit it and
-don't copy it into `mea-beclick-kb/`.
+don't copy it into `kb/`.
 
 If `codex login` fails with `error sending request for url (...)` while DNS
 and egress are fine, the image is missing `ca-certificates`. Codex is a Rust

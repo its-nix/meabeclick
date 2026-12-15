@@ -45,6 +45,7 @@ mea-beclick-kb/.obsidian/workspace-mobile.json
 # layout, graph settings, which file was last open. Personal to whoever
 # opened the vault, changes constantly, and means nothing to anyone else.
 mea-beclick-kb/.obsidian/
+kb/.obsidian/
 
 # Real student and payment records. Already tracked (see
 # docs/superpowers/specs/2026-09-18-student-records-out-of-the-repo-design.md
@@ -53,4 +54,8 @@ mea-beclick-kb/.obsidian/
 # picked up scratch files on 2026-09-16.
 mea-beclick-kb/students/
 mea-beclick-kb/pricing/
+# The knowledge base moved to kb/. The local records stay at the old path;
+# these rules keep them out of Git if someone moves them along with it.
+kb/students/
+kb/pricing/
 /.qa-results/

@@ -69,7 +69,7 @@ jobs:
           MEABECLICK_TEST_RUNTIME: next
         run: >-
           node --test --test-concurrency=3
-          tests/characterization/{auth,booking,engine-notice,family-acquisition-source,google-onboarding,learning-archive,learning-google,login-next,next-runtime,ops-health,overview,payment-receipt,payment-webhook-inert,payments,plan-foundation-api,product-analytics,public-sample-game,security-headers,self-learner-home,shared-phone,sign-out,student-activity,student-workspace,tutor-lesson-scope,tutor-plan-scope,tutor-report-scope,tutor-roster-booking,tutor-scope,tutor-setup,tutor-shared-activity}.test.mjs
+          tests/characterization/{auth,booking,booking-attribution,engine-notice,family-acquisition-source,google-onboarding,learning-archive,learning-google,login-next,next-runtime,ops-health,overview,payment-receipt,payment-webhook-inert,payments,plan-foundation-api,product-analytics,public-sample-game,security-headers,self-learner-home,shared-phone,sign-out,student-activity,student-workspace,tutor-lesson-scope,tutor-plan-scope,tutor-report-scope,tutor-roster-booking,tutor-scope,tutor-setup,tutor-shared-activity}.test.mjs
       - name: Verify report privacy, version checks and private practice preview
         env:
           MEABECLICK_TEST_RUNTIME: next

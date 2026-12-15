@@ -14,10 +14,13 @@ import {shortEntry} from './rules.ts';
 import {isQuizResult, type Assignment, type Draft, type Pending, type QuizResponse, type Tree} from './types.ts';
 import {quizNote} from './validate.ts';
 
-// The questionnaire model answers in 5-18 s on the VPS, so 10 s timed out about half the time.
+// On staging the questionnaire model took 5-18 s over 11 generations, so a
+// 10 s deadline often fell back to the generic pool.
 const SELECTION_MS = 20_000;
 // Everyday names for a curriculum topic that families type instead of its
 // title. They count as exact matches, so the common request needs no model.
+// Keyed by topic key across templates: if two eligible trees share a key,
+// the match is no longer unique and selection goes to the model.
 const TOPIC_ALIASES: Record<string, string[]> = {calc: ['נגזרות', 'נגזרת', 'derivative', 'derivatives']};
 const aliases = (topicKey: string) => TOPIC_ALIASES[topicKey] ?? [];
 const UNAVAILABLE = 'המשחק לא זמין כרגע. השיעור שלכם מאושר.';

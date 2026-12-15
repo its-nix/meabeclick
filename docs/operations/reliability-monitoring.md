@@ -38,7 +38,7 @@ A single interrupted W1 run keeps the existing fallback alert active until the r
 
 When quiz records exist, W1 reports these aggregate measures even if new quiz assignments are disabled.
 
-- `quizSelectionFallbacks` counts failed model selection paths in the last 24 hours, including a selection still pending past its 10-second deadline. It contributes to `W1_QUESTIONNAIRE_FALLBACKS`. Check the failure codes and Codex. The next family status request can complete a timed-out assignment using the approved generic pool.
+- `quizSelectionFallbacks` counts failed model selection paths in the last 24 hours, including a selection still pending past its 20-second deadline. It contributes to `W1_QUESTIONNAIRE_FALLBACKS`. Check the failure codes and Codex. The next family status request can complete a timed-out assignment using the approved generic pool.
 - `quizCoverageGaps` counts generic assignments for recognized curriculum topics with no eligible tree in the last 24 hours. Use it to prioritize content reviews.
 - `quizUnavailableVersions` counts distinct assigned quiz versions that fail to load or verify against their saved hash and approval. Any such version raises `W1_QUIZ_VERSION_UNAVAILABLE`. Restore the exact file and approval record. Drafts and completed paths remain stored. A revoked version with intact content remains usable by its existing bookings.
 - `quizUnassignedRecent` counts bookings whose selection finished in the last 24 hours and still has no assigned quiz. Any such booking raises `W1_QUIZ_GENERIC_UNAVAILABLE`. Check that an approved, unrevoked generic pool file is deployed and its hash matches. The next family status request can complete the assignment.

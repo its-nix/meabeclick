@@ -326,10 +326,17 @@ test('everyday topic names select the tree without the model, and longer request
     assert.equal(JSON.parse(read(id).result_json).source, 'quiz-tree', name);
   }
   const vague = booking('נגזרות של פונקציות מעריכיות');
-  let asked = false;
-  assert.equal(open(vague, {run: async () => { asked = true; return {treeId:null}; }}).status, 'pending');
+  let asked;
+  assert.equal(open(vague, {run: () => (asked = Promise.resolve({treeId:null}))}).status, 'pending');
   assert.ok(asked, 'a longer request still goes to the model');
+  await asked;
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(JSON.parse(read(vague).result_json).source, 'quiz-generic');
+  const otherGrade = booking('נגזרות');
+  assert.equal(open(otherGrade, noModel, {grade:'כיתה יב'}).status, 'ready');
+  const gap = JSON.parse(read(otherGrade).result_json);
+  assert.equal(gap.source, 'quiz-generic');
+  assert.equal(gap.coverageGap, true, 'an everyday name for a known topic with no eligible tree is a coverage gap');
 });
 
 test('a finished assignment with no approved generic pool alerts W1 until recovery', () => {

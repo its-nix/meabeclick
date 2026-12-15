@@ -307,10 +307,16 @@ test('a short-notice booking still waits up to 10 minutes for the quiz, within t
   assert.equal(byId(health(), 'W2').stalled, 0);
   book(291, 9);
   assert.equal(claimNativeLessonJob({ bookingId: 291 }), null, 'booked 9 minutes ago: still waiting');
+  assert.equal(byId(health(), 'W2').stalled, 0);
   book(292, 11);
+  assert.equal(byId(health(), 'W2').stalled, 0, 'the hold ended 1 minute ago, inside the pickup window');
   assert.equal(claimNativeLessonJob({ bookingId: 292 })?.bookingId, 292, 'booked 11 minutes ago: prepared');
   // One student prepares one lesson at a time; settle the claim before the next.
   db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=292").run();
+  book(293, 16);
+  assert.equal(byId(health(), 'W2').stalled, 1, 'the hold ended 6 minutes ago, past the 5-minute pickup window');
+  assert.equal(claimNativeLessonJob({ bookingId: 293 })?.bookingId, 293);
+  db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=293").run();
   // A shorter grace still caps the wait, and a grace of 0 turns the hold off.
   process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = '3';
   assert.equal(claimNativeLessonJob({ bookingId: 290 })?.bookingId, 290);

@@ -237,7 +237,7 @@ Todoist: label `@Infra`
      only what is still uncertain (Lior, 2026-12-07). Booking never waits on
      it. Lesson preparation waits up to 30 minutes after booking for the
      answers, ending no later than 25 h 40 min before the lesson so the tutor
-     has time to review. A booking made later than that still waits up to 10
+     has time to review. A booking made closer to its lesson still waits 10
      minutes (Lior, 2026-12-15). See
      `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and

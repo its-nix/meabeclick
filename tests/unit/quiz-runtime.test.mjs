@@ -332,8 +332,13 @@ test('everyday topic names select the tree without the model, and longer request
   await asked;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(JSON.parse(read(vague).result_json).source, 'quiz-generic');
-  const otherGrade = booking('נגזרות');
-  assert.equal(open(otherGrade, noModel, {grade:'כיתה יב'}).status, 'ready');
+  const older = E.createStudent({code:'quiz-test-12', name:'Older learner', accountId:family.id, credential:'fixture-student-12'});
+  const olderEnrollment = E.upsertEnrollment({studentId:older.id, subject:'מתמטיקה', level:'כיתה יב · 5 יחידות', teacherId:null});
+  const start = Date.now() + (++serial) * 86_400_000;
+  const otherGrade = E.reserveBooking({studentId:older.id, enrollmentId:olderEnrollment.id, start:new Date(start).toISOString(),
+    end:new Date(start + 90 * 60_000).toISOString(), durationMin:90});
+  db.prepare("INSERT INTO lesson_requests(booking_id,student_id,source,text,at) VALUES(?,?,'parent',?,datetime('now'))").run(otherGrade, older.id, 'נגזרות');
+  assert.equal(open(otherGrade, noModel).status, 'ready');
   const gap = JSON.parse(read(otherGrade).result_json);
   assert.equal(gap.source, 'quiz-generic');
   assert.equal(gap.coverageGap, true, 'an everyday name for a known topic with no eligible tree is a coverage gap');

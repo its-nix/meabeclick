@@ -124,15 +124,18 @@ test('windows replace the hours', () => {
   assert.deepEqual(tutorSlots([SUN], t, 45), [], 'no window that day');
 });
 
-test('a tagged Saturday window is ignored everywhere; a Friday one still works', () => {
+test('a tagged Saturday window is offered like any other day; weekly hours never offer Saturday', () => {
   const SAT = new Date('2027-03-20T00:00:00.000Z'); // Israel UTC+2
   const sat = win('08:00', '10:00', '2027-03-20');   // 10:00–12:00 Israel
   const fri = win('08:00', '10:00', '2027-03-19');
   const t = day({ windows: [sat] });
-  assert.deepEqual(tutorSlots([SAT], t, 45), [], 'no slots');
-  assert.deepEqual(freeRanges([SAT], t), [], 'no free ranges');
-  assert.equal(offers(t, '2027-03-20T08:00:00.000Z', '2027-03-20T08:45:00.000Z'), false, 'offers');
-  assert.equal(withinHours(t, '2027-03-20T08:00:00.000Z', '2027-03-20T08:45:00.000Z'), false, 'withinHours');
+  assert.deepEqual(times(tutorSlots([SAT], t, 45)), ['10:00', '10:30', '11:00'], 'slots');
+  assert.equal(freeRanges([SAT], t).length, 1, 'free ranges');
+  assert.equal(offers(t, '2027-03-20T08:00:00.000Z', '2027-03-20T08:45:00.000Z'), true, 'offers');
+  assert.equal(withinHours(t, '2027-03-20T08:00:00.000Z', '2027-03-20T08:45:00.000Z'), true, 'withinHours');
+  const hoursMode = day({});
+  assert.deepEqual(tutorSlots([SAT], hoursMode, 45), [], 'hours mode: no Saturday slots');
+  assert.equal(offers(hoursMode, '2027-03-20T08:00:00.000Z', '2027-03-20T08:45:00.000Z'), false, 'hours mode: not offered');
   const f = day({ windows: [fri] });
   assert.deepEqual(times(tutorSlots([FRI], f, 45)), ['10:00', '10:30', '11:00']);
   assert.equal(freeRanges([FRI], f).length, 1);

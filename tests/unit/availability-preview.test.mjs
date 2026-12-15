@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { previewOf, LOW_AVAILABILITY_MINUTES } from '../../src/lib/server/availability-preview.ts';
 import { buildBookingWindow } from '../../src/lib/server/tutor-slots.ts';
 
-const { days } = buildBookingWindow(new Date('2027-03-14T10:00:00.000Z')); // Mon 15 … Sun 21, no Saturday
+const { days } = buildBookingWindow(new Date('2027-03-14T10:00:00.000Z')); // Mon 15 … Sun 21, Saturday included
 const win = (date, from, to) => ({ start: `2027-03-${date}T${from}:00.000Z`, end: `2027-03-${date}T${to}:00.000Z` });
 const calendarDay = (windows, calendar = []) => ({ hours: {}, windows, calendar, bookings: [] });
 const read = (windows, over = {}) => ({ failed: 0, windows, allDayTagged: 0, nearMiss: 0, ...over });
@@ -24,7 +24,7 @@ test('3 free hours is low, and the ranges come back as ISO times', () => {
   assert.deepEqual(p.ranges, windows);
   assert.equal(p.totalMinutes, 180);
   assert.equal(p.low, true);
-  assert.deepEqual([p.failedFeeds, p.allDayTagged, p.saturdayTagged, p.nearMiss], [0, 0, 0, 0]);
+  assert.deepEqual([p.failedFeeds, p.allDayTagged, p.nearMiss], [0, 0, 0]);
 });
 
 test('4 free hours is not low', () => {
@@ -56,16 +56,15 @@ test('a feed that could not be read closes the tutor: no ranges, the count says 
   assert.equal(p.low, true);
 });
 
-test('tagged Saturday windows are counted, never offered', () => {
+test('tagged Saturday windows are offered like any other day', () => {
   const windows = [win('15', '14:00', '20:00'), win('20', '08:00', '10:00'), win('20', '12:00', '14:00')];
   const p = preview(windows);
-  assert.equal(p.saturdayTagged, 2);
-  assert.deepEqual(p.ranges, [win('15', '14:00', '20:00')]);
+  assert.deepEqual(p.ranges, windows);
 });
 
-test('Saturday is Saturday in Israel time: Friday 23:00 UTC is already Saturday there', () => {
+test('Saturday is Saturday in Israel time: Friday 23:00 UTC is already Saturday there, and offered', () => {
   const p = preview([win('19', '22:30', '23:30')]);
-  assert.equal(p.saturdayTagged, 1);
+  assert.deepEqual(p.ranges, [win('19', '22:30', '23:30')]);
 });
 
 test('all-day tagged events come through from the read', () => {

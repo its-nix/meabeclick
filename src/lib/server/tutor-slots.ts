@@ -5,16 +5,17 @@
  * rules can be tested without a server — and so /api/book can ask the same
  * question about one hour when it chooses a tutor (offers, pickTutor).
  *
- *   - The booking window is the next 7 days, Saturday skipped — the same
- *     for every tutor.
+ *   - The booking window is the next 7 days, the same for every tutor.
+ *     Saturday is in it, but only a tutor on calendar mode has windows on
+ *     one: weekly hours have no Saturday, so an hours-mode tutor is never
+ *     offered it.
  *   - A tutor's teaching hours give each day's window: a lesson starts at
  *     or after the first time and ends by the second.
  *   - A tutor who tags calendar events "available to teach" has WINDOWS
  *     instead: those events, merged where they touch, ARE the bookable time.
  *     `windows` set (even empty) means calendar mode and the weekly hours
  *     are ignored; unset means hours mode, exactly as before. A lesson must
- *     fit inside one window and one Israel calendar day. A window on
- *     Saturday is ignored.
+ *     fit inside one window and one Israel calendar day.
  *   - 30 minutes clear after a calendar event, 15 after a lesson booked here.
  *   - Slots every 30 minutes within the free gaps. gapsInWindow is the one
  *     place gaps are worked out: slots and freeRanges both come from it, so
@@ -31,7 +32,7 @@ export const LESSON_BREAK_MIN = 15; // after a lesson someone booked here
 const SLOT_STEP_MIN = 30;
 const MIN_MS = 60_000;
 const TZ = 'Asia/Jerusalem';
-const BOOKABLE_DAYS = [0, 1, 2, 3, 4, 5]; // Sun=0 … Fri=5
+const BOOKABLE_DAYS = [0, 1, 2, 3, 4, 5, 6]; // Sun=0 … Sat=6; weekly hours (Sun–Fri) never offer 6
 
 const DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const MONTH_NAMES = [
@@ -68,7 +69,7 @@ const eventsOf = (t: Pick<TutorDay, 'calendar' | 'bookings'>): BusyEvent[] => [
   ...t.bookings.map(b => ({ start: b.start, end: b.end, bufferMin: LESSON_BREAK_MIN })),
 ];
 
-/** The next 7 days after `now`'s UTC date, Saturday skipped. */
+/** The next 7 days after `now`'s UTC date. */
 export function buildBookingWindow(now: Date = new Date()): { days: Date[]; timeMin: string | null; timeMax: string | null } {
   const today = new Date(now);
   today.setUTCHours(0, 0, 0, 0);
@@ -125,13 +126,11 @@ function ilMidnightUTC(dayUTC: Date): number {
  *  the Israel day in calendar mode. */
 function windowsOn(day: Date, t: Pick<TutorDay, 'hours' | 'windows'>): [number, number][] {
   if (t.windows != null) {
-    // Saturday is never bookable: a tagged Saturday window is ignored, here,
-    // so slots, free ranges, offers and withinHours all agree.
-    if (day.getUTCDay() === 6) return [];
     const nextDay = new Date(day.getTime() + 24 * 3600_000);
     return windowsOnDay(mergeWindows(t.windows), ilMidnightUTC(day), ilMidnightUTC(nextDay));
   }
-  const pair = t.hours[day.getUTCDay() as Weekday];
+  // Weekly hours run Sunday to Friday; Saturday is bookable only from the calendar.
+  const pair = day.getUTCDay() === 6 ? undefined : t.hours[day.getUTCDay() as Weekday];
   return pair ? [[ilMinutesToUTC(day, minutesOf(pair[0])), ilMinutesToUTC(day, minutesOf(pair[1]))]] : [];
 }
 

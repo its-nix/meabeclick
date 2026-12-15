@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
 import { buildBookingWindow, ilMinutesToUTC } from '../../src/lib/server/tutor-slots.ts';
 
-const day = buildBookingWindow().days[0];
+const day = buildBookingWindow().days.find(d => d.getUTCDay() !== 6); // a weekday, so the hours-mode tutor in these tests has hours that day
 const WIN_START = ilMinutesToUTC(day, 10 * 60);
 const WIN_END = ilMinutesToUTC(day, 12 * 60);
 const OUTSIDE = ilMinutesToUTC(day, 15 * 60);
@@ -167,7 +167,7 @@ test('the dashboard preview is owner-only, shows the tagged window, and never ca
     assert.doesNotMatch(text, /127\.0\.0\.1|nikol\.ics|http/);
     const body = JSON.parse(text);
     assert.deepEqual(body.ranges, [{ start: iso(WIN_START), end: iso(WIN_END) }]);
-    assert.deepEqual([body.totalMinutes, body.low, body.failedFeeds, body.allDayTagged, body.saturdayTagged], [120, true, 0, 0, 0]);
+    assert.deepEqual([body.totalMinutes, body.low, body.failedFeeds, body.allDayTagged], [120, true, 0, 0]);
   } finally { await stop(); feed.close(); }
 });
 
@@ -180,4 +180,31 @@ test('the dashboard preview of a feed that cannot be read has no ranges and coun
     const body = await (await preview(baseUrl, 1, await login(baseUrl))).json();
     assert.deepEqual([body.ranges, body.totalMinutes, body.low, body.failedFeeds], [[], 0, true, 1]);
   } finally { await stop(); feed.close(); }
+});
+
+test('a tutor in calendar mode can be booked on a Saturday; an hours-mode tutor still cannot', async () => {
+  const saturday = buildBookingWindow().days.find(d => d.getUTCDay() === 6);
+  const start = ilMinutesToUTC(saturday, 10 * 60);
+  const end = ilMinutesToUTC(saturday, 12 * 60);
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:sat@test',
+    `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`, 'SUMMARY:זמין להוראה', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/calendar' });
+    res.end(req.url === '/nikol.ics' ? ics : EMPTY);
+  });
+  server.unref();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { baseUrl, dbPath, stop } = await startServer({ env: { CALENDAR_ICS_URLS: `${base}/nikol.ics` } });
+  try {
+    nikolReadsCalendar(dbPath);
+    liorTakesBookings(dbPath, `${base}/lior.ics`);
+    const nikol = await slots(baseUrl, '&tutor=1');
+    assert.ok(nikol.slots.length > 0, 'the Saturday window offers slots');
+    for (const s of nikol.slots) assert.ok(Date.parse(s.start) >= start && Date.parse(s.end) <= end, `${s.start} is outside the Saturday window`);
+    const booked = await book(baseUrl, nikol.slots[0].start);
+    assert.equal(booked.status, 200, await booked.clone().text());
+    const lior = await slots(baseUrl, '&tutor=2');
+    assert.ok(!lior.slots.some(s => new Date(s.start).getTime() >= start && new Date(s.start).getTime() < end), 'Lior is not offered on Saturday');
+  } finally { await stop(); server.close(); }
 });

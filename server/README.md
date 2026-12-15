@@ -510,10 +510,18 @@ the commit SHA and `latest`, then the `deploy` job deploys that exact digest to
 production and checks `https://meabeclick.com` after rollout. There is no
 staging environment and no manual promotion step: a merge to `main` that passes
 all three verification jobs and the image smoke goes live. If `main` moves while
-a deploy is queued, the older run skips and the newest run deploys. To redeploy
-a commit, rerun its failed `deploy` job from the Actions tab.
+a deploy is queued, the older run skips and the newest run deploys. Rerunning a
+failed `deploy` job only helps while that commit is still the tip of `main`; an
+older run skips. To roll back after a bad merge, revert the commit on `main` (the
+revert deploys through the same pipeline) or follow [Rollback](#rollback) to pin
+an earlier image by hand on the VPS.
 
 ### Unified Next cutover on Hostinger
+
+This one-time cutover is already done and is kept as a record. A merge to `main`
+now deploys the app by itself, so for any similar change that needs a Caddy edit
+first, reload Caddy before merging (the existing app keeps serving the routes
+during the switch) and, if the deploy then fails, roll back as described below.
 
 Before merging the cutover, record the active application
 digest and the mounted Caddy preview snippet. The old preview matcher in

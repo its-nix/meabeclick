@@ -98,7 +98,7 @@ Intentional parity changes from the SvelteKit suite: family sign-out lands on `/
 
 The browser runner starts a separate app and temporary database through the existing test harness. It never needs customer credentials. Its Chromium contexts block external browser requests and the harness replaces provider credentials and local Codex authentication. The public job uses raw GET requests, no authenticated sessions, and no browser analytics scripts. Playwright traces, screenshots and HTTP logs uploaded by Actions come only from synthetic fixtures. Retention is seven days for failure artifacts.
 
-Use the protected staging deployment for paid and external integration checks. Provision a separate Calendar, Drive teaching workspace, mail recipient, and family/tutor identities first. Keep credentials in a protected environment. Verify a real result in each provider before passing the check. Never use a production payment key or the customer analytics destination in a test. Use explicit synthetic data and capture only opaque references and status codes in the run record.
+Use a protected, isolated environment for paid and external integration checks (there is no staging deployment). Provision a separate Calendar, Drive teaching workspace, mail recipient, and family/tutor identities first. Keep credentials in a protected environment. Verify a real result in each provider before passing the check. Never use a production payment key or the customer analytics destination in a test. Use explicit synthetic data and capture only opaque references and status codes in the run record.
 
 ## Supercheck rollout
 

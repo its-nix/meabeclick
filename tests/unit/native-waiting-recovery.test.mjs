@@ -1,4 +1,5 @@
 import '../isolate-lesson-data.mjs';
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // These lessons start soon; claim them without the W1 hold.
 import {test} from 'node:test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -63,6 +64,9 @@ test('horizon waits until eligible and preserves identity and spend',t=>{
  t.mock.timers.setTime(Date.now()+48*3600000);J.reconcileNativeLessonJobs();const after=J.getNativeLessonJob(f.bookingId);assert.equal(after.state,'queued');assert.equal(after.id,before.id);assert.equal(after.attempts,1);
 });
 for(const source of ['model','fallback'])test(`saved ${source} answers end the booking hold and reach the claimed brief`,async t=>{
+ // This test exercises the W1 hold itself, so it runs with the default grace.
+ const grace=process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;delete process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+ t.after(()=>{process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES=grace;});
  const f=fixture(t,48);
  const queued=J.getNativeLessonJob(f.bookingId);
  assert.equal(queued.state,'queued');

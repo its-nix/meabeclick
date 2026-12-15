@@ -248,14 +248,14 @@ test.describe('quiz game enabled', () => {
     await playerTile(page).click();
     const retry = page.getByRole('button', {name:'לנסות שוב', exact:true});
     await expect(retry).toBeEnabled();
-    expect(polls).toBe(18);
+    expect(polls).toBe(30);
     await expect(page.getByRole('link', {name:'פתיחת הדף האישי'})).toHaveAttribute('href', '/portal');
     await page.waitForTimeout(200);
-    expect(polls).toBe(18);
+    expect(polls).toBe(30);
     putQuizOnHold(qa, id, Date.now() - 1);
     await retry.click();
     await expect(page.getByRole('heading', {name:poolFixture().questions[0].prompt})).toBeFocused();
-    expect(polls).toBe(19);
+    expect(polls).toBe(31);
   });
 
   test('public-booking: pending polling stops in a hidden tab and resumes on return', async ({qa}) => {

@@ -67,6 +67,10 @@ export function nativeQuestionnaireGraceDays(): number {
  const minutes=setting?Number(setting):30;
  return (Number.isFinite(minutes)&&minutes>=0?minutes:30)/(24*60);
 }
+/** A short-notice booking still waits this long for quiz answers, within the grace (Lior, 2026-12-15). */
+const NATIVE_QUESTIONNAIRE_SHORT_NOTICE_MINUTES=10;
+// The hold ends at the grace or 25 h 40 min before the lesson, whichever comes first, but never
+// before the short-notice wait. A grace of 0 turns the hold off.
 // W1 has no row before generation. A reservation is unfinished (generation_started_at,
 // or the legacy in-progress result). A displayed fallback can retain that result even
 // after generation finishes, and its unanswered questions still count. Answers, skipped
@@ -82,7 +86,7 @@ export const NATIVE_QUESTIONNAIRE_HOLD_UNTIL_SQL=`CASE WHEN NOT EXISTS (
     (q.generation_started_at IS NULL AND json_extract(q.result_json,'$.failure') IS NOT 'in-progress'))
   ) ELSE 1 END
  ))
- ) THEN COALESCE(MIN(julianday(b.at)+NULLIF(?,0),julianday(b.start)-(24*60+100)/1440.0),0) ELSE 0 END`;
+ ) THEN COALESCE(MIN(julianday(b.at)+NULLIF(?,0),MAX(julianday(b.start)-(24*60+100)/1440.0,julianday(b.at)+${NATIVE_QUESTIONNAIRE_SHORT_NOTICE_MINUTES}/1440.0)),0) ELSE 0 END`;
 /** Re-read evidence for a claimed job that nobody has authored yet. Tutor-entered context is
  * kept verbatim; authored, publishing or reviewed jobs are never touched. */
 function refreshClaimedSnapshot(job: NativeLessonJob): NativeLessonJob {

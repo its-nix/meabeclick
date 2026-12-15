@@ -1,4 +1,5 @@
 import{test,after}from'node:test';import assert from'node:assert/strict';import{mkdtempSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // These lessons start soon; claim them without the W1 hold.
 const root=mkdtempSync(join(tmpdir(),'native-brief-'));process.env.DB_PATH=join(root,'db.sqlite');
 const E=await import('../../src/lib/server/entities.ts');const{handle}=await import('../../src/lib/server/db.ts');
 const{preparationBriefForBooking}=await import('../../src/lib/server/native-learning/preparation-brief.ts');

@@ -67,7 +67,8 @@ test('the pre-lesson reviewer knows repair feedback is position-only on purpose'
   assert.ok(rule.startsWith(`When context.stage is ${PRE_LESSON_REVIEW_STAGE},`), 'scoped to the pre-lesson review');
   for (const part of ['only the section and position', 'section lesson means the lesson as a whole', 'context.failedChecks',
     'withheld on purpose for privacy', 'set feedbackAddressed by whether the marked items now satisfy every check',
-    'Missing feedback text is never a finding, never insufficient evidence, and never a reason to revise or block']) {
+    'Missing feedback text is never a finding, never insufficient evidence, and never a reason to revise or block',
+    'A marker is not an ambiguous or unsupported request']) {
     assert.ok(rule.includes(part), part);
   }
 });

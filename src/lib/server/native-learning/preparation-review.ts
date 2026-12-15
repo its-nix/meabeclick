@@ -81,9 +81,12 @@ function reviewEvidence(brief:NativeLessonJob['snapshot']['brief']){
   const levels=[...(grade?[grade]:[]),...(template.grades??[])];
   const exams=selected.questionnaires.filter(q=>template.questionnaires?.includes(q));
   const rows=levels.flatMap(level=>(exams.length?exams:[null]).flatMap(questionnaire=>curriculumForLevel({level,questionnaire}).filter(m=>m.templateId===template.id)));
-  const row=exams.length===1?rows.find(m=>m.skills.some(s=>refs.has(s.ref))):levels.flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===template.id)).find(m=>m.skills.some(s=>refs.has(s.ref)));if(!row)return [];
+  const entries=exams.length===1?rows:levels.flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===template.id));
+  const row=entries.find(m=>m.skills.some(s=>refs.has(s.ref)));if(!row)return [];
+  // One entry may hold skills of two grades; take each from the first grade that lists it.
+  const skills=entries.flatMap(m=>m.skills).filter((s,i,all)=>refs.has(s.ref)&&all.findIndex(other=>other.ref===s.ref)===i);
   const restrictions=[...new Map(rows.flatMap(m=>m.restrictions).map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()];
-  return [{...row,skills:row.skills.filter(s=>refs.has(s.ref)),restrictions:restrictions.filter(r=>refs.has(`${row.templateId}:${r.skillKey}`))}];
+  return [{...row,skills,restrictions:restrictions.filter(r=>refs.has(`${row.templateId}:${r.skillKey}`))}];
  });
  const parsed=(text:unknown)=>parseGoal(text);
  const status=(s:unknown)=>STATUSES.includes(s as typeof STATUSES[number])?s as typeof STATUSES[number]:null;

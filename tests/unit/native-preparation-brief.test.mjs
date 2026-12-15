@@ -62,3 +62,26 @@ test('enqueue and claim snapshot curriculum keys for a Hebrew request from the b
  assert.ok(context.skillKeys.includes('stats.descriptive.tables'));
  assert.ok(!context.skillKeys.includes('models.quad.equation'));
 });
+
+test('plan skills of two grades in one track make one curriculum entry and one prerequisite list',async()=>{
+ const {createPlan,planData,addStatusEvent}=await import('../../src/lib/server/plans/store.ts');
+ const {templateById}=await import('../../src/lib/server/plans/templates.ts');
+ // No goal and no questionnaire: the plan alone selects, and the earlier-grade skill arrives through the recovery path.
+ for(const [i,[level,current,earlier]] of [
+  ['כיתה יא · 5 יחידות','calc.investigate.parameter','calc.extrema.root'],
+  ['כיתה יב · 5 יחידות','analytic.more.distance','analytic.line.combined'],
+ ].entries()){
+  const f=fixture(`brief-two-grades-${i}`);
+  handle().prepare('UPDATE enrollments SET level=? WHERE id=?').run(level,f.e.id);
+  const plan=createPlan({studentId:f.s.id,enrollmentId:f.e.id,template:templateById('math-5u'),goal:''});
+  for(const key of [current,earlier])addStatusEvent(plan,planData(plan).nodes.find(n=>n.key===key).id,'needs_review');
+  const brief=preparationBriefForBooking({bookingId:f.b,studentId:f.s.id});
+  assert.equal(brief.questionnaire,null);assert.equal(brief.bookingRequest,null);
+  const diagnostics=brief.prerequisiteDiagnostics.map(d=>d.ref);
+  assert.ok(diagnostics.length>0);
+  assert.deepEqual(diagnostics,[...new Set(diagnostics)],`${level}: a shared prerequisite is listed once`);
+  assert.deepEqual(brief.curriculum.map(m=>[m.templateId,m.skills.map(s=>s.key)]),[['math-5u',[current,earlier]]],level);
+  // Both skills get prerequisite checks; the first one no longer uses up the whole list.
+  for(const key of [current,earlier])assert.ok(brief.prerequisiteDiagnostics.some(d=>d.targetRefs.includes(`math-5u:${key}`)),key);
+ }
+});

@@ -1,4 +1,4 @@
-import {goalSelectsSkill,goalTargetMappings,parseGoal} from './review-alignment.ts';
+import {answerSelectsSkills,goalSelectsSkill,goalTargetMappings,goalTopics,parseGoal} from './review-alignment.ts';
 import {getBookingDiagnosticEvidence} from '../booking-questionnaire.ts';
 import {curriculumForLevel,selectPrerequisiteDiagnostics,templateById,parseFoundationRef,isEarlierFoundation,type PrerequisiteDiagnostic} from '../plans/templates.ts';
 import {selectOfficialQuestionIds,officialQuestion} from '../lesson/official-questions.ts';
@@ -168,6 +168,28 @@ function questionnaireForBooking(studentId:number,bookingId:number):BriefQuestio
   schoolTopics:text('schoolTopics'),difficulties:text('difficulties'),goals:text('goals'),upcomingExamDate:text('upcomingExamDate'),upcomingExamNote:text('upcomingExamNote')}};
 }
 
+/** The quiz answers narrow a goal that names a whole topic to skills of that topic on the student's own track. */
+function quizTargets(brief:PreparationBrief,mapping:ReturnType<typeof curriculumForLevel>[number],grade:string|null,hiddenRefs:Set<string>):string[]{
+ const quiz=brief.questionnaire;
+ // Only what was asked for this lesson counts; an earlier booking's request or a plan goal is not this booking's goal.
+ const goal=quiz&&actionableGoal({...brief,bookingRequest:brief.bookingRequest?.scope==='booking'?brief.bookingRequest:null,planGoal:null,profileGoals:null,recommendations:[]});
+ if(!quiz||!goal)return[];
+ const topics=goalTopics(goal.text,mapping.templateId);
+ const inTopic=new Set(topics.flatMap(t=>t.branches.flatMap(b=>b.skills.map(s=>`${mapping.templateId}:${s.key}`))));
+ // This grade and earlier grades of the same track; a later grade's skill is not a target yet.
+ // An unknown grade (indexOf -1) gives no earlier grades on purpose: we cannot tell which ones are behind the student.
+ const grades=templateById(mapping.templateId)?.grades??[];
+ const earlier=grades.slice(0,Math.max(0,grades.indexOf(grade??''))).flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===mapping.templateId));
+ const eligible=new Set([mapping,...earlier].flatMap(m=>m.skills.map(s=>s.ref)));
+ const {questionnaire,answers}=quiz;
+ // Of a v3 quiz only the outcome of an approved topic tree that the student played counts. A parent-played quiz, the
+ // generic quiz (source 'quiz-generic') and the free-text "anything else?" note stay context and never narrow.
+ // v2 answers are the family's diagnostic answers about the student and carry no player, so they count.
+ const pointed=questionnaire.version===3?questionnaire.source==='quiz-tree'&&quiz.answeredBy==='student'?quiz.outcome?.lessonFocus??[]:[]
+  :topics.flatMap(topic=>questionnaire.questions.flatMap(q=>answerSelectsSkills(typeof answers[q.id]==='string'?answers[q.id]:'',String(q.text??''),topic).map(key=>`${mapping.templateId}:${key}`)));
+ return[...new Set(pointed)].filter(ref=>inTopic.has(ref)&&eligible.has(ref)&&!hiddenRefs.has(ref)).slice(0,3);
+}
+
 /** Select only current visible targets; qualified refs retain earlier-grade identity. */
 function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEvidence>|null){
  if(brief.subject!=='מתמטיקה')return{curriculum:[],prerequisiteDiagnostics:[],officialSourceIds:[]};
@@ -188,6 +210,7 @@ function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEv
   for(const mapping of goalTargetMappings(mappings))for(const skill of mapping.skills.filter(s=>!hiddenRefs.has(s.ref))){
    if(statements.some(raw=>goalSelectsSkill(raw,skill)))refs.add(skill.ref);
   }
+  if(!refs.size)for(const ref of quizTargets(brief,mappings[0],grade,hiddenRefs))refs.add(ref);
  }
  // Explicit requests can select eligible catalog foundations even without attached plan nodes.
  for(const mapping of goalTargetMappings(mappings)){
@@ -210,13 +233,24 @@ function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEv
  const selected=mappings.map(mapping=>({...mapping,skills:mapping.skills.filter(skill=>refs.has(skill.ref)&&!hiddenRefs.has(skill.ref)).slice(0,3)})).filter(m=>m.skills.length);
  const statuses:Partial<Record<string,SkillStatus>>={};
  for(const n of nodes){const ref=n.key.includes(':')?n.key:`${plan!.plan!.template_id}:${n.key}`;statuses[ref]=plan!.statuses.get(Number(n.id))??'not_checked';}
- const prerequisiteDiagnostics=selected.flatMap(m=>selectPrerequisiteDiagnostics({templateId:m.templateId,skillKeys:m.skills.map(s=>s.key),statuses})).filter(d=>!hiddenRefs.has(d.ref)).slice(0,8);
+ const tracks=[...new Set(selected.map(m=>m.templateId))];
+ const prerequisiteDiagnostics=tracks.flatMap(templateId=>selectPrerequisiteDiagnostics({templateId,skillKeys:selected.filter(m=>m.templateId===templateId).flatMap(m=>m.skills.map(s=>s.key)),statuses})).filter(d=>!hiddenRefs.has(d.ref)).slice(0,8);
  const officialSourceIds=[...new Set(selected.flatMap(m=>selectOfficialQuestionIds({programme:m.templateId,level:grade??null,skillKeys:m.skills.filter(s=>s.examScope!=='excluded').map(s=>s.key),format:'visual',previousSourceIds:brief.previousAssignedSourceIds})))];
  // An actual exam question carries its questionnaire's restrictions, never a grade-wide exam claim.
- const curriculum=selected.map(m=>{
+ const scopedEntries=selected.map(m=>{
   const exam=requestedExam??officialSourceIds.map(id=>officialQuestion(id)).find(q=>q?.programme===m.templateId)?.questionnaire??(m.questionnaires.length===1?m.questionnaires[0]:undefined);
   const scoped=exam?curriculumForLevel({level:grade??null,units,questionnaire:exam}).find(c=>c.templateId===m.templateId):null;
   return scoped?.skills.some(s=>m.skills.some(chosen=>chosen.ref===s.ref))?{...scoped,skills:scoped.skills.filter(s=>m.skills.some(chosen=>chosen.ref===s.ref))}:{...m,restrictions:m.questionnaires.flatMap(questionnaire=>curriculumForLevel({level:grade??null,units,questionnaire}).find(c=>c.templateId===m.templateId)?.restrictions??[])};
+ });
+ // Skills of two grades in one track make one entry: the first (current) grade's, with every selected skill.
+ // This holds for every selection source (plan, request, goal or quiz answers), not only for narrowing.
+ const curriculum=tracks.map(templateId=>{
+  // `tracks` comes from the same entries, so each track has a first one.
+  const [first,...rest]=scopedEntries.filter(m=>m.templateId===templateId);
+  return rest.reduce((entry,m)=>({...entry,
+   questionnaires:[...new Set([...entry.questionnaires,...m.questionnaires])],
+   skills:[...entry.skills,...m.skills.filter(s=>!entry.skills.some(own=>own.ref===s.ref))],
+   restrictions:[...new Map([...entry.restrictions,...m.restrictions].map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()]}),first);
  });
  return{curriculum,prerequisiteDiagnostics,officialSourceIds,excludedCurriculumRefs:[...hiddenRefs]};
 }

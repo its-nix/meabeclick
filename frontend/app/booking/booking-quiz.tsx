@@ -10,7 +10,8 @@ import type { Player, QuizResponse } from '../../../src/lib/server/quiz/types';
 import { fieldClass } from './booking-shell';
 import styles from './booking-quiz.module.css';
 
-const POLL_LIMIT = 18;
+// Polls wait 1 s (plus the request); 30 covers the server's 20 s selection deadline.
+const POLL_LIMIT = 30;
 const SAVE_PAUSE = 680;
 const NOTE_LIMIT = 500;
 const PERSONAL_PAGE = '/portal';

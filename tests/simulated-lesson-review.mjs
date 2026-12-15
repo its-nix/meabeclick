@@ -11,7 +11,7 @@ import { receipt, seedRetired } from './learning-archive-fixture.mjs';
 import { login } from './characterization/harness.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
-const site = 'https://staging.meabeclick.com';
+const site = 'https://lesson-review.invalid';
 const owner = { id: 'owner', type: 'user', role: 'owner', emailAddress: config.ownerEmail };
 const scope = hash(JSON.stringify(['meabeclick-central-v1', config.ownerEmail, config.learningFolderId]));
 const tokenKey = randomBytes(32);

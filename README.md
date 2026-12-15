@@ -78,13 +78,12 @@ npm test        # node --test על tests/**/*.test.mjs — כולל מבחני �
 
 להרצה בענן: [`server/README.md`](server/README.md) (Docker Compose + Caddy).
 
-### Staging lesson verification
+### Release lesson verification
 
-Run `bash scripts/test-staging-lesson.sh --staging` from a checkout matching the
-staging release. It uses the configured SSH host `mea` (or `DOCKER_HOST`) to
-run a disposable copy of the deployed image with a temporary database and
+Run `bash scripts/test-release-lesson.sh <image>` from a checkout matching the
+image. It runs a disposable copy of the image with a temporary database and
 loopback networking. CI runs the same check on each candidate image before
-publication. A failing check blocks promotion.
+publication. A failing check blocks the deploy.
 
 The tutor preparation endpoint starts the worker for a synthetic booking. The
 worker writes the draft register to a simulated Google service. The test edits

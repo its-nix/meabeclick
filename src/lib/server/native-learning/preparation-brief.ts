@@ -171,8 +171,8 @@ function questionnaireForBooking(studentId:number,bookingId:number):BriefQuestio
 /** The quiz answers narrow a goal that names a whole topic to skills of that topic on the student's own track. */
 function quizTargets(brief:PreparationBrief,mapping:ReturnType<typeof curriculumForLevel>[number],grade:string|null,hiddenRefs:Set<string>):string[]{
  const quiz=brief.questionnaire;
- // Only what was asked for this lesson counts; a plan goal is not the booking's goal.
- const goal=quiz&&actionableGoal({...brief,planGoal:null,profileGoals:null,recommendations:[]});
+ // Only what was asked for this lesson counts; an earlier booking's request or a plan goal is not this booking's goal.
+ const goal=quiz&&actionableGoal({...brief,bookingRequest:brief.bookingRequest?.scope==='booking'?brief.bookingRequest:null,planGoal:null,profileGoals:null,recommendations:[]});
  if(!quiz||!goal)return[];
  const topics=goalTopics(goal.text,mapping.templateId);
  const inTopic=new Set(topics.flatMap(t=>t.branches.flatMap(b=>b.skills.map(s=>`${mapping.templateId}:${s.key}`))));
@@ -230,14 +230,20 @@ function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEv
  const selected=mappings.map(mapping=>({...mapping,skills:mapping.skills.filter(skill=>refs.has(skill.ref)&&!hiddenRefs.has(skill.ref)).slice(0,3)})).filter(m=>m.skills.length);
  const statuses:Partial<Record<string,SkillStatus>>={};
  for(const n of nodes){const ref=n.key.includes(':')?n.key:`${plan!.plan!.template_id}:${n.key}`;statuses[ref]=plan!.statuses.get(Number(n.id))??'not_checked';}
- const prerequisiteDiagnostics=selected.flatMap(m=>selectPrerequisiteDiagnostics({templateId:m.templateId,skillKeys:m.skills.map(s=>s.key),statuses})).filter(d=>!hiddenRefs.has(d.ref)).slice(0,8);
+ const tracks=[...new Set(selected.map(m=>m.templateId))];
+ const prerequisiteDiagnostics=tracks.flatMap(templateId=>selectPrerequisiteDiagnostics({templateId,skillKeys:selected.filter(m=>m.templateId===templateId).flatMap(m=>m.skills.map(s=>s.key)),statuses})).filter(d=>!hiddenRefs.has(d.ref)).slice(0,8);
  const officialSourceIds=[...new Set(selected.flatMap(m=>selectOfficialQuestionIds({programme:m.templateId,level:grade??null,skillKeys:m.skills.filter(s=>s.examScope!=='excluded').map(s=>s.key),format:'visual',previousSourceIds:brief.previousAssignedSourceIds})))];
  // An actual exam question carries its questionnaire's restrictions, never a grade-wide exam claim.
- const curriculum=selected.map(m=>{
+ const scopedEntries=selected.map(m=>{
   const exam=requestedExam??officialSourceIds.map(id=>officialQuestion(id)).find(q=>q?.programme===m.templateId)?.questionnaire??(m.questionnaires.length===1?m.questionnaires[0]:undefined);
   const scoped=exam?curriculumForLevel({level:grade??null,units,questionnaire:exam}).find(c=>c.templateId===m.templateId):null;
   return scoped?.skills.some(s=>m.skills.some(chosen=>chosen.ref===s.ref))?{...scoped,skills:scoped.skills.filter(s=>m.skills.some(chosen=>chosen.ref===s.ref))}:{...m,restrictions:m.questionnaires.flatMap(questionnaire=>curriculumForLevel({level:grade??null,units,questionnaire}).find(c=>c.templateId===m.templateId)?.restrictions??[])};
  });
+ // Skills of two grades in one track make one entry: the first (current) grade's, with every selected skill.
+ const curriculum=tracks.map(templateId=>scopedEntries.filter(m=>m.templateId===templateId).reduce((entry,m)=>({...entry,
+  questionnaires:[...new Set([...entry.questionnaires,...m.questionnaires])],
+  skills:[...entry.skills,...m.skills.filter(s=>!entry.skills.some(own=>own.ref===s.ref))],
+  restrictions:[...new Map([...entry.restrictions,...m.restrictions].map(r=>[`${r.questionnaire}:${r.skillKey}`,r])).values()]})));
  return{curriculum,prerequisiteDiagnostics,officialSourceIds,excludedCurriculumRefs:[...hiddenRefs]};
 }
 

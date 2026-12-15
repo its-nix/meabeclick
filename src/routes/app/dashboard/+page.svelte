@@ -12,7 +12,7 @@
   import { GRADES, GRADE_BUTTON, GRADE_LABEL, type HomeworkGrade } from '$lib/homework-grade.ts';
   import { formatDateTime, israelDay, israelToday } from '$lib/dates.ts';
   import { sessionAware } from '$lib/tutor-session.ts';
-  import { readIssueWords } from '$lib/calendar-words.ts';
+  import { readIssueWords, sourceIssueConsequence } from '$lib/calendar-words.ts';
   /**
    * Port of pages/app/dashboard.html. Auth is handled entirely by
    * +page.server.ts (requireAuth) — see the comment there for why the old
@@ -913,7 +913,7 @@
   /* ═══════════════════ calendar-READ issues ═══════════════════
      A feed /api/availability couldn't read this cycle — never identified by
      URL (that's a secret), only by position among the configured feeds. */
-  interface CalendarSourceIssue { tutorId: number; tutorName: string; index: number; total: number; at: string; reason: string }
+  interface CalendarSourceIssue { tutorId: number; tutorName: string; index: number; total: number; at: string; reason: string; calendarMode: boolean }
   const ORDINALS = ['הראשון', 'השני', 'השלישי', 'הרביעי', 'החמישי', 'השישי', 'השביעי', 'השמיני', 'התשיעי', 'העשירי'];
   /** «היומן השני של ליאור»: by tutor and position, never by address (a secret). */
   const feedLabel = (s: CalendarSourceIssue): string =>
@@ -1018,14 +1018,13 @@
 
   {#if calendarSourceIssues.length}
     <div class="cs-banner" role="alert">
-      <div class="cs-title">⛔ קריאת יומן נכשלה — ייתכן ששעות תפוסות מוצגות כפנויות</div>
+      <div class="cs-title">⛔ קריאת יומן נכשלה</div>
       {#each calendarSourceIssues as s (`${s.tutorId}-${s.index}`)}
         <div class="cs-row">
           <span class="cs-src">{feedLabel(s)}:</span>
-          <span class="cs-reason">{readIssueWords(s.reason)} · {formatDateTime(s.at)}</span>
+          <span class="cs-reason">{readIssueWords(s.reason)} · {formatDateTime(s.at)} — {sourceIssueConsequence(s.calendarMode)}</span>
         </div>
       {/each}
-      <div class="cs-note">השעות של היומן/ים האלה לא נבדקו בהצלחה לאחרונה, ולכן ייתכן שהן מוצעות כפנויות בטופס ההזמנה למרות שהן תפוסות בפועל. מומלץ לבדוק ידנית עד שהיומן יחזור להתעדכן.</div>
     </div>
   {/if}
 

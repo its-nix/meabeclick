@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatDateTime } from "../../../../src/lib/dates";
-import { readIssueWords } from "../../../../src/lib/calendar-words";
+import { readIssueWords, sourceIssueConsequence } from "../../../../src/lib/calendar-words";
 import type { TutorCalendarStatus, TutorDashboard, TutorDriveStatus } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";
 import { staffPanel } from "./staff-ui";
@@ -73,11 +73,10 @@ export function CalendarNotices({ engine }: { engine: TutorDashboard["engineAler
       {calendar.sourceIssues.length > 0 && (
         <section className={alertBox} role="alert">
           <h2 className="font-bold">קריאת יומן נכשלה</h2>
-          <p>ייתכן ששעות תפוסות מוצגות כפנויות בטופס ההזמנה. בדקו ידנית עד שהיומן יחזור להתעדכן.</p>
           <ul className="mt-2 list-disc ps-5">
             {calendar.sourceIssues.map(issue => (
               <li key={`${issue.tutorId}-${issue.index}`}>
-                היומן {issue.total > 1 ? `${ordinals[issue.index - 1] ?? issue.index} ` : ""}של {issue.tutorName}: {readIssueWords(issue.reason)} <bdi>{formatDateTime(issue.at)}</bdi>
+                היומן {issue.total > 1 ? `${ordinals[issue.index - 1] ?? issue.index} ` : ""}של {issue.tutorName}: {readIssueWords(issue.reason)} <bdi>{formatDateTime(issue.at)}</bdi>. {sourceIssueConsequence(issue.calendarMode)}.
               </li>
             ))}
           </ul>

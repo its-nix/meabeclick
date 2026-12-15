@@ -5,6 +5,7 @@ import { json } from '@sveltejs/kit';
 import { ownerDenied } from '$server/auth.ts';
 import { listUnresolvedCalendarFailures } from '$server/db.ts';
 import { calendarSourceIssues } from '$server/calendar.ts';
+import { getTeacher } from '$server/entities.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {
@@ -13,6 +14,13 @@ export const GET: RequestHandler = async (event) => {
   // `failures` is calendar *write* failures (a booking saved here that
   // couldn't be pushed to the calendar) — unchanged, existing banner.
   // `sourceIssues` is calendar *read* failures (a feed the availability
-  // check couldn't read, so its hours may be offered as free) — new.
-  return json({ failures: listUnresolvedCalendarFailures(), sourceIssues: calendarSourceIssues() });
+  // check couldn't read) — new. `calendarMode` is the tutor's current mode:
+  // an hours-mode tutor may be offered busy hours as free, a calendar-mode
+  // tutor is offered nothing (fail closed), so the dashboard words them
+  // differently.
+  const sourceIssues = calendarSourceIssues().map(i => ({
+    // A tutor no longer on file gets the milder wording, as hours mode does.
+    ...i, calendarMode: getTeacher(i.tutorId)?.availability_source === 'calendar',
+  }));
+  return json({ failures: listUnresolvedCalendarFailures(), sourceIssues });
 };

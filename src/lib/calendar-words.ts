@@ -16,3 +16,12 @@ export function readIssueWords(reason: string): string {
   }
   return reason;
 }
+
+/** What an unreadable feed does to that tutor's bookings. A tutor whose hours
+ *  come from the calendar is offered nothing (fail closed); an hours-mode
+ *  tutor keeps their weekly hours, but busy times may be offered as free. */
+export function sourceIssueConsequence(calendarMode: boolean): string {
+  return calendarMode
+    ? 'המורה לא מוצע בטופס ההזמנה עד שהיומן יחזור'
+    : 'ייתכן ששעות תפוסות מוצגות כפנויות בטופס ההזמנה. בדקו ידנית עד שהיומן יחזור להתעדכן';
+}

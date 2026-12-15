@@ -64,7 +64,7 @@ export interface TutorDriveStatus {
 
 export interface TutorCalendarStatus {
   failures: { id: number; name: string; start: string }[];
-  sourceIssues: { tutorId: number; tutorName: string; index: number; total: number; at: string; reason: string }[];
+  sourceIssues: { tutorId: number; tutorName: string; index: number; total: number; at: string; reason: string; calendarMode: boolean }[];
 }
 
 export interface TutorStudentActivity {

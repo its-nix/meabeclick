@@ -1,4 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash} from 'node:crypto';
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // These lessons start soon; claim them without the W1 hold.
 process.env.DB_PATH=join(mkdtempSync(join(tmpdir(),'feedback-flow-')),'db.sqlite');
 const S=await import('../../src/lib/server/learning-feedback/store.ts');
 const{approveReplayedRule,useRecordedReplay}=await import('../rule-replay-fixture.mjs');

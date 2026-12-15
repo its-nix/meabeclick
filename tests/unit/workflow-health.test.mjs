@@ -287,6 +287,44 @@ test('W2 claim and stall clocks agree from booking through the questionnaire out
   assert.equal(claimNativeLessonJob({ bookingId: 276 }).bookingId, 276);
 });
 
+test('a short-notice booking still waits up to 10 minutes for the quiz, within the grace', t => {
+  const priorGrace = process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+  t.after(() => {
+    if (priorGrace === undefined) delete process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+    else process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = priorGrace;
+    db.exec('DELETE FROM booking_questionnaires; DELETE FROM native_lesson_jobs; DELETE FROM bookings_v2');
+  });
+  delete process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES;
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  // The lesson is 20 h away, inside the 25 h 40 min review buffer, and nobody has answered the quiz.
+  const book = (id, bookedMinutesAgo) => {
+    addBooking(id, ago(-20 * 60));
+    db.prepare('UPDATE bookings_v2 SET at=? WHERE id=?').run(ago(bookedMinutesAgo), id);
+    addJob(id, 'queued', { updated: ago(bookedMinutesAgo) });
+  };
+  book(290, 5);
+  assert.equal(claimNativeLessonJob({ bookingId: 290 }), null, 'booked 5 minutes ago: still waiting');
+  assert.equal(byId(health(), 'W2').stalled, 0);
+  book(291, 9);
+  assert.equal(claimNativeLessonJob({ bookingId: 291 }), null, 'booked 9 minutes ago: still waiting');
+  assert.equal(byId(health(), 'W2').stalled, 0);
+  book(292, 11);
+  assert.equal(byId(health(), 'W2').stalled, 0, 'the hold ended 1 minute ago, inside the pickup window');
+  assert.equal(claimNativeLessonJob({ bookingId: 292 })?.bookingId, 292, 'booked 11 minutes ago: prepared');
+  // One student prepares one lesson at a time; settle the claim before the next.
+  db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=292").run();
+  book(293, 16);
+  assert.equal(byId(health(), 'W2').stalled, 1, 'the hold ended 6 minutes ago, past the 5-minute pickup window');
+  assert.equal(claimNativeLessonJob({ bookingId: 293 })?.bookingId, 293);
+  db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=293").run();
+  // A shorter grace still caps the wait, and a grace of 0 turns the hold off.
+  process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = '3';
+  assert.equal(claimNativeLessonJob({ bookingId: 290 })?.bookingId, 290);
+  db.prepare("UPDATE native_lesson_jobs SET state='review',lease_until=NULL WHERE booking_id=290").run();
+  process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES = '0';
+  assert.equal(claimNativeLessonJob({ bookingId: 291 })?.bookingId, 291);
+});
+
 test('W3 separates real delivery failures from the practice-review hold, and flags stuck pending', () => {
   const add = (booking, status, error, updated) => db.prepare(`INSERT INTO lesson_deliveries
     (booking_id,materials,release_id,status,last_error,attempts,created_at,updated_at) VALUES (?,?,'r',?,?,1,?,?)`)

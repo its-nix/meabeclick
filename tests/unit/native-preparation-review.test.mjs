@@ -1,4 +1,5 @@
 import '../isolate-lesson-data.mjs';
+process.env.NATIVE_QUESTIONNAIRE_GRACE_MINUTES='0'; // These lessons start soon; claim them without the W1 hold.
 import{test}from'node:test';
 import assert from'node:assert/strict';
 import{createHash}from'node:crypto';

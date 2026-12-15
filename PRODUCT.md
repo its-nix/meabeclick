@@ -235,7 +235,10 @@ Todoist: label `@Infra`
      history already covers the booked topic, the student plays a shorter
      three-question quiz that starts from what that history shows and probes
      only what is still uncertain (Lior, 2026-12-07). Booking never waits on
-     it. See
+     it. Lesson preparation waits up to 30 minutes after booking for the
+     answers, ending no later than 25 h 40 min before the lesson so the tutor
+     has time to review. A booking made closer to its lesson still waits 10
+     minutes (Lior, 2026-12-15). See
      `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and
      teaching rules. Run one generator and one independent reviewer, with at
@@ -245,7 +248,11 @@ Todoist: label `@Infra`
      skill, the lesson has no curriculum target. Keep Google Slides, Docs and
      candidate games private until the tutor approves the exact version.
      For games, tutor approval verifies the exact Drive revision, including
-     revisions the tutor edited after independent review.
+     revisions the tutor edited after independent review. Lessons draw only
+     fraction partition bars and the normal-distribution model. A probability
+     tree is written as the list of its paths, each with its product, or the
+     tutor notes ask the tutor to sketch it on the board. Drawing trees is not
+     planned (Lior, 2026-12-15).
   3. *Adaptive practice.* Use confirmed lesson coverage to reuse suitable
      homework and games and generate only what is missing. Verify changed
      materials, approve them and deliver them. Target untaught objectives only

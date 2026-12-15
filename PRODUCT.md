@@ -239,7 +239,9 @@ Todoist: label `@Infra`
      `docs/superpowers/specs/2026-12-07-quiz-questionnaire-design.md`.
   2. *Lesson generation.* Use booking evidence, curriculum, student history and
      teaching rules. Run one generator and one independent reviewer, with at
-     most one automatic repair per candidate. Keep Google Slides, Docs and
+     most one automatic repair per candidate. When the booking's goal names a
+     whole curriculum topic, the student's quiz answers narrow it to at most
+     three skills of that topic (Lior, 2026-12-15). Keep Google Slides, Docs and
      candidate games private until the tutor approves the exact version.
      For games, tutor approval verifies the exact Drive revision, including
      revisions the tutor edited after independent review.

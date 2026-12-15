@@ -480,3 +480,23 @@ test('owner catalog lists files and approvals, names invalid files, sorts newest
     rmSync(join(dir, 'generic.v7.json'));
   }
 });
+
+test('a student quiz outcome narrows a whole-topic goal in preparation; a parent-played quiz does not', () => {
+  process.env.QUIZ_QUESTIONNAIRE_ENABLED = 'true';
+  const tree = {...treeFixture(), version:4};
+  write(tree); approve(tree.id, tree.version);
+  const play = (answeredBy, request) => {
+    const id = booking(request);
+    const {receipt} = open(id, noModel, {goals:request, schoolTopics:request});
+    let state = post(id, {action:'player', answeredBy});
+    while (state.question) state = post(id, {action:'answer', receipt, node:state.question.id, choice:'b'});
+    const brief = preparationBriefForBooking({bookingId:id, studentId:student.id});
+    assert.deepEqual(brief.questionnaire.outcome.lessonFocus, ['math-5u:calc.meaning.tangent']);
+    return brief;
+  };
+  const refs = brief => brief.curriculum.flatMap(m => m.skills.map(s => s.ref));
+  assert.deepEqual(refs(play('student', 'חשבון דיפרנציאלי')), ['math-5u:calc.meaning.tangent']);
+  assert.deepEqual(refs(play('parent', 'חשבון דיפרנציאלי')), []);
+  // A goal that names one skill is not a whole topic, so the outcome never replaces it.
+  assert.deepEqual(refs(play('student', 'math-5u:calc.rules.power')), []);
+});

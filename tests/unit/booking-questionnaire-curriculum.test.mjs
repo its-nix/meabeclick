@@ -160,3 +160,70 @@ test('attached foundation selected alone retains its assessed identity',()=>{
  const [target]=Q.questionnaireEvidence(f.bookingId,f.account.id).selectedTargets;
  assert.deepEqual([target.ref,target.id,target.status,target.source],['math-9:func.quad.graph',node.id,'needs_review','plan']);
 });
+
+/** A booked lesson whose model-written (version 2) open questions were answered before preparation. */
+async function answeredBooking({level='כיתה יא · 5 יחידות',units=5,goal='הסתברות',qa,hide,source='model'}){
+ const {preparationBriefForBooking}=await import('../../src/lib/server/native-learning/preparation-brief.ts');
+ const code=`broad-goal-${++serial}`,account=E.createAccount({name:'Synthetic',credential:code}),student=E.createStudent({code,name:'Synthetic',accountId:account.id,credential:code});
+ const enrollment=E.upsertEnrollment({studentId:student.id,subject:'מתמטיקה',level,teacherId:null});
+ const start=Date.parse('2029-03-01T10:00:00Z')+serial*86_400_000;
+ const bookingId=E.reserveBooking({studentId:student.id,enrollmentId:enrollment.id,start:new Date(start).toISOString(),end:new Date(start+90*60_000).toISOString(),durationMin:90});
+ I.saveLearnerIntake(student.id,{grade:level.split(' · ')[0],...(units?{bagrutUnits:units,upcomingExamNote:'בגרות 5 יחידות'}:{}),goals:goal});
+ if(hide){
+  const plan=P.createPlan({studentId:student.id,enrollmentId:enrollment.id,template:T.templateById('math-5u'),goal:''});
+  P.setVisibility(plan,P.planData(plan).nodes.find(n=>n.key===hide).id,'hidden');
+ }
+ const q=await Q.questionnaireForBooking(bookingId,account.id,{},{run:async()=>source==='model'?{questions:qa.map(([text],i)=>({id:`q${i+1}`,text,skillId:null,skillRef:null}))}:{}});
+ assert.deepEqual([q.source,q.version],[source,2]);
+ Q.answerQuestionnaire(bookingId,account.id,Object.fromEntries(qa.map(([,answer],i)=>[`q${i+1}`,answer])),q.receipt);
+ const brief=preparationBriefForBooking({bookingId,studentId:student.id});
+ return {brief,refs:brief.curriculum.flatMap(m=>m.skills.map(s=>s.ref))};
+}
+const HARD='מה הכי קשה לך בהסתברות?',ALONE='מה הצלחת לפתור לבד?',EXAM='מתי המבחן הקרוב?';
+const GIVEN='math-5u:prob.conditional.given',TREE='math-5u:prob.conditional.tree';
+
+test('a whole-topic goal is narrowed to the skill the open questionnaire answers point at',async()=>{
+ const {brief,refs}=await answeredBooking({qa:[[ALONE,'מרחב המדגם ומאורעות זרים'],[HARD,'הסתברות מותנית'],[EXAM,'בעוד חודש']]});
+ assert.deepEqual(refs,[GIVEN]);
+ assert.equal(brief.curriculum[0].templateId,'math-5u');
+ assert.ok(brief.prerequisiteDiagnostics.length>0);
+ assert.ok(brief.prerequisiteDiagnostics.every(d=>d.kind==='unassessed'));
+ assert.equal(brief.readiness,'unknown');assert.deepEqual(brief.missing,['topic','readiness']);
+ for(const [answer,expected] of [
+  ['אני מתקשה בעיקר בהסתברות מותנית',[GIVEN]],
+  ['החלק הכי קשה הוא הסתברות מותנית. את השאר אני מבין',[GIVEN]],
+  ['מרחב מדגם קל לי, אבל הסתברות מותנית הכי קשה לי',[GIVEN]],
+  ['לא מבינה הסתברות מותנית ועץ הסתברויות',[GIVEN,TREE]],
+  ['התפלגות בינומית קשה לי',['math-5u:prob.binomial.bernoulli']],
+ ])assert.deepEqual((await answeredBooking({qa:[['מה חשוב שנדע לפני השיעור?',answer]]})).refs,expected,answer);
+ // The fallback asks which part to practise, then what the student already solves alone.
+ assert.deepEqual((await answeredBooking({source:'fallback',qa:[[,'הסתברות מותנית'],[,'עץ הסתברויות']]})).refs,[GIVEN]);
+ // Earlier grades of the same track stay available for revision; later grades do not.
+ const calculus=answer=>answeredBooking({goal:'חשבון דיפרנציאלי',qa:[[HARD,answer]]});
+ assert.deepEqual((await calculus('בעיות קיצון בפונקציית שורש')).refs,['math-5u:calc.extrema.root']);
+ assert.deepEqual((await calculus('נגזרת הפונקציה הלוגריתמית')).refs,[]);
+});
+
+test('questionnaire narrowing needs an affirmative clause inside the named topic',async()=>{
+ for(const [question,answer] of [
+  [ALONE,'הסתברות מותנית'],[EXAM,'הסתברות מותנית'],
+  [HARD,'הסתברות מותנית לא קשה לי'],[HARD,'הסתברות מותנית קלה לי'],[HARD,'לא קשה לי הסתברות מותנית'],
+  [HARD,'הסתברות מותנית, זה דווקא קל'],[HARD,'פעם למדנו משהו על הסתברות מותנית בכיתה'],
+  [HARD,'קשה לי מכפלה סקלרית'],[HARD,'הסתברות'],[HARD,'הכול'],
+ ]){
+  const {brief,refs}=await answeredBooking({qa:[[question,answer]]});
+  assert.deepEqual(refs,[],`${question} ${answer}`);assert.deepEqual(brief.prerequisiteDiagnostics,[]);
+ }
+ assert.deepEqual((await answeredBooking({hide:'prob.conditional.given',qa:[[HARD,'הסתברות מותנית']]})).refs,[]);
+ assert.deepEqual((await answeredBooking({goal:'וקטורים',qa:[[HARD,'הסתברות מותנית']]})).refs,[]);
+ const capped=await answeredBooking({qa:[[HARD,'הסתברות מותנית, עץ הסתברויות, טבלה דו-ממדית, מאורעות זרים ואיחוד מאורעות זרים']]});
+ assert.deepEqual(capped.refs.toSorted(),[GIVEN,'math-5u:prob.conditional.table',TREE].toSorted());
+});
+
+test('a single-skill goal keeps its own target whatever the questionnaire answers say',async()=>{
+ const {brief,refs}=await answeredBooking({level:'כיתה ח',units:null,goal:'משוואות ממעלה ראשונה',qa:[['מה הכי קשה לך במשוואות?','הסתברות: מרחב מדגם ומאורעות']]});
+ assert.deepEqual(refs,['math-7:alg.eq.linear']);
+ assert.deepEqual(brief.curriculum.map(m=>[m.templateId,m.templateVersion]),[['math-7',3]]);
+ assert.equal(brief.prerequisiteDiagnostics.length,8);
+ assert.deepEqual((await answeredBooking({goal:'עץ הסתברויות',qa:[[HARD,'הסתברות מותנית']]})).refs,[TREE]);
+});

@@ -1,4 +1,4 @@
-import {goalSelectsSkill,goalTargetMappings,parseGoal} from './review-alignment.ts';
+import {answerSelectsSkills,goalSelectsSkill,goalTargetMappings,goalTopics,parseGoal} from './review-alignment.ts';
 import {getBookingDiagnosticEvidence} from '../booking-questionnaire.ts';
 import {curriculumForLevel,selectPrerequisiteDiagnostics,templateById,parseFoundationRef,isEarlierFoundation,type PrerequisiteDiagnostic} from '../plans/templates.ts';
 import {selectOfficialQuestionIds,officialQuestion} from '../lesson/official-questions.ts';
@@ -168,6 +168,25 @@ function questionnaireForBooking(studentId:number,bookingId:number):BriefQuestio
   schoolTopics:text('schoolTopics'),difficulties:text('difficulties'),goals:text('goals'),upcomingExamDate:text('upcomingExamDate'),upcomingExamNote:text('upcomingExamNote')}};
 }
 
+/** The quiz answers narrow a goal that names a whole topic to skills of that topic on the student's own track. */
+function quizTargets(brief:PreparationBrief,mapping:ReturnType<typeof curriculumForLevel>[number],grade:string|null,hiddenRefs:Set<string>):string[]{
+ const quiz=brief.questionnaire;
+ // Only what was asked for this lesson counts; a plan goal is not the booking's goal.
+ const goal=quiz&&actionableGoal({...brief,planGoal:null,profileGoals:null,recommendations:[]});
+ if(!quiz||!goal)return[];
+ const topics=goalTopics(goal.text,mapping.templateId);
+ const inTopic=new Set(topics.flatMap(t=>t.branches.flatMap(b=>b.skills.map(s=>`${mapping.templateId}:${s.key}`))));
+ // This grade and earlier grades of the same track; a later grade's skill is not a target yet.
+ const grades=templateById(mapping.templateId)?.grades??[];
+ const earlier=grades.slice(0,Math.max(0,grades.indexOf(grade??''))).flatMap(level=>curriculumForLevel({level}).filter(m=>m.templateId===mapping.templateId));
+ const eligible=new Set([mapping,...earlier].flatMap(m=>m.skills.map(s=>s.ref)));
+ const {questionnaire,answers}=quiz;
+ // A parent-played quiz stays context; it is not the student's own diagnostic evidence.
+ const pointed=questionnaire.version===3?quiz.answeredBy==='student'?quiz.outcome?.lessonFocus??[]:[]
+  :topics.flatMap(topic=>questionnaire.questions.flatMap(q=>answerSelectsSkills(answers[q.id]??'',q.text,topic).map(key=>`${mapping.templateId}:${key}`)));
+ return[...new Set(pointed)].filter(ref=>inTopic.has(ref)&&eligible.has(ref)&&!hiddenRefs.has(ref)).slice(0,3);
+}
+
 /** Select only current visible targets; qualified refs retain earlier-grade identity. */
 function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEvidence>|null){
  if(brief.subject!=='מתמטיקה')return{curriculum:[],prerequisiteDiagnostics:[],officialSourceIds:[]};
@@ -188,6 +207,7 @@ function selectedCurriculum(brief:PreparationBrief,plan:ReturnType<typeof planEv
   for(const mapping of goalTargetMappings(mappings))for(const skill of mapping.skills.filter(s=>!hiddenRefs.has(s.ref))){
    if(statements.some(raw=>goalSelectsSkill(raw,skill)))refs.add(skill.ref);
   }
+  if(!refs.size)for(const ref of quizTargets(brief,mappings[0],grade,hiddenRefs))refs.add(ref);
  }
  // Explicit requests can select eligible catalog foundations even without attached plan nodes.
  for(const mapping of goalTargetMappings(mappings)){

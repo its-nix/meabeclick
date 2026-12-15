@@ -226,6 +226,54 @@ export function goalSelectsSkill(raw: unknown, skill: {ref:string;key:string;tit
  return goal.status==='verified'&&goal.clauses.some(c=>c.concept===skill.title||skillConcepts.get(skill.ref)?.has(c.concept)||c.concept==='normal distribution'&&skill.key==='stats.normal.curve');
 }
 
+/** The catalog topics a whole verified goal names, as opposed to one of their skills. */
+export function goalTopics(raw: unknown, templateId: string) {
+ const goal=parseGoal(raw);
+ return goal.status!=='verified'?[]:(templateById(templateId)?.topics??[]).filter(topic=>goal.clauses.some(c=>c.concept===title(normalize(topic.title))));
+}
+
+// Whole-clause frames that say a skill is hard or wanted. Anything left around the skill name rejects the clause.
+const verb='(?:אני |אנחנו )?(?:עדיין |הכי |מאוד |ממש |בעיקר )?',much='(?: בעיקר| הכי| מאוד| במיוחד| ביותר)?';
+const needFrames=[
+ `^${verb}(?:מתקשה|מתקשים|מתקשות|מסתבך|מסתבכת|מסתבכים|נתקע|נתקעת|נתקעים)${much} (?:עם )?(.+)$`,
+ `^${verb}לא (?:מבין|מבינה|מבינים|מצליח|מצליחה|מצליחים)${much} (?:את )?(.+)$`,
+ `^${verb}(?:רוצה|רוצים|צריך|צריכה|צריכים) (?:לתרגל|להתמקד|לחזק|להבין)${much} (?:את )?(.+)$`,
+ `^${verb}קש(?:ה|ים|ות) לי${much} (?:עם |את )?(.+)$`,
+ `^(?:החלק |הנושא )?(?:ה|הכי )קשה(?: ביותר)?(?: לי)? (?:הוא |היא |זה )?(.+)$`,
+ `^(.+?)(?: זה| הוא| היא)?(?: החלק| הנושא)? (?:הכי |מאוד |ממש |ה)?קש(?:ה|ים|ות)(?: לי)?(?: ביותר)?$`,
+].map(source=>new RegExp(source,'u'));
+// A bare skill name means what its question asked, so that question must ask only about difficulty or practice.
+const asksNeed=/קשה|קשים|קשות|מתקש|נתקע|לתרגל|להתמקד|לחזק/u,asksOther=/(?<![א-ת])(?:לא|פחות|לבד|כבר|ה?קל(?:ה|ים|ות)?)(?![א-ת])|הצלח/u;
+
+/** Skills of one named topic that an open answer points at, in answer order. Keyword presence never counts. */
+export function answerSelectsSkills(answer: string, question: string, topic: PlanTemplate['topics'][number]): string[] {
+ const names=new Map<string,string|null>();
+ for(const branch of topic.branches)for(const skill of branch.skills){
+  const parts=[skill.title,skill.gloss??''].flatMap(value=>[value,...value.split(/[;|]/u)]);
+  // Drop trailing notation or a note in brackets, and the detail after a colon. A one-skill branch names its skill.
+  const own=[...parts,...parts.map(p=>p.trim().replace(/\s*(?:\([^()]*\)|[A-Za-z][^א-ת]*)$/u,'')),...parts.map(p=>p.split(':')[0]),...(branch.skills.length===1?[branch.title]:[])];
+  for(const name of new Set(own.map(normalize)))if(name)names.set(name,names.has(name)?null:skill.key);
+ }
+ const one=(text:string)=>[text,text.replace(/^ב-?/u,''),text.replace(/^ה/u,'')].map(name=>names.get(name)).find(Boolean);
+ // Every part of a coordination must be a name. Take the longest name first and never backtrack.
+ const named=(text:string):string[]|null=>{
+  const whole=one(text);if(whole)return [whole];
+  for(const split of [...text.matchAll(/ ו-?(?=[א-ת])/gu)].reverse()){
+   const left=one(text.slice(0,split.index));if(!left)continue;
+   const right=named(text.slice(split.index+split[0].length));
+   return right&&[left,...right];
+  }
+  return null;
+ };
+ const clauses=answer.split(/[.!;,\n]|\s(?:אבל|אך)\s/u).map(normalize).filter(Boolean);
+ const bare=clauses.map(named);
+ if(clauses.length&&bare.every(keys=>keys))return asksNeed.test(question)&&!asksOther.test(question)?[...new Set(bare.flatMap(keys=>keys!))]:[];
+ return [...new Set(clauses.flatMap(clause=>{
+  for(const frame of needFrames){const object=frame.exec(clause)?.[1],keys=object&&named(object);if(keys)return keys;}
+  return [];
+ }))];
+}
+
 
 export function tutorAlignment(brief: PreparationBrief | undefined) {
   const teaching=nativeAuthoringContext(brief);

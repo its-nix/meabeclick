@@ -226,6 +226,108 @@ export function goalSelectsSkill(raw: unknown, skill: {ref:string;key:string;tit
  return goal.status==='verified'&&goal.clauses.some(c=>c.concept===skill.title||skillConcepts.get(skill.ref)?.has(c.concept)||c.concept==='normal distribution'&&skill.key==='stats.normal.curve');
 }
 
+/** The catalog topics a whole verified goal names, as opposed to one of their skills. */
+export function goalTopics(raw: unknown, templateId: string) {
+ const goal=parseGoal(raw);
+ return goal.status!=='verified'?[]:(templateById(templateId)?.topics??[]).filter(topic=>goal.clauses.some(c=>c.concept===title(normalize(topic.title))));
+}
+
+// --- Reading an open questionnaire answer (answerSelectsSkills) ---
+// Design rule: reject unless a whole affirmative difficulty or practice clause ("X קשה לי"), or a bare skill name
+// given to a question that asks only about difficulty or practice, names skills of the named topic. When unsure,
+// select nothing: a missed skill leaves the lesson without a target, a wrong one teaches the wrong thing.
+// A new phrasing needs a row in tests/unit/answer-selects-skills.test.mjs, accepted or rejected.
+// Answers are at most 500 characters (answerQuestionnaire in booking-questionnaire.ts).
+
+// Whole-clause frames that say a skill is hard or wanted. Anything left around the skill name rejects the clause.
+const verb='(?:אני |אנחנו )?(?:עדיין |הכי |מאוד |ממש |בעיקר )?',much='(?: בעיקר| הכי| מאוד| במיוחד| ביותר)?';
+const hard='(?:קש(?:ה|ים|ות)|מאתגר(?:ת|ים|ות)?)(?: ביותר)?(?: לי| אותי)?(?: ביותר)?';
+const needFrames=[
+ `^${verb}(?:מתקשה|מתקשים|מתקשות|מסתבך|מסתבכת|מסתבכים|נתקע|נתקעת|נתקעים)${much} (?:עם )?(.+)$`,
+ `^${verb}לא (?:מבין|מבינה|מבינים|מצליח|מצליחה|מצליחים)${much} (?:את )?(.+)$`,
+ `^${verb}(?:רוצה|רוצים|צריך|צריכה|צריכים) (?:לתרגל|להתמקד|לחזק|להבין)${much} (?:את )?(.+)$`,
+ `^${verb}(?:קש(?:ה|ים|ות) לי|מאתגר(?:ת|ים|ות)? אותי)${much} (?:עם |את )?(.+)$`,
+ `^(?:החלק |הנושא |מה )?ש?(?:ה|הכי )${hard} (?:הוא |היא |זה )?(.+)$`,
+ `^(.+?)(?: זה| הוא| היא)?(?: החלק| הנושא| מה)? ש?(?:הכי |מאוד |ממש |ה)?${hard}$`,
+].map(source=>new RegExp(source,'u'));
+// When the difficulty shows up ("כשהנתונים הפוכים") does not change which skill is hard.
+const circumstance=/(?: בעיקר| במיוחד| רק)? (?:כאשר|כש[א-ת]+)(?= |$).*$/u;
+
+// Whole Hebrew words with their attached prefixes. "לחזק" (to strengthen) is a need, not "חזק" (strong).
+const hebrewWord=(words:string)=>new RegExp(`(?<![א-ת])(?![וש]*(?:לחזק|מלא)(?![א-ת]))[ושהבלמכ]{0,3}(?:${words})(?![א-ת])`,'u');
+const strength='(?:קל|ברור|טוב|מצליח|נוח|בטוח)(?:ה|ים|ות)?|(?:אוהב|יודע|שולט|מסתדר)(?:ת|ים|ות)?|מבין|מבינ(?:ה|ים|ות)|מובן|מובנ(?:ת|ים|ות)|היטב|חזקים|חזק|(?<=את )חזקה';
+// A bare skill name means what its question asked, so that question must ask only about difficulty or practice.
+const asksNeed=/(?<!ב)קש(?:ה|ים|ות)|מאתגר|מתקש|נתקע|לתרגל|להתמקד|לחזק/u;
+const asksOther=[hebrewWord(`לא|פחות|לבד|כבר|${strength}`),/הצלח/u];
+const asking='[בלמ]?(?:מה|איזה|איזו|אילו|איפה|היכן|מתי|איך|כיצד|כמה|מי)|האם|יש';
+const questionParts=new RegExp(`(?<=[?.!;,:])\\s+(?=(?:${asking})\\s)|(?<=[?!])\\s+|\\s+(?=ו(?:${asking})\\s)`,'u');
+const isQuestion=new RegExp(`(?<![א-ת])ו?(?:${asking})(?![א-ת])|[?]`,'u');
+function asksOnlyNeed(question:string){
+ // Wording nobody listed ("ומה למדתם") still needs its own difficulty word.
+ return asksNeed.test(question)&&!asksOther.some(other=>other.test(question))&&
+  question.trim().split(questionParts).every(part=>!isQuestion.test(part)||asksNeed.test(part));
+}
+
+// What an answer says about a skill it finds easy, and whom the remark is about.
+const notYet='(?<![א-ת])[ושהבלמכ]{0,3}לא (?:כל כך |ממש |תמיד |לגמרי )?';
+const negatedStrength=new RegExp(`${notYet}(?:${strength})(?![א-ת])`,'gu');
+const easyRemark=[hebrewWord(`${strength}|פשוט(?:ה|ים|ות)?|בקלות|הבנתי|הצלחתי|הסתדרתי`),/(?<![א-ת])(?:בלי|אין)(?: לי)? (?:בעיה|קושי)/u,new RegExp(`${notYet}(?:קש(?:ה|ים|ות)|מאתגר|מתקש|נתקע|מסתבך)`,'u')];
+const isEasy=(clause:string)=>{const text=clause.replace(negatedStrength,' ');return easyRemark.some(remark=>remark.test(text));};
+const aboutTheRest=/(?<![א-ת])ו?[בהל]?(?:שאר|יתר)(?![א-ת])/u;
+const pointsBack=/^ו?(?:ש?זה|זו|זאת|היא|הוא|הם|הן)(?![א-ת])|(?<![א-ת])ו?(?:(?:את|על|עם) זה|אותה|אותו|אותם|אותן|הזה|הזו|הזאת|האלה|בזה|בה|בו|בהם)(?![א-ת])/u;
+const noSubject=new RegExp(`^(?:(?:${strength}|פשוט(?:ה|ים|ות)?|בקלות|הבנתי|הצלחתי|הסתדרתי|לא|בלי|אין|בעיה|קושי|קש(?:ה|ים|ות)|מה|ש?אני|ש?אנחנו|לי|לנו|דווקא|די|ממש|מאוד|כל כך|גם|כבר|עכשיו|הכול|הכל|דברים|נושאים|הנושאים|ש(?:${strength}))(?: |:|$))+$`,'u');
+
+/** Skills of one named topic that an open answer points at, in answer order. Keyword presence never counts. */
+export function answerSelectsSkills(answer: string, question: string, topic: PlanTemplate['topics'][number]): string[] {
+ // The topic itself and a branch with several skills name no single skill, also when a skill title starts with them.
+ const names=new Map<string,string|null>([topic,...topic.branches.filter(b=>b.skills.length>1)].map(row=>[normalize(row.title),null]));
+ for(const branch of topic.branches)for(const skill of branch.skills){
+  const parts=[skill.title,skill.gloss??''].flatMap(value=>[value,...value.split(/[;|]/u)]);
+  // Drop trailing notation or a note in brackets, and the detail after a colon. A one-skill branch names its skill.
+  const own=[...parts,...parts.map(p=>p.trim().replace(/\s*(?:\([^()]*\)|[A-Za-z][^א-ת]*)$/u,'')),...parts.map(p=>p.split(':')[0]),...(branch.skills.length===1?[branch.title]:[])];
+  for(const name of new Set(own.map(normalize)))if(name)names.set(name,names.has(name)?null:skill.key);
+ }
+ // The first known spelling decides. An ambiguous one (null) names no skill and never falls through to a shorter name.
+ const one=(text:string)=>{
+  const known=[text,text.replace(/^ב-?/u,''),text.replace(/^ה/u,'')].find(name=>names.has(name));
+  return known===undefined?null:names.get(known)??null;
+ };
+ // Every part of a coordination must be a name. Take the longest name first and never backtrack.
+ const named=(text:string):string[]|null=>{
+  const whole=one(text);if(whole)return [whole];
+  for(const split of [...text.matchAll(/ ו-?(?=[א-ת])/gu)].reverse()){
+   const left=one(text.slice(0,split.index));if(!left)continue;
+   const right=named(text.slice(split.index+split[0].length));
+   return right&&[left,...right];
+  }
+  return null;
+ };
+ const framed=(clause:string)=>{
+  for(const text of new Set([clause,clause.replace(circumstance,'')]))for(const frame of needFrames){
+   const object=frame.exec(text)?.[1],keys=object&&named(object);if(keys)return keys;
+  }
+  return null;
+ };
+ const bare=(clause:string)=>{
+  const name=clause.replace(/^(?:בעיקר|במיוחד) /u,'');
+  return named(name)??(isEasy(clause)?null:named(name.replace(circumstance,'')));
+ };
+ const sentences=answer.split(/[.!;\n]|\s(?:אבל|אך)\s/u).map(sentence=>sentence.split(',').map(normalize).filter(Boolean)
+  .map(clause=>{const need=framed(clause),name=need?null:bare(clause);return{need,name,rest:aboutTheRest.test(clause),easy:!need&&!name&&isEasy(clause),clause};}));
+ // "זה דווקא קל" speaks of the skill just named; "את השאר אני מבין" and "העץ קל לי" do not.
+ const takenBack=sentences.flat().some(c=>c.easy&&!c.rest&&(pointsBack.test(c.clause)||noSubject.test(c.clause)));
+ const bareCounts=asksOnlyNeed(question)&&!takenBack;
+ return [...new Set(sentences.flatMap(clauses=>{
+  // Commas join one list, so an easy remark or an unread clause before a name may govern that name too.
+  let open=bareCounts&&!clauses.some(c=>c.easy&&!c.rest);
+  return clauses.flatMap(c=>{
+   if(c.need)return c.need;
+   if(!c.name)open&&=c.rest;
+   return open&&c.name||[];
+  });
+ }))];
+}
+
 
 export function tutorAlignment(brief: PreparationBrief | undefined) {
   const teaching=nativeAuthoringContext(brief);

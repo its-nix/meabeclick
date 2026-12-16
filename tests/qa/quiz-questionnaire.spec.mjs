@@ -385,6 +385,24 @@ test.describe('quiz game enabled', () => {
     await qa.evidence(page, 'quiz-unavailable');
   });
 
+  test('learning: the note box opens for typing only once the page can save it', async ({qa}) => {
+    await approve(qa, 'derivatives');
+    const {url, api} = await book(qa);
+    await completeViaApi(qa, api, 'b');
+    const family = await pageFor(qa, 'parent');
+    const scripts = Promise.withResolvers();
+    await family.route(/\/_next\/static\/.*\.js/, async route => { await scripts.promise; await route.continue(); });
+    await family.goto(url, {waitUntil:'commit'});
+    const field = family.getByRole('textbox', {name:'יש עוד משהו שכדאי שנדע?'});
+    await expect(field).toBeVisible();
+    await expect(field).not.toBeEditable();
+    scripts.resolve();
+    await field.fill('א'.repeat(490));
+    await expect(family.getByText('490/500', {exact:true})).toBeVisible();
+    await family.getByRole('button', {name:'שמירת ההערה'}).click();
+    await expect(actionStatus(family)).toHaveText('ההערה נשמרה');
+  });
+
   test('learning: a note retries and appears on upcoming, in-progress and post-lesson views', async ({qa}) => {
     const hash = await approve(qa, 'derivatives');
     const {id, url, api} = await book(qa);

@@ -2,8 +2,10 @@
 
 import { ArrowLeft, Backpack, Check, LoaderCircle, Star, UserRound } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { HydrationNotice } from '@/components/hydration-notice';
 import { Button } from '@/components/ui/button';
 import { QuizText } from '@/components/quiz-text';
+import { useHydrated } from '@/lib/use-hydrated';
 import { withQuizTimeout } from '../../../src/lib/quiz-request';
 import { compactQuizTiles } from '../../../src/lib/quiz-tile-layout';
 import type { Player, QuizResponse } from '../../../src/lib/server/quiz/types';
@@ -87,6 +89,8 @@ export function BookingQuiz({ bookingId, initial, headingLevel = 1 }: {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [closed, setClosed] = useState(false);
+  // A note typed before hydration would stay on screen but could not be saved.
+  const hydrated = useHydrated();
   const heading = useRef<HTMLHeadingElement>(null);
   const queuedPlayer = useRef<Player | null>(null);
   const previousStatus = useRef(initial.status);
@@ -364,11 +368,12 @@ export function BookingQuiz({ bookingId, initial, headingLevel = 1 }: {
           <form className={styles.note} onSubmit={saveNote}>
             <label htmlFor="quiz-note">יש עוד משהו שכדאי שנדע?</label>
             <textarea id="quiz-note" className={fieldClass} dir="auto" rows={3} maxLength={NOTE_LIMIT}
-              value={note} onChange={event => setNote(event.target.value)} aria-describedby="quiz-note-help" readOnly={busy} />
+              value={note} onChange={event => setNote(event.target.value)} aria-describedby="quiz-note-help" readOnly={busy || !hydrated} />
             <div className={styles.noteHint} id="quiz-note-help">
               <span>לא חובה</span>
               {note.length >= 450 && <bdi dir="ltr">{note.length}/{NOTE_LIMIT}</bdi>}
             </div>
+            <HydrationNotice locked={!hydrated} />
             {error && <p role="alert">{error}</p>}
             <div className={styles.noteActions}>
               <Button type="submit" variant={note.trim() ? 'default' : 'outline'} aria-disabled={busy || !note.trim()}>

@@ -177,7 +177,7 @@ try {
   await guest.locator('.who-card', { hasText: 'אונליין' }).click();
   await guest.locator('.sheet-foot .btn-primary').click();
   // The sheet moves focus to the email field a frame after this step opens; text typed before that can be lost.
-  await page.waitForFunction(() => document.activeElement?.id === 'inp-email');
+  await guest.locator('#inp-email:focus').waitFor();
   await guest.locator('#inp-email').fill(sentinel);
   await guest.locator('#inp-phone').fill('0501234567');
   const firstBooking = await book(guest);

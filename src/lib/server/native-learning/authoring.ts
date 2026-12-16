@@ -268,7 +268,7 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  // Keep the full response schema, but only take replacements at trusted parent IDs.
  const invalid=(candidate:VisualLesson)=>visualLessonProblems(candidate,{durationMin:context.durationMin,sourceAnswers:Object.fromEntries(sources.map(source=>[source.id,source.answers!]))}).length>0;
  let bundle=proposal,scoped=false;
- if(scope)try{bundle=applyRepair(cached!.bundle,proposal,scope);scoped=!invalid(bundle);}catch(error){if(scope.slidesOnly)throw error;}
+ if(scope)try{bundle=applyRepair(cached!.bundle,proposal,scope);scoped=!invalid(bundle);}catch(error){if(scope.slidesOnly||(error as Error)?.message!=='native_authoring_invalid')throw error;}
  // Tasks and rounds depend on each other (round order, difficulty). When the pieces do not fit, review the complete correction.
  if(scope&&!scoped&&!scope.slidesOnly)bundle=proposal;
  if(invalid(bundle))throw Error('native_authoring_invalid');

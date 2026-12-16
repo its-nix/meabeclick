@@ -19,6 +19,63 @@ lock_file=${PRODUCTION_LOCK_FILE:-/home/meabeclick/.production-deploy.lock}
 repository=${PRODUCTION_IMAGE_REPO:-ghcr.io/its-nix/meabeclick}
 
 cd "$repo_dir"
+# Recreating the app container kills a native lesson preparation in flight
+# (10-45 minutes of Codex work). Before taking the lock, wait, bounded, while a
+# job in the running app holds a live lease. Waiting outside the lock keeps
+# newer requests queued on it within their own deadline, and the origin/main
+# check below still runs afterwards. The worker recovers expired leases, so
+# deploying after the cap only costs that job a retry. A missing app or a
+# failed check never blocks the deploy. Logs counts only.
+lesson_wait_cap=1800
+lesson_poll=30
+if [[ "${PRODUCTION_LESSON_WAIT_SECONDS:-}" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then lesson_wait_cap=$PRODUCTION_LESSON_WAIT_SECONDS; fi
+if [[ "${PRODUCTION_LESSON_POLL_SECONDS:-}" =~ ^[1-9][0-9]{0,2}$ ]]; then lesson_poll=$PRODUCTION_LESSON_POLL_SECONDS; fi
+lease_check='const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync("/app/data/results.db", { readOnly: true, timeout: 5000 });
+const { live } = db.prepare("SELECT COUNT(*) AS live FROM native_lesson_jobs WHERE state = ? AND lease_until > ?")
+  .get("preparing", new Date().toISOString());
+db.close();
+process.stdout.write(String(live));'
+lesson_waited=0
+lesson_started=$SECONDS
+while :; do
+  current_app=$(timeout --kill-after=5s 10s docker ps --quiet \
+    --filter label=com.docker.compose.project=mea-beclick \
+    --filter label=com.docker.compose.service=app </dev/null 2>/dev/null) || current_app='?'
+  if [[ -z "$current_app" ]]; then
+    echo 'No running production app; not waiting for native lesson jobs'
+    break
+  fi
+  # Name which step failed, so a permanently broken check shows in the log.
+  check_problem=''
+  if ! [[ "$current_app" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    check_problem='container lookup failed'
+  else
+    live_leases=$(timeout --kill-after=5s 15s docker exec "$current_app" node --no-warnings -e "$lease_check" </dev/null 2>/dev/null) ||
+      check_problem="lease query exited $?"
+    if [[ -z "$check_problem" && ! "$live_leases" =~ ^[0-9]+$ ]]; then check_problem='lease query returned no count'; fi
+  fi
+  if [[ -n "$check_problem" ]]; then
+    printf 'Could not check native lesson jobs in the running production app (%s); deploying without waiting\n' "$check_problem"
+    break
+  fi
+  if (( live_leases == 0 )); then
+    if (( lesson_waited > 0 )); then
+      printf 'Native lesson leases cleared after %ss; deploying\n' "$lesson_waited"
+    fi
+    break
+  fi
+  if (( lesson_waited >= lesson_wait_cap )); then
+    printf '%s live native lesson lease(s) remain after %ss; deploying anyway\n' "$live_leases" "$lesson_waited"
+    break
+  fi
+  printf '%s waiting for %s live native lesson lease(s) before recreating production (%ss of %ss)\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$live_leases" "$lesson_waited" "$lesson_wait_cap"
+  sleep "$lesson_poll"
+  # Wall-clock time, so slow docker checks count against the cap too.
+  lesson_waited=$((SECONDS - lesson_started))
+done
+
 exec 9>"$lock_file"
 flock --exclusive --wait 240 9
 

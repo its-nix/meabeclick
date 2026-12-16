@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Run from the source checkout matching the image. Docker also supports a
-# remote staging daemon via DOCKER_HOST. Only tracked test inputs travel.
+# Run from the source checkout matching the image. Only tracked test inputs
+# travel into the disposable container.
 cd "$(git rev-parse --show-toplevel)"
-if [[ ${1:-} == --staging ]]; then
-  export DOCKER_HOST=${DOCKER_HOST:-ssh://mea}
-  image=$(docker inspect --format '{{.Image}}' meabeclick-staging-app-1)
-else
-  image=${1:?Pass --staging or a release image}
-fi
+image=${1:?Pass a release image}
 export COPYFILE_DISABLE=1
 git ls-files -z -- tests/characterization/{student-games.test,harness}.mjs \
   tests/{simulated-lesson-review,visual-deck-fixture,central-drive-fixture,drive-access-fixture,lesson-provider-preload,lesson-author-fixture,next-lesson-author-fixture,learning-archive-fixture}.mjs |

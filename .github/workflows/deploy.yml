@@ -6,8 +6,8 @@ name: Deploy to VPS
 # can only ever trigger a redeploy of this repo, nothing else.
 #
 # CI verifies code and UI in parallel, builds and smokes the release image,
-# publishes the verified digest to GHCR on main and verifies that exact digest
-# in staging. A separate manual run promotes that digest after live acceptance.
+# publishes the verified digest to GHCR on main and deploys that exact digest
+# to production, with no intermediate environment.
 on:
   push:
     branches: [main]
@@ -15,20 +15,10 @@ on:
   # real image build + smoke — but never push an image or deploy.
   pull_request:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      staging_run_id:
-        description: Successful main push run that verified the accepted release in staging
-        type: string
-        required: true
-      staging_digest:
-        description: Exact sha256 digest accepted on staging
-        type: string
-        required: true
 
 # Cancel superseded PR runs immediately to speed up iteration, while never
-# cancelling or queuing main runs against each other (staging serializes on
-# the VPS lock, and production serializes in the deploy job below).
+# cancelling or queuing main runs against each other (production serializes
+# in the deploy job below).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,7 +31,6 @@ env:
 
 jobs:
   verify-code:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,7 +65,6 @@ jobs:
         run: node scripts/check-warnings.mjs
 
   verify-ui:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -221,14 +209,13 @@ jobs:
           retention-days: 14
 
   verify-next:
-    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/next-frontend.yml
     permissions:
       contents: read
 
   build:
     needs: [verify-code, verify-ui, verify-next]
-    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -273,7 +260,7 @@ jobs:
         timeout-minutes: 3
         env:
           IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
-        run: bash scripts/test-staging-lesson.sh "$IMAGE"
+        run: bash scripts/test-release-lesson.sh "$IMAGE"
 
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -298,122 +285,9 @@ jobs:
           docker tag "$IMAGE" "$LATEST"
           docker push "$LATEST"
 
-  staging:
+  deploy:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment:
-      name: staging
-      url: https://staging.meabeclick.com
-    # The VPS serializes staging and checks main under the deployment lock.
-    # A shared Actions queue can drop the current run when an older build finishes late.
-    permissions:
-      packages: read
-    steps:
-      - name: Deploy and verify the published digest in staging
-        id: deploy_staging
-        # 24 minutes of deploy deadlines plus deploy.sh's 30-minute wait for
-        # a native lesson preparation in flight; the last poll can overshoot
-        # the cap by its sleep plus two bounded docker checks (~80 s).
-        timeout-minutes: 60
-        env:
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
-          STAGING_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          umask 077
-          key="$RUNNER_TEMP/staging_key"
-          known_hosts="$RUNNER_TEMP/staging_known_hosts"
-          out_file="$RUNNER_TEMP/staging-deploy.log"
-          trap 'rm -f "$key" "$out_file"' EXIT
-          printf '%s\n' "$STAGING_KEY" > "$key"
-          printf '%s\n' '76.13.59.4 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMbxyAgHjitpKzLCMUz3H0k4nnJ8o2XYJb7t2MEEDfJR' > "$known_hosts"
-          expected_confirm="Verified staging startup, booking page, tutor session, and HTTPS ingress for ${IMAGE_DIGEST}"
-          for attempt in 1 2 3 4 5; do
-            if printf '%s\n' "$GITHUB_SHA" "$IMAGE_DIGEST" "$GITHUB_ACTOR" "$GH_TOKEN" | ssh -T -i "$key" \
-                -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
-                meabeclick-stage@76.13.59.4 >"$out_file" 2>&1; then
-              cat "$out_file"
-              if grep -Fqx "$expected_confirm" "$out_file"; then
-                printf '%s\n' "$GITHUB_SHA $IMAGE_DIGEST" > "$RUNNER_TEMP/staging-release.txt"
-                echo "deployed=true" >> "$GITHUB_OUTPUT"
-                {
-                  echo "### Staging verified"
-                  echo "- Commit: \`$GITHUB_SHA\`"
-                  echo "- Digest: \`$IMAGE_DIGEST\`"
-                  echo "- URL: https://staging.meabeclick.com"
-                } >> "$GITHUB_STEP_SUMMARY"
-              elif grep -Fq "Skipped staging commit ${GITHUB_SHA} " "$out_file"; then
-                echo "deployed=false" >> "$GITHUB_OUTPUT"
-                echo "### Staging skipped (superseded by newer main commit)" >> "$GITHUB_STEP_SUMMARY"
-              else
-                echo "::error::Staging deploy did not confirm HTTPS ingress verification for ${IMAGE_DIGEST}." >&2
-                exit 1
-              fi
-              exit 0
-            else
-              status=$?
-              cat "$out_file" >&2 || true
-              if [[ "$status" != 255 || "$attempt" == 5 ]]; then exit "$status"; fi
-              sleep 30
-            fi
-          done
-
-      - name: Retain the exact staging release
-        if: steps.deploy_staging.outputs.deployed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: staging-release-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/staging-release.txt
-          if-no-files-found: error
-          retention-days: 14
-
-  resolve-release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    outputs:
-      digest: ${{ steps.receipt.outputs.digest }}
-    steps:
-      - name: Validate the accepted staging release
-        id: receipt
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STAGING_RUN_ID: ${{ inputs.staging_run_id }}
-          STAGING_DIGEST: ${{ inputs.staging_digest }}
-        run: |
-          set -euo pipefail
-          if ! [[ "$STAGING_RUN_ID" =~ ^[1-9][0-9]*$ && "$STAGING_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Expected a staging workflow run ID and a sha256 digest." >&2
-            exit 1
-          fi
-
-          if ! attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN_ID" |
-            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-              select(.path == ".github/workflows/deploy.yml" and .event == "push"
-                and .head_branch == "main" and .head_sha == $sha
-                and .head_repository.full_name == $repo
-                and .status == "completed" and .conclusion == "success")
-              | .run_attempt') || ! [[ "$attempt" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::The staging run must be a successful deploy.yml push for the current main commit." >&2
-            exit 1
-          fi
-          gh run download "$STAGING_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name "staging-release-$attempt" --dir "$RUNNER_TEMP/staging-release"
-          receipt=$(cat "$RUNNER_TEMP/staging-release/staging-release.txt")
-          if [[ "$receipt" != "$GITHUB_SHA $STAGING_DIGEST" ]]; then
-            echo "::error::The requested commit and digest do not match the verified staging release." >&2
-            exit 1
-          fi
-          echo "digest=$STAGING_DIGEST" >> "$GITHUB_OUTPUT"
-
-  deploy:
-    needs: resolve-release
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -445,7 +319,7 @@ jobs:
         id: ssh_deploy
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE_DIGEST: ${{ needs.resolve-release.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           PRODUCTION_DEPLOY_SSH_KEY: ${{ secrets.PRODUCTION_DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
@@ -463,16 +337,16 @@ jobs:
 
           # Skip early if main has already moved past this commit; the VPS
           # forced script also re-checks origin/main under its deploy lock so
-          # a newer commit can never reach production without passing staging.
+          # a newer commit can never reach production without passing CI.
           tip=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha 2>/dev/null || true)
           if [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "${{ github.sha }}" ]; then
             echo "::notice::Superseded — main is now $tip, this run is for ${{ github.sha }}."
-            echo "::notice::Skipping; accept the staged release for $tip before promoting it."
+            echo "::notice::Skipping; the run for $tip deploys it."
             echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Pipe the exact verified commit SHA and staging-verified image
+          # Pipe the exact verified commit SHA and CI-verified image
           # digest to the VPS forced command (/usr/local/sbin/meabeclick-production-deploy).
           # The dedicated PRODUCTION_DEPLOY_SSH_KEY is authorized ONLY for that
           # forced command, so activation fails closed if a host still carries
@@ -505,7 +379,7 @@ jobs:
             # retrying cannot conjure it.
             if printf '%s' "$out" | grep -q 'failed to resolve reference'; then
               echo "::error::The box resolved APP_TAG to a commit whose image is not in GHCR yet." >&2
-              echo "::error::Check the staged release for the current main commit before promoting it." >&2
+              echo "::error::Check that the build job published the image for this commit." >&2
               exit 1
             fi
 
@@ -527,7 +401,7 @@ jobs:
               exit 1
             fi
 
-            # A digest mismatch between the commit tag and the staging-verified
+            # A digest mismatch between the commit tag and the CI-verified
             # digest is never transient.
             if printf '%s' "$out" | grep -q 'does not match verified'; then
               echo "::error::Production VPS refused rollout because image digest verification failed." >&2
@@ -551,7 +425,7 @@ jobs:
         if: steps.ssh_deploy.outputs.deployed == 'true'
         timeout-minutes: 3
         env:
-          IMAGE_DIGEST: ${{ needs.resolve-release.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
           body_file="$RUNNER_TEMP/prod-booking.html"

@@ -134,8 +134,8 @@ function transport(): Transporter | null {
 /**
  * Gmail SMTP settings, through `SMTP_PROXY` when it is set.
  *
- * Staging has no direct route out: its only outbound path is an HTTP
- * proxy that allows CONNECT to listed hosts (server/staging/learning.compose.yml).
+ * A host with no direct route out can reach SMTP through an HTTP proxy that
+ * allows CONNECT to listed hosts.
  * Nodemailer does not read HTTPS_PROXY, so the proxy is named here, and
  * only where it is set. Production sets no SMTP_PROXY and connects directly.
  */

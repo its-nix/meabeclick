@@ -22,7 +22,6 @@ node_modules/
 /.superpowers/
 /.env
 /docker-compose.override.yml
-/server/staging/staging.env
 /service-account.json
 
 # Live Codex credentials, mounted into the container as $CODEX_HOME

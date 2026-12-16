@@ -85,7 +85,10 @@ case "$1" in
   inspect)
     printf '%s\\n' '${runningImageId}'
     ;;
-  ps) [[ "\${NO_RUNNING_APP:-}" == 1 ]] || printf 'prod-container\\n' ;;
+  ps)
+    [[ "\${FAIL_LOOKUP:-}" != 1 ]] || exit 1
+    [[ "\${NO_RUNNING_APP:-}" == 1 ]] || printf 'prod-container\\n'
+    ;;
   exec)
     if [[ "$2" == "-i" ]]; then
       cat >/dev/null
@@ -259,13 +262,17 @@ test('production deploys without waiting when the native lesson check cannot run
     const { directory, run } = await fixture(t);
     const unreadable = await run(currentCommit, currentDigest, fastPoll);
     assert.equal(unreadable.code, 0, unreadable.stderr);
-    assert.match(unreadable.stdout, /Could not check native lesson jobs in the running production app; deploying without waiting\n/);
+    assert.match(unreadable.stdout, /Could not check native lesson jobs in the running production app \(lease query exited 1\); deploying without waiting\n/);
 
     const emptyDb = join(directory, 'empty.db');
     new DatabaseSync(emptyDb).close();
     const noTable = await run(currentCommit, currentDigest, { ...fastPoll, LEASE_DB: emptyDb });
     assert.equal(noTable.code, 0, noTable.stderr);
     assert.match(noTable.stdout, /Could not check native lesson jobs/);
+
+    const lookup = await run(currentCommit, currentDigest, { ...fastPoll, FAIL_LOOKUP: '1' });
+    assert.equal(lookup.code, 0, lookup.stderr);
+    assert.match(lookup.stdout, /\(container lookup failed\); deploying without waiting\n/);
 
     const stopped = await run(currentCommit, currentDigest, { ...fastPoll, NO_RUNNING_APP: '1' });
     assert.equal(stopped.code, 0, stopped.stderr);

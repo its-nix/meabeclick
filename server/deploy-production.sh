@@ -28,7 +28,7 @@ cd "$repo_dir"
 # failed check never blocks the deploy. Logs counts only.
 lesson_wait_cap=1800
 lesson_poll=30
-if [[ "${PRODUCTION_LESSON_WAIT_SECONDS:-}" =~ ^[0-9]{1,4}$ ]]; then lesson_wait_cap=$PRODUCTION_LESSON_WAIT_SECONDS; fi
+if [[ "${PRODUCTION_LESSON_WAIT_SECONDS:-}" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then lesson_wait_cap=$PRODUCTION_LESSON_WAIT_SECONDS; fi
 if [[ "${PRODUCTION_LESSON_POLL_SECONDS:-}" =~ ^[1-9][0-9]{0,2}$ ]]; then lesson_poll=$PRODUCTION_LESSON_POLL_SECONDS; fi
 lease_check='const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync("/app/data/results.db", { readOnly: true, timeout: 5000 });
@@ -46,10 +46,17 @@ while :; do
     echo 'No running production app; not waiting for native lesson jobs'
     break
   fi
-  if ! [[ "$current_app" =~ ^[A-Za-z0-9_.-]+$ ]] ||
-      ! live_leases=$(timeout --kill-after=5s 15s docker exec "$current_app" node --no-warnings -e "$lease_check" </dev/null 2>/dev/null) ||
-      ! [[ "$live_leases" =~ ^[0-9]+$ ]]; then
-    echo 'Could not check native lesson jobs in the running production app; deploying without waiting'
+  # Name which step failed, so a permanently broken check shows in the log.
+  check_problem=''
+  if ! [[ "$current_app" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    check_problem='container lookup failed'
+  else
+    live_leases=$(timeout --kill-after=5s 15s docker exec "$current_app" node --no-warnings -e "$lease_check" </dev/null 2>/dev/null) ||
+      check_problem="lease query exited $?"
+    if [[ -z "$check_problem" && ! "$live_leases" =~ ^[0-9]+$ ]]; then check_problem='lease query returned no count'; fi
+  fi
+  if [[ -n "$check_problem" ]]; then
+    printf 'Could not check native lesson jobs in the running production app (%s); deploying without waiting\n' "$check_problem"
     break
   fi
   if (( live_leases == 0 )); then

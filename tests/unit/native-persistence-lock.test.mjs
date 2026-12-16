@@ -51,11 +51,11 @@ function external(bookingId){
 const fail=job=>J.failNativeLessonJob({bookingId:job.bookingId,attempt:4,code:'native_preparation_failed',retryable:true});
 
 test('failure persistence must throw on reader-held COMMIT, never return an uncommitted RETURNING row',async()=>{
- const job=fixture(),before=external(job.bookingId);await lock(4500);
+ const job=fixture(),before=external(job.bookingId);db.exec('PRAGMA busy_timeout=13');await lock(4500);
  const started=Date.now();assert.throws(()=>fail(job),e=>e.errcode===5);
  assert.ok(Date.now()-started>=1800,'bounded wait before giving up');
  assert.ok(Date.now()-started<3500,'no unlimited lock wait');
- assert.equal(db.isTransaction,false);assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,0);
+ assert.equal(db.isTransaction,false);assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,13);
  assert.deepEqual(external(job.bookingId),before,'rollback preserves consumed marker, cache and old report');
 });
 test('failure persistence waits for a short cross-process reader and returns only externally visible committed state',async()=>{
@@ -75,9 +75,9 @@ test('review-only quota scheduling is retained without entering the ordinary que
  assert.equal(J.claimNativeLessonJob({bookingId:job.bookingId}),null);
 });
 test('failure persistence also bounds writer contention and restores timeout after BEGIN failure',async()=>{
- const job=fixture(),before=external(job.bookingId);await lock(4500,'writer');
+ const job=fixture(),before=external(job.bookingId);db.exec('PRAGMA busy_timeout=13');await lock(4500,'writer');
  assert.throws(()=>fail(job),e=>e.errcode===5);
- assert.equal(db.isTransaction,false);assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,0);
+ assert.equal(db.isTransaction,false);assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout,13);
  assert.deepEqual(external(job.bookingId),before);
 });
 test('failure persistence cannot claim commit inside somebody else\'s open transaction',()=>{

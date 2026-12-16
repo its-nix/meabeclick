@@ -112,6 +112,10 @@ export function bookingInstant(value: unknown): string | null {
 // running them there would leave every test on an unmigrated database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
+  // Another process reading the file (backup, metrics, the deploy's lesson
+  // check) blocks a COMMIT for a moment. SQLite's default is to fail at once
+  // with "database is locked"; wait for the reader instead.
+  handle.exec('PRAGMA busy_timeout = 2000');
   handle.function('booking_instant', { deterministic: true }, bookingInstant);
   // SQLite ignores FOREIGN KEY declarations unless this is on, per
   // connection. Without it every constraint in 001_entities.sql is a comment.

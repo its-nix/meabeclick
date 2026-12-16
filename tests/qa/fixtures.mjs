@@ -105,7 +105,18 @@ export const test = base.extend({
         await context.route('**/*', route => new URL(route.request().url()).origin === browserUrl
           ? route.continue() : route.fulfill({ status: 200, contentType: 'text/plain', body: '' }));
         context.on('page', p => p.on('pageerror', e => errors.push(e.message)));
-        return context.newPage();
+        const opened = await context.newPage();
+        // A save refreshes the page's data in the background. Reloading cancels that request,
+        // and WebKit can report the cancellation as an uncaught "Load failed". Let it finish first.
+        const refreshing = new Set();
+        opened.on('request', r => { if (new URL(r.url()).searchParams.has('_rsc')) refreshing.add(r); });
+        for (const ended of ['requestfinished', 'requestfailed']) opened.on(ended, r => refreshing.delete(r));
+        const reload = opened.reload.bind(opened);
+        opened.reload = async options => {
+          await expect.poll(() => refreshing.size, { message: 'background refresh finishes before reload' }).toBe(0);
+          return reload(options);
+        };
+        return opened;
       };
       const evidence = async (p, label) => {
         await expect(p.locator('body')).toBeVisible();

@@ -33,24 +33,54 @@ interface ReviewRepair{count:number;parentVersion:string;startedAt?:string;findi
 export const MAX_REPAIR_STARTS=3;
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 
-function slideRepairIds(parent:VisualLesson,feedback:NativeRepairFeedback):string[]{
- const slideIds=new Set(parent.slides.map(slide=>slide.id));
- const otherArtifacts=[...parent.objectives,...parent.tasks,...parent.homework,
-  ...parent.games.flatMap(game=>[game,...game.rounds])];
- const otherIds=new Set(['lesson','evidence',...otherArtifacts.map(item=>item.id)]);
- const targets=[...new Set(feedback.findings.map(finding=>finding.target))];
- return targets.every(id=>slideIds.has(id)&&!otherIds.has(id))?targets:[];
+type RepairKind='slides'|'tasks'|'homework'|'games'|'rounds';
+/** Items one repair may replace. `required` were named as finding targets; the rest only may change with them. */
+interface RepairScope{ids:Map<string,RepairKind>;required:string[];slidesOnly:boolean}
+/** Reviewers list several items in one target: "g1r7, g1r9", "s2; s4", "t1 / h1", "s6–s12".
+ * Null means a target is not an item of this lesson, so the repair needs the complete candidate. */
+function repairScope(parent:VisualLesson,feedback:NativeRepairFeedback):RepairScope|null{
+ const kinds=new Map<string,RepairKind|null>(['lesson','evidence',...parent.objectives.map(item=>item.id)].map(id=>[id,null]));
+ const add=(kind:RepairKind,items:{id:string}[])=>{for(const {id} of items)kinds.set(id,kinds.has(id)?null:kind);};
+ add('slides',parent.slides);add('tasks',parent.tasks);add('homework',parent.homework);add('games',parent.games);
+ add('rounds',parent.games.flatMap(game=>game.rounds));
+ const slideIds=parent.slides.map(slide=>slide.id),required=new Set<string>();
+ for(const {target} of feedback.findings){
+  const names=target.split(/[\s,;/]+/u).filter(Boolean);
+  if(!names.length)return null;
+  for(const name of names){
+   const range=name.split('–'),from=slideIds.indexOf(range[0]),to=slideIds.indexOf(range[1]);
+   const items=range.length===2&&from>=0&&to>=from?slideIds.slice(from,to+1):[name];
+   for(const id of items){if(!kinds.get(id))return null;required.add(id);}
+  }
+ }
+ if(!required.size)return null;
+ const ids=new Map([...required].map(id=>[id,kinds.get(id)!]));
+ // A correction can name a second place to update, and a slide may restate the task it shows.
+ for(const {requestedChange} of feedback.findings)for(const id of requestedChange.match(/[A-Za-z][A-Za-z0-9-]*/gu)??[]){
+  const kind=kinds.get(id);if(kind)ids.set(id,kind);
+ }
+ for(const slide of parent.slides)if(slide.taskId&&ids.get(slide.taskId)==='tasks'&&kinds.get(slide.id))ids.set(slide.id,'slides');
+ return{ids,required:[...required],slidesOnly:[...ids.values()].every(kind=>kind==='slides')};
 }
 
-function applySlideRepair(parent:VisualLesson,proposal:VisualLesson,targets:string[]):VisualLesson{
- const replacements=new Map<string,VisualLesson['slides'][number]>();
- for(const slide of proposal.slides){
-  if(!targets.includes(slide.id))continue;
-  if(replacements.has(slide.id))throw Error('native_authoring_invalid');
-  replacements.set(slide.id,slide);
- }
- if(replacements.size!==targets.length)throw Error('native_authoring_invalid');
- return {...parent,slides:parent.slides.map(slide=>replacements.get(slide.id)??slide)};
+function applyRepair(parent:VisualLesson,proposal:VisualLesson,{ids,required}:RepairScope):VisualLesson{
+ const replaced=new Set<string>();
+ const merge=<T extends{id:string}>(kind:RepairKind,before:T[],after:T[]):T[]=>before.map(item=>{
+  if(ids.get(item.id)!==kind)return item;
+  const found=after.filter(other=>other.id===item.id);
+  if(found.length>1)throw Error('native_authoring_invalid');
+  if(!found.length)return item;
+  replaced.add(item.id);return found[0];
+ });
+ const games=merge('games',parent.games,proposal.games).map(game=>{
+  // A game replaced as a whole already carries its new rounds.
+  if(replaced.has(game.id)){for(const round of game.rounds)replaced.add(round.id);return game;}
+  return{...game,rounds:merge('rounds',game.rounds,proposal.games.find(other=>other.id===game.id)?.rounds??[])};
+ });
+ const bundle={...parent,slides:merge('slides',parent.slides,proposal.slides),tasks:merge('tasks',parent.tasks,proposal.tasks),
+  homework:merge('homework',parent.homework,proposal.homework),games};
+ if(required.some(id=>!replaced.has(id)))throw Error('native_authoring_invalid');
+ return bundle;
 }
 
 /** A stale caller may never replace the current authored candidate or its review state. */
@@ -184,14 +214,14 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  const pinnedMemory=snapshot.studentMemory??memoryForPreparation(current);
  const memory=factualPinnedMemory(pinnedMemory);
  const context=bookingGenerationContext(brief,memory);
- const repairSlides=reviewFeedback?slideRepairIds(cached!.bundle,reviewFeedback):[];
+ const scope=reviewFeedback?repairScope(cached!.bundle,reviewFeedback):null;
  const bookingContext=bookingRuleContext(brief,'generator');
  const active=reviewFeedback?[]:feedbackRules(true);
  const policy=reviewFeedback?(snapshot.authoringPolicy??{guidance:[],hash:cached?.feedbackPolicyHash??hash('[]')}):pinBookingPolicy(bookingContext,active);
  const reviewerPolicy=reviewFeedback?snapshot.reviewerPolicy:
   pinBookingPolicy({...bookingContext,role:'reviewer'},active);
  const policyContext='context' in policy?policy.context:bookingContext;
- const ruleContext:RunRuleContext={...policyContext,artifactTypes:repairSlides.length?['slides']:policyContext.artifactTypes};
+ const ruleContext:RunRuleContext={...policyContext,artifactTypes:scope?.slidesOnly?['slides']:policyContext.artifactTypes};
  const rules=pinnedRunRules(policy,ruleContext);
  compileTeachingGuidance(rules);
  if(reviewFeedback){
@@ -209,9 +239,10 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  }
  if(reviewFeedback){
   context.request+='\nתקנו את ממצאי הבדיקה העצמאית שבהיסטוריה. שמרו על מטרת השיעור והרמה. הפיקו חבילה מלאה ומתוקנת.';
-  if(repairSlides.length)context.request+=' שנו רק את השקפים המסומנים לתיקון בהיסטוריה. שמרו על מזהי השקפים, סדרם וכל תוכן אחר בחבילה.';
+  if(scope?.slidesOnly)context.request+=' שנו רק את השקפים המסומנים לתיקון בהיסטוריה. שמרו על מזהי השקפים, סדרם וכל תוכן אחר בחבילה.';
+  else if(scope)context.request+=' שנו רק את הפריטים שמזהיהם ברשימה replaceOnlyIds שבהיסטוריה. שמרו על כל המזהים, על הסדר, על רמת הקושי של סבבי המשחק ועל כל תוכן אחר בחבילה. אם הממצא מציע להעביר פריט למקום אחר, תקנו את הפריט עצמו במקומו.';
   context.history.push({kind:'independent-review-required-corrections',parentVersion:cached!.version,
-   parent:cached!.bundle,findings:reviewFeedback.findings,...(repairSlides.length?{replaceOnlySlideIds:repairSlides}:{})});
+   parent:cached!.bundle,findings:reviewFeedback.findings,...(scope?{[scope.slidesOnly?'replaceOnlySlideIds':'replaceOnlyIds']:[...scope.ids.keys()]}:{})});
  }
  const prior=snapshot.authoringDiagnostics;
  const rejections=reviewFeedback&&prior?.version===1&&prior.jobAttempt===job.attempts
@@ -234,11 +265,15 @@ export async function authorNativeLesson(job:NativeLessonJob,generate:typeof gen
  }});
  signal?.throwIfAborted();
  if(hash(JSON.stringify(bookingGenerationContext(currentAuthoringJob(job).snapshot.brief)))!==instructionalHash)throw Error('paused');
- // Keep the full response schema, but only take replacements at trusted parent slide IDs.
- const bundle=repairSlides.length?applySlideRepair(cached!.bundle,proposal,repairSlides):proposal;
- if(visualLessonProblems(bundle,{durationMin:context.durationMin,sourceAnswers:Object.fromEntries(sources.map(source=>[source.id,source.answers!]))}).length)throw Error('native_authoring_invalid');
+ // Keep the full response schema, but only take replacements at trusted parent IDs.
+ const invalid=(candidate:VisualLesson)=>visualLessonProblems(candidate,{durationMin:context.durationMin,sourceAnswers:Object.fromEntries(sources.map(source=>[source.id,source.answers!]))}).length>0;
+ let bundle=proposal,scoped=false;
+ if(scope)try{bundle=applyRepair(cached!.bundle,proposal,scope);scoped=!invalid(bundle);}catch(error){if(scope.slidesOnly||(error as Error)?.message!=='native_authoring_invalid')throw error;}
+ // Tasks and rounds depend on each other (round order, difficulty). When the pieces do not fit, review the complete correction.
+ if(scope&&!scoped&&!scope.slidesOnly)bundle=proposal;
+ if(invalid(bundle))throw Error('native_authoring_invalid');
  const feedbackPolicyHashForBundle='rules' in policy?feedbackPolicyHash(pinnedRunRules(policy,policyContext)):policy.hash;
- const feedbackPolicyIds=runFolder&&[...new Set([...(repairSlides.length?cached?.feedbackPolicyIds??[]:[]),...runFolder.policyIds])];
+ const feedbackPolicyIds=runFolder&&[...new Set([...(scoped?cached?.feedbackPolicyIds??[]:[]),...runFolder.policyIds])];
  const authored={bundle,version:hash(JSON.stringify(bundle)),kind:'fresh-booking-generation',model,cliVersion,
   authoringFingerprint:manifest.fingerprint,sources:sources.map(source=>({id:source.id,sha256:source.documentSha256})),
   rulesHash:hash(JSON.stringify({base:visualAuthoringRules(context),acceptedFeedback:'rules' in policy?feedbackPolicyHash(rules):policy})),

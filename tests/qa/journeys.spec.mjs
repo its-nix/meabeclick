@@ -113,6 +113,8 @@ test('public-booking: a new family is asked how it heard of us once, after booki
   await dialog.locator('#inp-level').selectOption('כיתה ג–ד');
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
   await dialog.locator('.sheet-foot .btn-primary').click();
+  // The sheet moves focus to the email field a frame after this step opens; text typed before that can be lost.
+  await expect(dialog.locator('#inp-email')).toBeFocused();
   await dialog.locator('#inp-email').fill('first-time@example.com');
   await dialog.locator('#inp-phone').fill('+972 50-123-4567');
   await expect(question).toHaveCount(0);

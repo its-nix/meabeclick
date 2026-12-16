@@ -127,6 +127,76 @@ test('a scoped repair cannot drop its target or introduce unresolved references'
  }
 });
 
+// Rehearsals 4, 6 and 7: one finding about a task or game round, or two IDs in one target, rewrote every slide,
+// and the rewrite added new faults that failed the only re-review.
+async function repairWith({targets,requestedChange='תקנו את הפריט.',edit}){
+ const job=booking(),d=dependencies(),parent=visualDeckFixture();let correction,reviews=0,final;
+ d.deps.generate=(current,feedback)=>authorNativeLesson(current,async input=>{
+  const proposal=structuredClone(parent);
+  if(feedback){
+   correction=input.context.history.find(item=>item.kind==='independent-review-required-corrections');
+   // The model rewrites everything, as it did in the rehearsals.
+   for(const slide of proposal.slides)slide.presenterNotes.transition='ניסוח חדש.';
+   for(const item of [...proposal.tasks,...proposal.homework,...proposal.games.flatMap(game=>game.rounds)])item.success='ניסוח חדש.';
+   edit?.(proposal);
+  }
+  return proposal;
+ },()=>({model:'same-model',cliVersion:'fixture'}),feedback);
+ d.deps.review=async input=>{
+  if(++reviews>1){final=input.bundle;return report(input);}
+  const revised=report(input,'revise'),[finding]=revised.findings;
+  revised.findings=targets.map(target=>({...finding,target,requestedChange}));
+  return revised;
+ };
+ await prepareReviewedNativeLesson(job,d.deps);
+ const items=bundle=>[...bundle.slides,...bundle.tasks,...bundle.homework,...bundle.games.flatMap(game=>game.rounds)];
+ const before=new Map(items(parent).map(item=>[item.id,JSON.stringify(item)]));
+ return{correction,all:items(parent).length,changed:items(final).filter(item=>before.get(item.id)!==JSON.stringify(item)).map(item=>item.id)};
+}
+
+test('a repair changes only the named tasks, homework, game rounds and slides',async()=>{
+ for(const [targets,changed,requestedChange] of [
+  [['homework-1'],['homework-1']],
+  [['region-2, region-4'],['region-2','region-4']],
+  [['slide-2; homework-2','axis-3 / axis-5'],['slide-2','homework-2','axis-3','axis-5']],
+  [['slide-3–slide-5','homework-1'],['slide-3','slide-4','slide-5','homework-1']],
+  // A slide that shows the task can restate its givens.
+  [['class-check'],['slide-19','class-check']],
+  [['axis-game'],['axis-1','axis-2','axis-3','axis-4','axis-5','axis-6','axis-7','axis-8','axis-9','axis-10']],
+  [['homework-1'],['slide-20','homework-1'],'תקנו את הניסוח, ועדכנו גם את slide-20.'],
+ ]){
+  const result=await repairWith({targets,requestedChange});
+  assert.deepEqual(result.changed,changed,targets.join(' | '));
+  assert.equal(result.correction.replaceOnlySlideIds,undefined);
+  assert.ok(changed.every(id=>result.correction.replaceOnlyIds.includes(id)||targets.includes('axis-game')),targets.join(' | '));
+ }
+});
+
+test('several slide IDs in one finding stay a slide-only repair',async()=>{
+ const result=await repairWith({targets:['slide-2, slide-4']});
+ assert.deepEqual(result.changed,['slide-2','slide-4']);
+ assert.deepEqual(result.correction.replaceOnlySlideIds,['slide-2','slide-4']);
+ assert.equal(result.correction.replaceOnlyIds,undefined);
+});
+
+test('a target that is not a lesson item keeps the complete correction',async()=>{
+ for(const targets of [['lesson'],['area'],['homework-1','student-player-004.png'],['homework-1 unknown-id'],['slide-5–slide-3']]){
+  const result=await repairWith({targets});
+  assert.equal(result.changed.length,result.all,targets.join(' | '));
+  assert.equal(result.correction.replaceOnlyIds,undefined);
+  assert.equal(result.correction.replaceOnlySlideIds,undefined);
+ }
+});
+
+test('scoped pieces that do not fit the original lesson fall back to the complete correction',async()=>{
+ // The correction renumbers the difficulty of a whole game, so one round alone breaks the ascending order.
+ const result=await repairWith({targets:['region-2'],edit:proposal=>{for(const round of proposal.games[0].rounds)round.difficulty=round.id==='region-1'?1:round.id==='region-10'?3:2;
+  proposal.games[0].rounds[1].difficulty=2;}});
+ assert.equal(result.changed.length,result.all);
+ const renamed=await repairWith({targets:['homework-1'],edit:proposal=>{proposal.homework[0].id='homework-new';}});
+ assert.ok(renamed.changed.includes('homework-new')&&renamed.changed.includes('slide-1'));
+});
+
 test('a second unsuccessful review cannot trigger another repair, including manual retry',async()=>{const job=booking(),d=dependencies();let calls=0;d.deps.review=async input=>{calls++;return report(input,'revise');};await assert.rejects(prepareReviewedNativeLesson(job,d.deps),/native_review_revise/);assert.equal(calls,2);assert.equal(J.getNativeLessonJob(job.bookingId).snapshot.reviewRepair.count,1);const restarted=retry(job);await assert.rejects(prepareReviewedNativeLesson(restarted,d.deps),/native_review_revise/);assert.equal(calls,2);assert.equal(d.counts().authored,2);});
 
 test('blocked and unavailable reviewers never request creator repair or report a pass',async()=>{for(const mode of ['blocked','engine-quota']){const job=booking(),d=dependencies();d.deps.review=async input=>{if(mode==='engine-quota')throw Object.assign(Error('engine-quota'),{kind:'engine-quota'});return report(input,'blocked');};await assert.rejects(prepareReviewedNativeLesson(job,d.deps),new RegExp(mode==='blocked'?'native_review_blocked':'engine-quota'));assert.equal(d.counts().authored,1);const snapshot=J.getNativeLessonJob(job.bookingId).snapshot;assert.equal(snapshot.reviewRepair,undefined);assert.notEqual(snapshot.validation?.status,'pass');for(const dir of d.dirs)await assert.rejects(access(dir));}});

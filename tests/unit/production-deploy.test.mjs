@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
 const currentCommit = 'a'.repeat(40);
@@ -84,12 +85,21 @@ case "$1" in
   inspect)
     printf '%s\\n' '${runningImageId}'
     ;;
-  exec) cat >/dev/null ;;
+  ps) [[ "\${NO_RUNNING_APP:-}" == 1 ]] || printf 'prod-container\\n' ;;
+  exec)
+    if [[ "$2" == "-i" ]]; then
+      cat >/dev/null
+    else
+      shift 2
+      db="\${LEASE_DB:-$PWD/missing.db}"
+      exec "\${@//\\/app\\/data\\/results.db/$db}"
+    fi
+    ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o755 });
 
-  function run(commit, digest) {
+  function start(commit, digest, env = {}) {
     const child = spawn('bash', [script], {
       cwd: directory,
       env: {
@@ -98,6 +108,7 @@ esac
         OPS_LOG: log,
         PRODUCTION_REPO_DIR: directory,
         PRODUCTION_LOCK_FILE: join(directory, '.prod.lock'),
+        ...env,
       },
     });
     let stdout = '';
@@ -106,11 +117,36 @@ esac
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
     t.after(() => { child.kill(); });
     child.stdin.end([commit, digest, ''].join('\n'));
-    return once(child, 'close').then(([code]) => ({ code, stdout, stderr }));
+    const result = once(child, 'close').then(([code]) => ({ code, stdout, stderr }));
+    return { child, result };
   }
+  const run = (commit, digest, env) => start(commit, digest, env).result;
 
-  return { run, log };
+  return { directory, start, run, log };
 }
+
+async function waitForLine({ child, result }, text) {
+  const chunks = on(child.stdout, 'data', { signal: AbortSignal.timeout(8000), close: ['end'] });
+  let stdout = '';
+  for await (const [chunk] of chunks) {
+    stdout += chunk;
+    if (text.test(stdout)) return;
+  }
+  const { stderr } = await result;
+  assert.fail('Command exited before reporting ' + text + '. ' + stderr);
+}
+
+function leaseDb(directory, rows) {
+  const path = join(directory, 'results.db');
+  const db = new DatabaseSync(path);
+  db.exec('CREATE TABLE native_lesson_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, lease_until TEXT)');
+  const insert = db.prepare('INSERT INTO native_lesson_jobs (state, lease_until) VALUES (?, ?)');
+  for (const [state, leaseUntil] of rows) insert.run(state, leaseUntil);
+  db.close();
+  return path;
+}
+const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString();
+const fastPoll = { PRODUCTION_LESSON_POLL_SECONDS: '1', PRODUCTION_LESSON_WAIT_SECONDS: '60' };
 
 test('production deploy pins checkout and container to the exact verified SHA and digest',
   { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
@@ -172,4 +208,67 @@ test('production deploy fails if running container image ID differs from verifie
     const result = await run(currentCommit, currentDigest);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /Running production container image .* does not match verified image/);
+  });
+
+test('production deploys at once when no native lesson job holds a live lease',
+  { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
+    const { directory, run, log } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(-1)], ['ready', null], ['failed', inMinutes(5)]]);
+    const result = await run(currentCommit, currentDigest, { ...fastPoll, LEASE_DB });
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /native lesson/i);
+    assert.match(result.stdout, /Deployed and verified production commit/);
+    const opsLog = await readFile(log, 'utf8');
+    assert.match(opsLog, /ps --quiet --filter label=com\.docker\.compose\.project=mea-beclick --filter label=com\.docker\.compose\.service=app/);
+    assert.ok(opsLog.indexOf('exec prod-container node --no-warnings -e') < opsLog.indexOf(' up -d '));
+  });
+
+test('production waits for a live native lesson lease to clear before touching the box',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async (t) => {
+    const { directory, start, log } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(10)]]);
+    const deploy = start(currentCommit, currentDigest, { ...fastPoll, LEASE_DB });
+    await waitForLine(deploy, /waiting for 1 live native lesson lease\(s\) before recreating production \([1-9]\d*s of 60s\)/);
+    // main is checked only after the wait, so a newer commit still wins.
+    assert.doesNotMatch(await readFile(log, 'utf8'), /git | up -d /);
+    const db = new DatabaseSync(LEASE_DB);
+    db.exec("UPDATE native_lesson_jobs SET state = 'ready', lease_until = NULL");
+    db.close();
+    const result = await deploy.result;
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Native lesson leases cleared after \d+s; deploying\n/);
+    assert.match(result.stdout, /Deployed and verified production commit/);
+    assert.match(await readFile(log, 'utf8'), / up -d /);
+  });
+
+test('production deploys after the native lesson wait cap even if a lease stays live',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async (t) => {
+    const { directory, run } = await fixture(t);
+    const LEASE_DB = leaseDb(directory, [['preparing', inMinutes(10)], ['preparing', inMinutes(10)]]);
+    const result = await run(currentCommit, currentDigest, {
+      LEASE_DB, PRODUCTION_LESSON_POLL_SECONDS: '1', PRODUCTION_LESSON_WAIT_SECONDS: '2',
+    });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /waiting for 2 live native lesson lease/);
+    assert.match(result.stdout, /2 live native lesson lease\(s\) remain after [2-9]\d*s; deploying anyway\n/);
+    assert.match(result.stdout, /Deployed and verified production commit/);
+  });
+
+test('production deploys without waiting when the native lesson check cannot run',
+  { skip: process.platform !== 'linux', timeout: 15_000 }, async (t) => {
+    const { directory, run } = await fixture(t);
+    const unreadable = await run(currentCommit, currentDigest, fastPoll);
+    assert.equal(unreadable.code, 0, unreadable.stderr);
+    assert.match(unreadable.stdout, /Could not check native lesson jobs in the running production app; deploying without waiting\n/);
+
+    const emptyDb = join(directory, 'empty.db');
+    new DatabaseSync(emptyDb).close();
+    const noTable = await run(currentCommit, currentDigest, { ...fastPoll, LEASE_DB: emptyDb });
+    assert.equal(noTable.code, 0, noTable.stderr);
+    assert.match(noTable.stdout, /Could not check native lesson jobs/);
+
+    const stopped = await run(currentCommit, currentDigest, { ...fastPoll, NO_RUNNING_APP: '1' });
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.match(stopped.stdout, /No running production app; not waiting for native lesson jobs\n/);
+    assert.match(stopped.stdout, /Deployed and verified production commit/);
   });

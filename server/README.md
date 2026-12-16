@@ -583,7 +583,8 @@ token. Either set no expiration or diary the renewal.
 
 **2. The deploy runs CI's exact verified image instead of rebuilding.** ✅
 Install `server/deploy-production.sh` as `/usr/local/sbin/meabeclick-production-deploy`
-(root-owned, mode `0755`). Provision a dedicated SSH keypair stored only in the
+(root-owned, mode `0755`). A deploy does not update that copy: reinstall it by
+hand after a change to the script merges. Provision a dedicated SSH keypair stored only in the
 GitHub `production` environment secret `PRODUCTION_DEPLOY_SSH_KEY`, and authorize
 its public key in `meabeclick`'s `~/.ssh/authorized_keys` as:
 
@@ -595,7 +596,9 @@ Using a dedicated `PRODUCTION_DEPLOY_SSH_KEY` (and retiring the legacy
 `DEPLOY_SSH_KEY` entry on the VPS) makes activation fail closed: an un-migrated
 host rejects the connection rather than running an old unpinned forced command.
 
-CI pipes the commit SHA and verified `sha256` digest on stdin. Under an
+CI pipes the commit SHA and verified `sha256` digest on stdin. Recreating the
+app stops any lesson being prepared, so the script first waits up to 30
+minutes for live lesson preparations to finish, then deploys either way. Under an
 exclusive lock, the script checks `origin/main`, fast-forwards strictly to that
 commit (`git merge --ff-only "$commit"`), pulls the verified digest and commit
 tag and confirms their image IDs match, pins the effective Compose `app` image

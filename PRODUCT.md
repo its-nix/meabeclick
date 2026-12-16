@@ -297,7 +297,7 @@ Todoist: label `@Infra`
   - [ ] Verify the shared reliability and approval guarantees for all six workflows.
   - [ ] Map each workflow to the existing monitors and verify failure alerts and recovery.
   - [ ] Notify tutors that learning-memory Docs and their open proposal threads are paused, and identify the records and lesson files to use instead.
-  - [ ] Pass CI and staging acceptance, then release the exact verified image through the existing production process.
+  - [ ] Pass CI, then release the exact verified image through the production deploy.
 - **Two named tutors, shown by face.** The landing page sells Nikol and
   Lior by name, with testimonials that name them individually. This is
   the positioning, not decoration.

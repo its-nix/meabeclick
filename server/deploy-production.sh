@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Forced SSH command for production promotion.
-# Reads the exact commit SHA and staging-verified image digest from stdin,
+# Reads the exact commit SHA and CI-verified image digest from stdin,
 # verifies the checkout and GHCR image under an exclusive lock, deploys without
 # pulling an unverified tag, and confirms the running container image ID.
 if ! IFS= read -r -n 41 -t 5 commit || [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
@@ -51,7 +51,7 @@ umask 077
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 
-# Pull the immutable staging-verified digest and the commit tag, and verify
+# Pull the immutable CI-verified digest and the commit tag, and verify
 # both resolve to the exact same image ID before Compose starts the app.
 digest_ref="$repository@$digest"
 tag_ref="$repository:$commit"

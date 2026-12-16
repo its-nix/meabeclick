@@ -1,5 +1,7 @@
 # Platform acceptance closure
 
+> **Historical record.** The staging environment this report refers to was removed on 2026-12-15. Production now deploys directly from a verified `main` build.
+
 Readback updated through **December 7, 2026 UTC**. At the initial December 6 snapshot, production and staging both ran image `sha256:0746358ad61565e7af577e5ff2a27262f866959ecc18ae931bfc9ff98e9b6195` (origin/main `9466c60f41a216248d9519ef1c141ae3bf65968a`). See [December 6 readback](#december-6-readback).
 **Release acceptance remains withheld.** Implemented source and synthetic tests do not establish live acceptance.
 

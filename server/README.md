@@ -494,116 +494,6 @@ export APP_TAG=$(git rev-parse HEAD)
 docker compose pull app && docker compose up -d --no-build
 ```
 
-## Private staging
-
-The VPS keeps staging files in `/srv/meabeclick-staging`. The Compose
-project uses its own `data/` and `staging.env`, including freshly generated
-tutor and session secrets. The app listens on its own loopback and CI runs its
-checks inside the container. Use synthetic records in staging.
-
-After publishing the release image, the `staging` job sends the commit SHA
-and registry digest to the VPS. The environment secret `STAGING_DEPLOY_SSH_KEY` connects
-as `meabeclick-stage` and can only invoke the root-owned
-`/usr/local/sbin/meabeclick-staging-deploy` (source in `server/staging/deploy.sh`).
-The job provides a short-lived registry token. The deploy command uses
-Docker Buildx to verify the digest against the commit tag in GHCR, including
-when the image is cached.
-The VPS serializes staging requests with a lock. While holding it, the deploy
-command checks the current tip of `main` and skips superseded requests. For
-the current request, it checks the running image ID and verifies startup,
-the booking page and tutor sign-in. Lock waits, registry operations and
-container checks have server-side deadlines. Deployments to the GitHub `staging`
-environment are restricted to `main`.
-
-For a new VPS, create `meabeclick-stage` as a dedicated account with a shell
-and no password or Docker group membership. Keep its home, `.ssh` directory
-and `authorized_keys` owned by root, and give the account read access to
-`authorized_keys` with mode 0644. Install the CI public key as a single line
-with these options (substitute the complete public key):
-
-```text
-restrict,command="sudo -n /usr/local/sbin/meabeclick-staging-deploy" ssh-ed25519 <staging-public-key>
-```
-
-`restrict` disables forwarding, PTY allocation and user startup scripts.
-Install the root-owned deploy script as `/srv/meabeclick-staging/deploy.sh`
-with mode 0755 and symlink `/usr/local/sbin/meabeclick-staging-deploy` to it.
-Use `visudo -f /etc/sudoers.d/meabeclick-staging` to grant only the fixed command
-with no arguments:
-
-```sudoers
-meabeclick-stage ALL=(root) NOPASSWD: /usr/local/sbin/meabeclick-staging-deploy ""
-```
-
-When updating this configuration, install the Compose file and deploy script
-on the VPS before running CI. Keep `staging.env` and `proxy-password` outside
-the checkout with mode 0600. The staging app uses test settings with lesson
-authoring disabled until dedicated Google staging credentials and an outbound
-network are attached.
-
-### Staging HTTPS
-
-After the `staging.meabeclick.com` A record resolves to the VPS, create the
-shared ingress bridge with `docker network create --internal --opt
-com.docker.network.bridge.gateway_mode_ipv4=isolated meabeclick-staging-ingress`.
-Only the edge Caddy and the staging app join this bridge. The staging app
-has no published port.
-
-Install `server/staging/proxy.compose.yml` as `docker-compose.override.yml`
-next to the VPS production Compose file (git-ignored). Install
-`server/staging/proxy.caddy` as `/srv/meabeclick-staging/proxy/staging.caddy`.
-In the same private directory, create `users` with one
-`operator <bcrypt-hash>` line. Generate a dedicated staging proxy password
-stored in `/srv/meabeclick-staging/proxy-password` (mode 0600) and hash it with
-Caddy's `hash-password` command. Keep the cleartext password out of deployment
-files and Git.
-
-Install `server/staging/https.compose.yml` next to the staging Compose file,
-then run the staging deployment to apply the HTTPS origin and bridge. Apply
-the production Caddy Compose override after validating both configurations.
-When `https.compose.yml` is present, `/srv/meabeclick-staging/deploy.sh`
-automatically verifies the live HTTPS route after the container probe:
-unauthenticated requests to `/api/me`, `/booking`, and `/api/login` receive `401`
-with a `WWW-Authenticate: Basic` challenge, authenticated `/booking` returns
-`200` with `noindex` and `no-store`, and authenticated tutor login + `/api/me`
-over HTTPS confirms `x-meabeclick-release` matches the deployed commit and digest.
-The Google OAuth redirect URI for the staging project is
-`https://staging.meabeclick.com/auth/google/callback`. The ingress bridge handles local proxy traffic.
-
-### Staging Google lessons
-
-Install `learning.compose.yml` and `learning-squid.conf` from `server/staging/`
-alongside the staging Compose file. Before deploying, pull the exact Squid image
-digest named in the overlay. The deploy script loads the learning overlay when
-both it and the HTTPS overlay are installed. The app uses the internal client
-bridge. Only the proxy has an outbound bridge and its ACL permits HTTPS CONNECT
-to the listed Google and lesson-authoring hosts, and CONNECT to `smtp.gmail.com`
-port 465 for mail. Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `staging.env` to
-send booking mail; the overlay's `SMTP_PROXY` routes it through the proxy. After
-changing `learning-squid.conf`, restart the proxy container: the file is a
-single-file bind mount, so a replaced file is not seen by `squid -k reconfigure`.
-
-Use a private staging Drive folder, a staging-owned workspace configuration and
-a web OAuth client from `meabeclick-stage` with the redirect URI above.
-Set `LEARNING_GOOGLE_CLIENT_ID`, `LEARNING_GOOGLE_CLIENT_SECRET`,
-`LEARNING_GOOGLE_WORKSPACE_FILE`, a fresh 64-hex-character
-`LEARNING_GOOGLE_TOKEN_KEY` and a dedicated `CRON_KEY` in `staging.env`.
-Keep the workspace file inside the staging data volume, readable by the app
-user, with mode 0600. Recreate the staging app to apply changes.
-Sign in as the staging tutor, open `/app/library/connection`, authorize the
-workspace owner, select the staging learning folder and enable automatic sync.
-Provision the author login in the staging container's own `CODEX_HOME` before
-enabling lesson authoring.
-
-Install the two `meabeclick-staging-learning-sync.*` units in
-`/etc/systemd/system/`, run `systemctl daemon-reload` and enable the timer
-with `systemctl enable --now meabeclick-staging-learning-sync.timer`.
-The timer calls the staging container's sync endpoint every five minutes.
-A successful timer invocation verifies the HTTP call. To verify the lesson
-workflow, book a synthetic lesson, inspect the generated Slides and homework
-Doc, approve the bundle in its staging Sheet, and check release, student and
-parent access, and the tutor's filed Slides version.
-
 ## Deploy
 
 CI (`.github/workflows/deploy.yml`) runs code checks (`verify-code`),
@@ -616,29 +506,29 @@ the native preparation job stays private. The container uses scratch data, a
 loopback calendar feed and no external network.
 
 Only a successful `main` run publishes that same image to GHCR, tagged with
-the commit SHA and `latest`, then deploys and verifies that exact digest in the
-`staging` environment (`https://staging.meabeclick.com`). The staging job
-records the commit and digest in its run summary and uploads a staging receipt.
-After live acceptance and authorization, promote the accepted digest using
-the staging workflow run ID and the digest from that run:
-
-```bash
-gh workflow run deploy.yml --ref main \
-  -f staging_run_id=<run-id> -f staging_digest=<sha256-digest>
-```
-
-The promotion run verifies the receipt against current `main`, deploys the
-recorded image by digest, and checks `https://meabeclick.com` after rollout.
-If `main` moves before promotion, accept its staged release first.
+the commit SHA and `latest`, then the `deploy` job deploys that exact digest to
+production and checks `https://meabeclick.com` after rollout. There is no
+staging environment and no manual promotion step: a merge to `main` that passes
+all three verification jobs and the image smoke goes live. If `main` moves while
+a deploy is queued, the older run skips and the newest run deploys. Rerunning a
+failed `deploy` job only helps while that commit is still the tip of `main`; an
+older run skips. To roll back after a bad merge, revert the commit on `main` (the
+revert deploys through the same pipeline) or follow [Rollback](#rollback) to pin
+an earlier image by hand on the VPS.
 
 ### Unified Next cutover on Hostinger
 
-Before dispatching the authorized promotion, record the active application
+This one-time cutover is already done and is kept as a record. A merge to `main`
+now deploys the app by itself, so for any similar change that needs a Caddy edit
+first, reload Caddy before merging (the existing app keeps serving the routes
+during the switch) and, if the deploy then fails, roll back as described below.
+
+Before merging the cutover, record the active application
 digest and the mounted Caddy preview snippet. The old preview matcher in
 `/srv/meabeclick-frontend/next-frontend.caddy` intercepts `/_next/*` and
-selected application pages. After live staging approval, move the snippet to
+selected application pages. Once the merge is ready, move the snippet to
 a filename outside the `*.caddy` include and retain it for rollback. Validate
-and reload Caddy before dispatching promotion:
+and reload Caddy before merging:
 
 ```bash
 docker exec mea-beclick-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -646,8 +536,8 @@ docker exec mea-beclick-caddy-1 caddy reload --config /etc/caddy/Caddyfile --ada
 ```
 
 Check the active Caddy HTTP routes for `meabeclick.com` and confirm the
-`frontend:3001` upstream is absent before dispatching. The existing app
-serves those routes during the switch. After promotion, CI checks public
+`frontend:3001` upstream is absent before merging. The existing app
+serves those routes during the switch. After the deploy, CI checks public
 booking and fetches Next JavaScript and CSS from the booking response through
 Caddy. For rollback, restore the recorded app digest and preview snippet and
 validate and reload Caddy again. Keep the preview app available during the
@@ -656,7 +546,7 @@ rollback window if the recorded configuration uses it.
 To run the image check locally, use `bash scripts/smoke-release-image.sh IMAGE`
 with an image already built or loaded in Docker.
 
-The production promotion triggers the SSH step, which connects to the VPS as
+The `deploy` job's SSH step, which connects to the VPS as
 `meabeclick`. That SSH key is forced (via `command=` in `meabeclick`'s
 `~/.ssh/authorized_keys`) to run exactly one command server-side and
 nothing else, so a leaked key can only trigger a redeploy of this repo — it
@@ -691,7 +581,7 @@ the container images and no more.
 day 91, and the failure reads as a registry problem rather than an expired
 token. Either set no expiration or diary the renewal.
 
-**2. The deploy runs CI's exact staging-verified image instead of rebuilding.** ✅
+**2. The deploy runs CI's exact verified image instead of rebuilding.** ✅
 Install `server/deploy-production.sh` as `/usr/local/sbin/meabeclick-production-deploy`
 (root-owned, mode `0755`). Provision a dedicated SSH keypair stored only in the
 GitHub `production` environment secret `PRODUCTION_DEPLOY_SSH_KEY`, and authorize
@@ -705,7 +595,7 @@ Using a dedicated `PRODUCTION_DEPLOY_SSH_KEY` (and retiring the legacy
 `DEPLOY_SSH_KEY` entry on the VPS) makes activation fail closed: an un-migrated
 host rejects the connection rather than running an old unpinned forced command.
 
-CI pipes the commit SHA and staging-verified `sha256` digest on stdin. Under an
+CI pipes the commit SHA and verified `sha256` digest on stdin. Under an
 exclusive lock, the script checks `origin/main`, fast-forwards strictly to that
 commit (`git merge --ff-only "$commit"`), pulls the verified digest and commit
 tag and confirms their image IDs match, pins the effective Compose `app` image
@@ -1218,7 +1108,7 @@ either deployment can use the heartbeat. That rollout needs these steps:
 2. Configure the worker Compose file to bind `./health` read-write at
    `/run/content-machine-health` and set `CONTENT_MACHINE_HEALTH_DIR`. The worker writes
    the single sanitized `worker-health.json` mode 0644.
-3. Configure production and staging Compose to bind the **directory** read-only at the same
+3. Configure the production Compose file to bind the **directory** read-only at the same
    path. `CONTENT_MACHINE_HEALTH_HOST_DIR` can select that dedicated host
    directory when the topology differs; both consumers must select the same
    export as the producer. `create_host_path: false` intentionally refuses a
@@ -1235,8 +1125,7 @@ either deployment can use the heartbeat. That rollout needs these steps:
    readiness until a completed tick reports it.
 
 Live verification requires the host-wiring change, observer credentials, and an
-authorized deployment. The observer currently reports the staging image digest.
-Production reports `null` until the host rollout passes the verified production
+authorized deployment. Production reports `null` until the host rollout passes the verified production
 digest into the app environment. The canonical Hermes dispatcher remains unresolved.
 
 **When the app itself is down** it cannot send anything, so both health
@@ -1259,8 +1148,8 @@ After independent review, as the existing `meabeclick` service user in
    provider, timer or framework is needed. Do not print the environment or
    copy the address into source control. Every configured ops channel gets
    the summary; an invalid channel still fails the whole run.
-2. Promote the reviewed commit and staging-verified image digest through
-   the existing production deploy workflow (`server/deploy-production.sh`).
+2. Merge the reviewed commit so the production deploy workflow ships it
+   (`server/deploy-production.sh`).
    It recreates the existing Node app container with `.env`, pins the image
    to the verified digest and checks readiness. Editing `.env` or merely
    restarting the old container does not activate the new environment.
@@ -1379,8 +1268,7 @@ systemctl --user list-timers
 The POST units include `Origin: https://meabeclick.com` for compatibility.
 The inspected deployed CSRF check excludes `application/json`; a missing Origin
 on these JSON timer requests was **not** established as a cause of the earlier
-failures. The shared cron key still authorizes these calls. On staging, match
-the Origin header to the staging origin before enabling the units.
+failures. The shared cron key still authorizes these calls. The units send the production origin.
 
 **Retired units (2026-11-18).** The per-student Drive sync and the daily
 generation health check no longer exist: their endpoints answer 404, so a timer

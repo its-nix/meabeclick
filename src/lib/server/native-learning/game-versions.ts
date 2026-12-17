@@ -1,7 +1,7 @@
 /** The versions of a practice-game file read from Drive, and which one a person approved. */
 import {createHash} from 'node:crypto';
 import {handle,inTransaction} from '../db.ts';
-import {gamesShell,parseGamesFile} from './games.ts';
+import {gamesShell,parseGamesFile,type GamesDrive} from './games.ts';
 import type {GamesFile} from './games-file.ts';
 
 export interface GameVersion {fileId:string;sha256:string;bookingId:number;revision:string;error:string|null;seenAt:string;approvedAt:string|null}
@@ -50,6 +50,15 @@ export function approveGameVersion(fileId:string,sha256:string,teacherId:number|
 export function approvedGameSha(fileId:string):string|null{
  const row=handle().prepare('SELECT sha256 FROM game_file_versions WHERE file_id=? AND approval IS NOT NULL ORDER BY approval DESC LIMIT 1').get(fileId);
  return row?String(row.sha256):null;
+}
+/** The file as Drive has it now, or the approved edit itself when Drive already holds a newer draft: saving a draft must not hold back what was approved. */
+export function approvedGameDrive(drive:GamesDrive,expected:string):GamesDrive{
+ return {async read(fileId){
+  const file=await drive.read(fileId);
+  if(createHash('sha256').update(file.text).digest('hex')===expected)return file;
+  const row=handle().prepare('SELECT revision,content FROM game_file_versions WHERE file_id=? AND sha256=? AND approval IS NOT NULL').get(fileId,expected);
+  return row?{revisionId:String(row.revision),text:String(row.content)}:file;
+ }};
 }
 /** Whether a person ever approved this content. A live copy stays valid while a newer approval waits to be copied. */
 export function wasGameVersionApproved(fileId:string,sha256:string):boolean{

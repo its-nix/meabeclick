@@ -79,6 +79,16 @@ test('an edit made before the lesson is approved blocks release until that edit 
  assert.equal(done.status,'applied');assert.equal(f.titles()[0],'לפני אישור');
 });
 
+test('a newer draft in Drive does not hold back the edit that was approved',async()=>{
+ const f=live('-draft'),approved=f.edit(edited(f,'אושר'));
+ V.approveGameVersion(f.fid,approved.sha256,null);
+ f.edit(edited(f,'טיוטה'));
+ assert.equal((await f.deliver()).status,'applied');
+ assert.equal(f.titles()[0],'אושר');
+ const row=handle().prepare('SELECT DISTINCT content_sha256 s,source_revision r FROM native_games WHERE booking_id=?').get(f.bookingId);
+ assert.deepEqual({...row},{s:approved.sha256,r:approved.revision});
+});
+
 test('approving an edit releases nothing by itself, and a withdrawal still withdraws an approved edit',async()=>{
  const f=live('-withdraw'),change=f.edit(edited(f,'ערוך'));
  V.approveGameVersion(f.fid,change.sha256,null);

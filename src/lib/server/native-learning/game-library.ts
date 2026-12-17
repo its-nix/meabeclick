@@ -175,5 +175,10 @@ export async function approveGameEdit(tutor:TutorIdentity,input:{bookingId:numbe
  if(!entry)throw Error('game_not_found');
  if(entry.status==='unread')throw Error('drive_unavailable');
  if(entry.sha256!==input.sha256||['broken','missing','replaced'].includes(entry.status))throw Error('game_version_changed');
- if(entry.status==='changed')approveGameVersion(input.fileId,input.sha256,tutor.teacherId);
+ if(entry.status!=='changed')return;
+ // The list above may know this revision from an earlier visit. An approval rests on what the file holds at this moment.
+ const now=await googleGamesDrive(api).read(input.fileId).catch(()=>{throw Error('drive_unavailable');});
+ if(createHash('sha256').update(now.text).digest('hex')!==input.sha256)throw Error('game_version_changed');
+ if(!canAccessBooking(tutor,input.bookingId))throw Error('game_not_found');
+ approveGameVersion(input.fileId,input.sha256,tutor.teacherId);
 }

@@ -40,8 +40,9 @@ automatically, where each game is based on its JSON file in Drive.
 
 ## Step 1
 
-**Files.** Practice files go to `gamesId / תרגול אחרי השיעור`. An existing file, edited or
-not, is reused and moved there, never recreated. The Sheet links by file id, so links hold.
+**Files.** Practice files go to `gamesId / תרגול אחרי השיעור`. When a lesson is
+prepared again, its existing file, edited or not, is reused and moved there, never recreated.
+Files of finished lessons stay where they are; the page lists them all the same. The Sheet links by file id, so links hold.
 
 **Versions.** New table `game_file_versions`: file id, sha256, booking, Drive revision,
 content, validation error, first seen, approved by, approved at. A version is immutable.

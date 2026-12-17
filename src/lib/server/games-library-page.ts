@@ -1,7 +1,7 @@
 import type { TutorIdentity } from './auth.ts';
 import type { GamesLibraryData } from '../frontend-tutor-contract.ts';
 import { nativeWorkspace } from './learning-archive.ts';
-import { nativeApprovalContext, type ApprovalContext } from './native-learning/approval-google.ts';
+import { nativeApprovalContext } from './native-learning/approval-google.ts';
 import { practiceGames } from './native-learning/game-library.ts';
 import { listQuizVersionsForOwner, quizReviewForOwner } from './quiz/approvals.ts';
 
@@ -21,9 +21,9 @@ function quizzes(): GamesLibraryData['quizzes'] {
   });
 }
 
-export async function gamesLibrary(tutor: TutorIdentity, context: () => Promise<ApprovalContext | null> = nativeApprovalContext): Promise<GamesLibraryData> {
+export async function gamesLibrary(tutor: TutorIdentity): Promise<GamesLibraryData> {
   const workspace = nativeWorkspace();
-  const google = await context().catch(() => null);
+  const google = await nativeApprovalContext().catch(() => null);
   const { drive, lessons } = await practiceGames(tutor, google?.api ?? null);
   return {
     drive: workspace ? drive : 'none',

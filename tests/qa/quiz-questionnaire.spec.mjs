@@ -593,6 +593,7 @@ test('permissions: a tutor reads a quiz but cannot decide on it, and a family ca
   await expect(page.getByRole('button', {name:/אישור/})).toHaveCount(0);
   await page.getByRole('link', {name:'חזרה לכל המשחקים'}).click();
   await expect(page.getByRole('heading', {level:1, name:'כל המשחקים'})).toBeVisible();
+  expect((await qa.request('/api/quiz-tree-approvals', {cookie:qa.cookies[tutor]})).status).toBe(200);
   const {hash} = await (await qa.request(api, {cookie:qa.cookies[tutor]})).json();
   for (const action of ['approve', 'revoke']) {
     expect((await qa.request(api, {method:'POST', json:{action, hash}, origin:true, cookie:qa.cookies[tutor]})).status).toBe(403);

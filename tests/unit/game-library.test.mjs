@@ -99,6 +99,15 @@ test('a file edited again after the tutor opened it is not approved',async()=>{
  assert.equal(V.approvedGameSha(f.fid),now.sha256);
 });
 
+test('approval reads the file again even when the list still shows the revision the tutor saw',async()=>{
+ const f=setup('-reread');f.retitle('נראה');const {sha256}=await f.row();
+ f.file.text=f.text.replace('{','{ ');
+ await assert.rejects(f.approve(sha256),/game_version_changed/);
+ const request=api.request;api.request=async()=>{throw Error('google');};
+ try{await assert.rejects(f.approve(sha256),/drive_unavailable/);}finally{api.request=request;}
+ assert.equal(V.approvedGameSha(f.fid),null);
+});
+
 test('a deleted file is shown as missing and a second copy is refused',async()=>{
  const f=setup('-gone');await f.row();
  f.file.trashed=true;

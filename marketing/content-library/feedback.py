@@ -20,6 +20,7 @@ SCHEDULED_HOLD_STATUS = 'Feedback held'
 SUBMISSION_HOLD = 'Submitted or archived release requires reconciliation'
 SUBMITTED_REPLACEMENT_BLOCK = 'Submitted versions cannot be replaced'
 EXPIRED_REPLACEMENT_SLOT = 'Replacement slot elapsed.'
+ELAPSED_RELEASE = 'The publishing date passed before this comment was handled. This video will not be corrected or posted.'
 FULL_REPLACEMENT_SLOT = 'Replacement slot no longer has delivery capacity.'
 
 
@@ -182,6 +183,15 @@ def has_submitted_copy(queue, artifact):
             SELECT 1 FROM events WHERE job=jobs.id AND action IN ('submission_intent','provider_receipt')
         ))) AND NOT EXISTS (SELECT 1 FROM jobs retired WHERE retired.artifact=jobs.artifact AND retired.status='withdrawn')))''',
         (artifact,)).fetchone() is not None
+
+
+def release_elapsed(queue, artifact):
+    """True when every copy failed without reaching a provider: its slot passed unposted.
+
+    Such a video has no version left to replace, so a repair could never be used.
+    """
+    statuses = {row['status'] for row in queue.db.execute('SELECT status FROM jobs WHERE artifact=?', (artifact,))}
+    return statuses == {'failed'} and not has_submitted_copy(queue, artifact)
 
 
 def resume_withdrawn(queue, artifact):

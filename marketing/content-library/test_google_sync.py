@@ -310,12 +310,52 @@ class ReleasesTests(unittest.TestCase):
         self.rows=[r.copy() for r in self.exact];self.rows[1][5]='changed';self.rows[1][11]='Approved'
         with self.assertRaises(ValueError):self.sync()
         self.assertEqual(self.writes,[])
-    def test_uncertain_blocks_even_when_remote_row_appears_later(self):
-        self.fail=True
+    def uncertain(self):
+        import os
+        self.rows=[r.copy() for r in self.exact];self.rows[1][9]='old status';self.fail=True
         with self.assertRaises(google_sync.UncertainWrite):self.sync()
-        self.fail=False;self.rows=[r.copy() for r in self.exact]
+        self.fail=False
+        [intent]=(self.root/'state').glob('*.json')
+        self.assertEqual(json.loads(intent.read_text())['error'],'TimeoutError')
+        return intent,lambda:os.utime(intent,(0,0))
+    def test_recent_uncertain_write_still_blocks(self):
+        self.uncertain()
         with self.assertRaises(google_sync.UncertainWrite):self.sync()
         self.assertEqual(len(self.writes),1)
+    def test_uncertain_write_that_never_landed_is_written_again(self):
+        intent,age=self.uncertain();age()
+        self.rows[1][11]=True;self.rows[1][13]='Center the content'
+        self.sync()
+        self.assertEqual(len(self.writes),2)
+        self.assertEqual(self.rows[1][9],'Blocked')
+        self.assertEqual((self.rows[1][11],self.rows[1][13]),(True,'Center the content'))
+        [retired]=(self.root/'state').glob('*.not-applied')
+        self.assertEqual(json.loads(retired.read_text())['error'],'TimeoutError')
+    def test_same_write_can_be_repeated_after_it_never_landed(self):
+        intent,age=self.uncertain();age();self.sync()
+        self.assertEqual(self.rows,self.exact)
+        self.assertEqual(json.loads(intent.read_text())['status'],'verified')
+    def test_write_that_keeps_failing_stops_after_three_retries(self):
+        import os
+        intent,age=self.uncertain();self.fail=True
+        for _ in range(6):
+            if intent.exists():os.utime(intent,(0,0))
+            with self.assertRaises(google_sync.UncertainWrite):self.sync()
+        self.assertEqual(len(self.writes),1+google_sync.RELEASE_WRITE_RETRIES)
+        self.assertEqual(len(list((self.root/'state').glob('*.not-applied'))),google_sync.RELEASE_WRITE_RETRIES)
+        self.assertTrue(intent.exists())
+    def test_uncertain_write_that_landed_is_not_repeated(self):
+        intent,age=self.uncertain();age()
+        self.rows=[r.copy() for r in self.exact];self.rows[1][11]='Approved'
+        self.sync()
+        self.assertEqual(len(self.writes),1)
+        self.assertEqual(json.loads(intent.read_text())['status'],'verified')
+        self.assertEqual(self.queue.get(self.key)['status'],'approved')
+    def test_uncertain_write_with_unexpected_columns_keeps_blocking(self):
+        intent,age=self.uncertain();age();self.rows[1][9]='someone else wrote this'
+        with self.assertRaises(google_sync.UncertainWrite):self.sync()
+        self.assertEqual(len(self.writes),1)
+        self.assertEqual(json.loads(intent.read_text())['status'],'uncertain')
 
     def test_edit_before_releases_write_leaves_no_uncertain_intent(self):
         self.rows = [row.copy() for row in self.exact]

@@ -7,6 +7,7 @@ Google Cloud OAuth client. No token or remote error body is logged. Service-acco
 keys are deliberately not accepted; their signing/delegation needs separate setup.
 
 Remote writes persist an intent before submission and never retry unknown outcomes.
+Only the Releases sync settles one itself, by reading back the columns it owns.
 Candidate writeback touches only P:Q; Sheets has no compare-and-swap guarantee, so
 owner editing during the final read/write window is a visible operational limitation.
 Docs: https://developers.google.com/identity/protocols/oauth2/web-server#offline
@@ -37,6 +38,9 @@ EDITORIAL_HEADERS={
     'Ideas':['Idea ID','Format','Example','Audience','Purpose','Production dependency','Status'],
 }
 MAX_UPLOAD=5*1024*1024
+# A request can land after its client gives up, so a fresh uncertain write is left alone.
+RELEASE_SETTLE_SECONDS=10*60
+RELEASE_WRITE_RETRIES=3
 
 class CredentialsUnavailable(RuntimeError):pass
 class UncertainWrite(RuntimeError):pass
@@ -156,7 +160,10 @@ class GoogleSync:
             try:
                 receipt=submit()
                 verify(receipt)
-            except Exception:
+            except Exception as exc:
+                # Only the transport's fixed RuntimeError messages (HTTP code) are kept; others could quote rows.
+                error=type(exc).__name__+(f': {exc}'[:120] if type(exc) is RuntimeError else '')
+                _atomic(path,{'status':'uncertain','intent':intent,'error':error})
                 raise UncertainWrite('Google write outcome uncertain; retained intent blocks retry') from None
             _atomic(path,{'status':'verified','intent':intent,'receipt':receipt})
             return receipt
@@ -465,12 +472,34 @@ class GoogleSync:
                                 'sheet_id':sheet_id,'before':before,'removed':sorted(removed)}, submit, verify)
         verify(None)
 
+    def _settle_releases_intent(self, path, saved, read):
+        """Resolve an uncertain Releases write by reading back the worker's own columns.
+
+        Owner columns are ignored and never written. Anything other than an exact
+        match with the saved prior or desired state keeps the intent blocking.
+        """
+        def machine_columns(rows):
+            return [row[:11]+row[14:16] for row in rows]
+        intent = saved['intent']
+        if time.time()-path.stat().st_mtime >= RELEASE_SETTLE_SECONDS:
+            actual = machine_columns(read())
+            if actual == machine_columns(intent['desired']):
+                _atomic(path, {**saved, 'status':'verified', 'receipt':{'settled':'applied'}})
+                return
+            retired = list(path.parent.glob(path.stem+'.*.not-applied'))
+            if actual == machine_columns(intent['before']) and len(retired) < RELEASE_WRITE_RETRIES:
+                # One atomic rename keeps the evidence and frees the key, so the same change can be written again.
+                path.replace(path.with_name(f'{path.stem}.{time.time_ns()}.not-applied'))
+                return
+        raise UncertainWrite('Prior Releases sync uncertain; reconcile retained intent before refreshing')
+
     def sync_releases(self,spreadsheet_id,sheet_id,queue,state_dir):
         """Refresh native Releases A:K, preserve L:N, import exact owner decisions.
 
         Uses an existing metadata-verified tab; never creates accounts, IDs or
         a tab. Existing row order is retained. New rows get blank owner cells.
-        Any unresolved prior submission for this table blocks further writes.
+        An uncertain prior write is settled by readback; if that is inconclusive it
+        blocks further writes.
         Read/write is guarded, not a Sheets atomic compare-and-swap operation.
         """
         import review_queue
@@ -481,9 +510,10 @@ class GoogleSync:
         lock_name=hashlib.sha256(engine.canonical(scope)).hexdigest()+'.releases-lock'
         with (state/lock_name).open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            for file in state.glob('*.json'):
+            for file in sorted(state.glob('*.json')):
                 saved=json.loads(file.read_text())
-                if saved.get('status')=='uncertain' and all(saved.get('intent',{}).get(k)==v for k,v in scope.items()):raise UncertainWrite('Prior Releases sync uncertain; reconcile retained intent before refreshing')
+                if saved.get('status')=='uncertain' and all(saved.get('intent',{}).get(k)==v for k,v in scope.items()):
+                    self._settle_releases_intent(file,saved,lambda:self._release_values(spreadsheet_id,sheet_id))
             archived = self._archived_release_ids() if hasattr(self, '_archived_release_ids') else set()
             if archived:
                 self._prune_archived_releases(spreadsheet_id, sheet_id, state_dir, archived)

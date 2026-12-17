@@ -231,6 +231,9 @@ def run(google,cfg,queue,root,*,processor=None):
     # Reflect Pending before any expensive model/render operation.
     google.sync_releases(cfg['spreadsheet_id'],cfg['releases_sheet_id'],queue,Path(root)/'google-intents')
     processed=0;held=[]
+    for pending in feedback.pending(queue):
+        if feedback.release_elapsed(queue,pending['artifact_id']):
+            feedback.hold(queue,pending['id'],feedback.ELAPSED_RELEASE)
     for pending in feedback.pending(queue)[:2]:
         if pending['kind']=='owner' and feedback.has_submitted_copy(queue,pending['artifact_id']):
             feedback.hold(queue,pending['id'],feedback.SUBMISSION_HOLD)

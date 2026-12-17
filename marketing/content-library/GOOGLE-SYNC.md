@@ -53,5 +53,9 @@ Unchanged MD5 matches skip uploads. Changed source replaces the same configured 
 The Releases sync checks for owner edits under its scope lock before recording
 an intent. If the check finds an edit, a later poll reads the updated rows and
 plans a fresh sync. When a write was attempted and its result is uncertain,
-compare the saved prior and desired machine-owned columns with live Releases.
-Preserve current owner decisions and feedback during reconciliation.
+a sync at least 10 minutes later compares the saved prior and desired
+machine-owned columns with live Releases. A match with the desired columns marks
+the write verified. A match with the prior columns renames the intent to
+`.not-applied` and plans a fresh sync, at most three times for the same change. Both keep current owner decisions and
+feedback. Any other result keeps blocking; reconcile it by hand with the same
+comparison. The intent records the error that made it uncertain.

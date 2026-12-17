@@ -150,7 +150,9 @@ acknowledges that objection after the next successful Review sync. If incident
 evidence is unreadable, refresh Review to restore current source rows. Lost
 incident or feedback-job records require recovery of the private queue database
 from retained state before the incident can be acknowledged.
-Comments added after publication stay in Review.
+Comments added after publication stay in Review. A comment on a video whose
+publishing date passed unposted is held with that reason, without a model call.
+Such a video cannot be revived; its comment stays in Review for reference.
 
 1. Check the provider, including untagged submissions. Check each affected channel
    for the video and time. Delete scheduled posts or verify failure. If published,

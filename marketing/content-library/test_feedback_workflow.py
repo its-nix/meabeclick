@@ -386,6 +386,33 @@ class WorkflowTests(unittest.TestCase):
         workflow._commit_rows(native,self.cfg,before,desired,self.root,'fixture')
         self.assertEqual(native.rows[2][13],'Concurrent owner feedback');self.assertIs(native.rows[2][11],True)
 
+    def test_comment_on_an_elapsed_video_is_held_without_a_model_call(self):
+        for network,account in (('instagram','ig'),('facebook','fb')):
+            self.q.enqueue({**self.package_for(self.new),'scheduled_at':'2035-11-17T19:30:00+02:00','network':network,'account':account})
+        native=NativeMemory(self.q,{'instagram':'Center the layout','facebook':'Slow down'})
+        self.q.db.execute("UPDATE jobs SET status='failed'")
+        producer=Mock(side_effect=AssertionError('No model for an elapsed video'))
+        result=workflow.run(native,self.cfg,self.q,self.root,processor=producer)
+        producer.assert_not_called();self.assertEqual((result['processed'],result['held']),(0,[]))
+        rows=self.q.db.execute('SELECT status,summary,attempts FROM feedback_jobs').fetchall()
+        self.assertEqual([tuple(r) for r in rows],[('held',feedback.ELAPSED_RELEASE,0)]*4)
+        self.assertEqual({r[13] for r in native.rows[1:]},{'Center the layout','Slow down'})
+
+    def test_only_a_fully_unposted_video_counts_as_elapsed(self):
+        artifact=self.q.get(self.ids[0])['artifact']
+        self.assertFalse(feedback.release_elapsed(self.q,artifact))
+        self.q.db.execute("UPDATE jobs SET status='failed' WHERE id=?",(self.ids[0],))
+        for sibling in ('review','approved','scheduled','uncertain','published','withdrawn'):
+            self.q.db.execute('UPDATE jobs SET status=? WHERE id=?',(sibling,self.ids[1]))
+            self.assertFalse(feedback.release_elapsed(self.q,artifact),sibling)
+        self.q.db.execute("UPDATE jobs SET status='failed'")
+        self.assertTrue(feedback.release_elapsed(self.q,artifact))
+        self.q.event(self.ids[0],'submission_intent')
+        self.assertFalse(feedback.release_elapsed(self.q,artifact))
+        native=NativeMemory(self.q,{'instagram':'Center the layout'})
+        workflow.run(native,self.cfg,self.q,self.root,processor=Mock(side_effect=AssertionError('Submitted')))
+        self.assertEqual([r[0] for r in self.q.db.execute('SELECT summary FROM feedback_jobs')],[feedback.SUBMISSION_HOLD])
+
     def test_edit_during_repair_is_not_marked_fixed_or_uploaded(self):
         native=NativeMemory(self.q,{'instagram':'Center the layout'})
         def produce(*_,**__):

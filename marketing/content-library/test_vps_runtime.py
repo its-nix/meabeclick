@@ -46,6 +46,14 @@ class ContextTests(unittest.TestCase):
                      if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='DOCUMENT_SOURCES' for t in node.targets))
         self.assertEqual(set(module('build-context').DOCUMENTS),sources)
 
+    def test_worker_image_pins_the_site_lesson_model(self):
+        import tomllib
+        config=tomllib.loads((HERE/'vps/codex-config.toml').read_text())
+        site=(HERE.parents[1]/'src/lib/server/native-learning/authoring.ts').read_text()
+        self.assertIn(f"process.env.NATIVE_LESSON_MODEL??'{config['model']}'",site)
+        self.assertEqual(config['model_reasoning_effort'],'medium')
+        self.assertIn('vps/codex-config.toml /etc/codex/config.toml',(HERE/'vps/Dockerfile').read_text())
+
     def test_selected_symlink_rejected_before_copy(self):
         builder=module('build-context')
         with tempfile.TemporaryDirectory() as tmp:

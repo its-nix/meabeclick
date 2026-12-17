@@ -31,7 +31,7 @@ REQUIRED_FILES = tuple(PREFIX + name for name in MODULES) + DOCUMENTS + tuple(
     PREFIX + 'posts/' + template + '/' + file
     for template, files in TEMPLATES.items() for file in files
 ) + tuple(PREFIX + 'vps/' + name for name in ('Dockerfile', 'compose.yaml', 'package.json',
-                                            'package-lock.json', 'run-worker.py', 'README.md', 'build-context.py')) + RENDERER_FILES
+                                            'package-lock.json', 'codex-config.toml', 'run-worker.py', 'README.md', 'build-context.py')) + RENDERER_FILES
 OPTIONAL_FILES = tuple(PREFIX + name for name in ('buffer_mcp.py', 'buffer_scheduler.py', 'media_outbox.py'))
 
 

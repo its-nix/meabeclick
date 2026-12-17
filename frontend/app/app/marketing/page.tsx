@@ -42,7 +42,7 @@ export default async function Marketing({ searchParams }: PageProps<"/app/market
     <main className={staffContent} id="workspace-content">
       <Button variant="outline" asChild className="justify-self-start"><a href="/app/dashboard">חזרה ללוח הבקרה</a></Button>
       <StaffPageHeading title="שיווק" actions={
-        <nav aria-label="טווח זמן" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+        <nav aria-label="טווח זמן" className="flex flex-wrap gap-1">
           {[7, 30, 90].map(days => <Button key={days} variant={data.days === days ? "default" : "ghost"} asChild><a href={`?days=${days}`} aria-current={data.days === days ? "true" : undefined}>{days} ימים</a></Button>)}
         </nav>
       } />

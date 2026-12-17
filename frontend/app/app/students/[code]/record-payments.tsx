@@ -153,7 +153,7 @@ export function StudentPayments({ code }: { code: string }) {
       )}
       {ledger && (
         <>
-          <div className="mt-4 flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="סינון חיובים">
+          <div className="mt-4 flex w-fit flex-wrap gap-1" role="group" aria-label="סינון חיובים">
             {(Object.keys(filters) as (keyof typeof filters)[]).map(key => (
               <Button key={key} type="button" variant={filter === key ? "secondary" : "ghost"} aria-pressed={filter === key} onClick={() => setFilter(key)}>{filters[key]}</Button>
             ))}

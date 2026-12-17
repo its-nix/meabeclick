@@ -21,7 +21,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  /* Boxes are square: every rounded-* size except rounded-full is 0. Anything clickable uses rounded-full. */
+  /* Boxes are square: every rounded-* size except rounded-full is 0. Anything clickable uses rounded-full, except the multi-line game cards on /app/student/games and form fields (inputs, selects), which stay square. */
   --radius-xs: 0;
   --radius-sm: 0;
   --radius-md: 0;

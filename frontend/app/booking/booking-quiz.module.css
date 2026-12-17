@@ -129,7 +129,7 @@
   font-weight: 820;
 }
 .playerIcon { inline-size: 2.4rem; block-size: 2.4rem; }
-.playerQueued { position: absolute; inset-block-start: .8rem; inset-inline: 0; inline-size: fit-content; margin-inline: auto; }
+.playerQueued { position: absolute; inset-block: 0; margin-block: auto; block-size: fit-content; inset-inline-end: 1.2rem; }
 .introFeedback { min-block-size: 1.65rem; }
 .introFeedback > p { color: var(--muted-foreground); font-weight: 650; }
 .introFeedback .noteActions { margin-block-start: .5rem; }
@@ -182,6 +182,7 @@
   line-height: 1.34;
 }
 .tiles[data-compact="true"] .tile {
+  padding-inline: .75rem;
   grid-template-columns: minmax(0, 1fr);
   gap: .25rem;
   align-content: center;

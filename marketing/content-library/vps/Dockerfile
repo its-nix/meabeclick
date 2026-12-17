@@ -22,6 +22,7 @@ WORKDIR /app
 COPY marketing/content-library/vps/package.json marketing/content-library/vps/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund \
     && npm cache clean --force
+RUN install -d -m 0755 /etc/codex
 COPY --chmod=0644 marketing/content-library/vps/codex-config.toml /etc/codex/config.toml
 COPY marketing/content-library/ /app/marketing/content-library/
 COPY mea-beclick-kb/ /app/mea-beclick-kb/
@@ -31,5 +32,7 @@ RUN mkdir -p /state /run/config /run/secrets \
     && python3 --version && ffmpeg -version >/dev/null \
     && chromium --version && hyperframes --version && codex --version
 USER 1002:1002
+# An unreadable system config makes every Codex call fail.
+RUN test -r /etc/codex/config.toml
 ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/app/marketing/content-library/vps/run-worker.py"]
 CMD ["--config", "/run/config/machine.json"]

@@ -11,6 +11,13 @@ docker build -t meabeclick-content-machine:20261114 -f /tmp/content-machine-cont
 
 Node 22, HyperFrames 0.9.9 and Codex CLI 0.149.0 are installed with a dedicated npm lockfile. The source templates carry their own GSAP assets. Chromium comes from Debian Bookworm; `HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium` prevents browser downloads. FFmpeg and Python 3 are installed in the image. `/app/node_modules/.bin/hyperframes` matches preparation.py's expected repository layout.
 
+`codex-config.toml` is installed as `/etc/codex/config.toml` and pins the model and
+reasoning effort for every worker call. The calls pass `--ignore-user-config`, so a
+file under `CODEX_HOME` has no effect. Without the pin the worker follows the
+account's default model. After a build, `codex exec` should print the pinned model
+in its header. Changing the model here does not invalidate reports on videos that
+were already verified; editing the files listed in `policy_hash` does.
+
 Deploy this Compose file to `/home/meabeclick/content-machine/compose.yaml` and operate it as meabeclick uid/gid 1002. Provision these host paths with that ownership before starting:
 
 - `state/` (0700): SQLite, generated projects, renders, frozen artifacts, health, intent ledgers, caches, and optional Codex authorization under `state/codex/`. Create owned `state/tmp/` before startup. `TMPDIR=/state/tmp` keeps renderer temporary files on persistent disk; the 512MiB `/tmp` sandbox fails HyperFrames' minimum free-space check.

@@ -22,6 +22,7 @@ WORKDIR /app
 COPY marketing/content-library/vps/package.json marketing/content-library/vps/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund \
     && npm cache clean --force
+COPY --chmod=0644 marketing/content-library/vps/codex-config.toml /etc/codex/config.toml
 COPY marketing/content-library/ /app/marketing/content-library/
 COPY mea-beclick-kb/ /app/mea-beclick-kb/
 ENV PATH=/app/node_modules/.bin:$PATH

@@ -1,0 +1,5 @@
+# Installed as /etc/codex/config.toml. Every worker call uses --ignore-user-config,
+# which skips only $CODEX_HOME/config.toml, so without this file the model is whatever
+# the account defaults to. Keep the model equal to the site's NATIVE_LESSON_MODEL default.
+model = "gpt-5.6-terra"
+model_reasoning_effort = "medium"

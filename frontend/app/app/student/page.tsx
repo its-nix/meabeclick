@@ -51,7 +51,7 @@ function StudentHome({ board, portal, upcoming }: { board: StudentBoard; portal:
     </div>}
     <UpcomingLessons initial={upcoming} studentId={board.studentId} joinLinks />
     {!!portal.progress?.total && (board.isSelf
-      ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 hover:border-primary/50`}>
+      ? <a href={boardHref(board.code, "progress")} className={`${familyPanel} flex flex-wrap items-center gap-3 rounded-full! px-6! hover:border-primary/50`}>
         <ChartNoAxesCombined className="text-primary" aria-hidden="true" />{progressWords(portal.progress, "learner")}<ArrowLeft className="ms-auto shrink-0" aria-hidden="true" />
       </a> : <Progress progress={portal.progress} audience="learner" includeDetails={false} />)}
     {!!portal.lessons?.length && !isDayOne && <details className={familyPanel}>

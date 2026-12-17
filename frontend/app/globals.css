@@ -21,6 +21,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* Boxes are square: every rounded-* size except rounded-full is 0. Anything clickable uses rounded-full. */
   --radius-xs: 0;
   --radius-sm: 0;
   --radius-md: 0;

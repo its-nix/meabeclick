@@ -124,12 +124,12 @@
   align-content: center;
   gap: .5rem;
   min-block-size: clamp(7rem, 20dvh, 10rem);
-  padding: .6rem;
+  padding: .6rem 2rem;
   font-size: clamp(1.22rem, 3.5vw, 1.55rem);
   font-weight: 820;
 }
 .playerIcon { inline-size: 2.4rem; block-size: 2.4rem; }
-.playerQueued { position: absolute; inset-block-start: .6rem; inset-inline-end: .6rem; }
+.playerQueued { position: absolute; inset-block-start: .8rem; inset-inline: 0; inline-size: fit-content; margin-inline: auto; }
 .introFeedback { min-block-size: 1.65rem; }
 .introFeedback > p { color: var(--muted-foreground); font-weight: 650; }
 .introFeedback .noteActions { margin-block-start: .5rem; }
@@ -175,7 +175,7 @@
   align-items: center;
   gap: clamp(.5rem, 2vw, .95rem);
   min-block-size: 3.35rem;
-  padding: .55rem clamp(.62rem, 2.6vw, 1.1rem);
+  padding: .55rem clamp(1.3rem, 5vw, 2rem);
   text-align: start;
   font-size: clamp(1.06rem, 2.6vw, 1.42rem);
   font-weight: 760;

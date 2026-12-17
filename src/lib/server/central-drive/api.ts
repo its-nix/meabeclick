@@ -215,6 +215,12 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   }
   fail('google_response');
  }
+ /** A file this site uploaded with this content, wherever it is now and even if a person edited it since. Null when there is none. */
+ function uploaded(a:CentralArtifact):CentralFile|null{
+  ready();const list=files.get(blobMarker(a))??[];
+  if(list.length>1)fail('conflict');
+  return list.length?validate(list[0],a.mimeType,list[0].parents?.[0]??'',blobKey(a)):null;
+ }
  async function profile(student:CentralStudent,parent:string,indexId:string){
   if(!validId(indexId))fail('google_response');
   const html=`<!doctype html><html lang="he" dir="rtl"><body dir="rtl"><h1>${esc(student.name)} — תיק תלמיד/ה</h1><p>מזהה: ${esc(student.code)} · ${esc(student.subjects)}</p><p><a href="https://docs.google.com/spreadsheets/d/${indexId}/edit">הרישום המרכזי — חומרים והתקדמות מהאתר</a></p><h2>מטרות הלמידה</h2><p>${esc(student.goals)}</p><h2>מה עוזר בלמידה</h2><p>${esc(student.style)}</p><h2>הערות למורה</h2><p>${esc(student.notes)}</p><p>זהו מסמך לעריכה חופשית. הסנכרון אינו מחליף את ההערות שלכם; נתונים שמתעדכנים אוטומטית נמצאים בגיליון הרישום.</p></body></html>`;
@@ -308,5 +314,5 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   await request(`${API}/${id}`,{method:'DELETE'},[404]);
  }
 
- return{scope,epoch:access.epoch,ownerEmail:access.config.ownerEmail,rootId:access.config.learningFolderId,prepare,folder,existingFolder,blob,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${blobMarker(a)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request,checkRoot,findFolder,ensureFolder,putHeld,listHeld,moveHeld,removeHeld};
+ return{scope,epoch:access.epoch,ownerEmail:access.config.ownerEmail,rootId:access.config.learningFolderId,prepare,folder,existingFolder,blob,uploaded,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${blobMarker(a)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request,checkRoot,findFolder,ensureFolder,putHeld,listHeld,moveHeld,removeHeld};
 }

@@ -348,7 +348,7 @@ export function prepareCoveragePractice(input:{bookingId:number;releaseId:string
     const api=centralDriveApi({access,checkpoint:{read:()=>null,write:()=>{}}});
    assertCurrent();
    const receipt=await publishNativeReviewBundle({bundle,key,activityBaseUrl:new URL(practiceActivityPath(input.bookingId,input.releaseId,hash(bundle)),process.env.SITE_URL).href},{access,workspace});
-   await api.prepare();assertCurrent();const games=await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,input.bookingId);return {receipt,games};
+   await api.prepare();assertCurrent();const games=await writeNativeGamesFile(api,{gamesId:workspace.gamesId,reviewFolderId:receipt.reviewFolderId},bundle,input.bookingId);return {receipt,games};
    });
    const replaceHomework=diagnostic.size>0||!suitable(input.parent.homework,covered),replaceGames=diagnostic.size>0||!input.parent.games.every(g=>suitable(g.rounds,covered));
    const published:{receipt:PracticeReceipt;games:GamesFileReceipt|null}=!replaceHomework&&!replaceGames&&input.originalReceipt?{receipt:structuredClone(input.originalReceipt),games:null}:await publish(bundle,input.releaseId);assertCurrent();

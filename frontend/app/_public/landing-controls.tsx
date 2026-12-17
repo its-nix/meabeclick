@@ -80,7 +80,7 @@ function useModal() {
 
 const closeClass = buttonVariants({ variant: "ghost", size: "icon" });
 const modalClass = "m-auto max-h-[calc(100dvh-2rem)] w-[min(29rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-slate-950/45 sm:p-7";
-const menuLink = "flex min-h-11 items-center justify-between gap-3 px-3 font-medium hover:bg-secondary hover:text-primary";
+const menuLink = "flex min-h-11 items-center justify-between gap-3 rounded-full px-4 font-medium hover:bg-secondary hover:text-primary";
 
 export function PublicMenu() {
   const modal = useModal();

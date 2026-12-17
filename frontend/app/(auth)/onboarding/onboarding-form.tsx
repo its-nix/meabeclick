@@ -70,7 +70,7 @@ export function OnboardingForm({ googleName }: { googleName: string }) {
       <fieldset className="grid grid-cols-2 gap-2">
         <legend className="mb-2 font-semibold">למי פותחים דף?</legend>
         {([["learner", "לעצמי"], ["parent", "לילד/ה שלי"]] as const).map(([value, label]) =>
-          <label key={value} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-input px-3 has-checked:bg-secondary">
+          <label key={value} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-input px-4 has-checked:bg-secondary">
             <input type="radio" name="role" value={value} checked={role === value} required onChange={() => {
               setRole(value);
               setName(value === "learner" ? googleName : "");

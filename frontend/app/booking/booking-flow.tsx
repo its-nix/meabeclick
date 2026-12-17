@@ -25,7 +25,7 @@ const LEVELS = [...GRADE_LEVELS, 'אחר'];
 const STEPS = ['סוג שיעור', 'בחירת זמן', 'פרטי הזמנה'];
 const DRAFT_KEY = 'maab-booking-google-draft';
 const INITIAL_PLAN = PLANS.find(plan => plan.recommended) ?? PLANS[0];
-const SELECTION = 'grid min-h-16 content-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-start transition-colors hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary';
+const SELECTION = 'grid min-h-16 content-center gap-1 rounded-full border border-border bg-card px-5 py-2 text-start transition-colors hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary';
 const WA = `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent('היי, אני רוצה לתאם שיעור')}`;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 

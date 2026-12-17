@@ -163,7 +163,7 @@ export function TutorProfile({ tutor }: { tutor: Tutor }) {
         aria-label={`הכירו את ${tutor.name}`}
         aria-haspopup="dialog"
         onClick={modal.show}
-        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-1 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
+        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-card ps-2 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
       >
         <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 bg-secondary object-cover" />
         {tutor.name}

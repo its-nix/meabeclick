@@ -53,6 +53,10 @@ test.describe('explicit tutor context',()=>{
   await openBrief(()=>page.goto(`/app/students/${booking.code}`));
   await expect(panel).toContainText(formatDateTime(booking.start));
   const button=panel.getByRole('button',{name:'הכנת טיוטה לבדיקה',exact:true});await expect(button).toBeDisabled();
+  // A topic outside the school curriculum is refused on submission, and the tutor's text stays for editing.
+  await goal.fill('משוואות דיפרנציאליות');await panel.getByLabel('מה כבר ברור ואיפה נתקעים?').fill('לא נבדק');await panel.getByRole('checkbox').check();await button.click();
+  await expect(panel.getByRole('status')).toContainText('נושא מתכנית הלימודים');await expect(goal).toHaveValue('משוואות דיפרנציאליות');
+  expect(JSON.parse(qa.row('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?',booking.bookingId).snapshot).brief.readiness).not.toBe('tutor-reported');await qa.evidence(page,'native-refused-topic');
   await panel.getByLabel('מה מטרת השיעור?').fill('להבין שטחים בעקומה');await panel.getByLabel('מה כבר ברור ואיפה נתקעים?').fill('מבין ממוצע ומתקשה באחוזים');
   await panel.getByRole('checkbox').check();const binding=page.waitForResponse(r=>r.url().endsWith(`/api/native-lessons/${booking.bookingId}`)&&r.request().method()==='POST');await button.click();expect((await binding).status()).toBe(200);
   await expect(panel.getByRole('status')).toContainText('בקשת ההכנה נשמרה');

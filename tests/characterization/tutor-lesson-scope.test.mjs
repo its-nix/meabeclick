@@ -74,7 +74,7 @@ test('only the owner and assigned tutor see current generation rejections in pre
 test('native lesson and activity routes scope the saved booking, including when the body names an assigned student', async t => {
   const f = await fixture(t);
   const path = `/api/native-lessons/${f.bBooking}`;
-  const prep = { request: 'Study geometry', priorKnowledge: 'Knows basic shapes' };
+  const prep = { request: 'geometry', priorKnowledge: 'unknown' };
   await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
   await assertHidden(f, 'POST', path, {}, '/api/native-lessons/-1');
   await assertHidden(f, 'POST', path, { studentId: f.students['scope-a'].id, preparation: prep }, '/api/native-lessons/-1');
@@ -249,7 +249,7 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   const ownResult = Number(result.run(student.id, own, 'own-game', now).lastInsertRowid);
   const legacyResult = Number(result.run(student.id, null, 'unlinked-game', now).lastInsertRowid);
   const results = '/api/students/scope-b/native-results';
-  const prep = { studentId: student.id, preparation: { request: 'Own lesson request', priorKnowledge: 'Basic shapes' } };
+  const prep = { studentId: student.id, preparation: { request: 'משוואות ממעלה ראשונה', priorKnowledge: 'לא נבדק' } };
 
   for (const path of ['/app/dashboard', '/app/students/scope-b']) {
     const response = await f.request(f.tutor, 'GET', path);
@@ -280,7 +280,21 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   await assertHidden(f, 'GET', `/app/native-review-activities/${f.bReview}?view=homework`);
   await assertHidden(f, 'POST', `/api/native-activities/${f.bReview}`, {});
   assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
-  assert.equal((await f.request(f.tutor, 'POST', `/api/native-lessons/${own}`, prep)).status, 200);
+  const ownPath = `/api/native-lessons/${own}`;
+  const job = () => f.db.prepare('SELECT state, snapshot FROM native_lesson_jobs WHERE booking_id=?').get(own);
+  const untouched = job();
+  // An answer the lesson writer would refuse is refused here, naming that answer, and nothing is saved.
+  for (const [request, priorKnowledge, named, other] of [
+    ['משוואות דיפרנציאליות', 'לא נבדק', 'מטרת השיעור', 'הידע הקודם'],
+    ['משוואות ממעלה ראשונה', 'הכל ברור', 'הידע הקודם', 'מטרת השיעור'],
+  ]) {
+    const refused = await f.request(f.tutor, 'POST', ownPath, { ...prep, preparation: { request, priorKnowledge } });
+    assert.equal(refused.status, 422);
+    const { error } = await refused.json();
+    assert.ok(error.includes(named) && !error.includes(other), error);
+    assert.deepEqual(job(), untouched);
+  }
+  assert.equal((await f.request(f.tutor, 'POST', ownPath, prep)).status, 200);
   assert.equal((await f.request(f.tutor, 'GET', `/app/report/${own}`)).status, 200);
 });
 

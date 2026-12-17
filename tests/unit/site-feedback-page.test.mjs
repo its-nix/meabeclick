@@ -46,4 +46,21 @@ test('the privacy page discloses that feedback becomes a public GitHub issue', (
   assert.match(privacy, /<strong>ציבורית<\/strong> במאגר הקוד/);
   assert.match(privacy, /מספרי טלפון וכתובות\s+דואר אלקטרוני/);
   assert.match(privacy, /api\/feedback/);
+
+  // The database copy is the raw message; only the GitHub payload is redacted.
+  assert.match(privacy, /ההעתק במסד הנתונים נשמר כפי שנכתב, בלי הסינון, ואינו פומבי/);
+});
+
+test('the privacy page lists feedback retention without inventing a period', () => {
+  const privacy = readFileSync('src/routes/privacy/+page.svelte', 'utf8');
+  const start = privacy.indexOf('<h2>כמה זמן המידע נשמר</h2>');
+  const section = privacy.slice(start, privacy.indexOf('<h2>הזכויות שלכם</h2>'));
+
+  assert.ok(start > 0);
+  assert.match(section, /<strong>הודעות משוב<\/strong>/);
+  assert.match(section, /לא נמחק אוטומטית/);
+  assert.match(section, /עד שתבקשו שנמחק אותו/);
+  assert.match(section, /נשארת פומבית עד שנמחק אותה/);
+  const item = section.slice(section.indexOf('<strong>הודעות משוב'));
+  assert.doesNotMatch(item.slice(0, item.indexOf('</li>')), /\d/);
 });

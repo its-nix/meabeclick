@@ -38,7 +38,7 @@ export const POST:RequestHandler=async event=>{
  if(!retry&&(!preparation||typeof preparation!=='object'||Array.isArray(preparation)))return json({error:'בקשה לא תקינה'},{status:400});
  const answers=preparation as Record<string,unknown>;
  // A generated draft keeps its saved answers, so only a new request is checked.
- const refused=retry||Object.hasOwn(saved.snapshot,'authored')?null:unusableAnswers(answers);
+ const refused=retry||(saved.snapshot as {authored?:unknown}).authored?null:unusableAnswers(answers);
  if(refused)return json({error:refused},{status:422});
  try{
   const job=retry?retryNativePreparation({bookingId,studentId,teacherId}):

@@ -282,16 +282,19 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
   const ownPath = `/api/native-lessons/${own}`;
   const job = () => f.db.prepare('SELECT state, snapshot FROM native_lesson_jobs WHERE booking_id=?').get(own);
+  // An empty draft marker is not a generated draft, so its answers are still checked.
+  f.db.prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json('null')) WHERE booking_id=?").run(own);
   const untouched = job();
   // An answer the lesson writer would refuse is refused here, naming that answer, and nothing is saved.
-  for (const [request, priorKnowledge, named, other] of [
-    ['משוואות דיפרנציאליות', 'לא נבדק', 'מטרת השיעור', 'הידע הקודם'],
-    ['משוואות ממעלה ראשונה', 'הכל ברור', 'הידע הקודם', 'מטרת השיעור'],
+  for (const [request, priorKnowledge, named, other, example] of [
+    ['משוואות דיפרנציאליות', 'לא נבדק', 'מטרת השיעור', 'הידע הקודם', prep.preparation.request],
+    ['משוואות ממעלה ראשונה', 'הכל ברור', 'הידע הקודם', 'מטרת השיעור', prep.preparation.priorKnowledge],
   ]) {
     const refused = await f.request(f.tutor, 'POST', ownPath, { ...prep, preparation: { request, priorKnowledge } });
     assert.equal(refused.status, 422);
     const { error } = await refused.json();
-    assert.ok(error.includes(named) && !error.includes(other), error);
+    // It suggests the wording that is submitted, and accepted, below.
+    assert.ok(error.includes(named) && !error.includes(other) && error.includes(example), error);
     assert.deepEqual(job(), untouched);
   }
   // Padding is trimmed before the check, as it is before saving.

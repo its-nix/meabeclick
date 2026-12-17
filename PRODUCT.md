@@ -65,8 +65,8 @@ Slides/Docs authoring bundle passes the agreed teaching review. Backfill and an 
 that the new generation engine is ready. See the Drive-native cutover design.
 
 The native draft path durably queues one preparation job per booking and
-shows its state to the tutor. Native lessons are prepared for every grade,
-subject and lesson length (45, 90 or 135 minutes): the booking's enrollment
+shows its state to the tutor. Native lessons are prepared for every grade
+in mathematics and every lesson length (45, 90 or 135 minutes): the booking's enrollment
 supplies subject, level and duration, with no pilot-topic gate. Opt-in authoring
 needs no verified exam source; a source is optional grounding, and the tutor's
 goal and prior-knowledge text ground every draft. Tutors supply

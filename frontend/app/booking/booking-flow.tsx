@@ -25,7 +25,7 @@ const LEVELS = [...GRADE_LEVELS, 'אחר'];
 const STEPS = ['סוג שיעור', 'בחירת זמן', 'פרטי הזמנה'];
 const DRAFT_KEY = 'maab-booking-google-draft';
 const INITIAL_PLAN = PLANS.find(plan => plan.recommended) ?? PLANS[0];
-const SELECTION = 'grid min-h-16 content-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-start transition-colors hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary';
+const SELECTION = 'grid min-h-16 content-center gap-1 rounded-full border border-border bg-card px-5 py-2 text-start transition-colors hover:border-primary data-[state=checked]:border-primary data-[state=checked]:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary';
 const WA = `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent('היי, אני רוצה לתאם שיעור')}`;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -92,7 +92,7 @@ function SlotPicker({ results, selectSlot, reload }: {
       <Tabs.Root dir="rtl" defaultValue={firstDay} className={cardClass}>
         <Tabs.List aria-label="ימים פנויים" className="flex flex-wrap gap-2">
           {Array.from(groups.keys(), label => (
-            <Tabs.Trigger key={label} value={label} aria-label={label} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:border-primary data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+            <Tabs.Trigger key={label} value={label} aria-label={label} className="min-h-11 rounded-full border border-border px-3 text-sm font-semibold hover:border-primary data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               {bookingDayLabel(label)}
             </Tabs.Trigger>
           ))}
@@ -405,7 +405,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
         {STEPS.map((label, index) => (
           <li key={label} aria-current={index + 1 === activeStep ? 'step' : undefined}
             className="flex min-h-9 items-center gap-1.5 rounded-xl px-1.5 text-xs font-bold text-muted-foreground aria-[current=step]:bg-secondary aria-[current=step]:text-primary sm:min-h-10 sm:gap-2 sm:px-2.5 sm:text-sm">
-            <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full ${index + 1 <= activeStep ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
+            <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center ${index + 1 <= activeStep ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
               {index + 1 < activeStep ? <Check className="size-3.5" /> : index + 1}
             </span>
             {label}
@@ -421,7 +421,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
             className="grid gap-2 sm:grid-cols-3 sm:gap-3">
             {PLANS.map(item => (
               <RadioGroup.Item key={item.minutes} value={String(item.minutes)}
-                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 max-sm:min-h-14 max-sm:py-1.5 sm:min-h-36 sm:grid-cols-1 sm:gap-2 sm:p-4`}>
+                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 max-sm:min-h-14 max-sm:px-4! max-sm:py-1.5 sm:min-h-36 sm:grid-cols-1 sm:justify-items-center sm:gap-2 sm:px-10 sm:py-4 sm:text-center`}>
                 <span className="font-bold sm:text-lg">{item.name} <span className="ms-1 text-sm font-medium text-muted-foreground">{item.minutes} דקות</span></span>
                 <bdi className="font-bold text-primary">{formatPrice(item.shekels)}</bdi>
                 <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1 sm:text-sm">{item.description}</span>

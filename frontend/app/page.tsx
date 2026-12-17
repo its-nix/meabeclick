@@ -96,11 +96,11 @@ export default function HomePage() {
   return (
     <div className="public-landing">
       <LandingAnalytics />
-      <a href="#public-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2">דילוג לתוכן</a>
+      <a href="#public-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-card focus:px-4 focus:py-2">דילוג לתוכן</a>
       <header id="header" className="sticky top-0 z-30 border-b border-border bg-card">
         <div className={`${container} flex min-h-16 items-center justify-between gap-2`}>
           <PublicBrand />
-          <nav aria-label="ניווט מהיר" className="hidden items-center gap-1 rounded-full border border-border bg-muted p-1 text-sm font-semibold lg:flex">
+          <nav aria-label="ניווט מהיר" className="hidden items-center gap-1 border border-border bg-muted p-1 text-sm font-semibold lg:flex">
             <a href="#features-showcase" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">מה תקבלו</a>
             <a href="#pricing" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">מחירים</a>
             <a href="#how-it-works" className="inline-flex min-h-11 items-center rounded-full px-4 hover:bg-card hover:text-primary">איך זה עובד</a>

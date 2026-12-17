@@ -29,7 +29,7 @@
   inline-size: 2.75rem;
   block-size: 0.25rem;
   margin-block-start: 0.55rem;
-  border-radius: 100%;
+  border-radius: 0;
   background: var(--accent-mark);
   content: "";
   rotate: -4deg;
@@ -66,7 +66,7 @@
   z-index: 1;
   display: grid;
   border: 1px solid color-mix(in srgb, var(--accent-mark) 45%, var(--border));
-  border-radius: 0.625rem;
+  border-radius: 0;
   background: var(--card);
   box-shadow: 0 4px 0 color-mix(in srgb, var(--accent-mark) 25%, transparent), var(--notebook-shadow);
   color: var(--accent-ink);
@@ -152,7 +152,7 @@
 .questionMeter span {
   flex: 1;
   block-size: 0.25rem;
-  border-radius: 1rem;
+  border-radius: 0;
   background: var(--accent-mark);
 }
 
@@ -181,7 +181,7 @@
   justify-content: center;
   gap: 0.2rem;
   border: 1px solid var(--border);
-  border-radius: 0.3rem;
+  border-radius: 0;
 }
 
 .answerOptions .correctAnswer {
@@ -218,7 +218,7 @@
 }
 
 .chart span {
-  border-radius: 0.2rem 0.2rem 0 0;
+  border-radius: 0;
   background: var(--accent-mark);
 }
 
@@ -239,7 +239,7 @@
   inline-size: 3.85rem;
   aspect-ratio: 1;
   place-items: center;
-  border-radius: 40% 45% 45% 42%;
+  border-radius: 0;
   background: var(--accent-paper);
 }
 

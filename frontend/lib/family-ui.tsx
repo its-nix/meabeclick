@@ -61,7 +61,7 @@ export function boardHref(code: string, view: FamilyView = "home", parent = fals
   return `/app/${parent ? "parent" : "student"}?${search}`
 }
 
-export const navItem = "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-b-xl px-1 text-center text-xs font-bold leading-tight text-muted-foreground before:absolute before:inset-x-4 before:top-0 before:h-0.5 before:rounded-full hover:bg-muted aria-[current=page]:bg-secondary aria-[current=page]:text-primary aria-[current=page]:before:bg-primary sm:min-h-14 sm:flex-row sm:gap-2 sm:text-sm"
+export const navItem = "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-full px-1 text-center text-xs font-bold leading-tight text-muted-foreground before:absolute before:inset-x-5 before:top-0 before:h-0.5 hover:bg-muted aria-[current=page]:bg-secondary aria-[current=page]:text-primary aria-[current=page]:before:bg-primary sm:min-h-14 sm:flex-row sm:gap-2 sm:text-sm"
 
 /** With the assistant tab in the bar, an adult student's payments move to the header to keep the bar at five items. */
 export function PaymentsLink({ code, active = false }: { code: string; active?: boolean }) {
@@ -175,7 +175,7 @@ export function Progress({ progress, audience, includeDetails = true, hideTitle 
   const seen = progress?.seen
   return <Section title={title} hideTitle={hideTitle}>
     <p>{progressWords(progress, audience)}</p>
-    {!!progress?.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" value={progress.done} max={progress.total} aria-label={title} />}
+    {!!progress?.total && <progress className="mt-3 block h-2 w-full overflow-hidden accent-primary" value={progress.done} max={progress.total} aria-label={title} />}
     {includeDetails && !!seen?.understood.length && <div className="mt-4">
       <h3 className="font-bold">מה כבר ברור</h3>
       <ul className="mt-1 divide-y divide-border">{seen.understood.map((skill, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2">{skill.title}<span className="rounded-md bg-muted px-2 py-0.5 text-sm">{skill.label}</span></li>)}</ul>

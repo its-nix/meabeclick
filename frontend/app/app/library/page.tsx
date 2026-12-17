@@ -39,7 +39,7 @@ export default async function LibraryPage() {
         <h2 className="text-xl font-bold">{title}</h2>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {items.map(([label, href, Icon]) => <li key={label}>
-            <a className="group flex h-full min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 leading-snug font-semibold transition-colors hover:border-primary/50 md:p-4" href={href} target="_blank" rel="noopener noreferrer">
+            <a className="group flex h-full min-h-16 items-center gap-3 rounded-full border border-border bg-card px-5 py-3 leading-snug font-semibold transition-colors hover:border-primary/50 md:py-4" href={href} target="_blank" rel="noopener noreferrer">
               <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-primary">
                 <Icon className="size-5" aria-hidden="true" />
               </span>

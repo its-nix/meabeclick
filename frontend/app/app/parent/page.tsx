@@ -123,8 +123,8 @@ export default async function ParentPage({ searchParams }: PageProps<"/app/paren
             {nextLessonWhatsApp && <a className={familyLink} href={nextLessonWhatsApp} target="_blank" rel="noopener noreferrer">שאלה, שינוי או ביטול</a>}
           </NextLessonCard>
           {(openHomework > 0 || !!portal.balance?.dueAgorot) && <div className="grid gap-3 sm:grid-cols-2">
-            {openHomework > 0 && <a href={boardHref(current.code, "progress", true)} className={`${familyPanel} flex items-center gap-3 hover:border-primary/50`}><BookOpen size={19} className="shrink-0 text-primary" aria-hidden="true" />שיעורי בית פתוחים<strong className="ms-auto text-xl tabular-nums">{openHomework}</strong></a>}
-            {!!portal.balance?.dueAgorot && <a href={boardHref(current.code, "payments", true)} className={`${familyPanel} flex items-center gap-3 hover:border-primary/50`}><Wallet size={19} className="shrink-0 text-primary" aria-hidden="true" />לתשלום · כל המשפחה<strong className="ms-auto text-xl"><bdi>{formatAgorot(portal.balance.dueAgorot)}</bdi></strong></a>}
+            {openHomework > 0 && <a href={boardHref(current.code, "progress", true)} className={`${familyPanel} flex items-center gap-3 rounded-full! px-6! hover:border-primary/50`}><BookOpen size={19} className="shrink-0 text-primary" aria-hidden="true" />שיעורי בית פתוחים<strong className="ms-auto text-xl tabular-nums">{openHomework}</strong></a>}
+            {!!portal.balance?.dueAgorot && <a href={boardHref(current.code, "payments", true)} className={`${familyPanel} flex items-center gap-3 rounded-full! px-6! hover:border-primary/50`}><Wallet size={19} className="shrink-0 text-primary" aria-hidden="true" />לתשלום · כל המשפחה<strong className="ms-auto text-xl"><bdi>{formatAgorot(portal.balance.dueAgorot)}</bdi></strong></a>}
           </div>}
           <UpcomingLessons initial={upcoming} studentId={current.id} />
           {!portal.lessons?.some(lesson => !lesson.upcoming) && !portal.homework?.length && <p className="px-1 text-sm leading-6">

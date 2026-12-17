@@ -50,7 +50,7 @@
   flex-direction: column;
   justify-content: center;
   gap: .75rem;
-  border-radius: 1.35rem;
+  border-radius: 0;
   padding: clamp(1.1rem, 5vw, 2.6rem);
   background: var(--hero);
   color: var(--hero-ink);
@@ -101,7 +101,7 @@
   position: relative;
   min-inline-size: 0;
   border: 0;
-  border-radius: 1rem;
+  border-radius: 999px;
   background: var(--face);
   color: var(--tile-ink);
   box-shadow: 0 5px 0 var(--edge);
@@ -124,12 +124,12 @@
   align-content: center;
   gap: .5rem;
   min-block-size: clamp(7rem, 20dvh, 10rem);
-  padding: .6rem;
+  padding: .6rem 2rem;
   font-size: clamp(1.22rem, 3.5vw, 1.55rem);
   font-weight: 820;
 }
 .playerIcon { inline-size: 2.4rem; block-size: 2.4rem; }
-.playerQueued { position: absolute; inset-block-start: .6rem; inset-inline-end: .6rem; }
+.playerQueued { position: absolute; inset-block: 0; margin-block: auto; block-size: fit-content; inset-inline-end: 1.2rem; }
 .introFeedback { min-block-size: 1.65rem; }
 .introFeedback > p { color: var(--muted-foreground); font-weight: 650; }
 .introFeedback .noteActions { margin-block-start: .5rem; }
@@ -141,7 +141,7 @@
   gap: .6rem;
   min-block-size: 2.9rem;
   padding: .35rem .7rem;
-  border-radius: .9rem;
+  border-radius: 0;
   border: 1px solid var(--border);
   background: var(--card);
 }
@@ -155,7 +155,7 @@
 .questionTitle {
   padding: .65rem .9rem;
   border-inline-start: .3rem solid var(--primary);
-  border-radius: .7rem;
+  border-radius: 0;
   background: var(--card);
   font-size: clamp(1.28rem, 4vw, 2rem);
   line-height: 1.32;
@@ -175,13 +175,14 @@
   align-items: center;
   gap: clamp(.5rem, 2vw, .95rem);
   min-block-size: 3.35rem;
-  padding: .55rem clamp(.62rem, 2.6vw, 1.1rem);
+  padding: .55rem clamp(1.3rem, 5vw, 2rem);
   text-align: start;
   font-size: clamp(1.06rem, 2.6vw, 1.42rem);
   font-weight: 760;
   line-height: 1.34;
 }
 .tiles[data-compact="true"] .tile {
+  padding-inline: .75rem;
   grid-template-columns: minmax(0, 1fr);
   gap: .25rem;
   align-content: center;
@@ -226,7 +227,7 @@
   gap: .5rem;
   padding: clamp(.9rem, 3.5vw, 1.45rem);
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 0;
   background: var(--card);
 }
 .note label { font-size: 1.15rem; font-weight: 800; }

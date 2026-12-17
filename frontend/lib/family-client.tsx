@@ -192,11 +192,11 @@ export function StudentHomework({ initial, student }: { initial: FamilyPortal; s
           <p className={muted}>אחרי ההגשה נבדוק, והתוצאה תופיע כאן.</p>
         </div>
       </div>
-      <progress className="block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="שיעורי בית שהוגשו" max={homework.length} value={submitted} />
+      <progress className="block h-2 w-full overflow-hidden accent-primary" aria-label="שיעורי בית שהוגשו" max={homework.length} value={submitted} />
     </div> : <p className={familyPanel}>עוד אין שיעורי בית. כשיהיו, הם יופיעו כאן.</p>}
     {progress?.kind === "skills" && <Section title="ההתקדמות בתכנית">
       <p>{progress.done} מתוך {progress.total} נושאים בתכנית כבר הובנו</p>
-      {!!progress.total && <progress className="mt-3 block h-2 w-full overflow-hidden rounded-full accent-primary" aria-label="ההתקדמות בתכנית" value={progress.done} max={progress.total} />}
+      {!!progress.total && <progress className="mt-3 block h-2 w-full overflow-hidden accent-primary" aria-label="ההתקדמות בתכנית" value={progress.done} max={progress.total} />}
     </Section>}
     {error && <p className="text-destructive" role="alert">{error}</p>}
     {student.nativeHomework.map(document => {

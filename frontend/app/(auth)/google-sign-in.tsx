@@ -16,7 +16,7 @@ export function GoogleSignIn({ intent = "login", next = "/portal", token, label 
       <input type="hidden" name="intent" value={intent} />
       <input type="hidden" name="next" value={next} />
       {token && <input type="hidden" name="token" value={token} />}
-      <Button size="lg" variant="outline" className="w-full rounded-xl" type="submit" disabled={busy || disabled}>
+      <Button size="lg" variant="outline" className="w-full" type="submit" disabled={busy || disabled}>
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
           <path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2.1H12v4h5.4a4.6 4.6 0 0 1-2 3v2.6h3.3c1.9-1.8 2.9-4.3 2.9-7.5Z" />
           <path fill="#34A853" d="M12 22c2.7 0 5-.9 6.7-2.3l-3.3-2.6c-.9.6-2 .9-3.4.9a6 6 0 0 1-5.6-4.1H3v2.7A10 10 0 0 0 12 22Z" />

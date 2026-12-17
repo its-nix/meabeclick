@@ -18,6 +18,7 @@ import {readFeedbackSnapshot,feedbackVisualEvidence,FEEDBACK_DOC,type FeedbackSn
 import {readHomeworkApproval,sameHomeworkApproval,type HomeworkApproval} from './homework-approval.ts';
 import type {NativeBundleReceipt} from './bundle.ts';
 import type {GamesFileReceipt} from './register.ts';
+import {acceptedCopy} from './game-versions.ts';
 import {feedbackPolicyHash,feedbackRules,selectRunRules,type FeedbackRule,type RunRuleContext} from '../learning-feedback/rules.ts';
 import {bookingForReport,coverageHistory,planForReport,reportForBooking} from '../reports/store.ts';
 import {nodeInPlan} from '../plans/store.ts';
@@ -100,7 +101,7 @@ export function publishedPractice(bookingId:number,studentId:number,releaseId:st
  return archivedPractice(bookingId,releaseId).find(candidate=>kind==='homework'
   ?candidate.replaceHomework&&!!handle().prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND student_id=? AND doc_id=?')
     .get(materialId,studentId,candidate.homeworkApproval.docId)
-  :candidate.replaceGames&&!!candidate.games&&!!handle().prepare('SELECT 1 FROM native_games WHERE material_id=? AND booking_id=? AND student_id=? AND source_file_id=? AND content_sha256=?')
+  :candidate.replaceGames&&!!candidate.games&&!!handle().prepare(`SELECT 1 FROM native_games g WHERE g.material_id=? AND g.booking_id=? AND g.student_id=? AND g.source_file_id=? AND ${acceptedCopy('g')}`)
     .get(materialId,bookingId,studentId,candidate.games.id,candidate.games.sha256));
 }
 function clearPrivateCandidate(bookingId:number,releaseId:string,c:CoveragePractice,policies:PracticePolicies,state:'review'|'approved'='review'){
@@ -109,7 +110,7 @@ function clearPrivateCandidate(bookingId:number,releaseId:string,c:CoveragePract
   const replaceHomework=c.replaceHomework&&homeworkWasPublished(c)&&
    !history.some(prior=>prior.replaceHomework&&prior.homeworkApproval.docId===c.homeworkApproval.docId);
   const replaceGames=c.replaceGames&&!!(c.games&&db.prepare(
-   'SELECT 1 FROM native_games WHERE booking_id=? AND source_file_id=? AND content_sha256=?'
+   `SELECT 1 FROM native_games g WHERE g.booking_id=? AND g.source_file_id=? AND ${acceptedCopy('g')}`
   ).get(bookingId,c.games.id,c.games.sha256))&&
    !history.some(prior=>prior.replaceGames&&prior.games?.id===c.games?.id&&prior.games?.sha256===c.games?.sha256);
   if(replaceHomework||replaceGames)db.prepare("INSERT OR IGNORE INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES (?,?,'approved',?)")
@@ -123,7 +124,7 @@ function clearPrivateCandidate(bookingId:number,releaseId:string,c:CoveragePract
   db.prepare(`DELETE FROM report_material_authorizations AS a WHERE booking_id=? AND receipt_release=? AND revoked=0
    AND NOT EXISTS(SELECT 1 FROM native_homework_documents h WHERE h.material_id=a.material_id AND h.doc_id=?)
    AND NOT EXISTS(SELECT 1 FROM native_games g WHERE g.material_id=a.material_id AND g.booking_id=a.booking_id
-    AND (? IS NULL OR (g.source_file_id=? AND g.content_sha256=?)))`)
+    AND (? IS NULL OR (g.source_file_id=? AND ${acceptedCopy('g')})))`)
    .run(bookingId,releaseId,c.homeworkApproval.docId,gameFile,gameFile,c.games?.sha256??null);
  },'immediate');
 }

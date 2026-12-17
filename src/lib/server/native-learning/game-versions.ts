@@ -56,6 +56,10 @@ export function wasGameVersionApproved(fileId:string,sha256:string):boolean{
  return !!handle().prepare('SELECT 1 FROM game_file_versions WHERE file_id=? AND sha256=? AND approval IS NOT NULL').get(fileId,sha256);
 }
 
+/** SQL: whether the live copy in `native_games` named `alias` holds a file the site wrote (bind its sha256) or an edit of it a person approved. */
+export const acceptedCopy=(alias:string)=>`(${alias}.content_sha256=? OR EXISTS(SELECT 1 FROM game_file_versions v
+ WHERE v.file_id=${alias}.source_file_id AND v.sha256=${alias}.content_sha256 AND v.approval IS NOT NULL))`;
+
 /** Staff preview of one exact version read from Drive. */
 export const driveGamePath=(bookingId:number,fileId:string,sha256:string)=>`/app/native-review-activities/${bookingId}~drive-${fileId}~${sha256}`;
 export function driveGameRef(id:string){

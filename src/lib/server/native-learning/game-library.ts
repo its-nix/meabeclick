@@ -15,15 +15,16 @@ import {handle} from '../db.ts';
 import {canAccessBooking,teacherFilter} from '../tutor-scope.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
 import type {GameFileStatus,LessonGames} from '../../frontend-tutor-contract.ts';
-import {googleGamesDrive,type GoogleApi} from './approval-google.ts';
-import {coveragePractice} from './coverage-practice.ts';
+import {googleGamesDrive,MAX_GAMES_BYTES,type GoogleApi} from './approval-google.ts';
+import type {CoveragePractice} from './coverage-practice.ts';
+import {lessonDelivery} from './delivery-materials.ts';
 import {exportGamesFile,gamesFileText} from './games-file.ts';
 import {approveGameVersion,approvedGameSha,driveGamePath,gameVersion,gameVersionAt,gameVersionFile,lastGameVersion,recordGameVersion,type GameVersion} from './game-versions.ts';
 
 const FILES='https://www.googleapis.com/drive/v3/files',JSON_TYPE='application/json';
 export const gameFileUrl=(fileId:string)=>`https://drive.google.com/file/d/${fileId}/view`;
 
-interface DriveGameFile {id:string;marker:string;revision:string;trashed:boolean;isPublic:boolean}
+interface DriveGameFile {id:string;marker:string;revision:string;trashed:boolean;isPublic:boolean;tooLarge:boolean}
 /** All game files the site created, in one listing. */
 async function driveGameFiles(api:GoogleApi):Promise<DriveGameFile[]>{
  const found:DriveGameFile[]=[],seen=new Set<string>();let pageToken='';
@@ -31,12 +32,12 @@ async function driveGameFiles(api:GoogleApi):Promise<DriveGameFile[]>{
   const url=new URL(FILES);
   url.searchParams.set('q',`mimeType='${JSON_TYPE}' and appProperties has { key='meaCentralScope' and value='${api.scope}' }`);
   url.searchParams.set('pageSize','1000');url.searchParams.set('spaces','drive');
-  url.searchParams.set('fields','nextPageToken,incompleteSearch,files(id,mimeType,headRevisionId,version,trashed,permissions(type),appProperties)');
+  url.searchParams.set('fields','nextPageToken,incompleteSearch,files(id,mimeType,headRevisionId,version,size,trashed,permissions(type),appProperties)');
   if(pageToken)url.searchParams.set('pageToken',pageToken);
   const page=await api.json(String(url));
   if(!Array.isArray(page.files)||page.incompleteSearch)throw Error('google_response');
   for(const f of page.files)if(f.appProperties?.meaCentralScope===api.scope)found.push({id:String(f.id),marker:String(f.appProperties.meaCentralKey??''),
-   revision:String(f.headRevisionId||f.version||''),trashed:f.trashed===true,isPublic:!Array.isArray(f.permissions)||f.permissions.some((p:{type?:string})=>!['user','group'].includes(p.type??''))});
+   revision:String(f.headRevisionId||f.version||''),trashed:f.trashed===true,tooLarge:Number(f.size)>MAX_GAMES_BYTES,isPublic:!Array.isArray(f.permissions)||f.permissions.some((p:{type?:string})=>!['user','group'].includes(p.type??''))});
   pageToken=page.nextPageToken??'';
   if(typeof pageToken!=='string'||pageToken&&seen.has(pageToken))throw Error('google_response');
   seen.add(pageToken);
@@ -45,7 +46,7 @@ async function driveGameFiles(api:GoogleApi):Promise<DriveGameFile[]>{
 }
 
 /** A game file of a lesson: the one written with it, the one prepared after its report, or an earlier one the student still plays.
- * `newest` is the file the next approval of the lesson would release. */
+ * `newest` is the file the current report would release; before a report that is the one written with the lesson. */
 interface Expected {marker:string|null;fileId:string|null;original:string;games:VisualLesson['games'];newest:boolean}
 interface Lesson {bookingId:number;student:string;topic:string;start:string;live:{fileId:string;sha256:string}|null;files:Expected[]}
 
@@ -61,13 +62,15 @@ function lessons(tutor:TutorIdentity,only?:number):Lesson[]{
   const copy=db.prepare('SELECT source_file_id,content_sha256 FROM native_games WHERE booking_id=? ORDER BY id DESC LIMIT 1').get(bookingId);
   const live=copy?{fileId:String(copy.source_file_id),sha256:String(copy.content_sha256)}:null;
   const files:Expected[]=[];
-  for(const r of db.prepare("SELECT release_id FROM native_practice_candidates WHERE booking_id=? AND state IN ('review','approved') ORDER BY rowid DESC").all(bookingId)){
-   const state=coveragePractice(String(r.release_id)),c=state?.candidate;
-   if(c?.replaceGames&&c.games)files.push({marker:null,fileId:c.games.id,original:c.games.sha256,games:c.bundle.games,newest:!files.length});
+  // A corrected report starts another release. Practice prepared for an earlier one is kept but no longer sent.
+  const release=lessonDelivery(bookingId)?.releaseId;
+  for(const r of db.prepare("SELECT release_id,candidate FROM native_practice_candidates WHERE booking_id=? AND candidate IS NOT NULL AND state IN ('review','approved') ORDER BY release_id=? DESC,rowid DESC").all(bookingId,release??'')){
+   const c=JSON.parse(String(r.candidate)) as CoveragePractice;
+   if(c.replaceGames&&c.games&&!files.some(f=>f.fileId===c.games!.id))files.push({marker:null,fileId:c.games.id,original:c.games.sha256,games:c.bundle.games,newest:r.release_id===release});
   }
   if(bundle.games?.length){
    const original=createHash('sha256').update(gamesFileText(exportGamesFile(bundle,`booking-${bookingId}`))).digest('hex');
-   files.push({marker:blobMarker({role:'game',mimeType:JSON_TYPE,sha256:original}),fileId:live?.sha256===original?live.fileId:null,original,games:bundle.games,newest:!files.length});
+   files.push({marker:blobMarker({role:'game',mimeType:JSON_TYPE,sha256:original}),fileId:live?.sha256===original?live.fileId:null,original,games:bundle.games,newest:!files.some(f=>f.newest)});
   }
   if(live&&!files.some(f=>f.fileId===live.fileId)){
    const games=db.prepare('SELECT content_json FROM native_games WHERE booking_id=? AND source_file_id=? ORDER BY id').all(bookingId,live.fileId).map(r=>JSON.parse(String(r.content_json)));
@@ -78,7 +81,7 @@ function lessons(tutor:TutorIdentity,only?:number):Lesson[]{
  return out;
 }
 
-interface Current {fileId:string|null;version:GameVersion|null;problem:'missing'|'public'|'duplicate'|'unread'|null}
+interface Current {fileId:string|null;version:GameVersion|null;problem:'missing'|'public'|'duplicate'|'large'|'unread'|null}
 /** The file as it is in Drive now. Content is downloaded only when its Drive revision was not read before. */
 async function current(file:Expected,lesson:Lesson,drive:DriveGameFile[]|null,api:GoogleApi|null):Promise<Current>{
  const {bookingId,live}=lesson;
@@ -93,6 +96,7 @@ async function current(file:Expected,lesson:Lesson,drive:DriveGameFile[]|null,ap
  const usable=all.filter(d=>!d.trashed),match=usable.find(d=>d.id===live?.fileId)??usable[0];
  if(!match)return {...remembered(),problem:'missing'};
  if(usable.length>1&&match.id!==live?.fileId)return {fileId:match.id,version:lastGameVersion(match.id),problem:'duplicate'};
+ if(match.tooLarge)return {fileId:match.id,version:lastGameVersion(match.id),problem:'large'};
  if(match.isPublic)return {fileId:match.id,version:lastGameVersion(match.id),problem:'public'};
  const seen=match.revision?gameVersionAt(match.id,match.revision):null;
  if(seen)return {fileId:match.id,version:seen,problem:null};
@@ -102,24 +106,28 @@ async function current(file:Expected,lesson:Lesson,drive:DriveGameFile[]|null,ap
  }catch{return {fileId:match.id,version:lastGameVersion(match.id),problem:'unread'};}
 }
 
+/** Learning goals an edit added. Which goals were taught is checked on the file the site wrote, so an edit may not bring in others. */
+function newObjectives(file:Expected,version:GameVersion):string[]{
+ const goals=(games:VisualLesson['games'])=>new Set(games.flatMap(g=>g.rounds.map(r=>r.objectiveId))),known=goals(file.games);
+ return [...goals(gameVersionFile(version.fileId,version.sha256)?.games??[])].filter(id=>!known.has(id));
+}
 function status(file:Expected,now:Current,live:Lesson['live']):GameFileStatus{
  if(now.problem)return now.problem==='missing'?'missing':now.problem==='unread'?'unread':'broken';
  if(!now.version)return 'unread';
  if(now.version.error)return 'broken';
  if(!file.newest&&live?.fileId!==now.fileId)return 'replaced';
  const accepted=approvedGameSha(now.fileId!)??file.original,playing=live?.fileId===now.fileId?live!.sha256:null;
- if(now.version.sha256!==accepted)return 'changed';
+ if(now.version.sha256!==accepted)return newObjectives(file,now.version).length?'broken':'changed';
  if(playing===accepted)return 'live';
  return playing?'updating':'waiting';
 }
 
 const PROBLEM={missing:'הקובץ לא נמצא ב־Drive. אולי הוא נמחק.',public:'הקובץ פתוח לכל מי שיש לו קישור. צריך להחזיר אותו להרשאה פרטית.',
- duplicate:'יש ב־Drive שני עותקים של הקובץ. צריך להשאיר אחד.',unread:'לא הצלחנו לקרוא את הקובץ מ־Drive.'} as const;
+ large:'הקובץ גדול מדי.',duplicate:'יש ב־Drive שני עותקים של הקובץ. צריך להשאיר אחד.',unread:'לא הצלחנו לקרוא את הקובץ מ־Drive.'} as const;
 /** The site's own checks are written for developers; a tutor gets the place in the file that needs fixing. */
 function explain(error:string):string{
  const detail=error.replace(/^games_file_invalid: /,'');
  if(detail==='json')return 'הקובץ אינו JSON תקין. כדאי לבדוק פסיק או סוגר חסר.';
- if(detail==='size')return 'הקובץ גדול מדי.';
  if(detail==='lesson')return 'הקובץ שייך לשיעור אחר, או שהשדות version או lessonRef השתנו.';
  return `צריך לתקן בקובץ: ${detail}`;
 }
@@ -140,7 +148,7 @@ async function entries(tutor:TutorIdentity,api:GoogleApi|null,only?:number):Prom
    const games=shown?gameVersionFile(now.fileId!,shown)!.games:file.games;
    out[at]={bookingId:lesson.bookingId,student:lesson.student,topic:lesson.topic,start:lesson.start,fileId:now.fileId,sha256:now.version?.sha256??null,
     driveUrl:now.fileId?gameFileUrl(now.fileId):null,status:state,studentHasGame:playing!==null,
-    problem:now.problem?PROBLEM[now.problem]:now.version?.error?explain(now.version.error):null,
+    problem:now.problem?PROBLEM[now.problem]:now.version?.error?explain(now.version.error):state==='broken'?`הסבבים צריכים להישאר על מטרות הלימוד של השיעור. צריך להחזיר את objectiveId במקום: ${newObjectives(file,now.version!).join(', ')}`:null,
     games:games.map(g=>({id:g.id,title:g.title,rounds:g.rounds.length,href:shown?`${driveGamePath(lesson.bookingId,now.fileId!,shown)}?view=game&game=${encodeURIComponent(g.id)}`:null}))};
   }
  }));

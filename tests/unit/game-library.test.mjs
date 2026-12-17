@@ -139,14 +139,37 @@ test('a tutor sees, previews and approves only the lessons they teach',async()=>
  assert.equal(handle().prepare('SELECT approved_by FROM game_file_versions WHERE file_id=? AND approval IS NOT NULL').get(f.fid).approved_by,mine.teacherId);
 });
 
-test('after a report prepared its own practice, both files are listed and the replaced one says so',async()=>{
+const candidate=(f,release,{id,text,state='review'})=>handle().prepare('INSERT INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES(?,?,?,?)').run(release,f.bookingId,state,
+ JSON.stringify({replaceGames:true,games:{id,url:'x',sha256:sha(text)},bundle:{games:JSON.parse(text).games}}));
+test('the file the current report sends is the one to approve; practice from an earlier report is only kept',async()=>{
  const f=setup('-practice'),file=JSON.parse(f.text);file.games.forEach((g,i)=>{g.title=`אחרי הדוח ${i}`;});
  const text=JSON.stringify(file),id='practiceGamesFile1';
  drive.files.push({...f.file,id,text,appProperties:{...f.file.appProperties,meaCentralKey:'b'.repeat(64)}});
- handle().prepare("INSERT INTO native_practice_candidates(release_id,booking_id,state,candidate) VALUES(?,?,'review',?)").run('report-'+'a'.repeat(16),f.bookingId,
-  JSON.stringify({replaceGames:true,games:{id,url:'x',sha256:sha(text)},bundle:{games:file.games}}));
- const rows=await f.rows();
+ D.recordDeliveryIntent({bookingId:f.bookingId,reportId:fileManual(f.bookingId),materialIds:[f.material]});
+ const release=D.lessonDelivery(f.bookingId).releaseId;
+ candidate(f,release,{id,text});
+ let rows=await f.rows();
  assert.deepEqual(rows.map(r=>[r.fileId,r.status]),[[id,'waiting'],[f.fid,'replaced']]);
  assert.equal(rows[0].games[0].title,'אחרי הדוח 0');
  await assert.rejects(f.approve(sha(f.text)),/game_version_changed/);
+ // The report is corrected: another release, which sends the lesson's own file again.
+ handle().prepare('UPDATE native_practice_candidates SET release_id=? WHERE release_id=?').run('report-'+'a'.repeat(16),release);
+ f.retitle('עריכה אחרי תיקון הדוח');
+ rows=await f.rows();
+ assert.deepEqual(rows.map(r=>[r.fileId,r.status]),[[id,'replaced'],[f.fid,'changed']]);
+ await f.approve(sha(f.file.text));
+ assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
+ assert.equal(G.approvedGamesForStudent(f.student.id,f.bookingId)[0].title,'עריכה אחרי תיקון הדוח');
+});
+
+test('an edit cannot bring in a learning goal the lesson did not have, and a file that is too large says so',async()=>{
+ const f=setup('-goals');await f.release();
+ const file=JSON.parse(f.text);file.objectives.push({id:'never-taught',title:'לא נלמד'});file.games[0].rounds[0].objectiveId='never-taught';
+ f.edit(JSON.stringify(file));
+ let row=await f.row();
+ assert.equal(row.status,'broken');assert.match(row.problem,/never-taught/);
+ await assert.rejects(f.approve(row.sha256),/game_version_changed/);
+ f.edit(f.text);f.file.size=String(600*1024);
+ row=await f.row();
+ assert.equal(row.status,'broken');assert.match(row.problem,/גדול מדי/);assert.equal(row.studentHasGame,true);
 });

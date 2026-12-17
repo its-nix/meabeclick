@@ -16,7 +16,8 @@ import {SHEET} from '../central-drive/api.ts';
 /** The slice of the central Drive client these adapters need (centralDriveApi satisfies it). */
 export interface GoogleApi {scope:string;ownerEmail:string;json:(url:string,init?:RequestInit)=>Promise<any>;request:(url:string,init?:RequestInit,allowed?:number[])=>Promise<Response>}
 const FILES='https://www.googleapis.com/drive/v3/files',ID=/^[\w-]{10,}$/;
-const MAX_BYTES=512*1024,RANGE_ROWS=5002;
+export const MAX_GAMES_BYTES=512*1024;
+const RANGE_ROWS=5002;
 const fail=(code:string):never=>{throw new Error(code);};
 
 /** Reads only JSON games files this site created (scope marker) and owns, never a file someone else shared in. */
@@ -26,7 +27,7 @@ export function googleGamesDrive(api:GoogleApi):GamesDrive {
   const meta=await api.json(`${FILES}/${fileId}?fields=id,mimeType,size,version,headRevisionId,trashed,owners(emailAddress),appProperties&supportsAllDrives=false`);
   if(meta.id!==fileId||meta.trashed||meta.mimeType!=='application/json'||meta.appProperties?.meaCentralScope!==api.scope)fail('games_file_invalid: file');
   if(!meta.owners?.some((o:{emailAddress?:string})=>o.emailAddress?.toLowerCase()===api.ownerEmail.toLowerCase()))fail('games_file_invalid: owner');
-  if(Number(meta.size)>MAX_BYTES)fail('games_file_invalid: size');
+  if(Number(meta.size)>MAX_GAMES_BYTES)fail('games_file_invalid: size');
   const revisionId=String(meta.headRevisionId||meta.version||'');
   const response=await api.request(`${FILES}/${fileId}?alt=media&supportsAllDrives=false`);
   const text=await response.text();

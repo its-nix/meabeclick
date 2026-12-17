@@ -123,6 +123,40 @@ test('retries are capped at 3 other rows per submission', async () => {
   assert.equal(calls.length, 4);
 });
 
+test('overlapping submissions file each message to GitHub exactly once', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  // A fetch that only answers when the test says so, so both submissions
+  // are in flight at the same time.
+  const waiting = [];
+  const posted = [];
+  const fetchImpl = (url, init) => {
+    posted.push(JSON.parse(init.body).title);
+    return new Promise((resolve) => waiting.push(() => resolve(created())));
+  };
+  const cfg = cfgWith(fetchImpl);
+
+  const a = S.submitFeedback({ message: 'אלף', page: null }, cfg);
+  const b = S.submitFeedback({ message: 'בית', page: null }, cfg);
+  const settle = async () => {
+    // Answer one request at a time, oldest first, letting the caller that
+    // got its answer run on (including its retry pass) before the next one.
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setImmediate(r));
+      if (waiting.length) waiting.shift()();
+    }
+  };
+  const [ra, rb] = await Promise.all([a, b, settle()]);
+
+  assert.deepEqual([...posted].sort(), ['אלף', 'בית'].sort(), 'one POST per message, no duplicates');
+  assert.equal(ra.sent, true);
+  assert.equal(rb.sent, true);
+  for (const r of [ra, rb]) {
+    const saved = row(r.id);
+    assert.ok(saved.sent_at);
+    assert.equal(saved.attempts, 1);
+  }
+});
+
 test('githubConfigFromEnv reads the token and defaults the repo', () => {
   const saved = { t: process.env.GITHUB_FEEDBACK_TOKEN, r: process.env.GITHUB_FEEDBACK_REPO };
   try {

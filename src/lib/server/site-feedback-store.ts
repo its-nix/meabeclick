@@ -8,6 +8,7 @@
  */
 import { handle } from './db.ts';
 import { buildIssue } from './site-feedback.ts';
+import { singleton } from './singleton.ts';
 
 export type GithubConfig = { token?: string; repo: string; fetchImpl?: typeof fetch };
 
@@ -23,13 +24,23 @@ export function githubConfigFromEnv(): GithubConfig {
   };
 }
 
+// Rows being filed right now. A row stays `sent_at IS NULL` for the whole
+// in-flight request, so without this a second submission would file it again.
+// singleton() keeps it across Vite HMR re-evaluation in dev.
+const inFlight = singleton('site-feedback-in-flight', () => new Set<number>());
+
 type Row = { id: number; message: string; page: string | null };
 
 /** Files one stored row. Returns true when GitHub accepted it. Never throws. */
 async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean> {
-  if (!cfg.token) return false;
+  if (!cfg.token || inFlight.has(row.id)) return false;
   const db = handle();
-  db.prepare(`UPDATE site_feedback SET attempts = attempts + 1 WHERE id = ?`).run(row.id);
+  // Only a still-unsent row counts as an attempt; if it was sent meanwhile, skip.
+  const claimed = db
+    .prepare(`UPDATE site_feedback SET attempts = attempts + 1 WHERE id = ? AND sent_at IS NULL`)
+    .run(row.id);
+  if (Number(claimed.changes) === 0) return false;
+  inFlight.add(row.id);
   try {
     const res = await (cfg.fetchImpl ?? fetch)(`https://api.github.com/repos/${cfg.repo}/issues`, {
       method: 'POST',
@@ -57,6 +68,8 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
   } catch {
     console.error('site feedback', 0);
     return false;
+  } finally {
+    inFlight.delete(row.id);
   }
 }
 

@@ -294,8 +294,28 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
     assert.ok(error.includes(named) && !error.includes(other), error);
     assert.deepEqual(job(), untouched);
   }
-  assert.equal((await f.request(f.tutor, 'POST', ownPath, prep)).status, 200);
+  // Padding is trimmed before the check, as it is before saving.
+  const padded = { ...prep.preparation, request: prep.preparation.request.padStart(1501) };
+  assert.equal((await f.request(f.tutor, 'POST', ownPath, { ...prep, preparation: padded })).status, 200);
   assert.equal((await f.request(f.tutor, 'GET', `/app/report/${own}`)).status, 200);
+});
+
+test('a generated draft and a retry are not asked for new answers', async t => {
+  const legacy = { request: 'Own lesson request', priorKnowledge: 'Basic shapes' };
+  for (const { saved, error, body } of [
+    // A generated draft is locked to its saved wording, even wording a new request could not use.
+    { saved: { brief: legacy, authored: { version: 'synthetic-version' } }, error: null, body: { preparation: legacy } },
+    { saved: { brief: { request: 'משוואות ממעלה ראשונה', priorKnowledge: 'לא נבדק' } }, error: 'native_lease_expired', body: { retryPreparation: true } },
+  ]) {
+    const f = await fixture(t);
+    const row = f.db.prepare('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?').get(f.bBooking);
+    const { authored: _, ...snapshot } = JSON.parse(row.snapshot);
+    const brief = { ...snapshot.brief, subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, readiness: 'tutor-reported', missing: [], ...saved.brief };
+    f.db.prepare("UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=NULL,lease_until=NULL,snapshot=? WHERE booking_id=?")
+      .run(error, JSON.stringify({ ...snapshot, ...saved, brief }), f.bBooking);
+    const response = await f.request(f.owner, 'POST', `/api/native-lessons/${f.bBooking}`, { studentId: f.students['scope-b'].id, ...body });
+    assert.equal(response.status, 200, JSON.stringify(body));
+  }
 });
 
 test('a legacy booking can use only its linked enrollment for the same learner', async t => {

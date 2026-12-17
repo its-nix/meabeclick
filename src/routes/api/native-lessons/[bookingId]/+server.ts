@@ -13,7 +13,9 @@ export const GET:RequestHandler=event=>{
  return job?json({job},{headers:{'Cache-Control':'private, no-store'}}):json({error:'השיעור לא נמצא'},{status:404});
 };
 /** Names each answer the lesson writer would refuse, with a wording it accepts. Null when both can be used. */
-function unusableAnswers(request:unknown,priorKnowledge:unknown):string|null{
+function unusableAnswers(answers:Record<string,unknown>):string|null{
+ // Trimmed like bindNativePreparation, which saves the trimmed text.
+ const [request,priorKnowledge]=[answers.request,answers.priorKnowledge].map(value=>typeof value==='string'?value.trim():'');
  const {goal,priorKnowledge:prior}=tutorAlignment({readiness:'tutor-reported',request,priorKnowledge} as Parameters<typeof tutorAlignment>[0]);
  return [
   goal.status!=='verified'&&'מטרת השיעור צריכה להיות נושא מתכנית הלימודים במתמטיקה לכיתות א–י״ב, בלי מילים נוספות. למשל: ״משוואות ממעלה ראשונה״ או ״לתרגל אחוזים״.',
@@ -26,7 +28,7 @@ export const POST:RequestHandler=async event=>{
  const missing=()=>json({error:'השיעור לא נמצא'},{status:404});
  if(!getNativeLessonJob(bookingId,teacherId))return missing();
  const body=await readJson(event.request).catch(()=>json({error:'בקשה לא תקינה'},{status:400}));
- if(!getNativeLessonJob(bookingId,teacherId))return missing();
+ const saved=getNativeLessonJob(bookingId,teacherId);if(!saved)return missing();
  if(body instanceof Response)return body;
  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'בקשה לא תקינה'},{status:400});
  const input=body as Record<string,unknown>,studentId=input.studentId;
@@ -36,8 +38,7 @@ export const POST:RequestHandler=async event=>{
  if(!retry&&(!preparation||typeof preparation!=='object'||Array.isArray(preparation)))return json({error:'בקשה לא תקינה'},{status:400});
  const answers=preparation as Record<string,unknown>;
  // A generated draft keeps its saved answers, so only a new request is checked.
- const saved=getNativeLessonJob(bookingId,teacherId)!.snapshot;
- const refused=retry||Object.hasOwn(saved,'authored')?null:unusableAnswers(answers.request,answers.priorKnowledge);
+ const refused=retry||Object.hasOwn(saved.snapshot,'authored')?null:unusableAnswers(answers);
  if(refused)return json({error:refused},{status:422});
  try{
   const job=retry?retryNativePreparation({bookingId,studentId,teacherId}):

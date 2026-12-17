@@ -84,7 +84,8 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
         <div><Button type="submit" disabled={!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3}>
           {busy ? "שומרים…" : preparation.hasGenerated ? "לשמור את הטיוטה שוב" : "הכנת טיוטה לבדיקה"}
         </Button></div>
-        {message && <p role="status">{message}</p>}
+        {/* Present before it has text, so screen readers announce the first answer too. */}
+        <p role="status" className="empty:-mt-3">{message}</p>
         {expired && <a className="inline-flex min-h-11 items-center text-primary underline" href="/login?next=/app/dashboard">להתחברות</a>}
       </form>
     </details>

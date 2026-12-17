@@ -80,7 +80,7 @@ function useModal() {
 
 const closeClass = buttonVariants({ variant: "ghost", size: "icon" });
 const modalClass = "m-auto max-h-[calc(100dvh-2rem)] w-[min(29rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xl backdrop:bg-slate-950/45 sm:p-7";
-const menuLink = "flex min-h-11 items-center justify-between gap-3 rounded-full px-3 font-medium hover:bg-secondary hover:text-primary";
+const menuLink = "flex min-h-11 items-center justify-between gap-3 px-3 font-medium hover:bg-secondary hover:text-primary";
 
 export function PublicMenu() {
   const modal = useModal();
@@ -165,7 +165,7 @@ export function TutorProfile({ tutor }: { tutor: Tutor }) {
         onClick={modal.show}
         className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-1 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
       >
-        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-full bg-secondary object-cover" />
+        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 bg-secondary object-cover" />
         {tutor.name}
       </button>
       <dialog ref={modal.dialog} className={modalClass} aria-labelledby={headingId} onClose={modal.closed}>

@@ -50,7 +50,7 @@
   flex-direction: column;
   justify-content: center;
   gap: .75rem;
-  border-radius: 1.35rem;
+  border-radius: 0;
   padding: clamp(1.1rem, 5vw, 2.6rem);
   background: var(--hero);
   color: var(--hero-ink);
@@ -101,7 +101,7 @@
   position: relative;
   min-inline-size: 0;
   border: 0;
-  border-radius: 1rem;
+  border-radius: 0;
   background: var(--face);
   color: var(--tile-ink);
   box-shadow: 0 5px 0 var(--edge);
@@ -141,7 +141,7 @@
   gap: .6rem;
   min-block-size: 2.9rem;
   padding: .35rem .7rem;
-  border-radius: .9rem;
+  border-radius: 0;
   border: 1px solid var(--border);
   background: var(--card);
 }
@@ -155,7 +155,7 @@
 .questionTitle {
   padding: .65rem .9rem;
   border-inline-start: .3rem solid var(--primary);
-  border-radius: .7rem;
+  border-radius: 0;
   background: var(--card);
   font-size: clamp(1.28rem, 4vw, 2rem);
   line-height: 1.32;
@@ -226,7 +226,7 @@
   gap: .5rem;
   padding: clamp(.9rem, 3.5vw, 1.45rem);
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 0;
   background: var(--card);
 }
 .note label { font-size: 1.15rem; font-weight: 800; }

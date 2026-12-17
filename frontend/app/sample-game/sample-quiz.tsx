@@ -124,7 +124,7 @@ export function SampleQuiz({ rounds, version }: { rounds: Round[]; version: stri
         {done ? "החידון הסתיים" : `שאלה ${position} מתוך ${rounds.length}`}
       </span>
       <ol className="flex min-w-0 flex-1 gap-1 sm:gap-1.5" aria-hidden="true">
-        {rounds.map(({ id }, step) => <li key={id} className={cn("h-2 min-w-0 flex-1 rounded-full", roundStates[id]?.score ? "bg-[var(--chart-positive)]" : step === index ? "bg-primary" : "bg-border")} data-dot={step} />)}
+        {rounds.map(({ id }, step) => <li key={id} className={cn("h-2 min-w-0 flex-1", roundStates[id]?.score ? "bg-[var(--chart-positive)]" : step === index ? "bg-primary" : "bg-border")} data-dot={step} />)}
       </ol>
     </div>
     {done ? <Card data-game-done className="items-center gap-4 px-4 py-8 text-center sm:px-8 sm:py-12">

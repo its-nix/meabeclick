@@ -405,7 +405,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
         {STEPS.map((label, index) => (
           <li key={label} aria-current={index + 1 === activeStep ? 'step' : undefined}
             className="flex min-h-9 items-center gap-1.5 rounded-xl px-1.5 text-xs font-bold text-muted-foreground aria-[current=step]:bg-secondary aria-[current=step]:text-primary sm:min-h-10 sm:gap-2 sm:px-2.5 sm:text-sm">
-            <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center rounded-full ${index + 1 <= activeStep ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
+            <span aria-hidden="true" className={`grid size-6 shrink-0 place-items-center ${index + 1 <= activeStep ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
               {index + 1 < activeStep ? <Check className="size-3.5" /> : index + 1}
             </span>
             {label}

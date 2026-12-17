@@ -1,5 +1,6 @@
 import {decodeWorkspaceRows,workspaceSiteColumns,type WorkspaceCell} from '../../learning/workspace.ts';
 import {approveNativeLesson,approvedMaterialIds,approvedRelease,withdrawNativeGames,type GamesDrive} from './games.ts';
+import {approvedGameSha} from './game-versions.ts';
 
 export interface SheetCell {materialId:string;table:'Materials';row:number;column:number;key:string;value:string}
 export function assertWritableCells(cells:readonly SheetCell[]):void {
@@ -32,7 +33,8 @@ export async function readReleaseTicks(sheet:ApprovalSheet):Promise<{revision:st
   const studentId=numeric(m.student_id,'student'),bookingId=assignments.map(a=>numeric(a.lesson_id,'booking')).find(n=>n!==null)??null,fileId=driveFileId(String(m.url));
   if(!assignments.length||studentId===null||bookingId===null||!fileId)continue;
   if(assignments.some(a=>a.student_id!==m.student_id))continue;
-  ticks.push({materialId:String(m.material_id),studentId,bookingId,releaseId:String(m.release_id),fileId,contentSha256:String(m.content_sha256),assertCurrent:beforeMaterialPublish?()=>beforeMaterialPublish(String(m.material_id)):undefined});
+  // The Sheet names the file the site wrote. Once a person approves an edit of that file, the approved edit is what students get.
+  ticks.push({materialId:String(m.material_id),studentId,bookingId,releaseId:String(m.release_id),fileId,contentSha256:approvedGameSha(fileId)??String(m.content_sha256),assertCurrent:beforeMaterialPublish?()=>beforeMaterialPublish(String(m.material_id)):undefined});
  }
  return {revision,ticks,problems};
 }

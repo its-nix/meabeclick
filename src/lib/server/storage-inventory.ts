@@ -100,6 +100,7 @@ export const STORAGE: Record<string, TableFact> = {
   report_prompts:     { status: 'live', note: 'Which lessons have already been chased. INSERT OR IGNORE.' },
   lesson_requests:    { status: 'live', note: 'What a parent asked for with a booking.' },
   lesson_materials:   { status: 'draining', note: 'Published plans and slides of lessons made before the Drive-native pipeline. Read by the native preparation brief and the Drive archive; nothing writes it. Done once the archive is verified and the brief no longer needs it.' },
+  game_file_versions: { status: 'live', note: 'Every version of a practice-game JSON the site read from Drive, and which one a person approved. The release sync copies only an approved version.' },
   native_games: { status: 'live', note: 'Validated copies of tutor-approved Drive game files, written by the Sheet sync; students read only these.' },
   native_results: { status: 'live', note: 'Runtime store for native game results; Progress rows are appended from it.' },
   native_homework_documents: { status: 'live', note: 'Assignment identity for each published homework Doc, including replaced Docs.' },

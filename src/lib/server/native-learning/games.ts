@@ -12,7 +12,7 @@ export interface ApprovedGame {materialId:string;releaseId:string;gameId:string;
 const MAX_BYTES=512*1024;
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
 
-function parseGamesFile(text:string,lessonRef:string):GamesFile {
+export function parseGamesFile(text:string,lessonRef:string):GamesFile {
  if(typeof text!=='string'||Buffer.byteLength(text)>MAX_BYTES)throw new Error('games_file_invalid: size');
  let raw:any;try{raw=JSON.parse(text);}catch{throw new Error('games_file_invalid: json');}
  if(!raw||typeof raw!=='object'||raw.version!==1||raw.lessonRef!==lessonRef)throw new Error('games_file_invalid: lesson');

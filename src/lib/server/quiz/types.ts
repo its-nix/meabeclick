@@ -81,7 +81,7 @@ export type QuizVersionReview = {
   id: string; version: number; content: QuizContent | null; hash: string | null; approval: QuizApproval | null;
   validationError: string | null; state: QuizApprovalState;
 };
-export type QuizReview = QuizVersionReview & {curriculum: {id: string; track: string; topics: string[]; skills: Record<string, string>}[]};
+export type QuizReview = QuizVersionReview & {canDecide?: boolean; curriculum: {id: string; track: string; topics: string[]; skills: Record<string, string>}[]};
 export type QuizCatalog = {
   versions: {id: string; version: number; hash: string | null; validationError: string | null; state: QuizApprovalState}[];
   invalidFiles: string[];

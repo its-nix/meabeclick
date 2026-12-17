@@ -71,6 +71,37 @@ export type TeachingWorkspaceData = {
   } | null;
 };
 
+/**
+ * Where one practice-game file stands.
+ * live: the student plays exactly this. waiting: released when the lesson is approved.
+ * changed: Drive holds an edit nobody approved. updating: approved, not copied to the student yet.
+ * broken: cannot be played as it is. replaced: a newer file took its place.
+ * missing / unread: not in Drive, or not read from it yet.
+ */
+export type GameFileStatus = 'live' | 'waiting' | 'changed' | 'updating' | 'broken' | 'replaced' | 'missing' | 'unread';
+
+export type LessonGames = {
+  bookingId: number;
+  student: string;
+  topic: string;
+  start: string;
+  fileId: string | null;
+  sha256: string | null;
+  driveUrl: string | null;
+  status: GameFileStatus;
+  studentHasGame: boolean;
+  problem: string | null;
+  games: { id: string; title: string; rounds: number; href: string | null }[];
+};
+
+export type GamesLibraryData = {
+  /** 'unavailable': Google did not answer, so the last versions read are listed. 'none': no teaching workspace is connected. */
+  drive: 'ok' | 'unavailable' | 'none';
+  folderUrl: string | null;
+  quizzes: { id: string; version: number; title: string; questions: number | null; state: 'approved' | 'unapproved'; problem: string | null; href: string }[];
+  lessons: LessonGames[];
+};
+
 export type DriveSyncData = {
   connected: boolean;
   enabled: boolean;

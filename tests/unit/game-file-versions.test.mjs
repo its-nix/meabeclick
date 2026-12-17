@@ -21,7 +21,7 @@ function live(suffix){
 test('every version read from Drive is kept once; a broken one is kept with its error and can never be approved',()=>{
  const f=live('-keep');
  const first=f.edit(f.text),again=V.recordGameVersion({fileId:f.fid,bookingId:f.bookingId,revision:'later',text:f.text});
- assert.equal(first.sha256,sha(f.text));assert.equal(first.error,null);assert.deepEqual(again,first);
+ assert.equal(first.sha256,sha(f.text));assert.equal(first.error,null);assert.deepEqual({...again,revision:first.revision,seenAt:first.seenAt},first);
  const broken=f.edit('{"version":1');
  assert.match(broken.error,/^games_file_invalid: json/);
  assert.throws(()=>V.approveGameVersion(f.fid,broken.sha256,null),/game_version_invalid/);

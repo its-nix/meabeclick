@@ -50,7 +50,7 @@ test('with no group background, hover and active states use a visible fill', () 
   assert.match(tutorLinks, /md:hover:bg-muted/);
   assert.match(tutorLinks, /md:aria-\[current=page\]:bg-secondary/);
   assert.doesNotMatch(tutorLinks, /md:hover:bg-card|md:aria-\[current=page\]:bg-card/);
-  assert.match(tutorLinks, /md:aria-\[current=page\]:ring-primary/); // visible in light and dark
+  assert.match(tutorLinks, /md:aria-\[current=page\]:ring-primary(?![\/\w-])/); // visible in light and dark
   const landing = read('app/page.tsx').split('\n').filter((l) => /href="#(features-showcase|pricing|how-it-works)"/.test(l));
   assert.equal(landing.length, 3);
   for (const line of landing) {

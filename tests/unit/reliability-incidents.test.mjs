@@ -490,6 +490,7 @@ test('issues written by other people are never treated as incident records', asy
   gh.addRun(140, [[gh.job(140, 1401, 'public', 'failure')]]);
   await observe(gh.github, issues, 140);
   const incident = issues.open.at(-1);
+  assert.match(incident.body, /This repository is public: never add student, family, payment or login details here\./);
   failedIn(incident, 140, 1, 1401);
   assert.deepEqual(incident.labels, ['reliability-incident']);
 

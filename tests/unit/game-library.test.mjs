@@ -126,6 +126,14 @@ test('without Google the last versions read are listed and nothing can be approv
  }finally{drive.down=false;}
 });
 
+test('without Google a live edited game is listed once',async()=>{
+ const f=setup('-offline-live');await f.release();
+ f.retitle('ערוך וחי');const {sha256}=await f.row();await f.approve(sha256);await f.sync();
+ drive.down=true;
+ try{const row=await f.row();assert.equal(row.status,'live');assert.equal(row.fileId,f.fid);assert.equal(row.games[0].title,'ערוך וחי');}
+ finally{drive.down=false;}
+});
+
 test('a tutor sees, previews and approves only the lessons they teach',async()=>{
  const add=handle().prepare("INSERT INTO teachers(name,active,role) VALUES(?,1,'tutor')");
  const mine={teacherId:Number(add.run('Mine').lastInsertRowid),role:'tutor'},other={teacherId:Number(add.run('Other').lastInsertRowid),role:'tutor'};
@@ -160,6 +168,16 @@ test('the file the current report sends is the one to approve; practice from an 
  await f.approve(sha(f.file.text));
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context})).status,'applied');
  assert.equal(G.approvedGamesForStudent(f.student.id,f.bookingId)[0].title,'עריכה אחרי תיקון הדוח');
+});
+
+test('practice the student already has stays the one in use when a later one is prepared for the same report',async()=>{
+ const f=setup('-given');await f.release();
+ const {releaseId}=D.lessonDelivery(f.bookingId),text=f.text.replace('{','{ '),given='givenPracticeFile1',later='laterPracticeFile1';
+ for(const [id,key] of [[given,'c'],[later,'d']])drive.files.push({...f.file,id,text,appProperties:{...f.file.appProperties,meaCentralKey:key.repeat(64)}});
+ handle().prepare('UPDATE native_games SET source_file_id=?,content_sha256=? WHERE booking_id=?').run(given,sha(text),f.bookingId);
+ candidate(f,`${releaseId}~${'e'.repeat(64)}`,{id:given,text,state:'approved'});
+ candidate(f,releaseId,{id:later,text});
+ assert.deepEqual((await f.rows()).map(r=>[r.fileId,r.status]),[[later,'replaced'],[given,'live'],[f.fid,'replaced']]);
 });
 
 test('an edit cannot bring in a learning goal the lesson did not have, and a file that is too large says so',async()=>{

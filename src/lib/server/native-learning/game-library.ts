@@ -46,8 +46,9 @@ async function driveGameFiles(api:GoogleApi):Promise<DriveGameFile[]>{
 }
 
 /** A game file of a lesson: the one written with it, the one prepared after its report, or an earlier one the student still plays.
+ * `fromCopy` is a file known only from the student's copy; it may be the lesson's own file after an edit.
  * `newest` is the file the current report would release; before a report that is the one written with the lesson. */
-interface Expected {marker:string|null;fileId:string|null;original:string;games:VisualLesson['games'];newest:boolean}
+interface Expected {marker:string|null;fileId:string|null;original:string;games:VisualLesson['games'];newest:boolean;fromCopy?:true}
 interface Lesson {bookingId:number;student:string;topic:string;start:string;live:{fileId:string;sha256:string}|null;files:Expected[]}
 
 function lessons(tutor:TutorIdentity,only?:number):Lesson[]{
@@ -64,17 +65,19 @@ function lessons(tutor:TutorIdentity,only?:number):Lesson[]{
   const files:Expected[]=[];
   // A corrected report starts another release. Practice prepared for an earlier one is kept but no longer sent.
   const release=lessonDelivery(bookingId)?.releaseId;
-  for(const r of db.prepare("SELECT release_id,candidate FROM native_practice_candidates WHERE booking_id=? AND candidate IS NOT NULL AND state IN ('review','approved') ORDER BY release_id=? DESC,rowid DESC").all(bookingId,release??'')){
-   const c=JSON.parse(String(r.candidate)) as CoveragePractice;
-   if(c.replaceGames&&c.games&&!files.some(f=>f.fileId===c.games!.id))files.push({marker:null,fileId:c.games.id,original:c.games.sha256,games:c.bundle.games,newest:r.release_id===release});
-  }
+  const practice=db.prepare("SELECT release_id,candidate FROM native_practice_candidates WHERE booking_id=? AND candidate IS NOT NULL AND state IN ('review','approved') ORDER BY release_id=? DESC,rowid DESC").all(bookingId,release??'')
+   .map(r=>({release:String(r.release_id),c:JSON.parse(String(r.candidate)) as CoveragePractice})).filter(({c})=>c.replaceGames&&c.games);
+  // Practice this report already gave the student keeps being sent, even when a later one was prepared (publishedPractice).
+  const given=practice.find(p=>release&&p.release.startsWith(`${release}~`)&&p.c.games!.id===live?.fileId)?.c.games!.id;
+  for(const {release:from,c} of practice)if(!files.some(f=>f.fileId===c.games!.id))
+   files.push({marker:null,fileId:c.games!.id,original:c.games!.sha256,games:c.bundle.games,newest:given?c.games!.id===given:from===release});
   if(bundle.games?.length){
    const original=createHash('sha256').update(gamesFileText(exportGamesFile(bundle,`booking-${bookingId}`))).digest('hex');
    files.push({marker:blobMarker({role:'game',mimeType:JSON_TYPE,sha256:original}),fileId:live?.sha256===original?live.fileId:null,original,games:bundle.games,newest:!files.some(f=>f.newest)});
   }
   if(live&&!files.some(f=>f.fileId===live.fileId)){
    const games=db.prepare('SELECT content_json FROM native_games WHERE booking_id=? AND source_file_id=? ORDER BY id').all(bookingId,live.fileId).map(r=>JSON.parse(String(r.content_json)));
-   files.push({marker:null,fileId:live.fileId,original:live.sha256,games,newest:false});
+   files.push({marker:null,fileId:live.fileId,original:live.sha256,games,newest:false,fromCopy:true});
   }
   if(files.length)out.push({bookingId,student:String(row.name),topic:bundle.title,start:String(row.start),live,files});
  }
@@ -87,7 +90,7 @@ async function current(file:Expected,lesson:Lesson,drive:DriveGameFile[]|null,ap
  const {bookingId,live}=lesson;
  // What was read before: the lesson's own file is whichever stored file is not one of its other files.
  const remembered=()=>{
-  const others=lesson.files.flatMap(f=>f!==file&&f.fileId?[f.fileId]:[]);
+  const others=lesson.files.flatMap(f=>f!==file&&f.fileId&&!f.fromCopy?[f.fileId]:[]);
   const id=file.fileId??handle().prepare('SELECT file_id FROM game_file_versions WHERE booking_id=? ORDER BY seen_at DESC,rowid DESC').all(bookingId).map(r=>String(r.file_id)).find(id=>!others.includes(id))??null;
   return {fileId:id,version:id?lastGameVersion(id):null};
  };

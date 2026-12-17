@@ -354,7 +354,7 @@ test('workspace: verified retirement opens the native library and the legacy end
  await expect(page.getByRole('link',{name:'פתיחת המרחב ב־Drive'})).toHaveAttribute('href',`https://drive.google.com/drive/folders/${nativeReceipt.workspaceId}`);
  const folders=[
   ['מצגות',nativeReceipt.presentationsId],['תרגול לבית',nativeReceipt.homeworkId],
-  ['משחקים ופעילויות',nativeReceipt.gamesId],['הערות למורה',nativeReceipt.notesId],
+  ['הערות למורה',nativeReceipt.notesId],
   ['תיקי התלמידים',nativeReceipt.studentsId],['תבניות',nativeReceipt.templatesId]
  ];
  const destinations=[
@@ -362,6 +362,7 @@ test('workspace: verified retirement opens the native library and the legacy end
   ['רישום והתקדמות',`https://docs.google.com/spreadsheets/d/${nativeReceipt.indexId}/edit`],
   ['מדריך למרחב',`https://docs.google.com/document/d/${nativeReceipt.guideId}/edit`]
  ];
+ await expect(page.getByRole('link',{name:'משחקים ופעילויות',exact:true})).toHaveAttribute('href','/app/library/games');
  for(const [name,href] of destinations){
   const link=page.getByRole('link',{name,exact:true});
   await expect(link.locator('svg[aria-hidden="true"]').first()).toBeVisible();

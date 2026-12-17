@@ -4,9 +4,11 @@ import { TutorHeader } from '@/components/tutor-header';
 import { backendFetch } from '@/lib/backend';
 import { cn } from '@/lib/utils';
 import { staffContent, StaffPageHeading } from '../dashboard/staff-ui';
-import type { QuizCatalog, QuizReview } from '../../../../src/lib/server/quiz/types';
+import type { QuizCatalog, QuizReview as Review } from '../../../../src/lib/server/quiz/types';
 
-export type { QuizCatalog, QuizReview };
+export type { QuizCatalog };
+/** Every tutor can read a version; `canDecide` is true for the owner, who approves and revokes. */
+export type QuizReview = Review & { canDecide: boolean };
 
 export const approvalLabel = {
   unapproved: 'מחכה לאישור',
@@ -16,7 +18,7 @@ export const approvalLabel = {
 
 export const reviewLink = 'inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4';
 
-export async function ownerQuizData<T>(path: string, allowValidationError = false): Promise<T> {
+export async function quizData<T>(path: string, allowValidationError = false): Promise<T> {
   const response = await backendFetch(path);
   if (response.status === 401) unauthorized();
   if (response.status === 403) forbidden();
@@ -30,14 +32,14 @@ export async function ownerQuizData<T>(path: string, allowValidationError = fals
   return response.json();
 }
 
-export function QuizReviewLayout({ title, description, back, children }: {
-  title: ReactNode; description?: ReactNode; back?: boolean; children: ReactNode;
+export function QuizReviewLayout({ title, description, back = { href: '/app/dashboard', label: 'חזרה ללוח הבקרה' }, children }: {
+  title: ReactNode; description?: ReactNode; back?: { href: string; label: string }; children: ReactNode;
 }) {
   return <>
     <TutorHeader section="dashboard" />
     <main id="workspace-content" className={cn(staffContent, 'max-w-4xl')}>
-      <a className={`${reviewLink} justify-self-start`} href={back ? '/app/quiz-content' : '/app/dashboard'}>
-        {back ? 'חזרה לגרסאות המשחק' : 'חזרה ללוח הבקרה'}
+      <a className={`${reviewLink} justify-self-start`} href={back.href}>
+        {back.label}
       </a>
       <StaffPageHeading title={title} description={description} />
       {children}

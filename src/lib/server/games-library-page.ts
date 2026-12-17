@@ -13,7 +13,8 @@ function quizzes(): GamesLibraryData['quizzes'] {
     const topics = [...new Set(curriculum.flatMap(template => template.topics))].join(' · ');
     return [{
       id, version, state, problem: validationError,
-      title: id === 'generic' ? 'שאלון כללי' : topics || id,
+      title: id === 'generic' ? 'מאגר השאלות הכללי' : topics || id,
+      grades: content && 'nodes' in content ? content.grades : [],
       questions: !content ? null : 'nodes' in content ? Object.keys(content.nodes).length : content.questions.length,
       href: `/app/quiz-content/${encodeURIComponent(id)}/${version}`,
     }];

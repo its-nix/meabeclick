@@ -98,7 +98,7 @@ export type GamesLibraryData = {
   /** 'unavailable': Google did not answer, so the last versions read are listed. 'none': no teaching workspace is connected. */
   drive: 'ok' | 'unavailable' | 'none';
   folderUrl: string | null;
-  quizzes: { id: string; version: number; title: string; questions: number | null; state: 'approved' | 'unapproved'; problem: string | null; href: string }[];
+  quizzes: { id: string; version: number; title: string; grades: string[]; questions: number | null; state: 'approved' | 'unapproved'; problem: string | null; href: string }[];
   lessons: LessonGames[];
 };
 

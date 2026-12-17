@@ -1,0 +1,147 @@
+/**
+ * The site feedback store: a message is saved first, then filed as a GitHub
+ * issue. A GitHub failure must never lose the message or surface to the
+ * visitor, and an unsent row is retried on a later submission.
+ *
+ * The fake fetch records every request so the exact call is asserted.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'site-feedback-')), 'results.db');
+
+const { handle } = await import('../../src/lib/server/db.ts');
+const { buildIssue } = await import('../../src/lib/server/site-feedback.ts');
+const S = await import('../../src/lib/server/site-feedback-store.ts');
+
+const URL_OK = 'https://github.com/its-nix/meabeclick/issues/9';
+
+function fakeFetch(respond) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return respond(calls.length);
+  };
+  return { calls, fetchImpl };
+}
+
+const created = () => new Response(JSON.stringify({ html_url: URL_OK }), { status: 201 });
+const cfgWith = (fetchImpl, token = 'tok-123') => ({ token, repo: 'its-nix/meabeclick', fetchImpl });
+const noToken = (fetchImpl) => ({ repo: 'its-nix/meabeclick', fetchImpl });
+const row = (id) => handle().prepare(`SELECT * FROM site_feedback WHERE id = ?`).get(id);
+
+test('a successful submit files the exact issue and records it', async () => {
+  const { calls, fetchImpl } = fakeFetch(created);
+  const res = await S.submitFeedback(
+    { message: 'הכפתור לא עובד', page: '/booking' },
+    cfgWith(fetchImpl),
+    new Date('2026-12-17T10:00:00Z'),
+  );
+  assert.equal(res.sent, true);
+  const r = row(res.id);
+  assert.equal(r.issue_url, URL_OK);
+  assert.ok(r.sent_at);
+  assert.equal(r.created_at, '2026-12-17T10:00:00.000Z');
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.github.com/repos/its-nix/meabeclick/issues');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer tok-123');
+  assert.equal(calls[0].init.headers.Accept, 'application/vnd.github+json');
+  assert.equal(calls[0].init.headers['X-GitHub-Api-Version'], '2022-11-28');
+  assert.deepEqual(JSON.parse(calls[0].init.body), buildIssue('הכפתור לא עובד', '/booking'));
+});
+
+test('a GitHub 500 keeps the row unsent and does not throw', async () => {
+  const { fetchImpl } = fakeFetch(() => new Response('boom', { status: 500 }));
+  const res = await S.submitFeedback({ message: 'שגיאה 500', page: null }, cfgWith(fetchImpl));
+  assert.equal(res.sent, false);
+  const r = row(res.id);
+  assert.equal(r.sent_at, null);
+  assert.equal(r.issue_url, null);
+  assert.equal(r.attempts, 1);
+});
+
+test('a fetch that throws is treated like a 500', async () => {
+  const { fetchImpl } = fakeFetch(() => { throw new Error('network down'); });
+  const res = await S.submitFeedback({ message: 'רשת נפלה', page: null }, cfgWith(fetchImpl));
+  assert.equal(res.sent, false);
+  const r = row(res.id);
+  assert.equal(r.sent_at, null);
+  assert.equal(r.attempts, 1);
+});
+
+test('without a token GitHub is never called and the row is stored', async () => {
+  const { calls, fetchImpl } = fakeFetch(created);
+  const res = await S.submitFeedback({ message: 'בלי טוקן', page: null }, noToken(fetchImpl));
+  assert.equal(res.sent, false);
+  assert.equal(calls.length, 0);
+  const r = row(res.id);
+  assert.equal(r.message, 'בלי טוקן');
+  assert.equal(r.sent_at, null);
+  assert.equal(r.attempts, 0);
+});
+
+test('an unsent row is filed on the next successful submission', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const failing = fakeFetch(() => new Response('', { status: 503 }));
+  const first = await S.submitFeedback({ message: 'ראשונה', page: null }, cfgWith(failing.fetchImpl));
+  assert.equal(first.sent, false);
+
+  const ok = fakeFetch(created);
+  const second = await S.submitFeedback({ message: 'שנייה', page: null }, cfgWith(ok.fetchImpl));
+  assert.equal(second.sent, true);
+  assert.equal(ok.calls.length, 2, 'the new message and the retried one');
+  const retried = row(first.id);
+  assert.equal(retried.issue_url, URL_OK);
+  assert.ok(retried.sent_at);
+  const titles = ok.calls.map((c) => JSON.parse(c.init.body).title).sort();
+  assert.deepEqual(titles, ['ראשונה', 'שנייה'].sort());
+});
+
+test('a row that already used 5 attempts is not retried', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  handle()
+    .prepare(`INSERT INTO site_feedback (message, page, created_at, attempts) VALUES (?, NULL, ?, 5)`)
+    .run('נטושה', '2026-12-01T00:00:00.000Z');
+  const { calls, fetchImpl } = fakeFetch(created);
+  const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  assert.equal(res.sent, true);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].init.body).title, 'חדשה');
+});
+
+test('retries are capped at 3 other rows per submission', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const ins = handle().prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`);
+  for (let i = 0; i < 5; i++) ins.run(`ישנה ${i}`, `2026-12-0${i + 1}T00:00:00.000Z`);
+  const { calls, fetchImpl } = fakeFetch(created);
+  await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  assert.equal(calls.length, 4);
+});
+
+test('githubConfigFromEnv reads the token and defaults the repo', () => {
+  const saved = { t: process.env.GITHUB_FEEDBACK_TOKEN, r: process.env.GITHUB_FEEDBACK_REPO };
+  try {
+    delete process.env.GITHUB_FEEDBACK_TOKEN;
+    delete process.env.GITHUB_FEEDBACK_REPO;
+    assert.deepEqual(S.githubConfigFromEnv(), { token: undefined, repo: 'its-nix/meabeclick' });
+    process.env.GITHUB_FEEDBACK_TOKEN = 'abc';
+    process.env.GITHUB_FEEDBACK_REPO = 'org/other';
+    assert.deepEqual(S.githubConfigFromEnv(), { token: 'abc', repo: 'org/other' });
+  } finally {
+    for (const [k, v] of [['GITHUB_FEEDBACK_TOKEN', saved.t], ['GITHUB_FEEDBACK_REPO', saved.r]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
+test('the table has no column that could hold identifying data', () => {
+  const columns = handle().prepare(`PRAGMA table_info(site_feedback)`).all().map((c) => c.name);
+  assert.deepEqual(columns, ['id', 'message', 'page', 'created_at', 'sent_at', 'issue_url', 'attempts']);
+  const offenders = columns.filter((c) => /name|phone|email|ip|session|cookie/i.test(c));
+  assert.deepEqual(offenders, [], 'no column here may match this pattern');
+});

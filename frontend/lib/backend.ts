@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { apiAddress, apiOrigin, getApiRuntime } from "@/lib/api-runtime";
+import { isSafeBackendPath } from "@/lib/backend-path";
 
 export function localDestination(location: string | null): string | null {
   if (!location?.startsWith("/") || location.startsWith("//") || /[\\\u0000-\u0020]/.test(location)) {
@@ -10,7 +11,7 @@ export function localDestination(location: string | null): string | null {
 }
 
 export async function backendFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  if (!localDestination(path)) throw new Error("Invalid backend path");
+  if (!isSafeBackendPath(path)) throw new Error("Invalid backend path");
   const upstream = new URL(process.env.MEABECLICK_BACKEND_URL ?? "http://127.0.0.1:3000");
   const requestHeaders = new Headers(options.headers);
   requestHeaders.set("accept", "application/json");
@@ -18,11 +19,14 @@ export async function backendFetch(path: string, options: RequestInit = {}): Pro
   const cookie = incoming.get("cookie");
   if (cookie) requestHeaders.set("cookie", cookie);
   const api = getApiRuntime();
+  // The backend limits requests per client address and reads it from this
+  // header. Caddy sets it on the way in; pass it on, or every server-side
+  // page load looks like it comes from the frontend container itself.
+  const header = process.env.ADDRESS_HEADER || "x-forwarded-for";
+  const forwarded = incoming.get(header);
+  if (forwarded) requestHeaders.set(header, forwarded);
   if (api) {
     const request = new Request(new URL(path, upstream), { ...options, headers: requestHeaders });
-    const header = process.env.ADDRESS_HEADER;
-    const forwarded = header && incoming.get(header);
-    if (header && forwarded) request.headers.set(header, forwarded);
     const signal = options.signal;
     signal?.throwIfAborted();
     const response = api.handleApiRequest(request, apiAddress(request), apiOrigin(request));

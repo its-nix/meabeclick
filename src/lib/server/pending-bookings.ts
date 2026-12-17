@@ -64,6 +64,15 @@ const toHeld = (r: Row): HeldBooking => ({
 });
 const LIVE = `status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
+/** How many confirmations one family may have waiting at once: each holds an hour off the calendar. */
+export const MAX_OPEN_HOLDS_PER_ACCOUNT = 5;
+
+/** How many holds on this account can still be confirmed. */
+export function openHoldCount(accountId: number): number {
+  return (handle().prepare(`SELECT COUNT(*) AS n FROM pending_bookings WHERE account_id = ? AND ${LIVE}`)
+    .get(accountId) as { n: number }).n;
+}
+
 /** A hold that can still be confirmed, or null. */
 export function pendingById(id: number): HeldBooking | null {
   const r = handle().prepare(`SELECT id, account_id, body, expires_at, teacher_id, validated_intake, held_files FROM pending_bookings WHERE id = ? AND ${LIVE}`)

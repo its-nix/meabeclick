@@ -70,8 +70,22 @@ meabeclick.com {
 		-Server
 	}
 
+	# Request URLs and the Referer header must not carry secrets into the
+	# logs. The tutor setup code travels in /app/tutor-setup/<code> (and the
+	# /api/frontend/tutor-setup/<code> proxy path) and in
+	# /api/tutor-setup/start?code=..., and OAuth callbacks carry ?code=&state=.
+	# So the logged URI drops its whole query string and the segment after
+	# /tutor-setup/, and the Referer header (a full copy of the previous URL,
+	# sent to same-origin requests) is not logged at all. Routing is unaffected:
+	# this only changes what is written to the log.
 	log {
 		output stdout
-		format console
+		format filter {
+			wrap console
+			fields {
+				request>uri regexp ^(?:(/[^?]*?/tutor-setup/)[^/?]+([^?]*)|([^?]*))(?:\?.*)?$ $1$2$3
+				request>headers>Referer delete
+			}
+		}
 	}
 }

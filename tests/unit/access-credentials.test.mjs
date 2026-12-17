@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 let access;
 let db;
@@ -87,23 +88,61 @@ test('simultaneous redemption has exactly one winner', async () => {
   assert.deepEqual(results.find(Boolean), { kind: 'account', id: accountId });
 });
 
-test('malformed credentials are rejected and audited without storing the input', () => {
-  const malformed = 'short-secret';
-  assert.equal(access.consumeLinkCredential(malformed), null);
-  const row = db().prepare(`SELECT outcome FROM access_credential_audit ORDER BY id DESC LIMIT 1`).get();
-  assert.equal(row.outcome, 'malformed');
-  const stored = db().prepare(`SELECT group_concat(outcome || ':' || COALESCE(credential_id, '')) AS audit FROM access_credential_audit`).get();
-  assert.equal(String(stored.audit).includes(malformed), false);
+test('malformed and unknown credentials are rejected and counted, never written to the audit table', () => {
+  const before = access.rejectedCredentialCounts();
+  const rowsBefore = Number(db().prepare(`SELECT COUNT(*) AS count FROM access_credential_audit`).get().count);
+  assert.equal(access.consumeLinkCredential('short-secret'), null);
+  assert.equal(access.consumeLinkCredential('A'.repeat(43)), null);
+  const after = access.rejectedCredentialCounts();
+  assert.equal(after.malformed, before.malformed + 1);
+  assert.equal(after.unknown, before.unknown + 1);
+  assert.equal(Number(db().prepare(`SELECT COUNT(*) AS count FROM access_credential_audit`).get().count), rowsBefore);
 });
 
-test('credential audit retention is bounded under sustained invalid traffic', () => {
+test('sustained junk traffic cannot flush the audit evidence of real credentials', () => {
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  assert.ok(access.consumeLinkCredential(issued.link.split('#')[1]));
   for (let attempt = 0; attempt < 10_050; attempt++) {
-    assert.equal(access.consumeLinkCredential('short-secret'), null);
+    assert.equal(access.consumeLinkCredential(attempt % 2 ? 'short-secret' : 'B'.repeat(43)), null);
   }
-  const count = Number(db().prepare(`SELECT COUNT(*) AS count FROM access_credential_audit`).get().count);
-  assert.ok(count <= 10_000, `audit grew to ${count} rows`);
+  assert.deepEqual(
+    db().prepare(`SELECT outcome FROM access_credential_audit WHERE credential_id = ?`).all(issued.id).map(row => row.outcome),
+    ['consumed'],
+  );
 });
 
+test('secrets are stored under a keyed hash, and a link stored under the old plain hash still redeems once', () => {
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const token = issued.link.split('#')[1];
+  const plain = createHash('sha256').update(`link:${token}`).digest('hex');
+  const stored = db().prepare(`SELECT secret_hash FROM access_credentials WHERE id = ?`).get(issued.id).secret_hash;
+  assert.notEqual(stored, plain, 'a database reader cannot recompute the stored value from the secret alone');
+
+  db().prepare(`UPDATE access_credentials SET secret_hash = ? WHERE id = ?`).run(plain, issued.id);
+  assert.ok(access.peekLinkCredential(token), 'issued before the keyed hash: still previewable');
+  assert.deepEqual(access.consumeLinkCredential(token), { kind: 'account', id: accountId });
+  assert.equal(access.consumeLinkCredential(token), null);
+});
+
+test('the first redemption for an account ends its earlier sessions; later ones leave them alone', () => {
+  const email = 'fresh@example.test';
+  const fresh = Number(db().prepare(`INSERT INTO accounts (name, credential, is_self, created_at, email) VALUES ('חדשה', 'x', 0, ?, ?)`)
+    .run(new Date().toISOString(), email).lastInsertRowid);
+  const version = () => db().prepare(`SELECT session_version AS v FROM accounts WHERE id = ?`).get(fresh).v;
+  assert.equal(version(), 0);
+  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }).link.split('#')[1]);
+  assert.equal(version(), 1, 'a session made when the account was created by an unverified booking is now dead');
+  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }).link.split('#')[1]);
+  assert.equal(version(), 1, 'a second device signing in does not sign out the first');
+});
+
+test('issuing a student a new link ends that student\'s sessions and nobody else\'s', () => {
+  const version = id => db().prepare(`SELECT session_version AS v FROM students_v2 WHERE id = ?`).get(id).v;
+  const [first, sibling] = [version(firstStudentId), version(siblingId)];
+  access.issueStudentCredentials(firstStudentId, { type: 'parent', id: accountId });
+  assert.equal(version(firstStudentId), first + 1);
+  assert.equal(version(siblingId), sibling);
+});
 
 test('WhatsApp invitations last 48 hours and a preview does not consume them', () => {
   const issued = access.issueStudentCredentials(firstStudentId, { type: 'parent', id: accountId });

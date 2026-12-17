@@ -4,7 +4,8 @@ import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
-import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
+import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, openHoldCount, MAX_OPEN_HOLDS_PER_ACCOUNT, type ConfirmationOutcome } from '$server/pending-bookings.ts';
+import { allowBooking } from '$server/booking-rate-limit.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
 import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
@@ -15,6 +16,7 @@ import { addLessonRequest } from '$server/requests.ts';
 import { readJson } from '$server/http.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
+import { proveAccountInbox } from '$server/session-version.ts';
 import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
 import type { RequestHandler } from './$types';
 import { SUBJECT } from '$lib/subjects.ts';
@@ -89,13 +91,26 @@ type ConfirmedBookBody = BookBody & {
   level: string; start: string; end: string; durationMin: number;
 };
 
+/* The body is anonymous JSON, so a field is a string of a sane length or it is
+   missing: a number where the phone belongs used to get as far as the
+   confirmation email, after the family was already enrolled. The email has
+   its own check (isValidEmailAddress). */
+const MAX_NAME_LEN = 100;
+const MAX_SUBJECT_LEN = 60;
+const MAX_PHONE_LEN = 30;
+const MAX_LEVEL_LEN = 60;
+const MAX_TIME_LEN = 40;
+const isText = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= max;
+
 /* durationMin is checked through planFor, not for mere presence: it is what
    prices the lesson, and an unpriceable duration used to reserve the hour,
    answer 200 and then only console.error — a free lesson nothing on any
    screen would ever surface. Refusing here puts the rejection BEFORE the
    hour is claimed. */
 const isComplete = (b: BookBody): b is ConfirmedBookBody =>
-  !!(b.name && b.subject && b.phone && b.level && b.start && b.end)
+  isText(b.name, MAX_NAME_LEN) && isText(b.subject, MAX_SUBJECT_LEN) && isText(b.phone, MAX_PHONE_LEN)
+  && isText(b.level, MAX_LEVEL_LEN) && isText(b.start, MAX_TIME_LEN) && isText(b.end, MAX_TIME_LEN)
   && planFor(b.durationMin) !== null;
 
 // lesson_requests.text is unbounded TEXT and the booking textarea has no
@@ -264,7 +279,7 @@ function flagBookingFailure(booking: { name: string; start: string }, message: s
   }
 }
 
-export const POST: RequestHandler = async ({ request, cookies, locals }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const parsed = await readJson(request);
   if (parsed instanceof Response) return parsed;
 
@@ -299,6 +314,14 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     return json({ error: 'צריך כתובת מייל כדי לשלוח את הקישור לדף האישי' }, { status: 400 });
   }
   body.email = normalizeEmail(body.email);
+
+  /* Per address and per family, before anything is looked up, held or sent. A
+     tutor booking for a family is signed in and not the traffic this is for. */
+  if (!locals.tutor && !allowBooking(getClientAddress(), body.email)) {
+    return json({ error: 'שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד כמה דקות, או כתבו לנו בוואטסאפ.' }, {
+      status: 429, headers: { 'Retry-After': '3600' },
+    });
+  }
 
   /* Real times, the start before the end, checked before anything reads
      them: an unparseable time used to reach a server error inside the
@@ -353,6 +376,8 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     cookies, sessionAccountId: signedInAs, tutor: locals.tutor, byTutor: !!locals.tutor, attribution, heardFrom, heardFromDetail,
   });
 };
+
+const tooManyHolds = { status: 429, body: { error: 'כבר יש כמה שיעורים שמחכים לאישור במייל. אשרו אותם, ואז אפשר לקבוע עוד.' } };
 
 /** 409 when no candidate is free. A returning family whose own tutor is
  *  busy, while another tutor is free, is told so and handed their tutor's
@@ -436,6 +461,7 @@ async function holdForConfirmation(
         AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     `).get(account.id, JSON.stringify(payload), claims && JSON.stringify(claims)) as { id: number } | undefined;
     if (existing) return { id: existing.id };
+    if (openHoldCount(account.id) >= MAX_OPEN_HOLDS_PER_ACCOUNT) return { error: tooManyHolds };
     const current = candidatesFor(body);
     const assigned = assignBooking(current, body.start, body.end, calendar, student?.id ?? null);
     if (!assigned.tutor) return { error: slotTaken };
@@ -503,6 +529,7 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
 }
 
 function signInConfirmed(cookies: Cookies, accountId: number) {
+  proveAccountInbox(accountId);
   setFamilySession(cookies, { kind: 'account', id: accountId }, { persistent: false });
 }
 
@@ -520,8 +547,10 @@ function intakeError(errors: Record<string, string | undefined>) {
 }
 
 class BookingRejected extends Error {
-  constructor(readonly outcome: ConfirmationOutcome) {
+  readonly outcome: ConfirmationOutcome;
+  constructor(outcome: ConfirmationOutcome) {
     super('Booking rejected');
+    this.outcome = outcome;
   }
 }
 

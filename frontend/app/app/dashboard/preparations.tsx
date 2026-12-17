@@ -10,6 +10,7 @@ import type { TutorDashboardPreparation } from "../../../../src/lib/tutor-dashbo
 import { DashboardRequestError, dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
 import { staffPanel } from "./staff-ui";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 const statusLabels: Record<string, string> = {
   queued: "בתור להכנה",
@@ -152,7 +153,7 @@ export function Preparations({ items, authoring, reviewId }: {
             {preparation.canRetry && authoring && <PreparationForm preparation={preparation} retry />}
             {preparation.canBind && authoring && <PreparationForm preparation={preparation} />}
             <div className="flex flex-wrap gap-3">
-              {preparation.links?.slides && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת והערות למורה</a>}
+              {preparation.links?.slides && <a className="inline-flex min-h-11 items-center text-primary underline" href={safeHttpsUrl(preparation.links.slides.url)} target="_blank" rel="noopener noreferrer">מצגת והערות למורה</a>}
               {preparation.links?.homework && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית לבדיקה</a>}
             </div>
           </li>

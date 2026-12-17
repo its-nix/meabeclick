@@ -592,6 +592,23 @@ its public key in `meabeclick`'s `~/.ssh/authorized_keys` as:
 restrict,command="/usr/local/sbin/meabeclick-production-deploy" ssh-ed25519 <production-public-key>
 ```
 
+Both options are required, in this order, on the key's line:
+
+- `command="..."` forces that one program for every connection and ignores
+  whatever the client asks to run.
+- `restrict` switches off everything else a key can do: port, agent and X11
+  forwarding, pty allocation and `~/.ssh/rc`. Without it, `command=` alone
+  still lets the key open tunnels into the box's loopback services (the app
+  on `127.0.0.1:3000`, for one). Never write a deploy key line without both.
+
+**`main` must require review.** Production deploys automatically on every
+merge to `main`, so whoever can merge to `main` can ship code to the box, and
+the deploy key above only narrows what the SSH key can do, not what a merged
+commit can do. In the repository's branch protection (or ruleset) for `main`,
+require a pull request with at least one approving review, require the CI
+checks from `deploy.yml` to pass, disallow force pushes and deletions, and do
+not allow administrators or the deploy workflow's token to bypass it.
+
 Using a dedicated `PRODUCTION_DEPLOY_SSH_KEY` (and retiring the legacy
 `DEPLOY_SSH_KEY` entry on the VPS) makes activation fail closed: an un-migrated
 host rejects the connection rather than running an old unpinned forced command.

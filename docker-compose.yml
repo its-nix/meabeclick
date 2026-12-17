@@ -101,6 +101,11 @@ services:
       # is the one real difference from the Claude Code deployment this
       # replaced, and the reason for a mount here at all.
       - CODEX_HOME=/app/.codex
+      # adapter-node's request body cap (its default is 512 KB). Set
+      # explicitly so it cannot drift. The one route that takes a real body is
+      # the booking file upload (BOOKING_FILES.maxBytes = 10 MB in
+      # src/lib/booking-files.ts), so the cap is that plus multipart overhead.
+      - BODY_SIZE_LIMIT=11M
     volumes:
       # Everything the app generates or writes at runtime — lesson material,
       # drafts, results.db (SQLite), and (via PORTAL_DIR above)
@@ -127,6 +132,21 @@ services:
       # commit it, and do not copy it into the knowledgebase.
       - ./codex-home:/app/.codex
       - ./service-account.json:/app/service-account.json:ro
+    # The app runs as the unprivileged `node` user and needs no Linux
+    # capability, so none is kept, and a setuid binary cannot gain any.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Ceilings, not reservations: generous for node plus a headless Chromium
+    # (native lesson renders) and a `codex exec` subprocess at the same time,
+    # tight enough that a runaway process or fork bomb cannot take the host.
+    # pids_limit counts threads, and Chromium alone starts dozens.
+    mem_limit: 4g
+    pids_limit: 1024
+    # No read_only: the node user also writes outside the mounted volumes
+    # (Chromium's profile under /tmp, HOME's caches, codex's session files),
+    # and that has not been proven to fit a tmpfs.
     networks:
       - internal
     logging:
@@ -136,7 +156,7 @@ services:
         max-file: "3"
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     # Compose does not reload a changed bind-mounted Caddyfile by itself.
     # Bump this revision when a release must apply a new proxy configuration.
     labels:

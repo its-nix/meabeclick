@@ -7,6 +7,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { FamilyIdentity } from './family-auth.ts';
 import { handle, inTransaction } from './db.ts';
 import { consumeCredentialId } from './access-credentials.ts';
+import { proveAccountInbox } from './session-version.ts';
 import { findAccountByEmail } from './entities.ts';
 import { resolveFamilyAccess } from './family.ts';
 import { isValidEmailAddress, normalizeEmail } from './email-address.ts';
@@ -170,6 +171,7 @@ export function completeGoogleIdentity(profile: GoogleProfile, flow: GoogleFlow)
     const account = findAccountByEmail(profile.email);
     if (account) {
       if (!profile.authoritative) throw new Error('email-proof');
+      proveAccountInbox(account.id);
       const identity = { kind: 'account' as const, id: account.id };
       linkGoogleIdentity(profile, identity);
       return identity;

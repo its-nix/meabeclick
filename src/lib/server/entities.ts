@@ -17,6 +17,8 @@ export type TeacherRole = 'owner' | 'tutor';
 
 export type TeacherRow = {
   email: string | null; role: TeacherRole;
+  /** Migration 088: raised to sign the tutor out everywhere; see session-version.ts. */
+  session_version: number;
   id: number; name: string; phone: string | null; active: number;
   /** The teacher's fixed Google Meet room (migration 027), or null. */
   meet_url: string | null;

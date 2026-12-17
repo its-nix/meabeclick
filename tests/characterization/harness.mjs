@@ -137,6 +137,9 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       GOOGLE_LOGIN_CLIENT_SECRET: 'harness-synthetic-secret',
       CALENDAR_ID: 'test-calendar@example.com',
       CALENDAR_ICS_URLS: await emptyFeedUrl(),
+      // The app refuses calendar feeds that are not public https (SSRF guard
+      // in calendar.ts); these tests serve their feeds from http://127.0.0.1.
+      CALENDAR_ALLOW_PRIVATE_FEEDS: '1',
       ...env,
     });
 

@@ -64,12 +64,36 @@ test('pull requests run the gates', () => {
 });
 
 test('only main pushes publish and deploy, and there is no staging', () => {
-  for (const gated of [step('Publish verified image'), productionJob]) {
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  for (const gated of [publishJob, productionJob]) {
     assert.match(gated, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   }
-  assert.match(productionJob, /needs: build/);
+  assert.match(productionJob, /needs: publish/);
   assert.doesNotMatch(workflow, /workflow_dispatch|resolve-release|staging/i,
     'production deploys straight from a verified main build; nothing else may gate or feed it');
+});
+
+test('the job that runs tests and scripts cannot write to GHCR; only the publish job can', () => {
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  assert.doesNotMatch(buildJob, /packages:\s*write|docker\/login-action|docker push/);
+  assert.match(buildJob, /permissions:\n      contents: read\n/);
+  assert.match(publishJob, /permissions:\n      contents: read\n      packages: write\n/);
+  assert.doesNotMatch(publishJob, /actions\/checkout/, 'the job holding the write token runs no repository code');
+  assert.doesNotMatch(productionJob, /packages:\s*write/);
+});
+
+test('every workflow step pins its action by full commit SHA and checkout drops its token', () => {
+  for (const [name, text] of [['deploy', workflow], ['next-frontend', nextWorkflow],
+    ['reliability', readFileSync(join(root, '.github/workflows/reliability.yml'), 'utf8')]]) {
+    for (const m of text.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)) {
+      if (m[1].startsWith('./')) continue;
+      assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]} must be pinned by commit SHA`);
+      assert.match(m[2], /^\s+# v\d/, `${name}: ${m[1]} needs a version comment`);
+    }
+    const checkouts = [...text.matchAll(/uses: actions\/checkout@[^\n]*\n((?:\s+[^\n-][^\n]*\n)*)/g)];
+    for (const c of checkouts) assert.match(c[1], /persist-credentials: false/, `${name}: checkout must not persist its token`);
+  }
 });
 
 function step(name) {
@@ -87,7 +111,11 @@ test('the required build boots the same image that it publishes', () => {
   assert.doesNotMatch(build, /if:|push:|continue-on-error:/);
   assert.doesNotMatch(smoke, /if:|continue-on-error:/);
   const tag = '${{ steps.image.outputs.name }}:${{ github.sha }}';
-  for (const imageStep of [build, smoke, publish]) assert.ok(imageStep.includes(tag));
+  for (const imageStep of [build, smoke]) assert.ok(imageStep.includes(tag));
+  // The publish job pushes the very image the build job tested, handed over as an artifact.
+  assert.ok(publish.includes('${{ needs.build.outputs.image }}:${{ github.sha }}'));
+  assert.match(step('Export verified image'), /docker save "\$IMAGE"/);
+  assert.match(step('Load verified image'), /docker load/);
   assert.match(smoke, /bash scripts\/smoke-release-image\.sh "\$IMAGE"/);
   assert.match(publish, /docker push "\$IMAGE"/);
   assert.ok(workflow.indexOf(build) < workflow.indexOf(smoke));
@@ -283,10 +311,12 @@ test('a GitHub API error cannot masquerade as a superseding commit',()=>{
 });
 
 
-test('build exposes both the image name and the published digest', () => {
-  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  deploy:'));
-  assert.match(buildJob, /outputs:\n      image: \$\{\{ steps\.image\.outputs\.name \}\}\n      digest: \$\{\{ steps\.publish\.outputs\.digest \}\}/);
-  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.build\.outputs\.digest \}\}/);
+test('build exposes the image name, publish exposes the published digest', () => {
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  assert.match(buildJob, /outputs:\n      image: \$\{\{ steps\.image\.outputs\.name \}\}\n    steps:/);
+  assert.match(publishJob, /outputs:\n      digest: \$\{\{ steps\.publish\.outputs\.digest \}\}/);
+  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.publish\.outputs\.digest \}\}/);
 });
 
 test('the production browser smoke script is included in the Docker build context',()=>{
@@ -298,7 +328,7 @@ test('the production browser smoke script is included in the Docker build contex
 });
 
 test('code, UI and Next verification gate the required build and the deploy does not rebuild', () => {
-  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  deploy:'));
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
   assert.match(workflow, /^\s{2}verify-code:/m);
   assert.match(workflow, /^\s{2}verify-ui:/m);
   assert.match(workflow, /^  verify-next:\n(?:[\s\S]*?\n)?    uses: \.\/\.github\/workflows\/next-frontend\.yml$/m);
@@ -319,7 +349,7 @@ test('PR runs cancel superseded runs without cancelling or queuing main runs', (
 });
 
 test('production deploy pins the VPS to the CI-verified SHA and digest and fails closed with a dedicated key', () => {
-  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.build\.outputs\.digest \}\}/);
+  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.publish\.outputs\.digest \}\}/);
   assert.match(productionJob, /PRODUCTION_DEPLOY_SSH_KEY: \$\{\{ secrets\.PRODUCTION_DEPLOY_SSH_KEY \}\}/);
   assert.doesNotMatch(productionJob, /secrets\.DEPLOY_SSH_KEY/,
     'production deploy must not reuse the legacy DEPLOY_SSH_KEY that could trigger an unpinned forced command');

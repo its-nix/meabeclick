@@ -11,6 +11,8 @@
  * never by its address.
  */
 import ical from 'node-ical';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
 import { isAvailabilityTitle, isNearMissTitle } from '../availability-tag.ts';
 import { mergeWindows } from './availability-windows.ts';
 
@@ -236,6 +238,117 @@ class RememberedFailure extends Error {
   }
 }
 
+/* A tutor types these addresses into the dashboard, so the server must not
+   trust them: fetching is the one place this app makes a request to a place
+   a user chose. Left open, an address like http://169.254.169.254/ or
+   https://localhost:3000/... makes the server read its own network for
+   whoever can save a tutor's settings. */
+
+/** Every range a calendar feed can never legitimately live in. */
+const FORBIDDEN = new BlockList();
+for (const [net, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16],            // link-local, including the cloud metadata address
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['224.0.0.0', 4], ['240.0.0.0', 4],
+] as const) FORBIDDEN.addSubnet(net, bits, 'ipv4');
+for (const [net, bits] of [
+  ['::', 128], ['::1', 128],
+  ['fc00::', 7],                  // unique local
+  ['fe80::', 10], ['fec0::', 10], // link-local, deprecated site-local
+  ['ff00::', 8], ['2001:db8::', 32],
+] as const) FORBIDDEN.addSubnet(net, bits, 'ipv6');
+
+/** True when an address must never be fetched: loopback, private (RFC 1918 and
+ *  unique-local), link-local, the metadata range, multicast, reserved, or an
+ *  IPv6 form that wraps one of those. Anything that is not an IP is refused. */
+export function isForbiddenAddress(address: string): boolean {
+  const bare = address.replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const family = isIP(bare);
+  if (!family) return true;
+  if (family === 4) return FORBIDDEN.check(bare, 'ipv4');
+  // IPv4 wrapped in IPv6 (::ffff:a.b.c.d, ::ffff:7f00:1, NAT64 64:ff9b::/96):
+  // judge the address inside, not the wrapper.
+  const wrapped = /^(?:::ffff:(?:0:)?|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/i.exec(bare);
+  if (wrapped) return isForbiddenAddress(wrapped[1]);
+  const hex = /^(?:::ffff:(?:0:)?|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(bare);
+  if (hex) {
+    const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16);
+    return isForbiddenAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return FORBIDDEN.check(bare, 'ipv6');
+}
+
+/** Resolution is injectable so the tests need no network. */
+export const calendarNet = {
+  lookup: (host: string) => dnsLookup(host, { all: true }),
+};
+
+/** Test-only escape hatch: the integration harness serves feeds from
+ *  http://127.0.0.1. Never set in a deployment. */
+const allowPrivateFeeds = () => process.env.CALENDAR_ALLOW_PRIVATE_FEEDS === '1';
+
+/** Throws unless `url` is an https address whose host resolves only to public
+ *  addresses. Messages are fixed words: the URL is a secret. */
+export async function assertPublicFeed(url: string): Promise<void> {
+  if (allowPrivateFeeds()) return;
+  let u: URL;
+  try { u = new URL(url); } catch { throw new Error('blocked address'); }
+  if (u.protocol !== 'https:' || u.username || u.password) throw new Error('blocked address');
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host)) {
+    if (isForbiddenAddress(host)) throw new Error('blocked address');
+    return;
+  }
+  let found: { address: string }[];
+  try { found = await calendarNet.lookup(host); } catch { throw new Error('blocked address'); }
+  if (!found.length || found.some(a => isForbiddenAddress(a.address))) throw new Error('blocked address');
+}
+
+const MAX_FEED_BYTES = 10 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+const FEED_TIMEOUT_MS = 15000;
+
+/** The body as text, never more than MAX_FEED_BYTES of it. */
+async function boundedText(r: Response): Promise<string> {
+  const declared = Number(r.headers?.get?.('content-length'));
+  if (declared > MAX_FEED_BYTES) throw new Error('too large');
+  const reader = r.body?.getReader?.();
+  if (!reader) {
+    const text = await r.text();
+    if (text.length > MAX_FEED_BYTES) throw new Error('too large');
+    return text;
+  }
+  const decoder = new TextDecoder();
+  let text = '', total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_FEED_BYTES) { await reader.cancel().catch(() => {}); throw new Error('too large'); }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+/** One feed fetched safely: public https only, re-checked on every redirect
+ *  hop, with a total time limit and a size cap. */
+async function fetchFeed(url: string): Promise<string> {
+  const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    await assertPublicFeed(current);
+    const r = await fetch(current, { signal, redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400 && r.headers?.get?.('location')) {
+      if (hop >= MAX_REDIRECTS) throw new Error('too many redirects');
+      current = new URL(r.headers.get('location')!, current).toString();
+      continue;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return boundedText(r);
+  }
+}
+
 async function calendarText(url: string): Promise<string> {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.text;
@@ -244,9 +357,7 @@ async function calendarText(url: string): Promise<string> {
   const recent = recentFailure.get(url);
   if (recent && Date.now() - recent.at < FAILURE_MS) throw new RememberedFailure(recent);
 
-  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const text = await r.text();
+  const text = await fetchFeed(url);
   cache.set(url, { at: Date.now(), text });
   return text;
 }
@@ -264,6 +375,8 @@ function classifyReadError(err: unknown): string {
   const message = typeof e?.message === 'string' ? e.message : String(err ?? '');
 
   if (name === 'TimeoutError' || /timeout|aborted/i.test(message)) return 'timeout';
+
+  if (message === 'blocked address' || message === 'too large' || message === 'too many redirects') return message;
 
   const httpMatch = /^HTTP (\d{3})$/.exec(message);
   if (httpMatch) return `HTTP ${httpMatch[1]}`;

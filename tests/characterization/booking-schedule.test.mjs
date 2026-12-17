@@ -9,6 +9,10 @@ process.env.DB_PATH = join(dataDir, 'results.db');
 process.env.DATA_DIR = dataDir;
 
 const { handle } = await import('../../src/lib/server/db.ts');
+// The calendar guard resolves a feed's host before fetching it. These tests
+// mock fetch for made-up hosts, so resolution is answered with a public address.
+const { calendarNet } = await import('../../src/lib/server/calendar.ts');
+calendarNet.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
 const {
   createAccount, createStudent, createTeacher, reserveBooking,
 } = await import('../../src/lib/server/entities.ts');

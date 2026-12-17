@@ -18,6 +18,7 @@
  * Which tutor a slot belongs to is never in the answer.
  */
 import { json } from '@sveltejs/kit';
+import { allowAvailabilityRead } from '$server/booking-rate-limit.ts';
 import { moveAvailability } from '$server/booking-schedule.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { fetchTutorBusy } from '$server/calendar.ts';
@@ -30,13 +31,17 @@ import type { RequestHandler } from './$types';
 
 const VALID_DURATIONS = [45, 90, 135];
 
-export const GET: RequestHandler = async ({ url, locals }) => {
+export const GET: RequestHandler = async ({ url, locals, getClientAddress }) => {
   const headers = {
     // Never let a browser reuse an old answer: a slot that was free a
     // minute ago may be booked now, and a stale list is how two parents
     // get the same hour.
     'Cache-Control': 'no-store, max-age=0',
   };
+
+  if (!allowAvailabilityRead(getClientAddress())) {
+    return json({ error: 'בדקנו הרבה שעות בזמן קצר. נסו שוב בעוד רגע.' }, { status: 429, headers: { ...headers, 'Retry-After': '60' } });
+  }
 
   try {
     if (url.searchParams.has('bookingId')) {
@@ -88,7 +93,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       booked: perTutor.reduce((n, p) => n + p.bookings.length, 0),
     }, { headers });
   } catch (err) {
-    console.error(err);
-    return json({ error: (err as Error).message }, { status: 500, headers });
+    // The cause stays in the log: a message from the calendar or the database is not for a visitor.
+    console.error('[availability]', err);
+    return json({ error: 'לא הצלחנו לבדוק את השעות הפנויות. נסו שוב בעוד רגע.' }, { status: 500, headers });
   }
 };

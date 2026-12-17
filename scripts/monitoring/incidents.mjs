@@ -201,7 +201,7 @@ export function githubIssues(github, repository) {
     if (page.length === issuePageSize) throw Error('Too many incident issues to read in one page');
     const issues = page.filter(issue => writtenByWorkflow(issue) && !issue.pull_request);
     if (issues.some(issue => !isId(issue.number))) throw Error('Invalid GitHub issue');
-    return issues.map(({ number, body }) => ({ number, body: body ?? '' }));
+    return issues.map(({ number, state, body }) => ({ number, state, body: body ?? '' }));
   };
   return {
     open: () => list({ state: 'open' }),
@@ -217,9 +217,10 @@ export function githubIssues(github, repository) {
 
 // One line holds everything later runs need, so it survives a deleted Actions run and is replaced whole.
 const failureLine = ({ runId, attempt, runNumber, url }) => `Latest failure: ${runId}/${attempt} (run #${runNumber}) ${url}`;
+const failurePattern = /^Latest failure: \d+\/(\d+) \(run #(\d+)\) \S+(?=\r?$)/m;
 const latestFailure = issue => {
-  const match = issue.body.match(/^Latest failure: (\d+)\/(\d+) \(run #(\d+)\) \S+\r?$/m);
-  return match && { runId: match[1], attempt: Number(match[2]), runNumber: Number(match[3]) };
+  const match = issue.body.match(failurePattern);
+  return match && { attempt: Number(match[1]), runNumber: Number(match[2]) };
 };
 
 const incidentBody = ({ key, title, failure, url }) => `<!-- ${key} -->
@@ -244,36 +245,42 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
 
   const open = await issues.open();
   const recordsMonitor = (issue, key) => issue.body.split(/\r?\n/)[0] === `<!-- ${key} -->`;
-  const match = observation => {
-    const key = `monitor:${repository}:${observation.monitor}`;
-    const matches = open.filter(issue => recordsMonitor(issue, key));
+  const match = (key, listed) => {
+    const matches = listed.filter(issue => recordsMonitor(issue, key));
     if (matches.length > 1) throw Error(`Duplicate incident issues for ${key}`);
     const [issue] = matches;
     const latest = issue && latestFailure(issue);
     if (issue && !latest) throw Error(`Missing latest failure in incident ${key}`);
-    return { observation, key, issue, latest };
+    return { issue, latest };
   };
   const pendingNotifications = [];
   const failures = [];
-  const reconcile = async ({ key, latest, observation, issue }) => {
+  const reconcile = async observation => {
     const { monitor: id, outcome, attempt: jobAttempt, url, runNumber } = observation;
     const title = monitors.get(id);
     const failure = failureLine({ runId, attempt: jobAttempt, runNumber, url });
-    const records = recorded => recorded?.runId === runId && recorded.attempt === jobAttempt;
-    const sameFailure = records(latest);
-    if (latest && (latest.runNumber > runNumber || (latest.runId === runId && latest.attempt > jobAttempt))) return;
+    // Above zero when the recorded failure is newer than this observation, zero when it is this one.
+    const order = recorded => recorded.runNumber - runNumber || recorded.attempt - jobAttempt;
+    const key = `monitor:${repository}:${id}`;
+    let { issue, latest } = match(key, open);
     if (outcome === 'failure' && !issue) {
-      // A first try of this run may have recorded this failure, lost the response, and had the issue closed
-      // by hand since. One query covers both states, so reopening it meanwhile cannot hide it.
-      if ((await issues.updatedSince(observation.runCreated))
-        .some(recent => recordsMonitor(recent, key) && records(latestFailure(recent)))) return;
+      // Someone may have closed or reopened the incident by hand. One read covers both states: an open
+      // incident is used, and a closed one that already records this failure or a newer one ends the replay.
+      const recent = await issues.updatedSince(observation.runCreated);
+      ({ issue, latest } = match(key, recent.filter(other => other.state === 'open')));
+      const recorded = recent.filter(other => recordsMonitor(other, key)).map(latestFailure);
+      if (!issue && recorded.some(other => other && order(other) >= 0)) return;
+    }
+    if (latest && order(latest) > 0) return;
+    const sameFailure = latest && order(latest) === 0;
+    if (outcome === 'failure' && !issue) {
       issue = await issues.create({
         title: `Site check failed: ${title}`,
         body: incidentBody({ key, title, failure, url }),
         ...(assignee ? { assignees: [assignee] } : {}),
       });
     } else if (outcome === 'failure' && !sameFailure) {
-      const body = issue.body.replace(/^Latest failure: .*$/m, failure);
+      const body = issue.body.replace(failurePattern, () => failure);
       await issues.update(issue.number, { body });
       issue = { ...issue, body };
     } else if (outcome === 'success' && issue && !sameFailure) {
@@ -287,7 +294,7 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
   };
   for (const observation of observations) {
     try {
-      await reconcile(match(observation));
+      await reconcile(observation);
     } catch (error) {
       failures.push(`${observation.monitor}: ${error.message}`);
     }

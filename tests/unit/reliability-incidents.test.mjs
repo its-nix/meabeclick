@@ -81,7 +81,7 @@ function syntheticIssues(faults = new Map()) {
   let sent = 0;
   const apply = (method, path, body) => {
     if (method === 'POST' && path === root) {
-      const issue = { number: next++, user: bot, updated_at: at(0), ...body };
+      const issue = { number: next++, state: 'open', user: bot, updated_at: at(0), ...body };
       state.open.push(issue);
       return issue;
     }
@@ -93,12 +93,18 @@ function syntheticIssues(faults = new Map()) {
     if (body.state === 'closed') state.close(issue);
     return issue;
   };
+  state.reopen = issue => {
+    issue.state = 'open';
+    state.closed = state.closed.filter(other => other !== issue);
+    if (!state.open.includes(issue)) state.open.push(issue);
+  };
   state.close = issue => {
+    issue.state = 'closed';
     state.open = state.open.filter(other => other !== issue);
     state.closed.unshift(issue);
   };
   state.seed = (body, extra = {}) => {
-    const issue = { number: next++, user: bot, updated_at: at(0), body, ...extra };
+    const issue = { number: next++, state: 'open', user: bot, updated_at: at(0), body, ...extra };
     state.open.push(issue);
     return issue;
   };
@@ -535,10 +541,44 @@ test('an incident reopened while a rerun reads is still found', async () => {
   const [incident] = issues.open;
   issues.close(incident);
   // Reopened after the rerun read the open issues and before its next read.
-  issues.beforeRead = state => { if (state === 'all') { issues.closed = []; issues.open = [incident]; } };
+  issues.beforeRead = state => { if (state === 'all') issues.reopen(incident); };
   gh.addRun(132, [[failed], [gh.job(132, 1329, 'incidents', 'success', 2)]]);
   await observe(gh.github, issues, 132, 2);
   assert.deepEqual(issues.writes, ['create']);
+});
+
+test('an older incident reopened while a newer failure is read is updated, not duplicated', async () => {
+  const gh = syntheticGitHub();
+  const issues = syntheticIssues();
+  const incident = issues.seed(record('public', failure(10, 1, 101)));
+  issues.close(incident);
+  issues.beforeRead = state => { if (state === 'all') issues.reopen(incident); };
+  gh.addRun(11, [[gh.job(11, 111, 'public', 'failure')]]);
+  await observe(gh.github, issues, 11);
+  assert.deepEqual(issues.writes, ['update']);
+  assert.equal(incident.body, record('public', failure(11, 1, 111)));
+});
+
+test('a replayed failure stays closed when the incident records a newer run that was deleted', async () => {
+  const gh = syntheticGitHub();
+  const issues = syntheticIssues();
+  issues.close(issues.seed(record('public', failure(11, 1, 111))));
+  gh.addRun(10, [[gh.job(10, 101, 'public', 'failure')]]);
+  await observe(gh.github, issues, 10);
+  assert.deepEqual(issues.writes, []);
+  gh.addRun(12, [[gh.job(12, 121, 'public', 'failure')]]);
+  await observe(gh.github, issues, 12);
+  assert.deepEqual(issues.writes, ['create']);
+});
+
+test('a new failure replaces the recorded failure, not a note that looks like one', async () => {
+  const gh = syntheticGitHub();
+  const issues = syntheticIssues();
+  const note = '\nLatest failure: I reproduced this locally';
+  const incident = issues.seed(record('public', note + failure(10, 1, 101)));
+  gh.addRun(11, [[gh.job(11, 111, 'public', 'failure')]]);
+  await observe(gh.github, issues, 11);
+  assert.equal(incident.body, record('public', note + failure(11, 1, 111)));
 });
 
 test('an incident whose recorded Actions run was deleted can still be updated and closed', async () => {

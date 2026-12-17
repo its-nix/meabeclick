@@ -10,20 +10,20 @@ const monitors = new Map([
 // Monitor runs only count when they ran on the default branch from the schedule or a manual dispatch.
 const monitorEvents = ['schedule', 'workflow_dispatch'];
 const workflowFile = 'reliability.yml';
-// Bounds: GitHub history read per run, attempts per run, newer runs inspected, issues and comments read.
+// Bounds: GitHub history read per run, attempts per run, newer runs inspected, issues read.
 const maxAttempts = 10;
 const maxJobPages = 5;
 const jobPageSize = 100;
 const maxNewerRuns = 20;
 const issuePageSize = 100;
-const maxCommentPages = 20;
 
-// This repository is public: anyone can open an issue or comment on one. Only what this workflow's own
-// token wrote counts as an incident record. Outsiders also cannot set the label.
+// This repository is public: anyone can open an issue. Only one that this workflow's own token wrote
+// counts as an incident record. Outsiders also cannot set the label.
 const incidentLabel = 'reliability-incident';
 const writtenByWorkflow = item => item?.user?.login === 'github-actions[bot]' && item.user.type === 'Bot';
 
-const leadReceipt = 'Lead notification admitted';
+// The admission ID is internal to the receiver, so the public issue records only that it was admitted.
+const leadReceipt = 'Lead notification admitted.';
 function deliveryId(value) {
   const hex = createHash('sha256').update(value).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -167,7 +167,7 @@ async function supersededMonitors(github, repository, run, history, observations
   return superseded;
 }
 
-export async function collectObservations({ github, repository, runId, attempt }) {
+export async function collectObservations({ github, repository, runId, attempt, now = Date.now() }) {
   const run = await github(`/repos/${repository}/actions/runs/${runId}`);
   if (String(run?.id) !== runId || !isId(run.run_attempt) || !isId(run.run_number) || run.run_attempt < Number(attempt) ||
       typeof run.head_branch !== 'string' || !run.head_branch ||
@@ -179,7 +179,8 @@ export async function collectObservations({ github, repository, runId, attempt }
   const history = await runHistory(github, repository, runId, run.run_attempt);
   const observations = attemptObservations(history, repository, runId, Number(attempt));
   if (!observations.size) return [];
-  if (!Number.isFinite(Date.parse(run.created_at))) throw Error('GitHub run has no valid creation time');
+  const created = Date.parse(run.created_at);
+  if (!Number.isFinite(created) || created > now + 5 * 60_000) throw Error('GitHub run has no valid creation time');
   const superseded = await supersededMonitors(github, repository, run, history, observations);
   return [...observations]
     .filter(([monitor]) => !superseded.has(monitor))
@@ -195,42 +196,41 @@ async function recordedRunNumber(github, repository, failureRunId) {
   return run.run_number;
 }
 
-// Reads and writes incident issues. GitHub has no idempotency key for a create or a comment, so the
-// writer reads the open incidents and the existing comments before each write. The workflow's concurrency
-// group runs one writer at a time, so a rerun after a lost response finds what the first try wrote.
+// Reads and writes incident issues. GitHub has no idempotency key for a create, so the writer looks for the
+// incident before it creates one. The workflow's concurrency group runs one writer at a time, so a rerun
+// after a lost response finds what the first try wrote. Updates set a whole state and can be repeated.
 export function githubIssues(github, repository) {
   const root = `/repos/${repository}/issues`;
-  const send = (path, method, body) => github(path, { method, body });
+  const list = async state => {
+    const query = new URLSearchParams({ state, labels: incidentLabel, per_page: String(issuePageSize) });
+    const page = await github(`${root}?${query}`);
+    if (!Array.isArray(page)) throw Error('Invalid GitHub issue page');
+    const issues = page.filter(issue => writtenByWorkflow(issue) && !issue.pull_request);
+    if (issues.some(issue => !isId(issue.number))) throw Error('Invalid GitHub issue');
+    return { full: page.length === issuePageSize, issues: issues.map(({ number, body }) => ({ number, body: body ?? '' })) };
+  };
   return {
-    async list() {
-      const query = new URLSearchParams({ state: 'open', labels: incidentLabel, per_page: String(issuePageSize) });
-      const page = await github(`${root}?${query}`);
-      if (!Array.isArray(page)) throw Error('Invalid GitHub issue page');
-      if (page.length === issuePageSize) throw Error('Too many open incident issues to read in one page');
-      const issues = page.filter(issue => writtenByWorkflow(issue) && !issue.pull_request);
-      if (issues.some(issue => !isId(issue.number))) throw Error('Invalid GitHub issue');
-      return issues.map(issue => ({ number: issue.number, body: issue.body ?? '' }));
+    async open() {
+      const { full, issues } = await list('open');
+      if (full) throw Error('Too many open incident issues to read in one page');
+      return issues;
     },
-    async comments(number) {
-      const comments = [];
-      for (let page = 1; page <= maxCommentPages; page++) {
-        const body = await github(`${root}/${number}/comments?per_page=${issuePageSize}&page=${page}`);
-        if (!Array.isArray(body)) throw Error('Invalid GitHub comment page');
-        comments.push(...body.filter(writtenByWorkflow).map(comment => comment.body ?? ''));
-        if (body.length < issuePageSize) return comments;
-      }
-      throw Error('Incident comments exceed the page bound');
-    },
+    // Newest first. A rerun only needs the incident its own first try created.
+    recentlyClosed: async () => (await list('closed')).issues,
     async create(issue) {
-      const created = await send(root, 'POST', { ...issue, labels: [incidentLabel] });
+      const created = await github(root, { method: 'POST', body: { ...issue, labels: [incidentLabel] } });
       if (!isId(created?.number)) throw Error('GitHub returned no identity for the created incident');
+      // Without its label the incident would never be found again.
+      if (!created.labels?.some(label => label?.name === incidentLabel)) {
+        await github(`${root}/${created.number}/labels`, { method: 'POST', body: { labels: [incidentLabel] } });
+      }
       return { number: created.number, body: issue.body };
     },
-    comment: (number, body) => send(`${root}/${number}/comments`, 'POST', { body }),
-    update: (number, changes) => send(`${root}/${number}`, 'PATCH', changes),
+    update: (number, changes) => github(`${root}/${number}`, { method: 'PATCH', body: changes }),
   };
 }
 
+const latestFailure = issue => issue?.body.match(/^Latest failure: (\d+)\/(\d+)\r?$/m);
 const incidentBody = ({ key, title, runId, attempt, url }) => `<!-- ${key} -->
 The scheduled site check **${title}** is failing.
 
@@ -242,23 +242,24 @@ Open the latest evidence to see which step failed. This issue is updated on each
 
 This repository is public: never add student, family, payment or login details here.`;
 
-export async function reconcileIncidents({ repository, runId, attempt, assignee, issues, github, notify }) {
+export async function reconcileIncidents({ repository, runId, attempt, assignee, issues, github, notify, now }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(runId) || !/^\d+$/.test(attempt) ||
       Number(attempt) < 1 || Number(attempt) > maxAttempts) {
     throw Error('Incident evidence requires a GitHub Actions repository, run ID and attempt');
   }
   // Establish the complete shared run history before reading or writing any issue. Resolve each monitor's
   // saved failure before the first mutation so a corrupt incident blocks writes for its own monitor.
-  const observations = await collectObservations({ github, repository, runId, attempt });
+  const observations = await collectObservations({ github, repository, runId, attempt, now });
   if (!observations.length) return;
 
-  const open = await issues.list();
+  const open = await issues.open();
+  const recordsMonitor = (issue, key) => issue.body.split(/\r?\n/)[0] === `<!-- ${key} -->`;
   const matched = await Promise.allSettled(observations.map(async observation => {
     const key = `monitor:${repository}:${observation.monitor}`;
-    const matches = open.filter(issue => issue.body.split(/\r?\n/)[0] === `<!-- ${key} -->`);
+    const matches = open.filter(issue => recordsMonitor(issue, key));
     if (matches.length > 1) throw Error(`Duplicate incident issues for ${key}`);
     const [issue] = matches;
-    const latest = issue?.body.match(/^Latest failure: (\d+)\/(\d+)\r?$/m);
+    const latest = latestFailure(issue);
     if (issue && !latest) throw Error(`Missing latest failure in incident ${key}`);
     const latestRunNumber = !latest || latest[1] === runId
       ? observation.runNumber
@@ -274,6 +275,9 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
     if (issue && (latestRunNumber > runNumber ||
         (latest[1] === runId && Number(latest[2]) > jobAttempt))) return;
     if (outcome === 'failure' && !issue) {
+      // A first try may have created this incident, lost the response, and had it closed by hand since.
+      if ((await issues.recentlyClosed()).some(closed => recordsMonitor(closed, key) &&
+          latestFailure(closed)?.[1] === runId && latestFailure(closed)[2] === String(jobAttempt))) return;
       issue = await issues.create({
         title: `Site check failing: ${title}`,
         body: incidentBody({ key, title, runId, attempt: jobAttempt, url }),
@@ -286,14 +290,11 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
       await issues.update(issue.number, { body });
       issue = { ...issue, body };
     } else if (outcome === 'success' && issue && !sameFailure) {
-      // An earlier recovery may have written this comment and failed before it closed the issue.
-      const marker = `Recovery for failure ${latest[1]}/${latest[2]}.`;
-      if (!(await issues.comments(issue.number)).some(comment => comment.split(/\r?\n/).at(-1) === marker)) {
-        await issues.comment(issue.number, `The same check passed in ${url}.\n${marker}`);
-      }
-      await issues.update(issue.number, { state: 'closed', state_reason: 'completed' });
+      await issues.update(issue.number, {
+        body: `${issue.body}\n\nThe same check passed in ${url}`, state: 'closed', state_reason: 'completed',
+      });
     }
-    if (notify && outcome === 'failure' && !/^Lead notification admitted: [\w.:-]{1,128}\r?$/m.test(issue.body)) {
+    if (notify && outcome === 'failure' && !issue.body.split(/\r?\n/).includes(leadReceipt)) {
       pendingNotifications.push({ id, issue, url });
     }
   };
@@ -307,11 +308,11 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
   }
   const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, issue, url }) => {
     const identity = `${repository}:${id}:${issue.number}`;
-    const admission = await notify({
+    await notify({
       event_type: 'reliability-failure', repository, monitor: id,
       incident: identity, incident_id: String(issue.number), run_url: url,
     }, deliveryId(`${identity}:notify`));
-    await issues.update(issue.number, { body: `${issue.body}\n${leadReceipt}: ${admission}` });
+    await issues.update(issue.number, { body: `${issue.body}\n${leadReceipt}` });
   }));
   if (notifications.some(result => result.status === 'rejected')) {
     failures.push('One or more Hermes incident notifications did not complete');

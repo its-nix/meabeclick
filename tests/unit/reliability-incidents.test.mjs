@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { githubIssues, hermesWebhook, reconcileIncidents } from '../../scripts/monitoring/incidents.mjs';
 
@@ -66,63 +67,60 @@ function syntheticGitHub() {
   return { github, job, reuse, addRun, queries };
 }
 
+const now = Date.UTC(2026, 11, 2);
 const bot = { login: 'github-actions[bot]', type: 'Bot' };
 const record = (monitor, rest = '') => `<!-- monitor:${repository}:${monitor} -->${rest}`;
 
 // Synthetic GitHub issues. Reads return only open issues carrying the requested label. `faults` injects, by
-// the index of the write sent, either a response lost after GitHub committed the write (`lost`) or a 503
-// before it ran (`unavailable`). GitHub has no idempotency key, so a repeated create makes a second issue.
+// the index of the write sent, either a response lost after GitHub committed the write (`lost`), a 503
+// before it ran (`unavailable`), or an issue created without its label (`unlabelled`). GitHub has no idempotency key, so a repeated create makes a second issue.
 function syntheticIssues(faults = new Map()) {
-  const state = { open: [], closed: [], notes: [], writes: [] };
+  const state = { open: [], closed: [], writes: [] };
   const root = `/repos/${repository}/issues`;
   let next = 1;
   let sent = 0;
-  const apply = (method, path, body) => {
+  const apply = (method, path, body, fault) => {
     if (method === 'POST' && path === root) {
-      const issue = { number: next++, user: bot, comments: [], ...body };
+      const issue = { number: next++, user: bot, ...body, labels: [] };
+      if (fault !== 'unlabelled') issue.labels = body.labels.map(name => ({ name }));
       state.open.push(issue);
       return issue;
     }
-    const [, number, comments] = path.match(/\/issues\/(\d+)(\/comments)?$/);
+    const [, number, labels] = path.match(/\/issues\/(\d+)(\/labels)?$/);
     const issue = [...state.open, ...state.closed].find(other => other.number === Number(number));
     assert.ok(issue, path);
-    if (comments) {
+    if (labels) {
       assert.equal(method, 'POST');
-      issue.comments.push({ user: bot, body: body.body });
-      state.notes.push(body.body);
-      return {};
+      issue.labels.push(...body.labels.map(name => ({ name })));
+      return issue.labels;
     }
     assert.equal(method, 'PATCH');
     Object.assign(issue, body);
-    if (body.state === 'closed') {
-      state.open = state.open.filter(other => other !== issue);
-      state.closed.push(issue);
-    }
+    if (body.state === 'closed') state.close(issue);
     return issue;
   };
+  state.close = issue => {
+    state.open = state.open.filter(other => other !== issue);
+    state.closed.unshift(issue);
+  };
   state.seed = (body, extra = {}) => {
-    const issue = { number: next++, user: bot, comments: [], body, labels: ['reliability-incident'], ...extra };
+    const issue = { number: next++, user: bot, body, labels: [{ name: 'reliability-incident' }], ...extra };
     state.open.push(issue);
     return issue;
   };
   state.github = async (path, { method = 'GET', body } = {}) => {
     const url = new URL(path, 'https://api.github.test');
     if (method === 'GET') {
-      const size = Number(url.searchParams.get('per_page'));
-      if (url.pathname === root) {
-        assert.equal(url.searchParams.get('state'), 'open');
-        const label = url.searchParams.get('labels');
-        return structuredClone(state.open.filter(issue => issue.labels.includes(label)).slice(0, size));
-      }
-      const number = Number(url.pathname.match(/\/issues\/(\d+)\/comments$/)[1]);
-      const start = (Number(url.searchParams.get('page')) - 1) * size;
-      return structuredClone(state.open.find(issue => issue.number === number).comments.slice(start, start + size));
+      assert.equal(url.pathname, root);
+      const label = url.searchParams.get('labels');
+      const matches = state[url.searchParams.get('state')].filter(issue => issue.labels.some(({ name }) => name === label));
+      return structuredClone(matches.slice(0, Number(url.searchParams.get('per_page'))));
     }
     const fault = faults.get(sent++);
-    const type = method === 'PATCH' ? (body.state ? 'close' : 'update') : (url.pathname === root ? 'create' : 'comment');
+    const type = method === 'PATCH' ? (body.state ? 'close' : 'update') : (url.pathname === root ? 'create' : 'label');
     state.writes.push(type);
     if (fault === 'unavailable') throw Error('GitHub POST returned HTTP 503');
-    const result = structuredClone(apply(method, url.pathname, body));
+    const result = structuredClone(apply(method, url.pathname, body, fault));
     if (fault === 'lost') throw Error('synthetic response lost after GitHub committed the write');
     return result;
   };
@@ -131,8 +129,9 @@ function syntheticIssues(faults = new Map()) {
 
 const observe = (github, issues, runId, attempt = '1', notify, options = {}) => reconcileIncidents({
   repository, runId: String(runId), attempt: String(attempt), github,
-  issues: githubIssues(issues.github, repository), notify, ...options,
+  issues: githubIssues(issues.github, repository), notify, now, ...options,
 });
+const recovered = (issue, run, id) => assert.ok(issue.body.endsWith(`\n\nThe same check passed in ${jobUrl(run, id)}`), issue.body);
 const untouchable = { github: async () => assert.fail('must not read or write issues') };
 
 test('a backend incident failure still lets the public incident open and deliver its wake', async t => {
@@ -156,7 +155,7 @@ test('a backend incident failure still lets the public incident open and deliver
       assert.deepEqual(notified, ['public']);
       const publicIssues = issues.open.filter(issue => issue.body.startsWith(record('public', '\n')));
       assert.equal(publicIssues.length, 1);
-      assert.match(publicIssues[0].body, /Lead notification admitted: public-admission/);
+      assert.match(publicIssues[0].body, /\nLead notification admitted\.$/);
       assert.deepEqual(seeded.map(issue => issue.body), bodies);
     });
   }
@@ -178,18 +177,17 @@ test('a truncated workflow-run listing cannot close an incident with stale evide
   assert.equal(issues.open.length, 1);
 });
 
-test('a later scheduled success continues an interrupted recovery without another note', async () => {
+test('a later scheduled success completes a recovery that failed', async () => {
   const gh = syntheticGitHub();
-  const issues = syntheticIssues(new Map([[1, 'lost']]));
+  const issues = syntheticIssues(new Map([[1, 'unavailable']]));
   gh.addRun(10, [[gh.job(10, 101, 'public', 'failure')]]);
   await observe(gh.github, issues, 10);
   gh.addRun(11, [[gh.job(11, 111, 'public', 'success')]]);
-  await assert.rejects(observe(gh.github, issues, 11), /response lost/);
+  await assert.rejects(observe(gh.github, issues, 11), /HTTP 503/);
   gh.addRun(12, [[gh.job(12, 121, 'public', 'success')]]);
   await observe(gh.github, issues, 12);
-  assert.equal(issues.notes.length, 1);
-  assert.match(issues.notes[0], new RegExp(jobUrl(11, 111)));
   assert.equal(issues.closed.length, 1);
+  recovered(issues.closed[0], 12, 121);
 });
 
 test('a full page cannot hide later runs outside the bounded history', async () => {
@@ -213,7 +211,7 @@ test('an open failure is ordered by workflow run number when GitHub IDs are reve
   gh.addRun(399, [[gh.job(399, 3991, 'public', 'success')]], 'schedule', at(1), 2);
   await observe(gh.github, issues, 399);
   assert.equal(issues.closed.length, 1);
-  assert.match(issues.notes[0], new RegExp(jobUrl(399, 3991)));
+  recovered(issues.closed[0], 399, 3991);
 });
 
 test('an isolated failure opens one incident and only a later concluded success for that check closes it', async () => {
@@ -238,7 +236,8 @@ test('an isolated failure opens one incident and only a later concluded success 
   assert.equal(deliveries[1].event.incident_id, '1');
   assert.equal(deliveries[1].event.run_url, jobUrl(10, 101), 'evidence is the executing job, not attempt 2');
   assert.match(issues.open[0].body, /\nLatest failure: 10\/1\n/);
-  assert.match(issues.open[0].body, /\nLead notification admitted: admission-/);
+  assert.match(issues.open[0].body, /\nLead notification admitted\.$/);
+  assert.doesNotMatch(issues.open[0].body, /admission-/, 'the admission ID stays out of the public issue');
   assert.equal(issues.writes.filter(write => write === 'create').length, 1, 'the replay finds the open incident');
 
   gh.addRun(11, [[gh.job(11, 111, 'public', 'failure')]]);
@@ -259,7 +258,7 @@ test('an isolated failure opens one incident and only a later concluded success 
   gh.addRun(14, [[gh.job(14, 141, 'public', 'success')]]);
   await observe(gh.github, issues, 14);
   assert.equal(issues.open.length, 0);
-  assert.deepEqual(issues.notes, [`The same check passed in ${jobUrl(14, 141)}.\nRecovery for failure 11/1.`]);
+  recovered(issues.closed[0], 14, 141);
 });
 
 test('reused jobs are attributed to the attempt and job that executed them', async () => {
@@ -276,15 +275,15 @@ test('reused jobs are attributed to the attempt and job that executed them', asy
   gh.addRun(20, [[passed, backend]]);
   const first = openIncident();
   await observe(gh.github, first, 20, 1);
-  assert.deepEqual(first.notes, [`The same check passed in ${jobUrl(20, 201)}.\nRecovery for failure 19/1.`]);
+  recovered(first.closed[0], 20, 201);
 
   // Attempt 2 re-ran only the backend. GitHub lists a copy of the public job with a new ID and
   // run_attempt 2. Replaying the recovery must cite job 201.
   gh.addRun(20, [[passed, backend], [gh.reuse(passed, 205, 2), gh.job(20, 206, 'isolated-backend', 'failure', 2)]]);
   const replay = openIncident();
   await observe(gh.github, replay, 20, 2);
-  assert.deepEqual(replay.notes, first.notes);
-  assert.deepEqual(first.writes, ['comment', 'close', 'create']);
+  assert.deepEqual(replay.closed, first.closed);
+  assert.deepEqual(first.writes, ['close', 'create']);
   assert.deepEqual(replay.writes, first.writes);
 
   // Attempt 3 re-ran public, which failed (job 207). Attempt 4 re-ran only the backend and lists a copy of
@@ -344,7 +343,7 @@ test('reused jobs omitted from a later attempt page keep their original evidence
     [gh.job(25, 253, 'public', 'success', 3)], [writer(25, 254, 4)]]);
   await observe(gh.github, issues, 25, 4);
   assert.equal(issues.open.length, 0);
-  assert.deepEqual(issues.notes, [`The same check passed in ${jobUrl(25, 253)}.\nRecovery for failure 25/1.`]);
+  recovered(issues.closed[0], 25, 253);
 });
 
 test('a newer concluded observation supersedes a stale success, a stale failure, and an earlier attempt', async () => {
@@ -426,6 +425,14 @@ test('unbounded history and non-monitor runs have no incident side effects', asy
   const undated = syntheticGitHub();
   undated.addRun(121, [[undated.job(121, 1211, 'public', 'failure')]], 'schedule', null);
   await assert.rejects(observe(undated.github, untouchable, 121), /no valid creation time/);
+
+  // A run dated in the future could hide newer results; an old run can still be replayed.
+  await assert.rejects(observe(gh.github, untouchable, 70, 1, undefined, { now: Date.parse(at(0)) - 10 * 60_000 }), /no valid creation time/);
+  const old = syntheticGitHub();
+  old.addRun(122, [[old.job(122, 1221, 'public', 'failure')]]);
+  const issues = syntheticIssues();
+  await observe(old.github, issues, 122, 1, undefined, { now: Date.parse(at(0)) + 29 * 24 * 60 * 60_000 });
+  assert.equal(issues.open.length, 1);
 });
 
 test('incomplete or inconsistent GitHub job pages fail before any issue is read', async () => {
@@ -468,7 +475,7 @@ test('invalid or overfull issue pages fail before any write', async () => {
   ]) await assert.rejects(observe(gh.github, reading(page), 115), error);
 });
 
-test('issues and comments written by other people are never treated as incident records', async () => {
+test('issues written by other people are never treated as incident records', async () => {
   const gh = syntheticGitHub();
   const issues = syntheticIssues();
   const stranger = { login: 'someone', type: 'User' };
@@ -481,18 +488,16 @@ test('issues and comments written by other people are never treated as incident 
   await observe(gh.github, issues, 140);
   const incident = issues.open.at(-1);
   assert.match(incident.body, /\nLatest failure: 140\/1\n/);
-  assert.deepEqual(incident.labels, ['reliability-incident']);
+  assert.deepEqual(incident.labels, [{ name: 'reliability-incident' }]);
 
-  // A stranger's copy of the recovery marker does not stop the real recovery comment.
-  incident.comments.push(...Array.from({ length: 100 }, () => ({ user: stranger, body: 'Recovery for failure 140/1.' })));
   // Editing the issue on github.com stores Windows line endings.
   incident.body = incident.body.replaceAll('\n', '\r\n');
   gh.addRun(141, [[gh.job(141, 1411, 'public', 'success')]]);
   await observe(gh.github, issues, 141);
   assert.deepEqual(issues.closed, [incident]);
-  assert.equal(issues.notes.length, 1);
+  recovered(incident, 141, 1411);
   assert.equal(issues.open.length, 4, 'other issues are left alone');
-  assert.deepEqual(issues.writes, ['create', 'comment', 'close']);
+  assert.deepEqual(issues.writes, ['create', 'close']);
 });
 
 test('an incident is assigned only when an assignee is configured', async () => {
@@ -505,10 +510,51 @@ test('an incident is assigned only when an assignee is configured', async () => 
   }
 });
 
+test('a rerun does not reopen a closed incident, but a newer failure opens a fresh one', async () => {
+  const gh = syntheticGitHub();
+  const failed = gh.job(130, 1301, 'public', 'failure');
+  gh.addRun(130, [[failed]]);
+  const issues = syntheticIssues(new Map([[0, 'lost']]));
+  const notify = async () => assert.fail('must not wake for a closed incident');
+  await assert.rejects(observe(gh.github, issues, 130, 1, notify), /response lost/);
+  // Someone closes the incident by hand before the writer is re-run.
+  issues.close(issues.open[0]);
+  gh.addRun(130, [[failed], [gh.job(130, 1309, 'incidents', 'success', 2)]]);
+  await observe(gh.github, issues, 130, 2, notify);
+  assert.deepEqual(issues.writes, ['create']);
+
+  gh.addRun(131, [[gh.job(131, 1311, 'public', 'failure')]]);
+  await observe(gh.github, issues, 131);
+  assert.equal(issues.open.length, 1);
+  assert.match(issues.open[0].body, /\nLatest failure: 131\/1\n/);
+});
+
+test('an incident created without its label gets it, so later runs still find the incident', async () => {
+  const gh = syntheticGitHub();
+  const issues = syntheticIssues(new Map([[0, 'unlabelled']]));
+  gh.addRun(135, [[gh.job(135, 1351, 'public', 'failure')]]);
+  await observe(gh.github, issues, 135);
+  gh.addRun(136, [[gh.job(136, 1361, 'public', 'success')]]);
+  await observe(gh.github, issues, 136);
+  assert.deepEqual(issues.writes, ['create', 'label', 'close']);
+  assert.equal(issues.open.length, 0);
+});
+
+test('the workflow runs the writer on every monitored main run and lets it write issues', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/reliability.yml', import.meta.url), 'utf8');
+  const job = workflow.slice(workflow.indexOf('\n  incidents:\n'));
+  assert.equal(job.match(/^    if: (.*)$/m)[1], "always() && !cancelled() && (github.event_name == 'workflow_dispatch' || " +
+    "(github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')) && " +
+    "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+  assert.equal(job.match(/^    permissions:\n((?:      .*\n)+)/m)[1], '      actions: read\n      contents: read\n      issues: write\n');
+  assert.match(job, /^          RELIABILITY_GITHUB_TOKEN: \$\{\{ github\.token \}\}$/m);
+  assert.match(job, /^          RELIABILITY_INCIDENT_ASSIGNEE: \$\{\{ vars\.RELIABILITY_INCIDENT_ASSIGNEE \}\}$/m);
+});
+
 // Every issue write in a failure, a newer failure and a recovery is made ambiguous in turn: GitHub commits
 // it and the response is lost, or GitHub answers 503 before running it. The writer then fails and is re-run
 // as a writer-only attempt. In every case the end state matches an uninterrupted sequence: one issue, one
-// Lead wake receipt, one recovery comment, one close.
+// Lead wake receipt, one close.
 test('lockstep: an ambiguous write at any position and its writer-only rerun produce no duplicates', async () => {
   const sequence = async faults => {
     const gh = syntheticGitHub();
@@ -539,18 +585,17 @@ test('lockstep: an ambiguous write at any position and its writer-only rerun pro
 
   const clean = await sequence(new Map());
   const writeCount = clean.issues.writes.length;
-  assert.deepEqual(clean.issues.writes, ['create', 'update', 'update', 'comment', 'close']);
+  assert.deepEqual(clean.issues.writes, ['create', 'update', 'update', 'close']);
   const summary = ({ issues, deliveries }) => ({
     open: issues.open.length,
     closed: issues.closed.map(issue => ({ number: issue.number, body: issue.body })),
-    notes: issues.notes,
     deliveries: deliveries.size,
   });
   const expected = summary(clean);
-  assert.deepEqual(expected.notes, [`The same check passed in ${jobUrl(202, 2021)}.\nRecovery for failure 201/1.`]);
+  recovered(expected.closed[0], 202, 2021);
   assert.equal(expected.deliveries, 1);
   assert.match(expected.closed[0].body, /\nLatest failure: 201\/1\n/);
-  assert.match(expected.closed[0].body, /\nLead notification admitted: admission-/);
+  assert.match(expected.closed[0].body, /\nLead notification admitted\.\n/);
 
   for (let position = 0; position < writeCount; position++) {
     for (const mode of ['lost', 'unavailable']) {
@@ -601,5 +646,5 @@ test('an unadmitted wake leaves no receipt and does not stop other incidents or 
   assert.deepEqual(notified, ['public', 'isolated-backend']);
   const [publicIssue, backendIssue] = issues.open;
   assert.doesNotMatch(publicIssue.body, /Lead notification admitted/);
-  assert.match(backendIssue.body, /\nLead notification admitted: admitted-1$/);
+  assert.match(backendIssue.body, /\nLead notification admitted\.$/);
 });

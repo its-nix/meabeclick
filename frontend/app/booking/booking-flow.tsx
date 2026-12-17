@@ -421,7 +421,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
             className="grid gap-2 sm:grid-cols-3 sm:gap-3">
             {PLANS.map(item => (
               <RadioGroup.Item key={item.minutes} value={String(item.minutes)}
-                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 max-sm:min-h-14 max-sm:py-1.5 sm:min-h-36 sm:grid-cols-1 sm:justify-items-center sm:gap-2 sm:px-10 sm:py-4 sm:text-center`}>
+                className={`dur-card ${SELECTION} grid-cols-[1fr_auto] items-center gap-x-2 max-sm:min-h-14 max-sm:px-4! max-sm:py-1.5 sm:min-h-36 sm:grid-cols-1 sm:justify-items-center sm:gap-2 sm:px-10 sm:py-4 sm:text-center`}>
                 <span className="font-bold sm:text-lg">{item.name} <span className="ms-1 text-sm font-medium text-muted-foreground">{item.minutes} דקות</span></span>
                 <bdi className="font-bold text-primary">{formatPrice(item.shekels)}</bdi>
                 <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1 sm:text-sm">{item.description}</span>

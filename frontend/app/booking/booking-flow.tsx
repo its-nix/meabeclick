@@ -92,7 +92,7 @@ function SlotPicker({ results, selectSlot, reload }: {
       <Tabs.Root dir="rtl" defaultValue={firstDay} className={cardClass}>
         <Tabs.List aria-label="ימים פנויים" className="flex flex-wrap gap-2">
           {Array.from(groups.keys(), label => (
-            <Tabs.Trigger key={label} value={label} aria-label={label} className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:border-primary data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+            <Tabs.Trigger key={label} value={label} aria-label={label} className="min-h-11 rounded-full border border-border px-3 text-sm font-semibold hover:border-primary data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               {bookingDayLabel(label)}
             </Tabs.Trigger>
           ))}

@@ -13,8 +13,11 @@
    *   - the third-party list mirrors calendar.ts (Google Calendar), email.ts
    *     (Gmail), native-learning/authoring.ts (AI authoring), ask.ts and api/ask (the
    *     question box: first name, level, subject, recent lessons),
-   *     native-learning/register.ts (a folder per student in the business's Drive) and the
-   *     Google Fonts <link> in +layout.svelte
+   *     native-learning/register.ts (a folder per student in the business's Drive),
+   *     the Google Fonts <link> in +layout.svelte, and
+   *     site-feedback.ts / site-feedback-store.ts / api/feedback (the /feedback
+   *     form: stored in `site_feedback`, filed as a PUBLIC GitHub issue after
+   *     phone numbers and emails are removed; no name, contact detail or IP)
    *   - the measurement paragraph mirrors $lib/marketing.ts and migration
    *     016: a random id in localStorage (not a cookie), first-touch UTM for
    *     30 days, events in our own database with no name/phone/email/IP,
@@ -189,6 +192,15 @@
       <strong>Google Drive</strong> — חומרי השיעורים נשמרים גם כמסמכים ב-Google
       Drive של העסק, בתיקייה על שם התלמיד/ה, כדי שנוכל לערוך אותם. התיקיות אינן
       משותפות עם אף אחד מחוץ לעסק.
+    </li>
+    <li>
+      <strong>GitHub</strong> — הודעה שנשלחה בדף <a href="/feedback">משוב</a>
+      מתפרסמת כפנייה (issue) <strong>ציבורית</strong> במאגר הקוד של האתר ב-GitHub,
+      וכל אחד יכול לקרוא אותה. לפני הפרסום מוסרים אוטומטית מספרי טלפון וכתובות
+      דואר אלקטרוני מהטקסט, אבל הסינון אינו מושלם, ולכן הטופס מבקש לא לכתוב
+      בהודעה פרטים אישיים. הטופס לא מבקש שם או פרטי קשר, ולא נשמרים בו כתובת IP או
+      מזהה של הדפדפן. ההודעה, והעמוד שציינתם אם ציינתם, נשמרים גם במסד הנתונים
+      שלנו.
     </li>
     <li>
       <strong>אחסון האתר</strong> — האתר והמידע יושבים על שרת ייעודי בשליטתנו אצל

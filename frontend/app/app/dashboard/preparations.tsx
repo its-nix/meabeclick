@@ -69,12 +69,14 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
         </p>
         <label className="grid gap-1">
           מה מטרת השיעור?
-          <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
+          <textarea aria-describedby={`preparation-goal-${preparation.bookingId}`} readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={request} onChange={event => setRequest(event.target.value)} className={textInput} />
         </label>
+        <p id={`preparation-goal-${preparation.bookingId}`} className="text-sm text-muted-foreground">נושא אחד או יותר מתכנית הלימודים, למשל: משוואות ממעלה ראשונה.</p>
         <label className="grid gap-1">
           מה כבר ברור ואיפה נתקעים?
-          <textarea readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
+          <textarea aria-describedby={`preparation-knowledge-${preparation.bookingId}`} readOnly={preparation.hasGenerated} disabled={locked} maxLength={1500} value={knowledge} onChange={event => setKnowledge(event.target.value)} className={textInput} />
         </label>
+        <p id={`preparation-knowledge-${preparation.bookingId}`} className="text-sm text-muted-foreground">למשל: לא נבדק, או: מבין שברים ומתקשה באחוזים.</p>
         <label className="flex min-h-11 items-start gap-2 py-2">
           <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
           <span>בדקתי שהמקצוע, הרמה והמשך מתאימים לשיעור. תיארתי את הידע הקודם לפי מה שידוע לי. אני מבקש/ת טיוטה פרטית לבדיקה.</span>
@@ -82,7 +84,8 @@ function PreparationForm({ preparation, retry = false }: { preparation: TutorDas
         <div><Button type="submit" disabled={!confirmed || busy || request.trim().length < 3 || knowledge.trim().length < 3}>
           {busy ? "שומרים…" : preparation.hasGenerated ? "לשמור את הטיוטה שוב" : "הכנת טיוטה לבדיקה"}
         </Button></div>
-        {message && <p role="status">{message}</p>}
+        {/* Present before it has text, so screen readers announce the first answer too. */}
+        <p role="status" className="empty:-mt-3">{message}</p>
         {expired && <a className="inline-flex min-h-11 items-center text-primary underline" href="/login?next=/app/dashboard">להתחברות</a>}
       </form>
     </details>

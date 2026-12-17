@@ -74,7 +74,7 @@ test('only the owner and assigned tutor see current generation rejections in pre
 test('native lesson and activity routes scope the saved booking, including when the body names an assigned student', async t => {
   const f = await fixture(t);
   const path = `/api/native-lessons/${f.bBooking}`;
-  const prep = { request: 'Study geometry', priorKnowledge: 'Knows basic shapes' };
+  const prep = { request: 'geometry', priorKnowledge: 'unknown' };
   await assertHidden(f, 'GET', path, undefined, '/api/native-lessons/-1');
   await assertHidden(f, 'POST', path, {}, '/api/native-lessons/-1');
   await assertHidden(f, 'POST', path, { studentId: f.students['scope-a'].id, preparation: prep }, '/api/native-lessons/-1');
@@ -249,7 +249,7 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   const ownResult = Number(result.run(student.id, own, 'own-game', now).lastInsertRowid);
   const legacyResult = Number(result.run(student.id, null, 'unlinked-game', now).lastInsertRowid);
   const results = '/api/students/scope-b/native-results';
-  const prep = { studentId: student.id, preparation: { request: 'Own lesson request', priorKnowledge: 'Basic shapes' } };
+  const prep = { studentId: student.id, preparation: { request: 'משוואות ממעלה ראשונה', priorKnowledge: 'לא נבדק' } };
 
   for (const path of ['/app/dashboard', '/app/students/scope-b']) {
     const response = await f.request(f.tutor, 'GET', path);
@@ -280,8 +280,45 @@ test('two tutors sharing a learner see and change only their assigned lessons', 
   await assertHidden(f, 'GET', `/app/native-review-activities/${f.bReview}?view=homework`);
   await assertHidden(f, 'POST', `/api/native-activities/${f.bReview}`, {});
   assert.equal((await f.request(f.owner, 'GET', path)).status, 200);
-  assert.equal((await f.request(f.tutor, 'POST', `/api/native-lessons/${own}`, prep)).status, 200);
+  const ownPath = `/api/native-lessons/${own}`;
+  const job = () => f.db.prepare('SELECT state, snapshot FROM native_lesson_jobs WHERE booking_id=?').get(own);
+  // An empty draft marker is not a generated draft, so its answers are still checked.
+  f.db.prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.authored',json('null')) WHERE booking_id=?").run(own);
+  const untouched = job();
+  // An answer the lesson writer would refuse is refused here, naming that answer, and nothing is saved.
+  for (const [request, priorKnowledge, named, other, example] of [
+    ['משוואות דיפרנציאליות', 'לא נבדק', 'מטרת השיעור', 'הידע הקודם', prep.preparation.request],
+    ['משוואות ממעלה ראשונה', 'הכל ברור', 'הידע הקודם', 'מטרת השיעור', prep.preparation.priorKnowledge],
+  ]) {
+    const refused = await f.request(f.tutor, 'POST', ownPath, { ...prep, preparation: { request, priorKnowledge } });
+    assert.equal(refused.status, 422);
+    const { error } = await refused.json();
+    // It suggests the wording that is submitted, and accepted, below.
+    assert.ok(error.includes(named) && !error.includes(other) && error.includes(example), error);
+    assert.deepEqual(job(), untouched);
+  }
+  // Padding is trimmed before the check, as it is before saving.
+  const padded = { ...prep.preparation, request: prep.preparation.request.padStart(1501) };
+  assert.equal((await f.request(f.tutor, 'POST', ownPath, { ...prep, preparation: padded })).status, 200);
   assert.equal((await f.request(f.tutor, 'GET', `/app/report/${own}`)).status, 200);
+});
+
+test('a generated draft and a retry are not asked for new answers', async t => {
+  const legacy = { request: 'Own lesson request', priorKnowledge: 'Basic shapes' };
+  for (const { saved, error, body } of [
+    // A generated draft is locked to its saved wording, even wording a new request could not use.
+    { saved: { brief: legacy, authored: { version: 'synthetic-version' } }, error: null, body: { preparation: legacy } },
+    { saved: { brief: { request: 'משוואות ממעלה ראשונה', priorKnowledge: 'לא נבדק' } }, error: 'native_lease_expired', body: { retryPreparation: true } },
+  ]) {
+    const f = await fixture(t);
+    const row = f.db.prepare('SELECT snapshot FROM native_lesson_jobs WHERE booking_id=?').get(f.bBooking);
+    const { authored: _, ...snapshot } = JSON.parse(row.snapshot);
+    const brief = { ...snapshot.brief, subject: 'מתמטיקה', level: 'כיתה ח', durationMin: 45, readiness: 'tutor-reported', missing: [], ...saved.brief };
+    f.db.prepare("UPDATE native_lesson_jobs SET state='failed',error_code=?,retry_at=NULL,lease_until=NULL,snapshot=? WHERE booking_id=?")
+      .run(error, JSON.stringify({ ...snapshot, ...saved, brief }), f.bBooking);
+    const response = await f.request(f.owner, 'POST', `/api/native-lessons/${f.bBooking}`, { studentId: f.students['scope-b'].id, ...body });
+    assert.equal(response.status, 200, JSON.stringify(body));
+  }
 });
 
 test('a legacy booking can use only its linked enrollment for the same learner', async t => {

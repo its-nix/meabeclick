@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { githubIssues, hermesWebhook, reconcileIncidents } from '../../scripts/monitoring/incidents.mjs';
+import { githubClient, githubIssues, hermesWebhook, reconcileIncidents } from '../../scripts/monitoring/incidents.mjs';
 
 const repository = 'nix/synthetic';
 const jobUrl = (run, id) => `https://github.com/${repository}/actions/runs/${run}/job/${id}`;
@@ -71,29 +71,23 @@ const now = Date.UTC(2026, 11, 2);
 const bot = { login: 'github-actions[bot]', type: 'Bot' };
 const record = (monitor, rest = '') => `<!-- monitor:${repository}:${monitor} -->${rest}`;
 
-// Synthetic GitHub issues. Reads return only open issues carrying the requested label. `faults` injects, by
-// the index of the write sent, either a response lost after GitHub committed the write (`lost`), a 503
-// before it ran (`unavailable`), or an issue created without its label (`unlabelled`). GitHub has no idempotency key, so a repeated create makes a second issue.
+// Synthetic GitHub issues. Reads filter by state, author login and last update, as GitHub does. `faults` injects, by
+// the index of the write sent, either a response lost after GitHub committed the write (`lost`) or a 503
+// before it ran (`unavailable`). GitHub has no idempotency key, so a repeated create makes a second issue.
 function syntheticIssues(faults = new Map()) {
   const state = { open: [], closed: [], writes: [] };
   const root = `/repos/${repository}/issues`;
   let next = 1;
   let sent = 0;
-  const apply = (method, path, body, fault) => {
+  const apply = (method, path, body) => {
     if (method === 'POST' && path === root) {
-      const issue = { number: next++, user: bot, ...body, labels: [] };
-      if (fault !== 'unlabelled') issue.labels = body.labels.map(name => ({ name }));
+      const issue = { number: next++, user: bot, updated_at: at(0), ...body };
       state.open.push(issue);
       return issue;
     }
-    const [, number, labels] = path.match(/\/issues\/(\d+)(\/labels)?$/);
-    const issue = [...state.open, ...state.closed].find(other => other.number === Number(number));
+    const number = Number(path.match(/\/issues\/(\d+)$/)[1]);
+    const issue = [...state.open, ...state.closed].find(other => other.number === number);
     assert.ok(issue, path);
-    if (labels) {
-      assert.equal(method, 'POST');
-      issue.labels.push(...body.labels.map(name => ({ name })));
-      return issue.labels;
-    }
     assert.equal(method, 'PATCH');
     Object.assign(issue, body);
     if (body.state === 'closed') state.close(issue);
@@ -104,7 +98,7 @@ function syntheticIssues(faults = new Map()) {
     state.closed.unshift(issue);
   };
   state.seed = (body, extra = {}) => {
-    const issue = { number: next++, user: bot, body, labels: [{ name: 'reliability-incident' }], ...extra };
+    const issue = { number: next++, user: bot, updated_at: at(0), body, ...extra };
     state.open.push(issue);
     return issue;
   };
@@ -112,15 +106,17 @@ function syntheticIssues(faults = new Map()) {
     const url = new URL(path, 'https://api.github.test');
     if (method === 'GET') {
       assert.equal(url.pathname, root);
-      const label = url.searchParams.get('labels');
-      const matches = state[url.searchParams.get('state')].filter(issue => issue.labels.some(({ name }) => name === label));
-      return structuredClone(matches.slice(0, Number(url.searchParams.get('per_page'))));
+      const query = url.searchParams;
+      const since = Date.parse(query.get('since') ?? at(-1));
+      const matches = state[query.get('state')]
+        .filter(issue => issue.user.login === query.get('creator') && Date.parse(issue.updated_at) >= since);
+      return structuredClone(matches.slice(0, Number(query.get('per_page'))));
     }
     const fault = faults.get(sent++);
-    const type = method === 'PATCH' ? (body.state ? 'close' : 'update') : (url.pathname === root ? 'create' : 'label');
+    const type = method === 'PATCH' ? (body.state ? 'close' : 'update') : 'create';
     state.writes.push(type);
     if (fault === 'unavailable') throw Error('GitHub POST returned HTTP 503');
-    const result = structuredClone(apply(method, url.pathname, body, fault));
+    const result = structuredClone(apply(method, url.pathname, body));
     if (fault === 'lost') throw Error('synthetic response lost after GitHub committed the write');
     return result;
   };
@@ -244,7 +240,7 @@ test('an isolated failure opens one incident and only a later concluded success 
   await observe(gh.github, issues, 11, 1, notify);
   assert.equal(deliveries.length, 2, 'the durable receipt suppresses later wakes');
   assert.equal(issues.open.length, 1);
-  assert.equal(issues.open[0].title, 'Site check failing: Public booking and availability');
+  assert.equal(issues.open[0].title, 'Site check failed: Public booking and availability');
   assert.match(issues.open[0].body, /\nLatest failure: 11\/1\n/);
 
   gh.addRun(12, [[gh.job(12, 121, 'public', 'skipped'), gh.job(12, 122, 'isolated-browser', 'success')]]);
@@ -410,7 +406,7 @@ test('a monitor timeout is a failure', async () => {
   gh.addRun(60, [[gh.job(60, 601, 'isolated-backend', 'timed_out')]]);
   await observe(gh.github, issues, 60);
   assert.equal(issues.open.length, 1);
-  assert.equal(issues.open[0].title, 'Site check failing: Synthetic services and workers');
+  assert.equal(issues.open[0].title, 'Site check failed: Synthetic services and workers');
 });
 
 test('unbounded history and non-monitor runs have no incident side effects', async () => {
@@ -471,7 +467,7 @@ test('invalid or overfull issue pages fail before any write', async () => {
   for (const [page, error] of [
     [{ message: 'unexpected' }, /Invalid GitHub issue page/],
     [[{ user: bot, body: '' }], /Invalid GitHub issue/],
-    [Array.from({ length: 100 }, (_, index) => ({ number: index + 1, user: bot, body: '' })), /Too many open incident issues/],
+    [Array.from({ length: 100 }, (_, index) => ({ number: index + 1, user: bot, body: '' })), /Too many incident issues/],
   ]) await assert.rejects(observe(gh.github, reading(page), 115), error);
 });
 
@@ -482,13 +478,12 @@ test('issues written by other people are never treated as incident records', asy
   const copy = record('public', '\nLatest failure: 139/1');
   issues.seed(copy, { user: stranger });
   issues.seed(copy, { user: { login: 'github-actions[bot]', type: 'User' } });
-  issues.seed(copy, { labels: [] });
   issues.seed(copy, { pull_request: {} });
   gh.addRun(140, [[gh.job(140, 1401, 'public', 'failure')]]);
   await observe(gh.github, issues, 140);
   const incident = issues.open.at(-1);
   assert.match(incident.body, /\nLatest failure: 140\/1\n/);
-  assert.deepEqual(incident.labels, [{ name: 'reliability-incident' }]);
+  assert.deepEqual(incident.labels, ['reliability-incident']);
 
   // Editing the issue on github.com stores Windows line endings.
   incident.body = incident.body.replaceAll('\n', '\r\n');
@@ -496,7 +491,7 @@ test('issues written by other people are never treated as incident records', asy
   await observe(gh.github, issues, 141);
   assert.deepEqual(issues.closed, [incident]);
   recovered(incident, 141, 1411);
-  assert.equal(issues.open.length, 4, 'other issues are left alone');
+  assert.equal(issues.open.length, 3, 'other issues are left alone');
   assert.deepEqual(issues.writes, ['create', 'close']);
 });
 
@@ -529,15 +524,39 @@ test('a rerun does not reopen a closed incident, but a newer failure opens a fre
   assert.match(issues.open[0].body, /\nLatest failure: 131\/1\n/);
 });
 
-test('an incident created without its label gets it, so later runs still find the incident', async () => {
+test('a full list of closed incidents stops a create instead of risking a duplicate', async () => {
   const gh = syntheticGitHub();
-  const issues = syntheticIssues(new Map([[0, 'unlabelled']]));
+  const issues = syntheticIssues();
   gh.addRun(135, [[gh.job(135, 1351, 'public', 'failure')]]);
+  for (let index = 0; index < 100; index++) issues.close(issues.seed(record('isolated-browser', '\nLatest failure: 1/1')));
+  await assert.rejects(observe(gh.github, issues, 135), /Too many incident issues/);
+  assert.deepEqual(issues.writes, []);
+  // Issues last updated before the run cannot record its failure and are not read.
+  for (const issue of issues.closed) issue.updated_at = at(-60);
   await observe(gh.github, issues, 135);
-  gh.addRun(136, [[gh.job(136, 1361, 'public', 'success')]]);
-  await observe(gh.github, issues, 136);
-  assert.deepEqual(issues.writes, ['create', 'label', 'close']);
-  assert.equal(issues.open.length, 0);
+  assert.deepEqual(issues.writes, ['create']);
+});
+
+test('the GitHub client sends the method, body and token of each write', async () => {
+  const sent = [];
+  const github = githubClient('synthetic-token', async (url, request) => {
+    sent.push([request.method, url, request.body && JSON.parse(request.body)]);
+    assert.equal(request.headers.Authorization, 'Bearer synthetic-token');
+    assert.equal(request.redirect, 'error');
+    return Response.json({ number: 7 });
+  });
+  const issues = githubIssues(github, repository);
+  await issues.create({ title: 't', body: 'b' });
+  await issues.update(7, { body: 'c', state: 'closed' });
+  await github('/read');
+  assert.deepEqual(sent, [
+    ['POST', `https://api.github.com/repos/${repository}/issues`, { title: 't', body: 'b', labels: ['reliability-incident'] }],
+    ['PATCH', `https://api.github.com/repos/${repository}/issues/7`, { body: 'c', state: 'closed' }],
+    ['GET', 'https://api.github.com/read', undefined],
+  ]);
+  const failing = githubClient('synthetic-token', async () => new Response('private detail', { status: 403 }));
+  await assert.rejects(failing('/x', { method: 'PATCH', body: {} }), { message: 'GitHub PATCH returned HTTP 403' });
+  assert.throws(() => githubClient(''), /Missing GitHub token/);
 });
 
 test('the workflow runs the writer on every monitored main run and lets it write issues', () => {
@@ -547,6 +566,7 @@ test('the workflow runs the writer on every monitored main run and lets it write
     "(github.event_name == 'schedule' && vars.RELIABILITY_SCHEDULE_ACTIVE == 'true')) && " +
     "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
   assert.equal(job.match(/^    permissions:\n((?:      .*\n)+)/m)[1], '      actions: read\n      contents: read\n      issues: write\n');
+  assert.doesNotMatch(job, /^    environment:/m);
   assert.match(job, /^          RELIABILITY_GITHUB_TOKEN: \$\{\{ github\.token \}\}$/m);
   assert.match(job, /^          RELIABILITY_INCIDENT_ASSIGNEE: \$\{\{ vars\.RELIABILITY_INCIDENT_ASSIGNEE \}\}$/m);
 });

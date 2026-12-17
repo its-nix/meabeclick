@@ -18,9 +18,10 @@ const maxNewerRuns = 20;
 const issuePageSize = 100;
 
 // This repository is public: anyone can open an issue. Only one that this workflow's own token wrote
-// counts as an incident record. Outsiders also cannot set the label.
+// counts as an incident record. The label is for people; nothing is looked up by it.
 const incidentLabel = 'reliability-incident';
-const writtenByWorkflow = item => item?.user?.login === 'github-actions[bot]' && item.user.type === 'Bot';
+const workflowBot = 'github-actions[bot]';
+const writtenByWorkflow = item => item?.user?.login === workflowBot && item.user.type === 'Bot';
 
 // The admission ID is internal to the receiver, so the public issue records only that it was admitted.
 const leadReceipt = 'Lead notification admitted.';
@@ -184,7 +185,7 @@ export async function collectObservations({ github, repository, runId, attempt, 
   const superseded = await supersededMonitors(github, repository, run, history, observations);
   return [...observations]
     .filter(([monitor]) => !superseded.has(monitor))
-    .map(([monitor, observation]) => ({ monitor, runNumber: run.run_number, ...observation }));
+    .map(([monitor, observation]) => ({ monitor, runNumber: run.run_number, runCreated: run.created_at, ...observation }));
 }
 
 async function recordedRunNumber(github, repository, failureRunId) {
@@ -201,29 +202,22 @@ async function recordedRunNumber(github, repository, failureRunId) {
 // after a lost response finds what the first try wrote. Updates set a whole state and can be repeated.
 export function githubIssues(github, repository) {
   const root = `/repos/${repository}/issues`;
-  const list = async state => {
-    const query = new URLSearchParams({ state, labels: incidentLabel, per_page: String(issuePageSize) });
+  const list = async filter => {
+    const query = new URLSearchParams({ ...filter, creator: workflowBot, per_page: String(issuePageSize) });
     const page = await github(`${root}?${query}`);
     if (!Array.isArray(page)) throw Error('Invalid GitHub issue page');
+    // A full page may hide the incident, so nothing is decided from it.
+    if (page.length === issuePageSize) throw Error('Too many incident issues to read in one page');
     const issues = page.filter(issue => writtenByWorkflow(issue) && !issue.pull_request);
     if (issues.some(issue => !isId(issue.number))) throw Error('Invalid GitHub issue');
-    return { full: page.length === issuePageSize, issues: issues.map(({ number, body }) => ({ number, body: body ?? '' })) };
+    return issues.map(({ number, body }) => ({ number, body: body ?? '' }));
   };
   return {
-    async open() {
-      const { full, issues } = await list('open');
-      if (full) throw Error('Too many open incident issues to read in one page');
-      return issues;
-    },
-    // Newest first. A rerun only needs the incident its own first try created.
-    recentlyClosed: async () => (await list('closed')).issues,
+    open: () => list({ state: 'open' }),
+    closedSince: since => list({ state: 'closed', since }),
     async create(issue) {
       const created = await github(root, { method: 'POST', body: { ...issue, labels: [incidentLabel] } });
       if (!isId(created?.number)) throw Error('GitHub returned no identity for the created incident');
-      // Without its label the incident would never be found again.
-      if (!created.labels?.some(label => label?.name === incidentLabel)) {
-        await github(`${root}/${created.number}/labels`, { method: 'POST', body: { labels: [incidentLabel] } });
-      }
       return { number: created.number, body: issue.body };
     },
     update: (number, changes) => github(`${root}/${number}`, { method: 'PATCH', body: changes }),
@@ -232,7 +226,7 @@ export function githubIssues(github, repository) {
 
 const latestFailure = issue => issue?.body.match(/^Latest failure: (\d+)\/(\d+)\r?$/m);
 const incidentBody = ({ key, title, runId, attempt, url }) => `<!-- ${key} -->
-The scheduled site check **${title}** is failing.
+The site check **${title}** failed.
 
 Opened by ${url}
 Latest failure: ${runId}/${attempt}
@@ -275,11 +269,12 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
     if (issue && (latestRunNumber > runNumber ||
         (latest[1] === runId && Number(latest[2]) > jobAttempt))) return;
     if (outcome === 'failure' && !issue) {
-      // A first try may have created this incident, lost the response, and had it closed by hand since.
-      if ((await issues.recentlyClosed()).some(closed => recordsMonitor(closed, key) &&
+      // A first try of this run may have recorded this failure, lost the response, and had the issue closed
+      // by hand since. That issue was last updated after the run was created.
+      if ((await issues.closedSince(observation.runCreated)).some(closed => recordsMonitor(closed, key) &&
           latestFailure(closed)?.[1] === runId && latestFailure(closed)[2] === String(jobAttempt))) return;
       issue = await issues.create({
-        title: `Site check failing: ${title}`,
+        title: `Site check failed: ${title}`,
         body: incidentBody({ key, title, runId, attempt: jobAttempt, url }),
         ...(assignee ? { assignees: [assignee] } : {}),
       });
@@ -355,10 +350,10 @@ export function hermesWebhook(endpoint, secret, { active, send = fetch } = {}) {
   };
 }
 
-function githubClient(token) {
+export function githubClient(token, send = fetch) {
   if (!token) throw Error('Missing GitHub token');
   return async (path, { method = 'GET', body } = {}) => {
-    const response = await fetch(`https://api.github.com${path}`, {
+    const response = await send(`https://api.github.com${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
       ...(body ? { body: JSON.stringify(body) } : {}),

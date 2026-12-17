@@ -188,15 +188,6 @@ export async function collectObservations({ github, repository, runId, attempt, 
     .map(([monitor, observation]) => ({ monitor, runNumber: run.run_number, runCreated: run.created_at, ...observation }));
 }
 
-async function recordedRunNumber(github, repository, failureRunId) {
-  const run = await github(`/repos/${repository}/actions/runs/${failureRunId}`);
-  if (String(run?.id) !== failureRunId || !isId(run.run_number) || !monitorEvents.includes(run.event) ||
-      !String(run.path ?? '').split('@')[0].endsWith(`/${workflowFile}`)) {
-    throw Error('GitHub returned invalid recorded failure evidence');
-  }
-  return run.run_number;
-}
-
 // Reads and writes incident issues. GitHub has no idempotency key for a create, so the writer looks for the
 // incident before it creates one. The workflow's concurrency group runs one writer at a time, so a rerun
 // after a lost response finds what the first try wrote. Updates set a whole state and can be repeated.
@@ -214,7 +205,7 @@ export function githubIssues(github, repository) {
   };
   return {
     open: () => list({ state: 'open' }),
-    closedSince: since => list({ state: 'closed', since }),
+    updatedSince: since => list({ state: 'all', since }),
     async create(issue) {
       const created = await github(root, { method: 'POST', body: { ...issue, labels: [incidentLabel] } });
       if (!isId(created?.number)) throw Error('GitHub returned no identity for the created incident');
@@ -224,15 +215,20 @@ export function githubIssues(github, repository) {
   };
 }
 
-const latestFailure = issue => issue?.body.match(/^Latest failure: (\d+)\/(\d+)\r?$/m);
-const incidentBody = ({ key, title, runId, attempt, url }) => `<!-- ${key} -->
+// One line holds everything later runs need, so it survives a deleted Actions run and is replaced whole.
+const failureLine = ({ runId, attempt, runNumber, url }) => `Latest failure: ${runId}/${attempt} (run #${runNumber}) ${url}`;
+const latestFailure = issue => {
+  const match = issue.body.match(/^Latest failure: (\d+)\/(\d+) \(run #(\d+)\) \S+\r?$/m);
+  return match && { runId: match[1], attempt: Number(match[2]), runNumber: Number(match[3]) };
+};
+
+const incidentBody = ({ key, title, failure, url }) => `<!-- ${key} -->
 The site check **${title}** failed.
 
 Opened by ${url}
-Latest failure: ${runId}/${attempt}
-Latest evidence: ${url}
+${failure}
 
-Open the latest evidence to see which step failed. This issue is updated on each new failure and closes itself when the same check passes.
+Open the latest failure's link to see which step failed. This issue is updated on each new failure and closes itself when the same check passes.
 
 This repository is public: never add student, family, payment or login details here.`;
 
@@ -241,47 +237,43 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
       Number(attempt) < 1 || Number(attempt) > maxAttempts) {
     throw Error('Incident evidence requires a GitHub Actions repository, run ID and attempt');
   }
-  // Establish the complete shared run history before reading or writing any issue. Resolve each monitor's
-  // saved failure before the first mutation so a corrupt incident blocks writes for its own monitor.
+  // Establish the complete shared run history before reading or writing any issue. A corrupt incident
+  // blocks writes only for its own monitor.
   const observations = await collectObservations({ github, repository, runId, attempt, now });
   if (!observations.length) return;
 
   const open = await issues.open();
   const recordsMonitor = (issue, key) => issue.body.split(/\r?\n/)[0] === `<!-- ${key} -->`;
-  const matched = await Promise.allSettled(observations.map(async observation => {
+  const match = observation => {
     const key = `monitor:${repository}:${observation.monitor}`;
     const matches = open.filter(issue => recordsMonitor(issue, key));
     if (matches.length > 1) throw Error(`Duplicate incident issues for ${key}`);
     const [issue] = matches;
-    const latest = latestFailure(issue);
+    const latest = issue && latestFailure(issue);
     if (issue && !latest) throw Error(`Missing latest failure in incident ${key}`);
-    const latestRunNumber = !latest || latest[1] === runId
-      ? observation.runNumber
-      : await recordedRunNumber(github, repository, latest[1]);
-    return { observation, key, issue, latest, latestRunNumber };
-  }));
+    return { observation, key, issue, latest };
+  };
   const pendingNotifications = [];
   const failures = [];
-  const reconcile = async ({ key, latest, latestRunNumber, observation, issue }) => {
+  const reconcile = async ({ key, latest, observation, issue }) => {
     const { monitor: id, outcome, attempt: jobAttempt, url, runNumber } = observation;
     const title = monitors.get(id);
-    const sameFailure = latest?.[1] === runId && latest?.[2] === String(jobAttempt);
-    if (issue && (latestRunNumber > runNumber ||
-        (latest[1] === runId && Number(latest[2]) > jobAttempt))) return;
+    const failure = failureLine({ runId, attempt: jobAttempt, runNumber, url });
+    const records = recorded => recorded?.runId === runId && recorded.attempt === jobAttempt;
+    const sameFailure = records(latest);
+    if (latest && (latest.runNumber > runNumber || (latest.runId === runId && latest.attempt > jobAttempt))) return;
     if (outcome === 'failure' && !issue) {
       // A first try of this run may have recorded this failure, lost the response, and had the issue closed
-      // by hand since. That issue was last updated after the run was created.
-      if ((await issues.closedSince(observation.runCreated)).some(closed => recordsMonitor(closed, key) &&
-          latestFailure(closed)?.[1] === runId && latestFailure(closed)[2] === String(jobAttempt))) return;
+      // by hand since. One query covers both states, so reopening it meanwhile cannot hide it.
+      if ((await issues.updatedSince(observation.runCreated))
+        .some(recent => recordsMonitor(recent, key) && records(latestFailure(recent)))) return;
       issue = await issues.create({
         title: `Site check failed: ${title}`,
-        body: incidentBody({ key, title, runId, attempt: jobAttempt, url }),
+        body: incidentBody({ key, title, failure, url }),
         ...(assignee ? { assignees: [assignee] } : {}),
       });
     } else if (outcome === 'failure' && !sameFailure) {
-      const body = issue.body
-        .replace(/^Latest failure: .*$/m, `Latest failure: ${runId}/${jobAttempt}`)
-        .replace(/^Latest evidence: .*$/m, `Latest evidence: ${url}`);
+      const body = issue.body.replace(/^Latest failure: .*$/m, failure);
       await issues.update(issue.number, { body });
       issue = { ...issue, body };
     } else if (outcome === 'success' && issue && !sameFailure) {
@@ -293,12 +285,11 @@ export async function reconcileIncidents({ repository, runId, attempt, assignee,
       pendingNotifications.push({ id, issue, url });
     }
   };
-  for (const [index, match] of matched.entries()) {
+  for (const observation of observations) {
     try {
-      if (match.status === 'rejected') throw match.reason;
-      await reconcile(match.value);
+      await reconcile(match(observation));
     } catch (error) {
-      failures.push(`${observations[index].monitor}: ${error.message}`);
+      failures.push(`${observation.monitor}: ${error.message}`);
     }
   }
   const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, issue, url }) => {

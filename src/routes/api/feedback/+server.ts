@@ -6,8 +6,11 @@
  * and site-feedback-store.ts:
  *   rate limit -> readJson -> honeypot -> validate -> store + file issue.
  *
- * A non-empty `website` is a bot filling a hidden field: answered exactly
- * like a success, nothing stored. Authenticated tutor sessions are not
+ * A non-empty `hp_field` is a bot filling a hidden field: answered exactly
+ * like a success, nothing stored. (Not named `website`: browsers autofill
+ * that, which would silently drop a real visitor's message.) The retry pass
+ * over older unsent rows runs in the background; the visitor waits for the
+ * new row only. Authenticated tutor sessions are not
  * special-cased. The log line never contains the message text.
  */
 import { json } from '@sveltejs/kit';
@@ -26,8 +29,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
     const body = await readJson(request);
     if (body instanceof Response) return body;
 
-    const website = (body as { website?: unknown } | null)?.website;
-    if (typeof website === 'string' && website !== '') return json({ ok: true });
+    const honeypot = (body as { hp_field?: unknown } | null)?.hp_field;
+    if (typeof honeypot === 'string' && honeypot !== '') return json({ ok: true });
 
     const parsed = validateFeedback(body);
     if (!parsed.ok) return json({ error: 'bad message' }, { status: 400 });

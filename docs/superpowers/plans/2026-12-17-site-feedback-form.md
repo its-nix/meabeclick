@@ -41,7 +41,7 @@
   - `export const MESSAGE_MAX = 2000`
   - `export const REDACTED = '[הוסר]'`
   - `export function redactPii(text: string): string`
-  - `export function validateFeedback(raw: unknown): { ok: true; message: string; page: string | null } | { ok: false }` — `raw` is the parsed JSON body; trims `message`, requires a non-empty string ≤ `MESSAGE_MAX`, `page` via `sanitizePath` (null when absent/invalid). A non-empty `raw.website` (honeypot) is **not** handled here.
+  - `export function validateFeedback(raw: unknown): { ok: true; message: string; page: string | null } | { ok: false }` — `raw` is the parsed JSON body; trims `message`, requires a non-empty string ≤ `MESSAGE_MAX`, `page` via `sanitizePath` (null when absent/invalid). A non-empty `raw.hp_field` (honeypot) is **not** handled here.
   - `export function buildIssue(message: string, page: string | null): { title: string; body: string; labels: string[] }`
 
 - [ ] **Step 1: Write failing tests** in `tests/unit/site-feedback.test.mjs`:
@@ -78,7 +78,7 @@ git commit -m "Add site feedback validation, redaction and issue builder"
   - Table `site_feedback(id INTEGER PRIMARY KEY, message TEXT NOT NULL, page TEXT, created_at TEXT NOT NULL, sent_at TEXT, issue_url TEXT, attempts INTEGER NOT NULL DEFAULT 0)` — no other columns (the migration's comment must state: never an IP, name or contact detail).
   - `export type GithubConfig = { token?: string; repo: string; fetchImpl?: typeof fetch }`
   - `export function githubConfigFromEnv(): GithubConfig` — reads `GITHUB_FEEDBACK_TOKEN`, `GITHUB_FEEDBACK_REPO` (default `its-nix/meabeclick`).
-  - `export async function submitFeedback(input: { message: string; page: string | null }, cfg: GithubConfig, now?: Date): Promise<{ id: number; sent: boolean }>` — inserts the row first, then tries to file it, then retries up to 3 other unsent rows with `attempts < 5`. Never throws on GitHub failure.
+  - `export async function submitFeedback(input: { message: string; page: string | null }, cfg: GithubConfig, now?: Date): Promise<{ id: number; sent: boolean; retried: Promise<void> }>` — inserts the row first, then tries to file it, then starts (without awaiting) a retry pass over up to 3 other unsent rows with `attempts < 5`. The visitor waits for the new row only; `retried` settles when the background pass ends (the route ignores it, tests await it) and never rejects. Never throws on GitHub failure.
 
 - [ ] **Step 1: Write failing tests** in `tests/unit/site-feedback-store.test.mjs` with a fake `fetchImpl` recording calls:
   - Success: fake returns `201 {html_url:'https://github.com/its-nix/meabeclick/issues/9'}` → `{sent:true}`; row has `sent_at` and `issue_url`; the request is `POST https://api.github.com/repos/its-nix/meabeclick/issues` with `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, and a JSON body whose `title`, `body`, `labels` equal `buildIssue(...)`.
@@ -113,7 +113,7 @@ git commit -m "Store site feedback and file it as a GitHub issue"
 - Produces:
   - `export const FEEDBACK_IP_MAX = 5`, `FEEDBACK_IP_WINDOW_MS = 60 * 60 * 1000`, `FEEDBACK_GLOBAL_MAX = 100`
   - `export function withinFeedbackRateLimit(ip: string, now?: number): boolean` — per-IP, then global; the global hit is recorded only if the IP check passes. Own singleton keys (`'feedback-rate'`, `'feedback-rate-global'`), separate from the events limiter.
-  - `POST /api/feedback`, JSON body `{ message, page?, website? }`. Responses: `200 {ok:true}` for a stored message **and** for a non-empty `website` honeypot (nothing stored); `400 {error:'bad message'}` for invalid; `429 {error:'too many'}` when rate limited. Authenticated tutor sessions are not special-cased.
+  - `POST /api/feedback`, JSON body `{ message, page?, hp_field? }`. Responses: `200 {ok:true}` for a stored message **and** for a non-empty `hp_field` honeypot (nothing stored); `400 {error:'bad message'}` for invalid; `429 {error:'too many'}` when rate limited. Authenticated tutor sessions are not special-cased.
 
 - [ ] **Step 1: Write failing tests** `tests/unit/feedback-rate-limit.test.mjs`: the 6th call within the window for one IP is refused; a call after `FEEDBACK_IP_WINDOW_MS` is allowed again; two IPs are counted separately; after `FEEDBACK_GLOBAL_MAX` accepted calls across many IPs the next IP is refused; a refused per-IP call does not consume global budget.
 
@@ -142,7 +142,7 @@ git commit -m "Add feedback endpoint with honeypot and rate limits"
 **Interfaces:**
 - Consumes: `POST /api/feedback` contract from Task 3.
 
-- [ ] **Step 1: Write failing test** `tests/unit/site-feedback-page.test.mjs` (reads source files as text, like `access-copy.test.mjs`): the feedback page has a `<textarea` with `maxlength="2000"`, a hidden honeypot input named `website` with `tabindex="-1"` and `autocomplete="off"`, text warning against names and phone numbers (contains `מספרי טלפון`), and no `type="email"` or `type="tel"` input; `Footer.svelte` links to `/feedback`; the privacy page mentions `GitHub`.
+- [ ] **Step 1: Write failing test** `tests/unit/site-feedback-page.test.mjs` (reads source files as text, like `access-copy.test.mjs`): the feedback page has a `<textarea` with `maxlength="2000"`, a hidden honeypot input named `hp_field` with `tabindex="-1"` and `autocomplete="off"`, text warning against names and phone numbers (contains `מספרי טלפון`), and no `type="email"` or `type="tel"` input; `Footer.svelte` links to `/feedback`; the privacy page mentions `GitHub`.
 
 - [ ] **Step 2: Run** `node --test tests/unit/site-feedback-page.test.mjs` — expect FAIL.
 
@@ -156,6 +156,10 @@ git commit -m "Add feedback endpoint with honeypot and rate limits"
 git add src/routes/feedback/+page.svelte src/lib/components/Footer.svelte src/routes/privacy/+page.svelte server/README.md tests/unit/site-feedback-page.test.mjs
 git commit -m "Add the public feedback page and disclose it in the privacy policy"
 ```
+
+### Amendment after the whole-branch review
+
+Production pages are served by the Next app in `frontend/`, so the page, the footer link and the privacy copy live there: `frontend/app/feedback/` (page + client form), `frontend/app/_public/chrome.tsx` (footer link), `frontend/app/privacy/page.tsx`. The Svelte privacy page keeps the same text (both copies stay in step); the Svelte feedback page and footer link were removed as retired UI. The honeypot field is named `hp_field`, not `website`, which browsers autofill.
 
 ### Rollout (owner actions, after merge)
 

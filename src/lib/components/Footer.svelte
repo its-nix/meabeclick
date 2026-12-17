@@ -6,10 +6,9 @@
   <div class="footer-inner">
     <BrandMark height={26} href={null} label={null} />
     <span class="footer-text">מאה בקליק © 2026</span>
-    <nav class="footer-links" aria-label="קישורים">
+    <nav class="footer-links" aria-label="מסמכים משפטיים">
       <a href="/terms">תקנון</a>
       <a href="/privacy">מדיניות פרטיות</a>
-      <a href="/feedback">משוב</a>
     </nav>
   </div>
 </section>

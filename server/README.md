@@ -103,8 +103,18 @@ gh label create site-feedback --repo its-nix/meabeclick \
   --description "Feedback from the public site form" --color 1d76db
 ```
 
+**Before adding the token, review the backlog.** Rows collect with
+`attempts = 0` until the token exists, and once it does they are filed as
+**public** issues, 3 per submission, including whatever a bot POSTed straight
+to the endpoint. Read what is waiting and delete the unwanted rows first:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL;
+DELETE FROM site_feedback WHERE id IN (...);  -- the ones you do not want public
+```
+
 Setting the token in `.env` takes effect only after the app container is
-recreated (see **Deploy**). To see what is still waiting:
+recreated (see **Deploy**). To see what is still waiting afterwards:
 `SELECT id, created_at, attempts FROM site_feedback WHERE sent_at IS NULL;`
 
 ### Calendar reads: what blocks a slot, and how fresh it is

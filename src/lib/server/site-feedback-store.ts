@@ -73,11 +73,38 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
   }
 }
 
+/**
+ * Files up to RETRIES_PER_SUBMIT older unsent rows, one after another. Never
+ * throws (fileRow catches everything and the query is guarded), so it is safe
+ * to start without awaiting: no unhandled rejection can come out of it.
+ */
+async function retryPending(excludeId: number, cfg: GithubConfig, now: Date): Promise<void> {
+  try {
+    if (!cfg.token) return;
+    const pending = handle()
+      .prepare(
+        `SELECT id, message, page FROM site_feedback
+         WHERE sent_at IS NULL AND attempts < ? AND id != ?
+         ORDER BY id LIMIT ?`,
+      )
+      .all(MAX_ATTEMPTS, excludeId, RETRIES_PER_SUBMIT) as Row[];
+    for (const row of pending) await fileRow(row, cfg, now);
+  } catch {
+    console.error('site feedback', 'retry');
+  }
+}
+
+/**
+ * Stores the message and files it. The visitor waits for the new row only:
+ * the retry pass over older rows runs in the background so that up to three
+ * slow GitHub calls (10 s each) never hold up the response. `retried` settles
+ * when that pass ends; the route ignores it, tests await it.
+ */
 export async function submitFeedback(
   input: { message: string; page: string | null },
   cfg: GithubConfig,
   now: Date = new Date(),
-): Promise<{ id: number; sent: boolean }> {
+): Promise<{ id: number; sent: boolean; retried: Promise<void> }> {
   const db = handle();
   const inserted = db
     .prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, ?, ?)`)
@@ -85,17 +112,7 @@ export async function submitFeedback(
   const id = Number(inserted.lastInsertRowid);
 
   const sent = await fileRow({ id, message: input.message, page: input.page }, cfg, now);
+  const retried = retryPending(id, cfg, now);
 
-  if (cfg.token) {
-    const pending = db
-      .prepare(
-        `SELECT id, message, page FROM site_feedback
-         WHERE sent_at IS NULL AND attempts < ? AND id != ?
-         ORDER BY id LIMIT ?`,
-      )
-      .all(MAX_ATTEMPTS, id, RETRIES_PER_SUBMIT) as Row[];
-    for (const row of pending) await fileRow(row, cfg, now);
-  }
-
-  return { id, sent };
+  return { id, sent, retried };
 }

@@ -94,6 +94,7 @@ test('an unsent row is filed on the next successful submission', async () => {
   const ok = fakeFetch(created);
   const second = await S.submitFeedback({ message: 'שנייה', page: null }, cfgWith(ok.fetchImpl));
   assert.equal(second.sent, true);
+  await second.retried;
   assert.equal(ok.calls.length, 2, 'the new message and the retried one');
   const retried = row(first.id);
   assert.equal(retried.issue_url, URL_OK);
@@ -110,6 +111,7 @@ test('a row that already used 5 attempts is not retried', async () => {
   const { calls, fetchImpl } = fakeFetch(created);
   const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
   assert.equal(res.sent, true);
+  await res.retried;
   assert.equal(calls.length, 1);
   assert.equal(JSON.parse(calls[0].init.body).title, 'חדשה');
 });
@@ -119,8 +121,55 @@ test('retries are capped at 3 other rows per submission', async () => {
   const ins = handle().prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`);
   for (let i = 0; i < 5; i++) ins.run(`ישנה ${i}`, `2026-12-0${i + 1}T00:00:00.000Z`);
   const { calls, fetchImpl } = fakeFetch(created);
-  await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  await res.retried;
   assert.equal(calls.length, 4);
+});
+
+test('the visitor waits for the new row only, not for the retry pass', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  handle()
+    .prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`)
+    .run('ישנה', '2026-12-01T00:00:00.000Z');
+  // The new message is answered at once; the old row's request stays open
+  // until the test releases it.
+  let release;
+  const held = new Promise((resolve) => { release = () => resolve(created()); });
+  const posted = [];
+  const fetchImpl = (url, init) => {
+    const title = JSON.parse(init.body).title;
+    posted.push(title);
+    return title === 'חדשה' ? Promise.resolve(created()) : held;
+  };
+
+  const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  assert.equal(res.sent, true);
+  assert.equal(row(res.id).issue_url, URL_OK);
+
+  let settled = false;
+  res.retried.then(() => { settled = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(posted, ['חדשה', 'ישנה'], 'the retry started, in the background');
+  assert.equal(settled, false, 'submitFeedback returned while the retry was still running');
+
+  release();
+  await res.retried;
+  assert.ok(row(res.id).sent_at);
+  assert.equal(handle().prepare(`SELECT COUNT(*) AS n FROM site_feedback WHERE sent_at IS NULL`).get().n, 0);
+});
+
+test('the retry pass never rejects, even when every GitHub call fails', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const { fetchImpl } = fakeFetch(created);
+  const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  await assert.doesNotReject(res.retried);
+
+  const thrower = fakeFetch(() => { throw new Error('network down'); });
+  handle()
+    .prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`)
+    .run('ישנה', '2026-12-01T00:00:00.000Z');
+  const again = await S.submitFeedback({ message: 'עוד אחת', page: null }, cfgWith(thrower.fetchImpl));
+  await assert.doesNotReject(again.retried);
 });
 
 test('overlapping submissions file each message to GitHub exactly once', async () => {
@@ -139,13 +188,15 @@ test('overlapping submissions file each message to GitHub exactly once', async (
   const b = S.submitFeedback({ message: 'בית', page: null }, cfg);
   const settle = async () => {
     // Answer one request at a time, oldest first, letting the caller that
-    // got its answer run on (including its retry pass) before the next one.
+    // got its answer run on (its retry pass runs in the background) before
+    // the next one.
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setImmediate(r));
       if (waiting.length) waiting.shift()();
     }
   };
   const [ra, rb] = await Promise.all([a, b, settle()]);
+  await Promise.all([ra.retried, rb.retried]);
 
   assert.deepEqual([...posted].sort(), ['אלף', 'בית'].sort(), 'one POST per message, no duplicates');
   assert.equal(ra.sent, true);

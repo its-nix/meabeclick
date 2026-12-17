@@ -84,8 +84,56 @@ test('buildIssue redacts phone numbers in title and body', () => {
   assert.ok(!issue.body.includes('052'));
 });
 
-test('buildIssue keeps mentions and phone numbers out of the page line', () => {
-  const { body } = F.buildIssue('hi', '/@octocat/0521234567');
-  assert.ok(!body.includes('@octocat'));
+test('buildIssue keeps phone numbers out of the page line', () => {
+  const { body } = F.buildIssue('hi', '/student/0521234567');
   assert.ok(!body.includes('0521234567'));
+  assert.ok(body.includes(F.REDACTED));
+});
+
+test('buildIssue puts a hostile page only inside a code fence', () => {
+  const pages = [
+    '/ https://github.com/its-nix/meabeclick/issues/1',
+    '/[x](https://evil.example)',
+    '/<img src=x>',
+    '/GH-12 @octocat',
+    '/```\n# injected\n```',
+  ];
+  for (const page of pages) {
+    const { body } = F.buildIssue('hi', page);
+    // Everything outside the fenced blocks must be our own static label.
+    const outside = body
+      .replace(/(`{3,})\n[\s\S]*?\n\1/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    assert.equal(outside, 'עמוד:', `page ${JSON.stringify(page)} leaked outside fence: ${body}`);
+  }
+});
+
+test('buildIssue caps the page at 200 characters on one line', () => {
+  const { body } = F.buildIssue('hi', '/' + 'a'.repeat(500));
+  assert.ok(!body.includes('a'.repeat(201)));
+  assert.ok(body.includes('a'.repeat(199)));
+  const v = F.validateFeedback({ message: 'hi', page: '/' + 'a'.repeat(500) });
+  assert.equal(v.page.length, 200);
+});
+
+test('redactPii catches phones written with RTL marks and typographic dashes', () => {
+  const cases = [
+    '052\u200F-123-4567', // right-to-left mark
+    '052\u2013123\u20134567', // en dash, em dash
+    '052\u05BE123\u05BE4567', // Hebrew maqaf
+    '052\u2011123\u20114567', // non-breaking hyphen
+    '\u0660\u0665\u0662\u0661\u0662\u0663\u0664\u0665\u0666\u0667', // Arabic-Indic digits
+    '\uFF10\uFF15\uFF12\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17', // full-width digits
+  ];
+  for (const input of cases) {
+    assert.equal(F.redactPii(input), F.REDACTED, JSON.stringify(input));
+  }
+});
+
+test('redactPii catches emails with a Hebrew local part or an apostrophe', () => {
+  assert.equal(F.redactPii('דוד@gmail.com'), F.REDACTED);
+  assert.equal(F.redactPii('שלחו ל-דוד.כהן@gmail.com תודה'), `שלחו ל-${F.REDACTED} תודה`);
+  assert.equal(F.redactPii("o'brien@x.com"), F.REDACTED);
+  assert.equal(F.redactPii('כתבו ב-a.b@gmail.com'), `כתבו ב-${F.REDACTED}`);
 });

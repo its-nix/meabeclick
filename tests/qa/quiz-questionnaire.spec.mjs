@@ -586,15 +586,24 @@ test('permissions: an approved version whose file was removed shows the file is 
   await expect(page.getByRole('heading', {name:'האישור בוטל', exact:true})).toBeVisible();
 });
 
-test('permissions: tutor and family cannot read the owner pages or list API', async ({qa}) => {
-  for (const [role, status] of [[unassignedTutor(qa), 403], ['parent', 401]]) {
-    const page = await pageFor(qa, role);
-    for (const path of ['/app/quiz-content', '/app/quiz-content/derivatives/1']) {
-      expect((await page.goto(path)).status()).toBe(status);
-      await expect(page.getByRole('heading', {name:'שאלות ומסלולים'})).toHaveCount(0);
-    }
-    expect((await qa.request('/api/quiz-tree-approvals', {cookie:qa.cookies[role]})).status).toBe(status);
+test('permissions: a tutor reads a quiz but cannot decide on it, and a family cannot open it', async ({qa}) => {
+  const tutor = unassignedTutor(qa), page = await pageFor(qa, tutor), api = '/api/quiz-tree-approvals/derivatives/1';
+  await page.goto('/app/quiz-content/derivatives/1');
+  await expect(page.getByRole('heading', {name:'שאלות ומסלולים'})).toBeVisible();
+  await expect(page.getByRole('button', {name:/אישור/})).toHaveCount(0);
+  await page.getByRole('link', {name:'חזרה לכל המשחקים'}).click();
+  await expect(page.getByRole('heading', {level:1, name:'כל המשחקים'})).toBeVisible();
+  expect((await qa.request('/api/quiz-tree-approvals', {cookie:qa.cookies[tutor]})).status).toBe(200);
+  const {hash} = await (await qa.request(api, {cookie:qa.cookies[tutor]})).json();
+  for (const action of ['approve', 'revoke']) {
+    expect((await qa.request(api, {method:'POST', json:{action, hash}, origin:true, cookie:qa.cookies[tutor]})).status).toBe(403);
   }
+  const parent = await pageFor(qa, 'parent');
+  for (const path of ['/app/quiz-content', '/app/quiz-content/derivatives/1']) {
+    expect((await parent.goto(path)).status()).toBe(401);
+    await expect(parent.getByRole('heading', {name:'שאלות ומסלולים'})).toHaveCount(0);
+  }
+  for (const path of ['/api/quiz-tree-approvals', api]) expect((await qa.request(path, {cookie:qa.cookies.parent})).status).toBe(401);
 });
 
 test.describe('without shipped versions', () => {

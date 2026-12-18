@@ -12,7 +12,7 @@ export interface ApprovedGame {materialId:string;releaseId:string;gameId:string;
 const MAX_BYTES=512*1024;
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
 
-function parseGamesFile(text:string,lessonRef:string):GamesFile {
+export function parseGamesFile(text:string,lessonRef:string):GamesFile {
  if(typeof text!=='string'||Buffer.byteLength(text)>MAX_BYTES)throw new Error('games_file_invalid: size');
  let raw:any;try{raw=JSON.parse(text);}catch{throw new Error('games_file_invalid: json');}
  if(!raw||typeof raw!=='object'||raw.version!==1||raw.lessonRef!==lessonRef)throw new Error('games_file_invalid: lesson');
@@ -77,12 +77,13 @@ export function approvedGamesForStudent(studentId:number,bookingId:number){
  });
 }
 
-const shellFor=(games:Game[]):VisualLesson=>({version:1,ruleVersion:'',title:'משחקי תרגול',subtitle:'',durationMin:0,homeworkMinutes:0,objectives:[],agenda:[],slides:[],tasks:[],homework:[],games,sourceSolutions:[]} as unknown as VisualLesson);
+/** A lesson holding only these games, for the player. */
+export const gamesShell=(games:Game[]):VisualLesson=>({version:1,ruleVersion:'',title:'משחקי תרגול',subtitle:'',durationMin:0,homeworkMinutes:0,objectives:[],agenda:[],slides:[],tasks:[],homework:[],games,sourceSolutions:[]} as unknown as VisualLesson);
 /** Server-only: the approved games with answers, for grading and for the player renderer (which strips them itself). */
 export function approvedGameBundle(studentId:number,bookingId:number,gameId?:string):{bundle:VisualLesson;version:string}|null{
  const rows=handle().prepare('SELECT game_id,content_json,content_sha256 FROM native_games WHERE student_id=? AND booking_id=? ORDER BY id').all(studentId,bookingId).filter(r=>!gameId||r.game_id===gameId);
  if(!rows.length)return null;
- return {bundle:shellFor(rows.map(r=>JSON.parse(String(r.content_json)))),version:String(rows[0].content_sha256)};
+ return {bundle:gamesShell(rows.map(r=>JSON.parse(String(r.content_json)))),version:String(rows[0].content_sha256)};
 }
 /** The approved game holding one round, with the version (content hash) of the material it was approved from. A booking may carry several approved materials, each with its own version. */
 export function approvedGameForRound(studentId:number,bookingId:number,roundId:string):{game:Game;version:string}|null{

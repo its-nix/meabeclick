@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {D, FOLDER, G, H, J, Store, confirmedCoverage, fileConfirmed, handle, lesson, sha, visible} from './lesson-delivery-fixture.mjs';
 import * as P from '../../src/lib/server/native-learning/coverage-practice.ts';
+import * as V from '../../src/lib/server/native-learning/game-versions.ts';
 import {nativeReviewRules} from '../../src/lib/learning/deck/review-rules.ts';
 import {visualDeckFixture} from '../visual-deck-fixture.mjs';
 
@@ -58,7 +59,7 @@ function nativePracticeDouble(f,proof){
   render:async()=>[{name:'practice.png',path:'/tmp/synthetic-practice.png',sha256:sha('image')}],
   publish:async bundle=>{
    events.push('publish');
-   const text=G.gamesFileText(G.exportGamesFile(bundle,`booking-${f.bookingId}`)),id=`diagnosticGames${gameFiles.size}`;
+   const text=G.gamesFileText(G.exportGamesFile(bundle,`booking-${f.bookingId}`)),id=`diagnosticGames${f.bookingId}-${gameFiles.size}`;
    gameFiles.set(id,{revisionId:'diagnostic-1',text});
    return {receipt:{...f.receipt,homework:{...f.receipt.homework,id:proof.docId,url:`https://docs.google.com/document/d/${proof.docId}/edit`}},
     games:{id,url:`https://drive.google.com/file/d/${id}/view`,sha256:sha(text)}};
@@ -212,7 +213,7 @@ test('an obsolete Doc token leaves an unshared worksheet available for feedback'
  assert.equal(H.homeworkDeliveryStarted(f.receipt.homework.id),false);
 });
 
-test('replacement and native Doc runs pin only applicable approved guidance', async t=>{
+for(const [nth,edited] of [null,'before the rule change','after the rule change'].entries())test('replacement and native Doc runs pin only applicable approved guidance'+(edited?`, games edited in Drive ${edited}`:''), async t=>{
  const {mkdtemp,writeFile,readFile,rm}=await import('node:fs/promises');
  const {join}=await import('node:path');
  const {tmpdir}=await import('node:os');
@@ -220,10 +221,10 @@ test('replacement and native Doc runs pin only applicable approved guidance', as
  const {teachingGuidanceHash}=await import('../../src/lib/server/native-learning/run-folder.ts');
  const directory=await mkdtemp(join(tmpdir(),'practice-guidance-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));
- const fileId='practice-guidance-fixture';
+ const fileId='practice-guidance-fixture'+nth;
  Feedback.registerFeedbackArtifact({fileId,title:'Synthetic guidance',kind:'homework',mimeType:'application/vnd.google-apps.document',sourceVersion:'fixture'});
  const policy=(label,target,artifactType,level=4,scopeKey='math')=>{
-  Feedback.ingestFeedbackComments(fileId,[{id:label,content:label,replies:[]}]);
+  Feedback.ingestFeedbackComments(fileId,[{id:label+nth,content:label,replies:[]}]);
   const queued=Feedback.queueFeedbackReview(fileId,label,sha(label)), run=Feedback.claimFeedbackReview({id:queued.id});
   Feedback.completeFeedbackReview({id:run.id,attempt:run.attempts,proposal:{patches:[],summary:label,policySuggestion:label,level,scopeKey,target,artifactType},validation:{status:'pass'}});
   const applying=Feedback.beginFeedbackApply({id:run.id,sourceRevision:label,contentHash:sha(label)});
@@ -237,12 +238,12 @@ test('replacement and native Doc runs pin only applicable approved guidance', as
  policy('SLIDES_EXCLUDED','both','slides');
  policy('TRACK_EXCLUDED','both','homework',3,'math-5u');
 
- const f=lesson('-governed');
+ const f=lesson('-governed'+nth);
  const job=J.getNativeLessonJob(f.bookingId);
  handle().prepare("UPDATE native_lesson_jobs SET snapshot=json_set(snapshot,'$.subject','מתמטיקה') WHERE id=?").run(job.id);
  const reportId=fileNative(f,[]);
  D.recordDeliveryIntent({bookingId:f.bookingId,reportId,materialIds:[f.prefix+'-homework',f.prefix+'-games-file'],diagnosticObjectiveIds:['area']});
- const proof={docId:'governedHomeworkAAA',revision:'1',contentHash:sha('diagnostic'),token:sha('governed')};
+ const proof={docId:'governedHomeworkAAA'+nth,revision:'1',contentHash:sha('diagnostic'),token:sha('governed')};
  f.hw.replacementApproval={...proof};
  const practice=nativePracticeDouble(f,proof);
  const proposal=await practice.generate({context:{history:[{taughtObjectives:[],diagnosticObjectives:[{id:'area'}]}]}});
@@ -317,7 +318,18 @@ writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.str
  const place=f.hw.place;
  f.hw.place=async()=>{throw Error('drive_unavailable');};
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).status,'failed');
- const assignedGames=G.approvedGamesForStudent(f.student.id,f.bookingId);
+ const editGames=async()=>{
+  const {id}=handle().prepare('SELECT DISTINCT source_file_id id FROM native_games WHERE booking_id=?').get(f.bookingId);
+  const read=f.drive.read, file=JSON.parse((await read(id)).text);
+  file.games[0].title='כותרת שנערכה';
+  const text=JSON.stringify(file);
+  f.drive.read=async other=>other===id?{revisionId:'edited',text}:read(other);
+  V.approveGameVersion(id,V.recordGameVersion({fileId:id,bookingId:f.bookingId,revision:'edited',text}).sha256,null);
+  await f.sync();
+  assert.equal(G.approvedGamesForStudent(f.student.id,f.bookingId)[0].title,'כותרת שנערכה');
+ };
+ if(edited==='before the rule change')await editGames();
+ let assignedGames=G.approvedGamesForStudent(f.student.id,f.bookingId);
  assert.deepEqual(visible(f),{games:2,homework:0});
  Object.assign(proof,{revision:'2',contentHash:sha('edited diagnostic'),token:sha('renewed')});
  f.hw.replacementApproval={...proof};
@@ -328,6 +340,13 @@ writeFileSync(process.argv[process.argv.indexOf('-o')+1],readFileSync(${JSON.str
  assert.equal(await approve(reopened.candidate.token),false);
  await f.sync();
  assert.deepEqual(G.approvedGamesForStudent(f.student.id,f.bookingId),assignedGames,'clearing reopened review preserves assigned games');
+ if(edited==='after the rule change'){
+  await editGames();
+  assignedGames=G.approvedGamesForStudent(f.student.id,f.bookingId);
+  await f.sync();
+  await f.sync();
+  assert.deepEqual(G.approvedGamesForStudent(f.student.id,f.bookingId),assignedGames,'later passes keep the edited games');
+ }
  f.hw.place=place;
  assert.equal((await D.deliverLesson(f.bookingId,{context:f.context,practice})).lastError,'practice_review_required');
  await f.sync();

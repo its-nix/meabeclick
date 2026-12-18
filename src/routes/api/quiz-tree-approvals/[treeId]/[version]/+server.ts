@@ -1,5 +1,5 @@
 import {json, type RequestHandler} from '@sveltejs/kit';
-import {ownerDenied} from '$server/auth.ts';
+import {apiAuthDenied, ownerDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
 import {approveQuiz, quizReviewForOwner, revokeQuiz} from '$server/quiz/approvals.ts';
 
@@ -15,12 +15,13 @@ function approvalError(error: unknown): Response {
   return json({error:'quiz-approval-failed'}, {status:500, headers});
 }
 
+/** Every tutor can read a version; `canDecide` says who may approve or revoke it. */
 export const GET: ApprovalHandler = event => {
-  const denied = ownerDenied(event);
+  const denied = apiAuthDenied(event);
   if (denied) return denied;
   try {
     const review = quizReviewForOwner(event.params.treeId, Number(event.params.version));
-    return json(review, {status:review.content || review.approval ? 200 : 404, headers});
+    return json({...review, canDecide: event.locals.tutor!.role === 'owner'}, {status:review.content || review.approval ? 200 : 404, headers});
   } catch (error) {
     return approvalError(error);
   }

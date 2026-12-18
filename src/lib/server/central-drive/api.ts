@@ -16,6 +16,11 @@ const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 export const centralFileUrl=(file:CentralFile)=>file.mimeType===FOLDER?`https://drive.google.com/drive/folders/${file.id}`:file.mimeType===DOC?`https://docs.google.com/document/d/${file.id}/edit`:file.mimeType===SHEET?`https://docs.google.com/spreadsheets/d/${file.id}/edit`:file.mimeType===SLIDES?`https://docs.google.com/presentation/d/${file.id}/edit`:`https://drive.google.com/file/d/${file.id}/view`;
 export function artifactCategory(a:CentralArtifact){return ['slides','presentation'].includes(a.role)?'Presentations':a.role==='teacher-notes'?'Teacher notes':a.role==='game'?'Games':a.role==='resource'?'Resources':a.role==='curriculum'?'Curriculum':a.role==='plan'?'Lesson plans':'Records';}
 
+/** How one uploaded file is found again: its content, not its name or folder. */
+type BlobIdentity=Pick<CentralArtifact,'role'|'mimeType'|'sha256'>;
+const blobKey=(a:BlobIdentity)=>`blob:${artifactCategory(a as CentralArtifact)}:${a.mimeType}:${a.sha256}`;
+export const blobMarker=(a:BlobIdentity)=>hash(blobKey(a));
+
 /** One process-wide queue: folders that two requests could both create are created one at a time. */
 let folderQueue:Promise<unknown>=Promise.resolve();
 const serial=<T>(job:()=>Promise<T>):Promise<T>=>{const run=folderQueue.then(job,job);folderQueue=run.catch(()=>{});return run;};
@@ -174,7 +179,7 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
  }
  function session(url:string){try{const parsed=new URL(url);if(parsed.origin!=='https://www.googleapis.com'||!parsed.pathname.startsWith('/upload/drive/v3/files')||parsed.username||parsed.password)fail('google_response');return String(parsed);}catch{fail('google_response');}}
  async function blob(a:CentralArtifact,parent:string){
-  ready();const key=`blob:${artifactCategory(a)}:${a.mimeType}:${a.sha256}`;let old=known(key,a.mimeType,parent);
+  ready();const key=blobKey(a);let old=known(key,a.mimeType,parent);
   const good=(f:CentralFile)=>f.md5Checksum?.toLowerCase()===a.md5&&Number(f.size)===a.size;
   if(old&&good(old)){clear(key);return{file:old,reused:true};}
   if(old?.md5Checksum)fail('conflict');
@@ -209,6 +214,12 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
    if(!Number.isSafeInteger(next)||next<=offset||next>a.size)fail('upload_stalled');offset=next;
   }
   fail('google_response');
+ }
+ /** A file this site uploaded with this content, wherever it is now and even if a person edited it since. Null when there is none. */
+ function uploaded(a:CentralArtifact):CentralFile|null{
+  ready();const list=files.get(blobMarker(a))??[];
+  if(list.length>1)fail('conflict');
+  return list.length?validate(list[0],a.mimeType,list[0].parents?.[0]??'',blobKey(a)):null;
  }
  async function profile(student:CentralStudent,parent:string,indexId:string){
   if(!validId(indexId))fail('google_response');
@@ -303,5 +314,5 @@ export function centralDriveApi(options:{access:CentralAccess;fetch?:typeof fetc
   await request(`${API}/${id}`,{method:'DELETE'},[404]);
  }
 
- return{scope,epoch:access.epoch,ownerEmail:access.config.ownerEmail,rootId:access.config.learningFolderId,prepare,folder,existingFolder,blob,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${marker(`blob:${artifactCategory(a)}:${a.mimeType}:${a.sha256}`)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request,checkRoot,findFolder,ensureFolder,putHeld,listHeld,moveHeld,removeHeld};
+ return{scope,epoch:access.epoch,ownerEmail:access.config.ownerEmail,rootId:access.config.learningFolderId,prepare,folder,existingFolder,blob,uploaded,profile,native,nativeImport,privateFolder,artifactCheckpointKey:(a:CentralArtifact)=>`${scope}:${blobMarker(a)}`,register:(parent:string)=>native('register','01 רישום תלמידים והתקדמות',SHEET,parent),json,request,checkRoot,findFolder,ensureFolder,putHeld,listHeld,moveHeld,removeHeld};
 }

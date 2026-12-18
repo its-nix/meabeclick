@@ -34,7 +34,9 @@ test('quiz HTTP approves with the flag off, keeps owned play receipts and shows 
     const signed = createHmac('sha256','test-secret-not-a-real-one').update('assigned-tutor:'+payload).digest('base64url');
     const tutor = `maab_session=${payload}.${signed}`;
     assert.equal((await off.get(approvalPath)).status, 401);
-    assert.equal((await off.get(approvalPath,tutor)).status, 403);
+    const tutorView = await off.get(approvalPath,tutor);
+    assert.equal(tutorView.status, 200);
+    assert.equal((await tutorView.json()).canDecide, false);
     const view = await off.get(approvalPath,owner);
     assert.equal(view.status, 200);
     const {hash, content, approval} = await view.json();

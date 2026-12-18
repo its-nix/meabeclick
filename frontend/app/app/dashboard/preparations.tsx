@@ -154,7 +154,7 @@ export function Preparations({ items, authoring, reviewId }: {
             {preparation.canBind && authoring && <PreparationForm preparation={preparation} />}
             <div className="flex flex-wrap gap-3">
               {preparation.links?.slides && <a className="inline-flex min-h-11 items-center text-primary underline" href={safeHttpsUrl(preparation.links.slides.url)} target="_blank" rel="noopener noreferrer">מצגת והערות למורה</a>}
-              {preparation.links?.homework && <a className="inline-flex min-h-11 items-center text-primary underline" href={preparation.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית לבדיקה</a>}
+              {preparation.links?.homework && <a className="inline-flex min-h-11 items-center text-primary underline" href={safeHttpsUrl(preparation.links.homework.url)} target="_blank" rel="noopener noreferrer">שיעורי בית לבדיקה</a>}
             </div>
           </li>
         ))}

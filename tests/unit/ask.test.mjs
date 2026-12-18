@@ -178,6 +178,39 @@ writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
   assert.match(prompt, /אל תיתן\/י את התשובה הסופית/);
 });
 
+test('the question box starts its agent without the site\'s secrets', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ask-agent-env-'));
+  const planted = {
+    SESSION_SECRET: 'planted-session', ADMIN_PASSWORD: 'planted-admin', CRON_KEY: 'planted-cron',
+    GMAIL_APP_PASSWORD: 'planted-mail', ANOTHER_SERVICE_TOKEN: 'planted-token',
+  };
+  const previous = Object.fromEntries(['CODEX_BIN', ...Object.keys(planted)].map(name => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  const bin = join(dir, 'codex');
+  const capture = join(dir, 'env.json');
+  await writeFile(bin, `#!${process.execPath}
+import { writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+for await (const chunk of process.stdin);
+writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.env));
+writeFileSync(args[args.indexOf('-o') + 1], 'תשובה');
+`, { mode: 0o755 });
+  Object.assign(process.env, planted);
+  process.env.CODEX_BIN = bin;
+  assert.equal(await askAgent(CTX, 'שאלה', []), 'תשובה');
+  const seen = JSON.parse(await readFile(capture, 'utf8'));
+  for (const [name, value] of Object.entries(planted)) {
+    assert.ok(!(name in seen), `${name} must not reach the agent`);
+    assert.ok(!Object.values(seen).includes(value), `${name}'s value must not reach the agent under another name`);
+  }
+  assert.ok(seen.PATH, 'what the agent needs to run is still there');
+});
+
 test('approved memory reaches Ask inside the fenced data and respects the memory bound',()=>{
  const studentMemory='כיתה: כיתה יא\n'+'א'.repeat(12000)+'OUTSIDE_BOUND';
  const prompt=buildAskPrompt({...CTX,studentMemory},'איך מתרגלים?',[]);

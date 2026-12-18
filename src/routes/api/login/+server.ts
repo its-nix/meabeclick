@@ -21,7 +21,8 @@ const FAILURE_DELAY_MS = 750;
 
 export const POST: RequestHandler = async ({ request, cookies, url, getClientAddress }) => {
   const client = getClientAddress();
-  if (!allowLoginAttempt(client)) {
+  const attemptedAt = Date.now();
+  if (!allowLoginAttempt(client, attemptedAt)) {
     return json({ error: 'ניסיתם להיכנס יותר מדי פעמים. נסו שוב בעוד רבע שעה.' }, {
       status: 429,
       headers: { 'Retry-After': String(LOGIN_WINDOW_MS / 1000), 'Cache-Control': 'no-store' },
@@ -35,7 +36,7 @@ export const POST: RequestHandler = async ({ request, cookies, url, getClientAdd
     await delay(FAILURE_DELAY_MS);
     return json({ error: 'סיסמה שגויה' }, { status: 401 });
   }
-  forgiveLoginAttempt(client);
+  forgiveLoginAttempt(client, attemptedAt);
 
   const owner = ownerTeacher();
   if (!owner) return json({ error: 'אין חשבון בעלים פעיל' }, { status: 403 });

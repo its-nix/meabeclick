@@ -19,10 +19,10 @@ const availabilityByClient = rateLimiter({ name: 'availability-client', windowMs
 /** Counts a booking request from this client for this (normalized) email. A
  *  client already over its own limit is turned away before the family's count,
  *  so one address cannot use up a family's budget by hammering it. */
-export function allowBooking(client: string, email: string): boolean {
-  if (!bookByClient.take(client)) return false;
-  if (bookByEmail.take(email)) return true;
-  bookByClient.refund(client);
+export function allowBooking(client: string, email: string, now: number = Date.now()): boolean {
+  if (!bookByClient.take(client, now)) return false;
+  if (bookByEmail.take(email, now)) return true;
+  bookByClient.refund(client, now);
   return false;
 }
 

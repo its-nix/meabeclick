@@ -594,12 +594,14 @@ restrict,command="/usr/local/sbin/meabeclick-production-deploy" ssh-ed25519 <pro
 
 Both options are required, in this order, on the key's line:
 
-- `command="..."` forces that one program for every connection and ignores
-  whatever the client asks to run.
-- `restrict` switches off everything else a key can do: port, agent and X11
-  forwarding, pty allocation and `~/.ssh/rc`. Without it, `command=` alone
-  still lets the key open tunnels into the box's loopback services (the app
-  on `127.0.0.1:3000`, for one). Never write a deploy key line without both.
+- `restrict` comes first. It switches off everything else a key can do: port,
+  agent and X11 forwarding, pty allocation and `~/.ssh/rc`. Without it,
+  `command=` alone still lets the key open tunnels into the box's loopback
+  services (the app on `127.0.0.1:3000`, for one).
+- `command="..."` comes second. It forces that one program for every
+  connection and ignores whatever the client asks to run.
+
+Never write a deploy key line without both.
 
 **`main` must require review.** Production deploys automatically on every
 merge to `main`, so whoever can merge to `main` can ship code to the box, and

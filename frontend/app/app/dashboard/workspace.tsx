@@ -171,7 +171,7 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                             <bdi className="block text-muted-foreground">{formatDateTime(lesson.start)}</bdi>
                             <div className="flex flex-wrap gap-x-2">
                               {lesson.links?.slides && <a className={link} href={safeHttpsUrl(lesson.links.slides.url)} target="_blank" rel="noopener noreferrer">מצגת</a>}
-                              {lesson.links?.homework && <a className={link} href={lesson.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
+                              {lesson.links?.homework && <a className={link} href={safeHttpsUrl(lesson.links.homework.url)} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
                             </div>
                           </div>)}
                         </details>

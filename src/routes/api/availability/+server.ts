@@ -48,7 +48,8 @@ export const GET: RequestHandler = async ({ url, locals, getClientAddress }) => 
       const access = locals.family && resolveFamilyAccess(locals.family);
       if (!access) return json({ error: 'unauthorized' }, { status: 401, headers });
       if (!access.canSeeParentView && !access.isSelf) return json({ error: 'forbidden' }, { status: 403, headers });
-      const bookingId = Number(url.searchParams.get('bookingId'));
+      const rawBookingId = url.searchParams.get('bookingId') ?? '';
+      const bookingId = /^\d{1,15}$/.test(rawBookingId) ? Number(rawBookingId) : NaN;
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
         return json({ error: 'invalid bookingId' }, { status: 400, headers });
       }
@@ -58,12 +59,15 @@ export const GET: RequestHandler = async ({ url, locals, getClientAddress }) => 
       return json({ error: result.reason }, { status, headers });
     }
 
-    const durationMin = parseInt(url.searchParams.get('duration') ?? '', 10);
+    /* Digits only: parseInt would read "45minutes" as 45. */
+    const rawDuration = url.searchParams.get('duration') ?? '';
+    const durationMin = /^\d{1,3}$/.test(rawDuration) ? Number(rawDuration) : NaN;
     if (!VALID_DURATIONS.includes(durationMin)) {
       return json({ error: 'duration חייב להיות 45, 90 או 135' }, { status: 400, headers });
     }
 
-    const asked = Number(url.searchParams.get('tutor'));
+    const rawTutor = url.searchParams.get('tutor') ?? '';
+    const asked = /^\d{1,15}$/.test(rawTutor) ? Number(rawTutor) : NaN;
     const tutors = availabilityCandidates({
       tutorId: Number.isInteger(asked) && asked > 0 ? asked : null,
       accountId: locals.family?.kind === 'account' ? locals.family.id : null,

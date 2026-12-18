@@ -79,6 +79,8 @@ test('book: fields must be strings of a sane length, before anyone is enrolled',
     { level: 'כ'.repeat(61) },
     { level: 8 },
     { subject: 'מ'.repeat(61) },
+    { subject: ['מתמטיקה'] },              // an array must not be turned into text and pass
+    { subject: { x: 1 } },
     { start: 20271101 },
   ]) {
     const response = await bookWith(overrides);
@@ -174,6 +176,16 @@ test('availability: a client over the limit gets 429', async () => {
     url: new URL('http://localhost/api/availability?duration=45'), locals: {}, getClientAddress: () => '203.0.113.8',
   });
   assert.equal(response.status, 429);
+});
+
+test('availability: duration and ids are whole numbers, not numbers followed by text', async () => {
+  resetBookingLimits();
+  const ask = query => availability.GET({
+    url: new URL(`http://localhost/api/availability?${query}`), locals: {}, getClientAddress: () => '203.0.113.20',
+  });
+  for (const query of ['duration=45minutes', 'duration=0x2d', 'duration=45.5', 'duration=+45', 'duration=']) {
+    assert.equal((await ask(query)).status, 400, query);
+  }
 });
 
 test('availability: a failure is logged, and its message is not sent to the visitor', async () => {

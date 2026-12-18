@@ -181,19 +181,18 @@ function sanitizeAttribution(raw: unknown): Attribution | null {
  *  fallback for a client that hasn't picked up the rename yet — see the
  *  comment on BookBody.topic.
  *
- *  Wrapped in String() before trimming: BookBody is only a compile-time
- *  shape over an unvalidated JSON body, and isComplete() never inspects
- *  `request`/`topic` — it's optional, so nothing else checks its runtime
- *  type either. A non-string value (e.g. `{"request": 5}`) used to reach
- *  `.trim()` directly and throw mid-booking, after the family was already
- *  enrolled and the hour claimed. String() wraps the RESULT of the `??`
- *  chain, not each operand — so an explicit `request: ''` (nullish-safe,
- *  since `''` isn't nullish) still short-circuits the fallback to a stale
- *  `topic` instead of being coerced away first. See enroll.ts's
- *  `String(x || '').trim()` for the same coercion pattern used elsewhere
- *  in this codebase. */
-const resolveRequest = (b: BookBody): string =>
-  String(b.request ?? b.topic ?? '').trim().slice(0, MAX_REQUEST_LEN);
+ *  BookBody is only a compile-time shape over an unvalidated JSON body, and
+ *  isComplete() never inspects `request`/`topic`. A number or boolean (e.g.
+ *  `{"request": 5}`) is stored as its text, instead of reaching `.trim()` and
+ *  throwing mid-booking, after the family was already enrolled and the hour
+ *  claimed. An array or object is never turned into text: it counts as no note
+ *  at all. The check is on the result of the `??` chain, so an explicit
+ *  `request: ''` still short-circuits the fallback to a stale `topic`. */
+const resolveRequest = (b: BookBody): string => {
+  const raw: unknown = b.request ?? b.topic;
+  const text = typeof raw === 'string' ? raw : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : '';
+  return text.trim().slice(0, MAX_REQUEST_LEN);
+};
 
 type Occurrence = { id: number | null; start: string; end: string };
 type Reservation = {
@@ -319,7 +318,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
      before anything reads the body, so it can never be taken for a receipt. */
   delete (body as Record<string, unknown>).heldFiles;
   delete (body as Record<string, unknown>).heldFilesSkipped;
-  body.subject = String(body.subject ?? '').trim() || SUBJECT;
+  /* Only a string is trimmed. An array or object would otherwise be turned
+     into text here and slip past the type check in isComplete(). */
+  if (body.subject === undefined || body.subject === null) body.subject = SUBJECT;
+  else if (typeof body.subject === 'string') body.subject = body.subject.trim() || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account

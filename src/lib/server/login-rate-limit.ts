@@ -20,17 +20,17 @@ const ALL = '*';
 /** Counts one attempt; false means this client, or the whole site, is over its limit.
  *  A client already over its own limit is turned away before the site-wide count,
  *  so one noisy address cannot use up everyone else's budget. */
-export function allowLoginAttempt(client: string, now?: number): boolean {
+export function allowLoginAttempt(client: string, now: number = Date.now()): boolean {
   if (!perClient.take(client, now)) return false;
   if (everyone.take(ALL, now)) return true;
-  perClient.refund(client);
+  perClient.refund(client, now);
   return false;
 }
 
 /** A correct password is not a failure: give its attempt back. */
-export function forgiveLoginAttempt(client: string): void {
-  perClient.refund(client);
-  everyone.refund(ALL);
+export function forgiveLoginAttempt(client: string, attemptedAt?: number): void {
+  perClient.refund(client, attemptedAt);
+  everyone.refund(ALL, attemptedAt);
 }
 
 /** Test hook. */

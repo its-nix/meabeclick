@@ -22,15 +22,31 @@ test('a refunded attempt does not count', () => {
   assert.equal(limiter.take('a', 2), false);
 });
 
-test('rotating keys cannot grow the table past its bound: expired first, then oldest', () => {
+test('rotating keys cannot grow the table: expired entries make room, live ones are never evicted', () => {
   const limiter = rateLimiter({ name: 'test-bound', windowMs: 1000, limit: 1, maxKeys: 3 });
   limiter.reset();
   for (const [key, at] of [['old', 0], ['b', 500], ['c', 600]]) limiter.take(key, at);
-  limiter.take('d', 700);                         // over the bound: nothing has expired, so the oldest ('old') goes
-  assert.equal(limiter.take('old', 701), true, 'the oldest was evicted, so it starts a fresh count');
-  assert.equal(limiter.take('c', 702), false, 'a recent key is still counted');
+  assert.equal(limiter.take('d', 700), false, 'the table is full of live keys, so a new key is refused');
+  assert.equal(limiter.take('old', 701), false, 'and the oldest key keeps its count: a flood of new keys cannot reset it');
+  assert.equal(limiter.take('d', 1001), true, "'old' has expired and made room");
+  assert.equal(limiter.take('c', 1002), false, 'a live key is still counted');
   limiter.take('e', 1800);                        // everything from before 800 has expired and goes first
   assert.equal(limiter.take('c', 1801), true);
+});
+
+test('a refund after the window rolled over does not touch the new window', () => {
+  const limiter = rateLimiter({ name: 'test-refund-roll', windowMs: 1000, limit: 2 });
+  limiter.reset();
+  assert.equal(limiter.take('a', 0), true);       // the attempt that will be refunded
+  assert.equal(limiter.take('a', 1500), true);    // a new window: this one is count 1
+  limiter.refund('a', 0);                         // the first attempt's window is gone
+  assert.equal(limiter.take('a', 1501), true);
+  assert.equal(limiter.take('a', 1502), false, 'the new window still holds both of its attempts');
+  limiter.refund('a', 1500);                      // an attempt of this window is given back
+  assert.equal(limiter.take('a', 1503), false, 'only one was given back, and the refused attempt counts too');
+  limiter.refund('a', 1500);
+  limiter.refund('a', 1500);
+  assert.equal(limiter.take('a', 1504), true);
 });
 
 test('login: five attempts per client in 15 minutes, a different client is unaffected', () => {

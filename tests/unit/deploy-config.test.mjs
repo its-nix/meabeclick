@@ -386,11 +386,29 @@ test('production deploy verifies the live site after SSH rollout succeeds', () =
   assert.match(verify, /\[\[ "\$asset_code" == 200 \]\]/);
 });
 
+test('the app container keeps its hardening and its trust in one proxy hop', () => {
+  const appBlock = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  caddy:'));
+  assert.match(appBlock, /cap_drop:\s*\n\s*-\s*ALL\b/, 'no Linux capabilities');
+  assert.match(appBlock, /security_opt:\s*\n(?:\s*#.*\n)*\s*-\s*no-new-privileges:true/, 'no gaining privileges');
+  assert.match(appBlock, /^\s*mem_limit:\s*\S+/m, 'a memory limit');
+  assert.match(appBlock, /^\s*pids_limit:\s*\d+/m, 'a process limit');
+  assert.match(appBlock, /-\s*BODY_SIZE_LIMIT=11M\b/, 'a request body limit');
+  // The per-address rate limits read the client address from what Caddy appends.
+  assert.match(appBlock, /-\s*ADDRESS_HEADER=x-forwarded-for\b/);
+  assert.match(appBlock, /-\s*XFF_DEPTH=1\b/);
+});
+
 test('the Caddy log drops query strings and setup codes from the URI, and never logs the Referer', () => {
   const caddyfile = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../server/Caddyfile'), 'utf8');
-  const rule = caddyfile.match(/request>uri regexp (\S+) (\S+)/);
+  const rules = [...caddyfile.matchAll(/request>uri regexp (\S+) (\S+)/g)];
+  const rule = rules[0];
   assert.ok(rule, 'the URI filter is configured');
-  assert.match(caddyfile, /request>headers>Referer delete/);
+  assert.equal(rules.length, 2, 'once for Caddy\'s own messages (global options) and once for the access log');
+  assert.ok(rules.every(r => r[1] === rule[1] && r[2] === rule[2]), 'both use the same rule');
+  assert.equal(caddyfile.match(/request>headers>Referer delete/g)?.length, 2);
+  assert.ok(caddyfile.trimStart().startsWith('# ') && caddyfile.indexOf('\n{\n\tlog {') < caddyfile.indexOf('(analyticsUpstream)'),
+    'the global options block comes first, as Caddy requires');
+  assert.match(caddyfile, /resp_headers>Location delete/, 'a redirect to the setup page is not logged');
   // Caddy fills $1 $2 $3 like Go's Expand; JS spells the same replacement the same way.
   const logged = uri => uri.replace(new RegExp(rule[1]), rule[2]);
 

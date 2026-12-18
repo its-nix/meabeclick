@@ -295,8 +295,23 @@ try {
     db.close();
   }
 
+  if (nextMode) {
+    // A client over the booking limit (src/lib/server/booking-rate-limit.ts)
+    // sees the server's message in the form, which stays open.
+    const limitedContext = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
+    const limited = await newPage(limitedContext);
+    await chooseLesson(limited, '2099-07-05T10:00:00+03:00');
+    const limitedDialog = await guestDetails(limited, { name: LEARNER, email: 'booking.limited@example.com' });
+    const limitMessage = 'שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד כמה דקות, או כתבו לנו בוואטסאפ.';
+    await limited.route('**/api/book', route => route.fulfill({ status: 429, json: { error: limitMessage } }));
+    await limitedDialog.locator('.sheet-foot .btn-primary').click();
+    await limitedDialog.getByRole('alert').filter({ hasText: limitMessage }).waitFor();
+    assert.equal(await limited.locator('#confirmation-title').count(), 0, 'a limited request is not a booking');
+    await limitedContext.close();
+  }
+
   assert.deepEqual(errors, [], 'no uncaught page errors');
-  console.log(JSON.stringify({ desktop: 'PASS', phone: 'PASS', returning: 'PASS', heldKnownEmail: 'PASS',
+  console.log(JSON.stringify({ desktop: 'PASS', phone: 'PASS', returning: 'PASS', heldKnownEmail: 'PASS', rateLimited: nextMode ? 'PASS' : 'SKIPPED',
     tutorsPreviewed: { desktop: desktopRun.tutor, phone: phoneRun.tutor }, evidenceDir }));
 } finally {
   try { await browser?.close(); } finally {

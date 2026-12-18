@@ -19,8 +19,12 @@ test('the feedback page caps the message and warns against personal details', ()
   assert.match(formFile(), /const MESSAGE_MAX = 2000;/);
   // Characters, not UTF-16 units: the textarea's maxLength is only a loose backstop.
   assert.match(formFile(), /Array\.from\(text\)\.length/);
-  assert.match(formFile(), /setMessage\(cutToMax\(event\.target\.value\)\)/);
-  assert.match(formFile(), /<bdi>\{countChars\(message\)\}<\/bdi>/);
+  // Over the limit nothing is cut: the count turns red and sending is disabled.
+  assert.match(formFile(), /setMessage\(event\.target\.value\)/);
+  assert.doesNotMatch(formFile(), /slice\(0, MESSAGE_MAX\)/);
+  assert.match(formFile(), /const tooLong = used > MESSAGE_MAX;/);
+  assert.match(formFile(), /!sending && !tooLong && message\.trim\(\)\.length > 0/);
+  assert.match(formFile(), /<bdi>\{used\}<\/bdi>/);
   assert.match(formFile(), /<textarea[^>]*maxLength=\{MESSAGE_MAX \* 2\}/s);
   assert.doesNotMatch(formFile(), /message\.length\}/);
   assert.match(src, /מספרי טלפון/);

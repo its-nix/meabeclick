@@ -66,12 +66,17 @@ const LINKS_AND_SECRETS = new RegExp(
   'giu',
 );
 
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+
 export function redactPii(text: string): string {
   // Match on the compatibility-normalised text, so full-width and other
   // look-alike characters (parent@example．com, ｐａｒｅｎｔ＠…) cannot hide a
   // contact detail; the public copy is the normalised one.
   return text
     .normalize('NFKC')
+    // Invisible direction and zero-width marks can sit inside an address
+    // (parent@example<RLM>.com) without being seen: drop them before matching.
+    .replace(INVISIBLE, '')
     .replace(LINKS_AND_SECRETS, REDACTED)
     .replace(EMAIL, (match) => match.replace(HEBREW_PREFIX, `$1${REDACTED}`))
     .replace(DATE_OR_PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));

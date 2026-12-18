@@ -67,8 +67,8 @@ git commit -m "Add site feedback validation, redaction and issue builder"
 ### Task 2: Storage, GitHub client and submit flow
 
 **Files:**
-- Create: `src/lib/server/migrations/042_site_feedback.ts`
-- Modify: `src/lib/server/migrations/index.ts` (import `sql042`, register `{ version: 42, name: '042_site_feedback', sql: sql042 }`)
+- Create: `src/lib/server/migrations/089_site_feedback.ts`
+- Modify: `src/lib/server/migrations/list.ts` (import `sql089`, register `{ version: 89, name: '089_site_feedback', sql: sql089 }`)
 - Create: `src/lib/server/site-feedback-store.ts`
 - Test: `tests/unit/site-feedback-store.test.mjs`
 
@@ -97,7 +97,7 @@ git commit -m "Add site feedback validation, redaction and issue builder"
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/lib/server/migrations/042_site_feedback.ts src/lib/server/migrations/index.ts src/lib/server/site-feedback-store.ts tests/unit/site-feedback-store.test.mjs
+git add src/lib/server/migrations/089_site_feedback.ts src/lib/server/migrations/list.ts src/lib/server/site-feedback-store.ts tests/unit/site-feedback-store.test.mjs
 git commit -m "Store site feedback and file it as a GitHub issue"
 ```
 

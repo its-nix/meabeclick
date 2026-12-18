@@ -170,6 +170,19 @@ ${routes}
   assert.equal((await posted).status(), 200);
   await feedback.getByRole('status').getByText('תודה! קיבלנו את ההודעה.').waitFor();
   assert.equal(await feedback.getByLabel('ההודעה', { exact: true }).inputValue(), '');
+  // An over-limit edit is never cut: the text stays and sending is blocked.
+  const limit = feedback.getByLabel('ההודעה', { exact: true });
+  await limit.fill('א'.repeat(2000));
+  await limit.press('Home');
+  await limit.pressSequentially('ב');
+  assert.equal((await limit.inputValue()).length, 2001);
+  assert.equal(await send.isDisabled(), true);
+  await feedback.getByText('ההודעה ארוכה מדי', { exact: false }).waitFor();
+  await limit.press('Backspace');
+  assert.equal((await limit.inputValue()).length, 2000);
+  assert.equal(await send.isDisabled(), false);
+  await limit.fill('');
+
   // A refused or failed send keeps the visitor's text and says so.
   for (const [label, fulfil, text] of [
     ['429', route => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":"too many"}' }), 'ההודעה נשארה כאן'],

@@ -298,3 +298,10 @@ test('only a valid, standalone date is kept: an invalid date or a phone with a d
   assert.equal(F.redactPii('ב-31.12.2026'), 'ב-31.12.2026');
   assert.equal(F.redactPii('ב-3.1.27 וב-17.12.2026 10:30'), 'ב-3.1.27 וב-17.12.2026 10:30');
 });
+
+test('invisible marks inside an address cannot hide it', () => {
+  for (const mark of ['\u200F', '\u200E', '\u200B', '\u2066', '\uFEFF']) {
+    const issue = F.buildIssue(`כתבו ל-parent@example${mark}.com או parent${mark}@example.com`, null);
+    assert.doesNotMatch(issue.title + issue.body, /parent|example/, `U+${mark.codePointAt(0).toString(16)}`);
+  }
+});

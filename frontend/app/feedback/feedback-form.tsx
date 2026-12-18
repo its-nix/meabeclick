@@ -7,7 +7,6 @@ const MESSAGE_MAX = 2000;
 // The route counts characters (an emoji is one), so the page does too; the
 // textarea's own maxLength counts UTF-16 units and would cut emoji messages short.
 const countChars = (text: string) => Array.from(text).length;
-const cutToMax = (text: string) => (countChars(text) > MESSAGE_MAX ? Array.from(text).slice(0, MESSAGE_MAX).join("") : text);
 const field = "block min-h-11 w-full rounded-lg border border-input bg-background px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const label = "block text-base font-semibold";
 
@@ -28,10 +27,14 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>("idle");
 
-  const canSend = !sending && message.trim().length > 0;
+  const used = countChars(message);
+  const tooLong = used > MESSAGE_MAX;
+  // Over the limit the text is kept (never silently cut) and sending waits
+  // until the visitor shortens it.
+  const canSend = !sending && !tooLong && message.trim().length > 0;
 
   function changeMessage(event: ChangeEvent<HTMLTextAreaElement>) {
-    setMessage(cutToMax(event.target.value));
+    setMessage(event.target.value);
   }
   function changePage(event: ChangeEvent<HTMLInputElement>) {
     setPagePath(event.target.value);
@@ -89,8 +92,8 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
           onChange={changeMessage}
           className={`${field} resize-y leading-relaxed`}
         />
-        <div id="feedback-count" className="text-sm text-muted-foreground">
-          <bdi>{countChars(message)}</bdi> מתוך <bdi>{MESSAGE_MAX}</bdi>
+        <div id="feedback-count" className={tooLong ? "text-sm font-semibold text-destructive" : "text-sm text-muted-foreground"}>
+          <bdi>{used}</bdi> מתוך <bdi>{MESSAGE_MAX}</bdi>{tooLong ? " — ההודעה ארוכה מדי, צריך לקצר אותה כדי לשלוח" : ""}
         </div>
       </div>
 

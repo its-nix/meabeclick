@@ -1,7 +1,7 @@
 /**
  * Pure candidate-matching and payload-building logic for the tutor
  * dashboard's one-time browser→server profile import (the panel in
- * app/dashboard/+page.svelte). Extracted out of the component so the two
+ * frontend/app/app/dashboard/profile-import.tsx). Extracted out of the component so the two
  * defects it must never regress on have unit coverage that does not need a
  * browser:
  *

@@ -12,7 +12,9 @@
  */
 export const sql = `
 CREATE TABLE site_feedback (
-  id INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT: a deleted row's id is never reused, so a request still in
+  -- flight for a deleted row cannot write its result onto another visitor's row.
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   message TEXT NOT NULL,
   page TEXT,
   created_at TEXT NOT NULL,

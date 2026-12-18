@@ -52,7 +52,11 @@ const DATE_OR_PHONE = new RegExp(
 const DOTTED_DATE = /^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$/;
 
 export function redactPii(text: string): string {
+  // Match on the compatibility-normalised text, so full-width and other
+  // look-alike characters (parent@example．com, ｐａｒｅｎｔ＠…) cannot hide a
+  // contact detail; the public copy is the normalised one.
   return text
+    .normalize('NFKC')
     .replace(EMAIL, (match) => match.replace(HEBREW_PREFIX, `$1${REDACTED}`))
     .replace(DATE_OR_PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));
 }

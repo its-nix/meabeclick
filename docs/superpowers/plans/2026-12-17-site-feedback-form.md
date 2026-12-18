@@ -163,4 +163,4 @@ Production pages are served by the Next app in `frontend/`, so the page, the foo
 
 ### Rollout (owner actions, after merge)
 
-Every merge to `main` deploys to production, so merging needs the owner's release OK. Before the feature files issues, the owner creates a fine-grained GitHub token ("Issues: write" on `its-nix/meabeclick` only), adds `GITHUB_FEEDBACK_TOKEN` to the server `.env`, restarts, and runs `gh label create site-feedback --repo its-nix/meabeclick`. Until then submissions are stored but not filed.
+Every merge to `main` deploys to production, so merging needs the owner's release OK. Before the feature files issues, the owner runs `gh label create site-feedback --repo its-nix/meabeclick`, reviews the unsent `site_feedback` rows (see `server/README.md`), creates a fine-grained GitHub token ("Issues: write" on `its-nix/meabeclick` only), adds `GITHUB_FEEDBACK_TOKEN` to the server `.env`, and restarts. Until then submissions are stored but not filed.

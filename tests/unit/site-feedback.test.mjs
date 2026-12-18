@@ -259,3 +259,11 @@ test('the page normaliser is idempotent and cuts only at segment boundaries', ()
     assert.equal(n === null ? null : F.publicPagePath(n), n);
   }
 });
+
+test('look-alike characters cannot hide an email or phone in the public copy', () => {
+  for (const input of ['parent@example．com', 'ｐａｒｅｎｔ＠example.com', 'parent@bu\u0308cher.example']) {
+    const issue = F.buildIssue(`צרו קשר ${input} תודה`, null);
+    assert.doesNotMatch(issue.title + issue.body, /parent|ｐａｒｅｎｔ|example|cher/i, input);
+    assert.ok(issue.body.includes(F.REDACTED), input);
+  }
+});

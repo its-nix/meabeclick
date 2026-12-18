@@ -350,3 +350,89 @@ test('when GitHub accepted the issue but SQLite cannot record it, the row is nev
     'the unrecorded row was not posted a second time',
   );
 });
+
+test('a deleted row\'s id is never reused, so a held request cannot write onto another visitor\'s row', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  let release;
+  const held = new Promise((resolve) => { release = () => resolve(created()); });
+  const fetchImpl = (url, init) => (JSON.parse(init.body).title === 'נמחקת' ? held : Promise.resolve(created()));
+  const pending = S.submitFeedback({ message: 'נמחקת', page: null }, cfgWith(fetchImpl));
+  await new Promise((r) => setImmediate(r));
+  const deleted = Number(handle().prepare(`SELECT MAX(id) AS id FROM site_feedback`).get().id);
+  handle().prepare(`DELETE FROM site_feedback WHERE id = ?`).run(deleted);
+
+  const other = await S.submitFeedback({ message: 'אחרת', page: null }, cfgWith(fetchImpl));
+  assert.notEqual(other.id, deleted, 'the id of the deleted row is not handed out again');
+  release();
+  await pending;
+  assert.equal(row(deleted), undefined);
+  assert.equal(row(other.id).issue_url, URL_OK);
+  assert.equal(handle().prepare(`SELECT COUNT(*) AS n FROM site_feedback`).get().n, 1);
+});
+
+test('the success write never overwrites a row that was marked sent meanwhile', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  let release;
+  const held = new Promise((resolve) => { release = () => resolve(created()); });
+  const pending = S.submitFeedback({ message: 'מקבילה', page: null }, cfgWith(() => held));
+  await new Promise((r) => setImmediate(r));
+  const id = Number(handle().prepare(`SELECT MAX(id) AS id FROM site_feedback`).get().id);
+  handle().prepare(`UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ?`).run('2026-01-01T00:00:00.000Z', 'https://example.test/other', id);
+  release();
+  await pending;
+  assert.equal(row(id).sent_at, '2026-01-01T00:00:00.000Z');
+  assert.equal(row(id).issue_url, 'https://example.test/other');
+});
+
+test('rows GitHub accepted but SQLite could not record are written down later and do not block retries', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const { calls, fetchImpl } = fakeFetch(created);
+  const ids = [];
+  handle().exec(`CREATE TRIGGER block_sent2 BEFORE UPDATE OF sent_at ON site_feedback
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  try {
+    for (const m of ['א1', 'ב2', 'ג3']) {
+      const r = await S.submitFeedback({ message: m, page: null }, cfgWith(fetchImpl));
+      await r.retried;
+      ids.push(r.id);
+    }
+  } finally {
+    handle().exec(`DROP TRIGGER block_sent2`);
+  }
+  assert.ok(ids.every((id) => row(id).sent_at === null));
+  // A genuinely unsent row, older than the next submission, that GitHub never got.
+  const failing = fakeFetch(() => new Response('', { status: 502 }));
+  const unsent = await S.submitFeedback({ message: 'לא נשלחה', page: null }, cfgWith(failing.fetchImpl));
+  assert.equal(unsent.sent, false);
+
+  const posted = calls.length;
+  const next = await S.submitFeedback({ message: 'אחרונה', page: null }, cfgWith(fetchImpl));
+  await next.retried;
+  assert.ok(ids.every((id) => row(id).sent_at && row(id).issue_url === URL_OK), 'the unrecorded rows were written down');
+  assert.deepEqual(
+    calls.slice(posted).map((c) => JSON.parse(c.init.body).title),
+    ['אחרונה', 'לא נשלחה'],
+    'only the new row and the genuinely unsent one were posted',
+  );
+});
+
+test('the retry pass only takes rows older than the submission that started it', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  let release;
+  const held = new Promise((resolve) => { release = () => resolve(created()); });
+  const titles = [];
+  const fetchImpl = (url, init) => {
+    const { title } = JSON.parse(init.body);
+    titles.push(title);
+    return title === 'נוכחית' ? held : Promise.resolve(created());
+  };
+  const pending = S.submitFeedback({ message: 'נוכחית', page: null }, cfgWith(fetchImpl));
+  await new Promise((r) => setImmediate(r));
+  // A newer submission arrives (and failed to file) while the current one is still in flight.
+  handle().prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`)
+    .run('חדשה יותר', '2026-12-03T00:00:00.000Z');
+  release();
+  const res = await pending;
+  await res.retried;
+  assert.deepEqual(titles, ['נוכחית'], 'the newer row is left for its own submission');
+});

@@ -31,7 +31,15 @@ const inFlight = singleton('site-feedback-in-flight', () => new Set<number>());
 // Rows GitHub accepted but whose success could not be written to SQLite. They
 // stay `sent_at IS NULL` in the table, so this process must never post them
 // again (a restart forgets them: the one case that can still file twice).
-const postedUnrecorded = singleton('site-feedback-posted-unrecorded', () => new Set<number>());
+const postedUnrecorded = singleton(
+  'site-feedback-posted-unrecorded',
+  () => new Map<number, { issueUrl: string | null; at: string }>(),
+);
+
+const recordSent = (id: number, issueUrl: string | null, at: string) =>
+  handle()
+    .prepare(`UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ? AND sent_at IS NULL`)
+    .run(at, issueUrl, id);
 
 type Row = { id: number; message: string; page: string | null };
 
@@ -82,17 +90,14 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
     }
     // GitHub has the issue from here on. If SQLite cannot record that (twice
     // tried), remember it in memory so the row is never posted a second time.
-    const record = () =>
-      db
-        .prepare(`UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ? AND sent_at IS NULL`)
-        .run(now.toISOString(), issueUrl, row.id);
+    const at = now.toISOString();
     try {
-      record();
+      recordSent(row.id, issueUrl, at);
     } catch {
       try {
-        record();
+        recordSent(row.id, issueUrl, at);
       } catch {
-        postedUnrecorded.add(row.id);
+        postedUnrecorded.set(row.id, { issueUrl, at });
         console.error('site feedback', 'record');
       }
     }
@@ -110,16 +115,30 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
  * throws (fileRow catches everything and the query is guarded), so it is safe
  * to start without awaiting: no unhandled rejection can come out of it.
  */
-async function retryPending(excludeId: number, cfg: GithubConfig, now: Date): Promise<void> {
+async function retryPending(currentId: number, cfg: GithubConfig, now: Date): Promise<void> {
   try {
+    // Rows GitHub already accepted but SQLite could not record: write them down
+    // now that the database may be back, so they stop blocking retry slots.
+    for (const [id, done] of postedUnrecorded) {
+      try {
+        recordSent(id, done.issueUrl, done.at);
+        postedUnrecorded.delete(id);
+      } catch {
+        // still failing: leave it for the next pass
+      }
+    }
     if (!cfg.token?.trim()) return;
+    // Only rows older than the current one, and never one this process knows
+    // GitHub already has, so those cannot take up the limited retry slots.
+    const skipped = [...postedUnrecorded.keys()];
     const pending = handle()
       .prepare(
         `SELECT id, message, page FROM site_feedback
-         WHERE sent_at IS NULL AND attempts < ? AND id != ?
+         WHERE sent_at IS NULL AND attempts < ? AND id < ?
+           ${skipped.length ? `AND id NOT IN (${skipped.map(() => '?').join(',')})` : ''}
          ORDER BY id LIMIT ?`,
       )
-      .all(MAX_ATTEMPTS, excludeId, RETRIES_PER_SUBMIT) as Row[];
+      .all(MAX_ATTEMPTS, currentId, ...skipped, RETRIES_PER_SUBMIT) as Row[];
     for (const row of pending) await fileRow(row, cfg, now);
   } catch {
     console.error('site feedback', 'retry');

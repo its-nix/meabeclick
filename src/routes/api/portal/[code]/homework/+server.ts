@@ -91,7 +91,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
     const response = json(
       {
         homework: updated.map(h => ({ id: h.id, submitted: h.submitted, graded: h.graded })),
-        progress: progressFor(code, updated, tutor),
+        progress: progressFor(code, updated, tutor, access),
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

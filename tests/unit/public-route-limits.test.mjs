@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import '../route-aliases.mjs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,21 +10,14 @@ process.env.SESSION_SECRET = 'public-limits-test-secret';
 process.env.ADMIN_PASSWORD = 'correct horse battery staple';
 process.env.SITE_URL = 'https://example.test';
 
-registerHooks({ resolve(specifier, context, next) {
-  for (const [prefix, path] of [['$server/', '../../src/lib/server/'], ['$lib/', '../../src/lib/']]) {
-    if (specifier.startsWith(prefix)) return next(new URL(path + specifier.slice(prefix.length), import.meta.url).href, context);
-  }
-  return next(specifier, context);
-} });
-
 const login = await import('../../src/routes/api/login/+server.ts');
 const book = await import('../../src/routes/api/book/+server.ts');
 const availability = await import('../../src/routes/api/availability/+server.ts');
-const { resetLoginLimits } = await import('../../src/lib/server/login-rate-limit.ts');
+const { resetLoginLimits, allowLoginAttempt } = await import('../../src/lib/server/login-rate-limit.ts');
 const { allowBooking, allowAvailabilityRead, resetBookingLimits } = await import('../../src/lib/server/booking-rate-limit.ts');
 const { handle } = await import('../../src/lib/server/db.ts');
 const { createAccount } = await import('../../src/lib/server/entities.ts');
-const { holdBooking, openHoldCount } = await import('../../src/lib/server/pending-bookings.ts');
+const { holdBooking, openHoldCount, MAX_OPEN_HOLDS_PER_ACCOUNT } = await import('../../src/lib/server/pending-bookings.ts');
 
 const post = body => new Request('http://localhost/api/x', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -114,17 +107,62 @@ test('book: a signed-in tutor booking for a family is not rate limited', async (
   assert.equal(response.status, 400, 'got past the limit to the field check');
 });
 
-test('holds: only live holds count towards a family\'s cap', () => {
-  const account = createAccount({ name: 'מחזיקה', credential: 'c', email: 'holds@example.test' });
+test('holds: the sixth distinct unconfirmed booking from a family is refused, and an expired hold frees a place', async () => {
+  resetBookingLimits();
+  const email = 'holds@example.test';
+  const account = createAccount({ name: 'מחזיקה', credential: 'c', email });
   const now = new Date();
-  const day = n => new Date(now.getTime() + n * 24 * 3600 * 1000).toISOString();
-  const hold = start => holdBooking({ accountId: account.id, now, body: { start, end: start } });
-  assert.equal(openHoldCount(account.id), 0);
-  hold(day(3)); hold(day(4));
-  assert.equal(openHoldCount(account.id), 2);
+  const hours = n => new Date(now.getTime() + (24 * 3 + n) * 3600 * 1000);
+  const hold = n => holdBooking({ accountId: account.id, now, body: { start: hours(n).toISOString(), end: hours(n).toISOString() } });
+  for (let n = 0; n < MAX_OPEN_HOLDS_PER_ACCOUNT; n++) hold(n);
+  assert.equal(openHoldCount(account.id), MAX_OPEN_HOLDS_PER_ACCOUNT);
+
+  const sixth = hours(50);
+  const request = () => book.POST({
+    request: post({ ...goodBody, email, start: sixth.toISOString(), end: new Date(sixth.getTime() + 90 * 60_000).toISOString() }),
+    cookies: cookieJar(), getClientAddress: () => '203.0.113.20', locals: {},
+  });
+  const refused = await request();
+  assert.equal(refused.status, 429, 'over the cap');
+  assert.match((await refused.json()).error, /מחכים לאישור/);
+
   handle().prepare("UPDATE pending_bookings SET expires_at = ? WHERE id = (SELECT MIN(id) FROM pending_bookings WHERE account_id = ?)")
     .run(new Date(now.getTime() - 1000).toISOString(), account.id);
-  assert.equal(openHoldCount(account.id), 1, 'an expired hold is not open');
+  assert.equal(openHoldCount(account.id), MAX_OPEN_HOLDS_PER_ACCOUNT - 1, 'an expired hold is not open');
+  const afterExpiry = await request();
+  assert.notEqual(afterExpiry.status, 429, 'the freed place is usable (this one may still fail later, for the slot)');
+});
+
+test('book: an overlong or non-text student code is refused before anything is enrolled', async () => {
+  resetBookingLimits();
+  for (const code of ['x'.repeat(41), 12, { a: 1 }]) {
+    const response = await book.POST({
+      request: post({ ...goodBody, email: 'code@example.test', code }),
+      cookies: cookieJar(), getClientAddress: () => '203.0.113.21', locals: {},
+    });
+    assert.equal(response.status, 400, JSON.stringify(code).slice(0, 20));
+  }
+  assert.equal(handle().prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = 'code@example.test'").get().n, 0);
+});
+
+test('book: confirming a held booking is rate limited, valid token or not', async () => {
+  resetBookingLimits();
+  const confirm = () => book.POST({
+    request: post({ confirm: 'not-a-token' }), cookies: cookieJar(), getClientAddress: () => '203.0.113.22', locals: {},
+  });
+  for (let i = 0; i < 60; i++) assert.equal((await confirm()).status, 410, 'a bad token is answered, not limited, within the limit');
+  assert.equal((await confirm()).status, 429);
+});
+
+test('limits: an address already over its own limit does not use up the shared budget', () => {
+  resetLoginLimits(); resetBookingLimits();
+  for (let i = 0; i < 5; i++) allowLoginAttempt('198.51.100.30');
+  for (let i = 0; i < 100; i++) assert.equal(allowLoginAttempt('198.51.100.30'), false);
+  assert.equal(allowLoginAttempt('198.51.100.31'), true, 'the site-wide budget is still there for someone else');
+
+  for (let i = 0; i < 30; i++) allowBooking('203.0.113.30', `other${i}@example.test`);
+  for (let i = 0; i < 50; i++) assert.equal(allowBooking('203.0.113.30', 'family@example.test'), false);
+  assert.equal(allowBooking('203.0.113.31', 'family@example.test'), true, 'the family\'s own budget is still there');
 });
 
 /* ── /api/availability ── */

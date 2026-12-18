@@ -5,7 +5,7 @@ import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentI
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, openHoldCount, MAX_OPEN_HOLDS_PER_ACCOUNT, type ConfirmationOutcome } from '$server/pending-bookings.ts';
-import { allowBooking } from '$server/booking-rate-limit.ts';
+import { allowBooking, allowBookingConfirmation } from '$server/booking-rate-limit.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
 import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
@@ -100,6 +100,12 @@ const MAX_SUBJECT_LEN = 60;
 const MAX_PHONE_LEN = 30;
 const MAX_LEVEL_LEN = 60;
 const MAX_TIME_LEN = 40;
+/* The student code becomes a file name and a link: bound it before anything is
+   enrolled. makeCode() cleans what is left. */
+const MAX_CODE_LEN = 40;
+const MAX_HELD_BODY_CHARS = 50_000;
+const isOptionalCode = (value: unknown) =>
+  value === undefined || value === null || (typeof value === 'string' && value.length <= MAX_CODE_LEN);
 const isText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.trim() !== '' && value.length <= max;
 
@@ -111,7 +117,7 @@ const isText = (value: unknown, max: number): value is string =>
 const isComplete = (b: BookBody): b is ConfirmedBookBody =>
   isText(b.name, MAX_NAME_LEN) && isText(b.subject, MAX_SUBJECT_LEN) && isText(b.phone, MAX_PHONE_LEN)
   && isText(b.level, MAX_LEVEL_LEN) && isText(b.start, MAX_TIME_LEN) && isText(b.end, MAX_TIME_LEN)
-  && planFor(b.durationMin) !== null;
+  && isOptionalCode(b.code) && planFor(b.durationMin) !== null;
 
 // lesson_requests.text is unbounded TEXT and the booking textarea has no
 // server-enforced limit of its own — see the matching maxlength on both
@@ -220,10 +226,16 @@ function prepareDelivery(
     teacherName: enrolled.teacherName,
   } : null;
   const mayHandOver = enrolled && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
+  /* The link in the response goes to whoever sent the request, who has not
+     shown they own the address. It is a link of its own that does not count as
+     proof of the inbox; the emailed one still does, and stays valid beside it. */
+  const handoffLink = enrolled && mayHandOver
+    ? issueAccountCredential(enrolled.account.id, { type: 'system' }, { provesInbox: false, keepOthers: true }).link
+    : null;
   const response = {
     place: enrolled ? place : null,
-    portal: forEmail && mayHandOver ? {
-      link: forEmail.portalLink, code: forEmail.student.code,
+    portal: forEmail && handoffLink ? {
+      link: handoffLink, code: forEmail.student.code,
       studentName: forEmail.student.name, isNewFamily: forEmail.accountCreated,
     } : null,
     linkEmailed: !!forEmail && !mayHandOver,
@@ -279,6 +291,10 @@ function flagBookingFailure(booking: { name: string; start: string }, message: s
   }
 }
 
+const tooManyRequests = () => json({ error: 'שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד כמה דקות, או כתבו לנו בוואטסאפ.' }, {
+  status: 429, headers: { 'Retry-After': '3600' },
+});
+
 export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const parsed = await readJson(request);
   if (parsed instanceof Response) return parsed;
@@ -286,7 +302,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   /* The family confirming, from their inbox, a booking held for them —
      see holdForConfirmation below. */
   const confirm = (parsed as { confirm?: unknown } | null)?.confirm;
-  if (typeof confirm === 'string') return confirmHeld(confirm, cookies);
+  if (typeof confirm === 'string') {
+    if (!allowBookingConfirmation(getClientAddress())) return tooManyRequests();
+    return confirmHeld(confirm, cookies);
+  }
 
   /* The form no longer asks for a subject — every lesson is maths — so a
      booking that names none is a maths booking. One that names another
@@ -317,11 +336,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
 
   /* Per address and per family, before anything is looked up, held or sent. A
      tutor booking for a family is signed in and not the traffic this is for. */
-  if (!locals.tutor && !allowBooking(getClientAddress(), body.email)) {
-    return json({ error: 'שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד כמה דקות, או כתבו לנו בוואטסאפ.' }, {
-      status: 429, headers: { 'Retry-After': '3600' },
-    });
-  }
+  if (!locals.tutor && !allowBooking(getClientAddress(), body.email)) return tooManyRequests();
 
   /* Real times, the start before the end, checked before anything reads
      them: an unparseable time used to reach a server error inside the
@@ -455,6 +470,10 @@ async function holdForConfirmation(
       ...withoutFileTokens(body), attribution: extra.attribution,
       heardFrom: extra.heardFrom, heardDetail: extra.heardFromDetail,
     };
+    // A hold keeps the request for up to a day; a body full of extra fields is not one a family sends.
+    if (JSON.stringify(payload).length > MAX_HELD_BODY_CHARS) {
+      return { error: { status: 413, body: { error: 'ההזמנה גדולה מדי. קצרו את הפרטים ונסו שוב.' } } };
+    }
     const claims = heldFiles ? { files: heldFiles.files, skipped: heldFiles.skipped } : null;
     const existing = handle().prepare(`
       SELECT id FROM pending_bookings WHERE account_id = ? AND body = ? AND held_files IS ? AND status = 'pending'
@@ -501,7 +520,7 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   if (!pending) {
     const saved = confirmedOutcome(id);
     if (saved) {
-      if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId);
+      if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId, true);
       return json(saved.outcome.body, { status: saved.outcome.status, headers: { 'X-Booking-Replayed': '1' } });
     }
     const held = pendingById(id);
@@ -524,12 +543,14 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
 
   const outcome = await pending;
   const saved = confirmedOutcome(id);
-  if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId);
+  if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId, true);
   return json(outcome.body, { status: outcome.status, headers: joined ? { 'X-Booking-Replayed': '1' } : undefined });
 }
 
-function signInConfirmed(cookies: Cookies, accountId: number) {
-  proveAccountInbox(accountId);
+/** `fromInbox`: the request carried a token that was only ever emailed to the
+ *  account. A booking that made the account is signed in without that proof. */
+function signInConfirmed(cookies: Cookies, accountId: number, fromInbox: boolean) {
+  if (fromInbox) proveAccountInbox(accountId);
   setFamilySession(cookies, { kind: 'account', id: accountId }, { persistent: false });
 }
 
@@ -686,7 +707,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   if (hold) {
     saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });
   } else if (reservation.enrolled?.accountCreated) {
-    signInConfirmed(cookies, reservation.enrolled.account.id);
+    signInConfirmed(cookies, reservation.enrolled.account.id, false);
   }
   return json(responseBody);
 }

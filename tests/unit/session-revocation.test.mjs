@@ -1,7 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { registerHooks } from 'node:module';
+import '../route-aliases.mjs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,19 +10,13 @@ process.env.DB_PATH = join(mkdtempSync(join(tmpdir(), 'session-revocation-')), '
 process.env.SESSION_SECRET = 'session-revocation-test-secret';
 process.env.ADMIN_PASSWORD = 'correct horse battery staple';
 
-registerHooks({ resolve(specifier, context, next) {
-  for (const [prefix, path] of [['$server/', '../../src/lib/server/'], ['$lib/', '../../src/lib/']]) {
-    if (specifier.startsWith(prefix)) return next(new URL(path + specifier.slice(prefix.length), import.meta.url).href, context);
-  }
-  return next(specifier, context);
-} });
-
 const { handle } = await import('../../src/lib/server/db.ts');
 const entities = await import('../../src/lib/server/entities.ts');
 const auth = await import('../../src/lib/server/auth.ts');
 const family = await import('../../src/lib/server/family-auth.ts');
 const versions = await import('../../src/lib/server/session-version.ts');
 const logout = await import('../../src/routes/api/logout/+server.ts');
+const credentials = await import('../../src/lib/server/access-credentials.ts');
 const familyRoute = await import('../../src/routes/api/family/+server.ts');
 
 const hmac = payload => createHmac('sha256', process.env.SESSION_SECRET).update(payload).digest('base64url');
@@ -136,4 +130,39 @@ test('a booking-made session dies when the real owner first proves the inbox, an
   versions.proveAccountInbox(booked);
   assert.ok(family.readFamilySession(owners), 'a later proof does not sign out the owner\'s other devices');
   assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(booked).email_verified_at);
+});
+
+/* ── the link a booking hands back is not proof of the inbox ── */
+
+const sessionCookie = (identity, persistent = false) => {
+  const jarOf = { sent: [], set(name, value) { this.sent.push(value); }, get() { return this.sent[0]; }, delete() {} };
+  family.setFamilySession(jarOf, identity, { persistent });
+  return jarOf;
+};
+const secretOf = link => link.slice(link.indexOf('#') + 1);
+
+test('redeeming the link a booking handed to its booker does not count as the owner proving the inbox', () => {
+  const victim = entities.createAccount({ name: 'קורבן', credential: 'v', email: 'victim2@example.test' }).id;
+  const bookerSession = sessionCookie({ kind: 'account', id: victim });
+
+  const emailed = credentials.issueAccountCredential(victim, { type: 'system' });
+  const handoff = credentials.issueAccountCredential(victim, { type: 'system' }, { provesInbox: false, keepOthers: true });
+
+  assert.deepEqual(credentials.consumeLinkCredential(secretOf(handoff.link)), { kind: 'account', id: victim });
+  assert.ok(family.readFamilySession(bookerSession), 'redeeming the handed-over link leaves the booker in');
+  assert.equal(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(victim).email_verified_at, null);
+
+  assert.deepEqual(credentials.consumeLinkCredential(secretOf(emailed.link)), { kind: 'account', id: victim },
+    'the emailed link is still valid beside the handed-over one');
+  assert.equal(family.readFamilySession(bookerSession), null, 'the owner opening the emailed link ends the booker\'s session');
+  assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(victim).email_verified_at);
+});
+
+test('a plain emailed link is proof, and issuing another normal link still replaces the unused one', () => {
+  const account = entities.createAccount({ name: 'רגיל', credential: 'r', email: 'plain@example.test' }).id;
+  const first = credentials.issueAccountCredential(account, { type: 'system' });
+  const second = credentials.issueAccountCredential(account, { type: 'system' });
+  assert.equal(credentials.consumeLinkCredential(secretOf(first.link)), null, 'superseded');
+  assert.deepEqual(credentials.consumeLinkCredential(secretOf(second.link)), { kind: 'account', id: account });
+  assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(account).email_verified_at);
 });

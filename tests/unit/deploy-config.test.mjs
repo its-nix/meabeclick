@@ -385,3 +385,21 @@ test('production deploy verifies the live site after SSH rollout succeeds', () =
   assert.match(verify, /"https:\/\/meabeclick\.com\$asset"/);
   assert.match(verify, /\[\[ "\$asset_code" == 200 \]\]/);
 });
+
+test('the Caddy log drops query strings and setup codes from the URI, and never logs the Referer', () => {
+  const caddyfile = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../server/Caddyfile'), 'utf8');
+  const rule = caddyfile.match(/request>uri regexp (\S+) (\S+)/);
+  assert.ok(rule, 'the URI filter is configured');
+  assert.match(caddyfile, /request>headers>Referer delete/);
+  // Caddy fills $1 $2 $3 like Go's Expand; JS spells the same replacement the same way.
+  const logged = uri => uri.replace(new RegExp(rule[1]), rule[2]);
+
+  assert.equal(logged('/app/tutor-setup/ABCD-1234?utm=x'), '/app/tutor-setup/');
+  assert.equal(logged('/api/frontend/tutor-setup/ABCD-1234/done?code=zzz'), '/api/frontend/tutor-setup//done');
+  assert.equal(logged('/api/tutor-setup/start?code=SECRET&state=s'), '/api/tutor-setup/');
+  assert.equal(logged('/auth/google/callback?code=a&state=b'), '/auth/google/callback');
+  assert.equal(logged('/booking'), '/booking');
+  for (const uri of ['/app/tutor-setup/ABCD-1234?utm=x', '/api/tutor-setup/start?code=SECRET&state=s']) {
+    assert.doesNotMatch(logged(uri), /ABCD|SECRET|state|\?/);
+  }
+});

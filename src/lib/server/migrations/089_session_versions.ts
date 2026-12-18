@@ -8,12 +8,17 @@
  * that subject at once. Tokens minted before this migration carry no counter
  * and count as 0, so nobody is signed out by the deploy.
  *
- * `accounts.email_verified_at` is when the account first proved its inbox (a
- * redeemed link, a confirmed booking or a Google sign-in). A booking that
- * creates an account signs the booker in without proving that, so the first
- * proof raises the account's counter and ends any session from before it.
- * Accounts that already proved their inbox keep their sessions: they are
- * marked here from the credentials and Google sign-ins on record.
+ * `accounts.email_verified_at` is when the account first proved its inbox: it
+ * redeemed a link that was only ever sent to the account's address, confirmed
+ * a held booking from that address, or signed in with a verified Google
+ * address. A booking that creates an account signs the booker in without
+ * proving that, and hands them a link of their own (`proves_inbox` = 0), so
+ * neither counts. The first real proof raises the account's counter and ends
+ * every session from before it.
+ *
+ * Nothing is backfilled: an old consumed link may have been the one handed to
+ * a booker, so no record on file shows the owner ever proved the inbox. Each
+ * family's first proof after this migration signs its other devices out once.
  */
 export const sql = `
 ALTER TABLE teachers ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
@@ -21,7 +26,5 @@ ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE students_v2 ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN email_verified_at TEXT;
 
-UPDATE accounts SET email_verified_at = created_at
-WHERE id IN (SELECT scope_id FROM access_credentials WHERE scope_kind = 'account' AND consumed_at IS NOT NULL)
-   OR id IN (SELECT scope_id FROM google_identities WHERE scope_kind = 'account');
+ALTER TABLE access_credentials ADD COLUMN proves_inbox INTEGER NOT NULL DEFAULT 1;
 `;

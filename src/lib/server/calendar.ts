@@ -282,6 +282,8 @@ export function isForbiddenAddress(address: string): boolean {
 /** Resolution is injectable so the tests need no network. */
 export const calendarNet = {
   lookup: (host: string) => dnsLookup(host, { all: true }),
+  /** One limit over a whole feed read: DNS checks, redirects and the body. */
+  timeoutMs: 15000,
 };
 
 /** Test-only escape hatch: the integration harness serves feeds from
@@ -307,7 +309,6 @@ export async function assertPublicFeed(url: string): Promise<void> {
 
 const MAX_FEED_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
-const FEED_TIMEOUT_MS = 15000;
 
 /** The body as text, never more than MAX_FEED_BYTES of it. */
 async function boundedText(r: Response): Promise<string> {
@@ -331,13 +332,25 @@ async function boundedText(r: Response): Promise<string> {
   return text + decoder.decode();
 }
 
+/** Settles with `work`, or fails when the deadline passes first. Used for the
+ *  DNS check, which `fetch`'s own signal does not cover. */
+function beforeDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const expire = () => reject(new Error('timeout'));
+    if (signal.aborted) return expire();
+    signal.addEventListener('abort', expire, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', expire));
+  });
+}
+
 /** One feed fetched safely: public https only, re-checked on every redirect
- *  hop, with a total time limit and a size cap. */
+ *  hop, with one time limit over the DNS checks, the redirects and the body,
+ *  and a size cap. */
 async function fetchFeed(url: string): Promise<string> {
-  const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(calendarNet.timeoutMs);
   let current = url;
   for (let hop = 0; ; hop++) {
-    await assertPublicFeed(current);
+    await beforeDeadline(assertPublicFeed(current), signal);
     const r = await fetch(current, { signal, redirect: 'manual' });
     if (r.status >= 300 && r.status < 400 && r.headers?.get?.('location')) {
       if (hop >= MAX_REDIRECTS) throw new Error('too many redirects');

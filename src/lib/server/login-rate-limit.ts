@@ -17,10 +17,14 @@ const perClient = rateLimiter({ name: 'login-client', windowMs: LOGIN_WINDOW_MS,
 const everyone = rateLimiter({ name: 'login-global', windowMs: LOGIN_WINDOW_MS, limit: LOGIN_GLOBAL, maxKeys: 1 });
 const ALL = '*';
 
-/** Counts one attempt; false means this client, or the whole site, is over its limit. */
+/** Counts one attempt; false means this client, or the whole site, is over its limit.
+ *  A client already over its own limit is turned away before the site-wide count,
+ *  so one noisy address cannot use up everyone else's budget. */
 export function allowLoginAttempt(client: string, now?: number): boolean {
-  const own = perClient.take(client, now);
-  return everyone.take(ALL, now) && own;
+  if (!perClient.take(client, now)) return false;
+  if (everyone.take(ALL, now)) return true;
+  perClient.refund(client);
+  return false;
 }
 
 /** A correct password is not a failure: give its attempt back. */

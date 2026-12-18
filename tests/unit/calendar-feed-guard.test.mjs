@@ -113,3 +113,21 @@ test('a normal feed still reads', async () => {
   const r = await readFeed('https://calendar.google.com/ok.ics', async () => ({ ok: true, status: 200, text: async () => ICS }));
   assert.deepEqual(r, { failed: 0, reason: undefined });
 });
+
+test('a resolver that never answers cannot hold a feed read past the time limit', async () => {
+  const originalLookup = calendarNet.lookup, originalTimeout = calendarNet.timeoutMs, originalError = console.error;
+  calendarNet.lookup = () => new Promise(() => {});
+  calendarNet.timeoutMs = 50;
+  console.error = () => {};
+  const id = Math.floor(Math.random() * 1e6);
+  try {
+    const started = Date.now();
+    const r = await calendar.fetchTutorBusy(tutor(id, ['https://calendar.google.com/stalled.ics']), TIME_MIN, TIME_MAX);
+    assert.ok(Date.now() - started < 2000, 'gave up soon after the limit');
+    assert.equal(r.failed, 1);
+    assert.equal(calendar.calendarSourceIssues().find(i => i.tutorId === id)?.reason, 'timeout');
+  } finally {
+    calendarNet.lookup = originalLookup; calendarNet.timeoutMs = originalTimeout; console.error = originalError;
+    calendar.clearSourceIssues(id);
+  }
+});

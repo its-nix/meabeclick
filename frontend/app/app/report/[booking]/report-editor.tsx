@@ -405,7 +405,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
             <div className="grid gap-2 rounded-xl bg-muted p-3">
               <p>תרגול חלופי מוכן לבדיקה.</p>
               <div className="flex flex-wrap gap-3 text-sm font-semibold text-primary underline underline-offset-2">
-                <a href={practiceReview.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a>
+                <a href={safeHttpsUrl(practiceReview.homeworkUrl)} target="_blank" rel="noreferrer">דף העבודה</a>
                 <a href={safeHttpsUrl(practiceReview.slidesUrl)} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
                 {practiceReview.gameUrl && <a href={practiceReview.gameUrl} target="_blank" rel="noreferrer">בדיקת המשחקים</a>}
               </div>

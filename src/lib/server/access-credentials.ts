@@ -19,6 +19,16 @@ export type CredentialIssuer = {
   id?: number | null;
 };
 
+type IssueOptions = {
+  /** False for a link handed to whoever made the request (the booking response)
+   *  rather than sent to the account's address: redeeming it proves nothing
+   *  about the inbox. */
+  provesInbox?: boolean;
+  /** Keep the account's other unused links valid, so this extra one does not
+   *  cancel the emailed link issued just before it. */
+  keepOthers?: boolean;
+};
+
 type IssuedLink = {
   id: string;
   link: string;
@@ -52,16 +62,17 @@ function insertCredential(
   issuer: CredentialIssuer,
   createdAt: string,
   expiresAt: string,
+  provesInbox = true,
 ): string {
   const id = randomUUID();
   handle().prepare(`
     INSERT INTO access_credentials (
       id, channel, scope_kind, scope_id, secret_hash, created_at, expires_at,
-      consumed_at, revoked_at, issuer_type, issuer_id, audit_reason
-    ) VALUES (?, 'link', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'issued')
+      consumed_at, revoked_at, issuer_type, issuer_id, audit_reason, proves_inbox
+    ) VALUES (?, 'link', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'issued', ?)
   `).run(
     id, scopeKind, scopeId, digest(secret), createdAt, expiresAt,
-    issuer.type, issuer.id ?? null,
+    issuer.type, issuer.id ?? null, provesInbox ? 1 : 0,
   );
   return id;
 }
@@ -101,14 +112,16 @@ function recordAudit(credentialId: string | null, outcome: AuditOutcome, at: str
   }
 }
 
-export function issueAccountCredential(accountId: number, issuer: CredentialIssuer): IssuedLink {
+export function issueAccountCredential(accountId: number, issuer: CredentialIssuer, options: IssueOptions = {}): IssuedLink {
   return inTransaction(() => {
     const createdAt = Date.now();
     const createdIso = new Date(createdAt).toISOString();
     const expiresAt = createdAt + TTL_MS;
     const secret = randomBytes(32).toString('base64url');
-    revokeUnused('account', accountId, createdIso);
-    const id = insertCredential('account', accountId, secret, issuer, createdIso, new Date(expiresAt).toISOString());
+    if (!options.keepOthers) revokeUnused('account', accountId, createdIso);
+    const id = insertCredential(
+      'account', accountId, secret, issuer, createdIso, new Date(expiresAt).toISOString(), options.provesInbox !== false,
+    );
     return { id, link: linkFor(secret), createdAt, expiresAt };
   });
 }
@@ -136,11 +149,11 @@ export function consumeLinkCredential(rawSecret: unknown): FamilyIdentity | null
   }
   return inTransaction(() => {
     const row = handle().prepare(`
-      SELECT id, scope_kind, scope_id, expires_at, consumed_at, revoked_at FROM access_credentials
+      SELECT id, scope_kind, scope_id, expires_at, consumed_at, revoked_at, proves_inbox FROM access_credentials
       WHERE channel = 'link' AND secret_hash IN (?, ?)
     `).get(digest(secret), legacyDigest(secret)) as {
       id: string; scope_kind: FamilyKind; scope_id: number;
-      expires_at: string; consumed_at: string | null; revoked_at: string | null;
+      expires_at: string; consumed_at: string | null; revoked_at: string | null; proves_inbox: number;
     } | undefined;
     if (!row) {
       rejected.unknown += 1;
@@ -156,7 +169,7 @@ export function consumeLinkCredential(rawSecret: unknown): FamilyIdentity | null
       : row.revoked_at ? 'revoked' : row.consumed_at ? 'replayed' : row.expires_at <= now ? 'expired' : 'unknown';
     recordAudit(row.id, outcome, now);
     if (updated.changes !== 1) return null;
-    if (row.scope_kind === 'account') proveAccountInbox(row.scope_id);
+    if (row.scope_kind === 'account' && row.proves_inbox) proveAccountInbox(row.scope_id);
     return { kind: row.scope_kind, id: row.scope_id };
   });
 }
@@ -174,14 +187,14 @@ export function peekLinkCredential(secret: unknown): { credentialId: string; ide
 export function consumeCredentialId(id: string): FamilyIdentity | null {
   return inTransaction(() => {
     const now = new Date().toISOString();
-    const row = handle().prepare(`SELECT scope_kind, scope_id FROM access_credentials WHERE id = ? AND channel = 'link'`)
-      .get(id) as { scope_kind: FamilyKind; scope_id: number } | undefined;
+    const row = handle().prepare(`SELECT scope_kind, scope_id, proves_inbox FROM access_credentials WHERE id = ? AND channel = 'link'`)
+      .get(id) as { scope_kind: FamilyKind; scope_id: number; proves_inbox: number } | undefined;
     if (!row) return null;
     const result = handle().prepare(`UPDATE access_credentials SET consumed_at = ?, audit_reason = 'consumed'
       WHERE id = ? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ?`).run(now, id, now);
     if (result.changes !== 1) return null;
     recordAudit(id, 'consumed', now);
-    if (row.scope_kind === 'account') proveAccountInbox(row.scope_id);
+    if (row.scope_kind === 'account' && row.proves_inbox) proveAccountInbox(row.scope_id);
     return { kind: row.scope_kind, id: row.scope_id };
   });
 }

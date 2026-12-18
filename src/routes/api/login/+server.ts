@@ -11,6 +11,7 @@ import { json } from '@sveltejs/kit';
 import { checkPassword, makeToken, COOKIE_NAME } from '$server/auth.ts';
 import { ownerTeacher } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
+import { loginFailures } from '$server/access-rate-limit.ts';
 import type { RequestHandler } from './$types';
 
 // 30 days. SvelteKit's cookies.set maxAge is in SECONDS, unlike server/
@@ -18,12 +19,17 @@ import type { RequestHandler } from './$types';
 // expiry, not the cookie header).
 const MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
-export const POST: RequestHandler = async ({ request, cookies, url }) => {
+export const POST: RequestHandler = async ({ request, cookies, url, getClientAddress }) => {
+  const client = getClientAddress();
+  if (!loginFailures.allows(client)) {
+    return json({ error: 'יותר מדי ניסיונות. חכו רבע שעה ונסו שוב.' }, { status: 429 });
+  }
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const given = String((body as Record<string, unknown>)?.password ?? '');
 
   if (!checkPassword(given)) {
+    loginFailures.count(client);
     return json({ error: 'סיסמה שגויה' }, { status: 401 });
   }
 

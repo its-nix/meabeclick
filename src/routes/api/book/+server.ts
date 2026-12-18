@@ -1,4 +1,5 @@
 import { currentTutor, type TutorIdentity } from '$server/auth.ts';
+import { allowBookingAttempt } from '$server/access-rate-limit.ts';
 import { json, type Cookies } from '@sveltejs/kit';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
@@ -264,7 +265,12 @@ function flagBookingFailure(booking: { name: string; start: string }, message: s
   }
 }
 
-export const POST: RequestHandler = async ({ request, cookies, locals }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
+  /* A signed-in tutor books for their own students and is never limited. */
+  const tutor = locals.tutor && currentTutor(locals.tutor);
+  if (!tutor && !allowBookingAttempt(getClientAddress())) {
+    return json({ error: 'נשלחו מכאן הרבה הזמנות בזמן קצר. נסו שוב בעוד שעה.' }, { status: 429 });
+  }
   const parsed = await readJson(request);
   if (parsed instanceof Response) return parsed;
 

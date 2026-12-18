@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DriveSyncData } from "../../../../../src/lib/frontend-tutor-contract";
 import { staffPanel } from "../../dashboard/staff-ui";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 const stages: Record<string, string> = {
   archiving: "מאמתים את הארכיון ומכינים את מרחב ההוראה…",
@@ -87,8 +88,8 @@ export function DriveSync({ initial }: { initial: DriveSyncData }) {
           <Button variant="outline" disabled={busy || running} onClick={() => void sync("sync")}>{status.phase === "failed" ? "לנסות שוב" : "סנכרון עכשיו"}</Button>
           <Button variant="ghost" disabled={busy} onClick={() => void sync("pause")}>השהיית הסנכרון</Button>
         </> : <Button disabled={busy} onClick={() => void sync("resume")}>{status.lastSuccess ? "המשך סנכרון אוטומטי" : "הפעלת סנכרון אוטומטי"}</Button>)}
-        {status.indexUrl && <Button asChild variant="outline"><a href={status.indexUrl} target="_blank" rel="noopener noreferrer">פתיחת רישום הלמידה</a></Button>}
-        {status.folderUrl && <Button asChild variant="ghost"><a href={status.folderUrl} target="_blank" rel="noopener noreferrer">התיקייה המרכזית</a></Button>}
+        {status.indexUrl && <Button asChild variant="outline"><a href={safeHttpsUrl(status.indexUrl)} target="_blank" rel="noopener noreferrer">פתיחת רישום הלמידה</a></Button>}
+        {status.folderUrl && <Button asChild variant="ghost"><a href={safeHttpsUrl(status.folderUrl)} target="_blank" rel="noopener noreferrer">התיקייה המרכזית</a></Button>}
       </div>
       <p className="text-sm text-muted-foreground">תיקי התלמידים נשארים לעריכה חופשית ב־Docs. לשוניות האתר מתעדכנות ב־Sheets.</p>
     </section>

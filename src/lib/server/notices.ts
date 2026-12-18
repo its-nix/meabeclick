@@ -71,7 +71,7 @@ export async function emailFamilyAfterReport(
     .map(h => display?.id === h.id ? display.title : h.task) : [];
   try {
     const ok = await send({ to: account.email, studentName: student.name, lessonStart: booking.start,
-      tasks, link: issueAccountCredential(account.id, { type: 'system' }).link });
+      tasks, link: issueAccountCredential(account.id, { type: 'system' }, { provesInbox: true }).link });
     finishReminder(bookingId, 'after-report', ok ? 'sent' : 'failed', ok ? null : 'mail transport unavailable');
     return ok ? 'sent' : 'not-sent';
   } catch (err) {

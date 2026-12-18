@@ -11,6 +11,7 @@ import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-f
 import { dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";
 import { staffPanel } from "./staff-ui";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 type AvailabilitySource = TutorBookingSettings["availabilitySource"];
 
@@ -254,7 +255,7 @@ function TutorRow({ tutor, owner, googleReady }: { tutor: TutorBookingSettings; 
             {tutor.missing.length ? `עוד אי אפשר לקבוע שיעורים: ${tutor.missing.map(item => missing[item]).join(", ")}` : "אפשר לקבוע שיעורים"}
           </p>
           {tutor.meetUrl ? (
-            <a href={tutor.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">פתיחת חדר Meet</a>
+            <a href={safeHttpsUrl(tutor.meetUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">פתיחת חדר Meet</a>
           ) : <p className="text-sm text-muted-foreground">אין חדר Meet</p>}
           {tutor.account && <p className="text-sm text-muted-foreground">חשבון Google מחובר <bdi dir="ltr">{tutor.account}</bdi></p>}
         </div>

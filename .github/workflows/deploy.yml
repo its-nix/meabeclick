@@ -35,9 +35,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -69,8 +71,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           # Keep the merge checkout being built; compare its complete graph
           # with the PR base, including deleted/renamed imports.
           fetch-depth: 0
@@ -80,7 +83,7 @@ jobs:
           echo "PR_QA_DIR=$RUNNER_TEMP/pr-ui-verification" >> "$GITHUB_ENV"
           echo "PR_QA_PLAN=$RUNNER_TEMP/pr-ui-verification/impact.json" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -116,7 +119,7 @@ jobs:
 
       - name: Cache Playwright browsers
         if: steps.pr_qa_select.outputs.run_ui == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}
@@ -157,7 +160,7 @@ jobs:
 
       - name: Save synthetic workspace screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tutor-workspace-ui
           path: ${{ runner.temp }}/tutor-workspace-ui
@@ -180,7 +183,7 @@ jobs:
 
       - name: Save synthetic role journey screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apple-role-journeys
           path: ${{ runner.temp }}/apple-role-journeys
@@ -201,7 +204,7 @@ jobs:
 
       - name: Save PR UI evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pr-ui-verification
           path: ${{ runner.temp }}/pr-ui-verification
@@ -217,12 +220,13 @@ jobs:
     needs: [verify-code, verify-ui, verify-next]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    # Read-only: this job builds the image and runs scripts and the image's
+    # own code against it. None of that may hold a token that can write to
+    # GHCR. Publishing is the separate `publish` job below.
     permissions:
       contents: read
-      packages: write
     outputs:
       image: ${{ steps.image.outputs.name }}
-      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - name: Require code and UI verification
         if: needs.verify-code.result != 'success' || needs.verify-ui.result != 'success' || needs.verify-next.result != 'success'
@@ -230,16 +234,18 @@ jobs:
           echo "::error::Verification did not succeed (verify-code=${{ needs.verify-code.result }}, verify-ui=${{ needs.verify-ui.result }}, verify-next=${{ needs.verify-next.result }})." >&2
           exit 1
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Compute lowercase image name
         id: image
         run: echo "name=${REGISTRY}/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build release image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           target: next-app
@@ -262,9 +268,54 @@ jobs:
           IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
         run: bash scripts/test-release-lesson.sh "$IMAGE"
 
-      - name: Log in to GHCR
+      # Hand the exact image that was just smoke-tested to the publish job,
+      # so what reaches GHCR is the tested artifact and not a rebuild of it.
+      - name: Export verified image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
+        run: docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/release-image.tar.gz"
+
+      - name: Save verified image for publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/release-image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  # The only job that holds a token able to write to GHCR. It runs no
+  # repository code and no test: it loads the image the build job verified,
+  # logs in and pushes it. Only pushes to main get here; a pull request or a
+  # run from any other ref skips this job and so can never overwrite :latest.
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - name: Fetch verified image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/release-image
+
+      - name: Load verified image
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}:${{ github.sha }}
+        run: |
+          set -euo pipefail
+          gunzip -c "$RUNNER_TEMP/release-image/release-image.tar.gz" | docker load
+          docker image inspect "$IMAGE" > /dev/null
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -272,10 +323,9 @@ jobs:
 
       - name: Publish verified image
         id: publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
-          LATEST: ${{ steps.image.outputs.name }}:latest
+          IMAGE: ${{ needs.build.outputs.image }}:${{ github.sha }}
+          LATEST: ${{ needs.build.outputs.image }}:latest
         run: |
           set -euo pipefail
           docker push "$IMAGE" | tee "$RUNNER_TEMP/image-push.log"
@@ -286,7 +336,7 @@ jobs:
           docker push "$LATEST"
 
   deploy:
-    needs: build
+    needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
@@ -319,7 +369,7 @@ jobs:
         id: ssh_deploy
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
           PRODUCTION_DEPLOY_SSH_KEY: ${{ secrets.PRODUCTION_DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
@@ -379,7 +429,7 @@ jobs:
             # retrying cannot conjure it.
             if printf '%s' "$out" | grep -q 'failed to resolve reference'; then
               echo "::error::The box resolved APP_TAG to a commit whose image is not in GHCR yet." >&2
-              echo "::error::Check that the build job published the image for this commit." >&2
+              echo "::error::Check that the publish job published the image for this commit." >&2
               exit 1
             fi
 
@@ -425,7 +475,7 @@ jobs:
         if: steps.ssh_deploy.outputs.deployed == 'true'
         timeout-minutes: 3
         env:
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           set -euo pipefail
           body_file="$RUNNER_TEMP/prod-booking.html"

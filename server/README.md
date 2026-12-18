@@ -67,6 +67,8 @@ SESSION_SECRET=<openssl rand -hex 32>
 CALLMEBOT_API_KEY=<optional — WhatsApp notifications; see "The weekly reminder" below>
 GMAIL_USER=<gmail address booking confirmations send from>
 GMAIL_APP_PASSWORD=<gmail app password>
+GITHUB_FEEDBACK_TOKEN=<optional - fine-grained token, "Issues: write" on the one repo; see "Site feedback" below>
+GITHUB_FEEDBACK_REPO=<optional - owner/repo the feedback issues go to; default its-nix/meabeclick>
 GOOGLE_SERVICE_ACCOUNT_EMAIL=<service account email, for writing calendar events>
 GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/app/service-account.json
 SITE_URL=https://meabeclick.com
@@ -79,6 +81,49 @@ the dashboard's "מורים" card. A server upgraded from before that copies
 `CALENDAR_ID` and `CALENDAR_ICS_URLS` onto the first tutor's row on its first
 boot and logs `took over CALENDAR_ID and CALENDAR_ICS_URLS`; delete both lines
 from `.env` after that, with a backup first.
+
+### Site feedback (`/feedback`)
+
+The public feedback form stores each message in `site_feedback` and files it
+as an issue in this **public** repo, with the label `site-feedback`, after
+removing phone numbers and emails. Two optional `.env` values drive it:
+
+- `GITHUB_FEEDBACK_TOKEN` — a fine-grained personal access token limited to
+  the one repo with "Issues: write" (nothing else). Never commit it. Without
+  it the form still works: messages are stored with `sent_at` empty and are
+  filed on a later submission once the token is set (5 attempts per row).
+- `GITHUB_FEEDBACK_REPO` — `owner/repo`, default `its-nix/meabeclick`.
+
+Neither is a required variable, so a missing token does not stop the app
+from booting. Create the label once, before the first submission, so every
+issue lands under the same named label:
+
+```bash
+gh label create site-feedback --repo its-nix/meabeclick \
+  --description "Feedback from the public site form" --color 1d76db
+```
+
+**Before adding the token, review the backlog.** Rows collect with
+`attempts = 0` until the token exists, and once it does they are filed as
+**public** issues, 3 per submission, including whatever a bot POSTed straight
+to the endpoint. Read what is waiting and delete the unwanted rows first:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL;
+DELETE FROM site_feedback WHERE id IN (...);  -- the ones you do not want public
+```
+
+A row that used all 5 attempts (GitHub was down or the token was wrong) is not
+retried again. Once GitHub works, read it first, then requeue it:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL AND attempts >= 5;
+UPDATE site_feedback SET attempts = 0 WHERE id IN (...);  -- the ones to file; delete the rest
+```
+
+Setting the token in `.env` takes effect only after the app container is
+recreated (see **Deploy**). To see what is still waiting afterwards:
+`SELECT id, created_at, attempts FROM site_feedback WHERE sent_at IS NULL;`
 
 ### Calendar reads: what blocks a slot, and how fresh it is
 
@@ -592,6 +637,25 @@ its public key in `meabeclick`'s `~/.ssh/authorized_keys` as:
 restrict,command="/usr/local/sbin/meabeclick-production-deploy" ssh-ed25519 <production-public-key>
 ```
 
+Both options are required, in this order, on the key's line:
+
+- `restrict` comes first. It switches off everything else a key can do: port,
+  agent and X11 forwarding, pty allocation and `~/.ssh/rc`. Without it,
+  `command=` alone still lets the key open tunnels into the box's loopback
+  services (the app on `127.0.0.1:3000`, for one).
+- `command="..."` comes second. It forces that one program for every
+  connection and ignores whatever the client asks to run.
+
+Never write a deploy key line without both.
+
+**`main` must require review.** Production deploys automatically on every
+merge to `main`, so whoever can merge to `main` can ship code to the box, and
+the deploy key above only narrows what the SSH key can do, not what a merged
+commit can do. In the repository's branch protection (or ruleset) for `main`,
+require a pull request with at least one approving review, require the CI
+checks from `deploy.yml` to pass, disallow force pushes and deletions, and do
+not allow administrators or the deploy workflow's token to bypass it.
+
 Using a dedicated `PRODUCTION_DEPLOY_SSH_KEY` (and retiring the legacy
 `DEPLOY_SSH_KEY` entry on the VPS) makes activation fail closed: an un-migrated
 host rejects the connection rather than running an old unpinned forced command.
@@ -631,6 +695,31 @@ write to afterwards. Dropping to the owner costs nothing and leaves nothing.
 The box has no local commits — it only ever reads — so the reset discards
 nothing. After it, deploys fast-forward normally again. This happened on
 2026-09-22, when student records were purged from history.
+
+### Before merging a change that pins a new Caddy image
+
+The deploy starts Compose with `--pull never`, so every image it names must
+already be on the box. The updated `deploy-production.sh` pulls any missing
+one first, but the copy that runs on a merge is the one already installed
+(see step 2 above), and an old copy does not know to. When a merge changes the
+`caddy:` image in `docker-compose.yml` (the security-hardening change pins it
+by digest), do both of these **before** you merge, as `root` on the VPS:
+
+```bash
+# 1. Put the pinned image on the box (the digest is the one in docker-compose.yml).
+docker pull caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+docker image inspect caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 --format '{{.Id}}'   # prints an id, not an error
+
+# 2. Optional for this merge, needed for the next pin: install the updated script
+#    from the merged checkout (it pulls missing images itself).
+install -o root -g root -m 0755 /home/meabeclick/mea-beclick/server/deploy-production.sh /usr/local/sbin/meabeclick-production-deploy
+```
+
+Step 1 is what this merge needs; the old script then finds the image already there.
+
+Skipping it makes the first deploy fail at `compose up` with a missing-image
+error; the site keeps running the old containers and the next deploy, after
+the pull, succeeds.
 
 ### Rollback
 

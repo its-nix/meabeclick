@@ -4,36 +4,39 @@
  *
  * Cookie details are not in $server/auth.ts (see its checkPassword/makeToken
  * exports) — they live here, matching server/auth.mjs's inline `res.cookie`
- * call exactly: httpOnly, sameSite 'lax', secure only over https, 30 days,
+ * call exactly: httpOnly, sameSite 'lax', secure only over https, 7 days,
  * path '/'. SvelteKit's `cookies.set` requires an explicit path.
  */
 import { json } from '@sveltejs/kit';
-import { checkPassword, makeToken, COOKIE_NAME } from '$server/auth.ts';
+import { setTimeout as delay } from 'node:timers/promises';
+import { checkPassword, makeToken, COOKIE_NAME, COOKIE_MAX_AGE_SEC } from '$server/auth.ts';
+import { allowLoginAttempt, forgiveLoginAttempt, LOGIN_WINDOW_MS } from '$server/login-rate-limit.ts';
 import { ownerTeacher } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
-import { loginFailures } from '$server/access-rate-limit.ts';
 import type { RequestHandler } from './$types';
 
-// 30 days. SvelteKit's cookies.set maxAge is in SECONDS, unlike server/
-// auth.mjs's millisecond MAX_AGE (which only sizes the token's own payload
-// expiry, not the cookie header).
-const MAX_AGE_SEC = 30 * 24 * 60 * 60;
+// A wrong guess costs this long, so a client that stays under the attempt
+// limit still cannot guess quickly.
+const FAILURE_DELAY_MS = 750;
 
 export const POST: RequestHandler = async ({ request, cookies, url, getClientAddress }) => {
+  const client = getClientAddress();
+  const attemptedAt = Date.now();
+  if (!allowLoginAttempt(client, attemptedAt)) {
+    return json({ error: 'ניסיתם להיכנס יותר מדי פעמים. נסו שוב בעוד רבע שעה.' }, {
+      status: 429,
+      headers: { 'Retry-After': String(LOGIN_WINDOW_MS / 1000), 'Cache-Control': 'no-store' },
+    });
+  }
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const given = String((body as Record<string, unknown>)?.password ?? '');
 
-  /* The limit check, the password check and the count run with no await
-     between them, so parallel guesses cannot all pass the check first. */
-  const client = getClientAddress();
-  if (!loginFailures.allows(client)) {
-    return json({ error: 'יותר מדי ניסיונות. חכו רבע שעה ונסו שוב.' }, { status: 429 });
-  }
   if (!checkPassword(given)) {
-    loginFailures.count(client);
+    await delay(FAILURE_DELAY_MS);
     return json({ error: 'סיסמה שגויה' }, { status: 401 });
   }
+  forgiveLoginAttempt(client, attemptedAt);
 
   const owner = ownerTeacher();
   if (!owner) return json({ error: 'אין חשבון בעלים פעיל' }, { status: 403 });
@@ -54,7 +57,7 @@ export const POST: RequestHandler = async ({ request, cookies, url, getClientAdd
     httpOnly: true,
     sameSite: 'lax',
     secure: url.protocol === 'https:',
-    maxAge: MAX_AGE_SEC,
+    maxAge: COOKIE_MAX_AGE_SEC,
     path: '/',
   });
   return json({ ok: true });

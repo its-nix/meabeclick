@@ -155,6 +155,24 @@ export function checkEnv(): void {
   );
 }
 
+/** Shorter than this and a password is cheap to guess, even with the login limiter. */
+export const MIN_ADMIN_PASSWORD_LENGTH = 16;
+
+/**
+ * WARNS, does not throw: a weak password must not stop a site that is already
+ * serving families from booting, and it can be changed without a deploy of code.
+ * Never prints the password or its length.
+ */
+export function checkAdminPasswordStrength(): void {
+  const password = process.env.ADMIN_PASSWORD;
+  if (password && password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    console.warn(
+      `WARNING: ADMIN_PASSWORD is shorter than ${MIN_ADMIN_PASSWORD_LENGTH} characters - the tutor ` +
+      'dashboard login is guessable. Set a longer one (a passphrase of several words is enough).',
+    );
+  }
+}
+
 /**
  * Throws unless Google sign-in is configured. It is the only login the
  * portal page offers, so a deployment without it has no way in - fail the boot

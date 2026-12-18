@@ -52,6 +52,8 @@ const BLOCKED = [
   'LEARNING_GOOGLE_CLIENT_ID', 'LEARNING_GOOGLE_CLIENT_SECRET', 'LEARNING_GOOGLE_REFRESH_TOKEN',
   'LEARNING_GOOGLE_TOKEN_KEY', 'LEARNING_GOOGLE_WORKSPACE_FILE',
   'STUDENT_ASSISTANT_ENABLED', 'STUDENT_MEMORY_SYNC_ENABLED',
+  // The site feedback form files public GitHub issues: a test must never do that.
+  'GITHUB_FEEDBACK_TOKEN', 'GITHUB_FEEDBACK_REPO',
 ];
 
 /* Nikol's busy times, for every test: a feed that answers with an empty
@@ -137,6 +139,9 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       GOOGLE_LOGIN_CLIENT_SECRET: 'harness-synthetic-secret',
       CALENDAR_ID: 'test-calendar@example.com',
       CALENDAR_ICS_URLS: await emptyFeedUrl(),
+      // The app refuses calendar feeds that are not public https (SSRF guard
+      // in calendar.ts); these tests serve their feeds from http://127.0.0.1.
+      CALENDAR_ALLOW_PRIVATE_FEEDS: '1',
       ...env,
     });
 

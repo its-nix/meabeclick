@@ -1,3 +1,18 @@
+# Caddy's own messages (a failed upstream, a dropped connection) write the
+# request they were about to serve. They go through the same two redactions as
+# the access log below, so a setup code in a URL never reaches either.
+{
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp ^(?:(/[^?]*?/tutor-setup/)[^/?]+([^?]*)|([^?]*))(?:\?.*)?$ $1$2$3
+				request>headers>Referer delete
+			}
+		}
+	}
+}
+
 (analyticsUpstream) {
 	reverse_proxy meabeclick-analytics:3000 {
 		header_up -Cookie
@@ -70,8 +85,24 @@ meabeclick.com {
 		-Server
 	}
 
+	# Request URLs and the Referer header must not carry secrets into the
+	# logs. The tutor setup code travels in /app/tutor-setup/<code> (and the
+	# /api/frontend/tutor-setup/<code> proxy path) and in
+	# /api/tutor-setup/start?code=..., and OAuth callbacks carry ?code=&state=.
+	# So the logged URI drops its whole query string and the segment after
+	# /tutor-setup/, and the Referer header (a full copy of the previous URL,
+	# sent to same-origin requests) and the Location header of a redirect (it can
+	# point at the setup page) are not logged at all. Routing is unaffected:
+	# this only changes what is written to the log.
 	log {
 		output stdout
-		format console
+		format filter {
+			wrap console
+			fields {
+				request>uri regexp ^(?:(/[^?]*?/tutor-setup/)[^/?]+([^?]*)|([^?]*))(?:\?.*)?$ $1$2$3
+				request>headers>Referer delete
+				resp_headers>Location delete
+			}
+		}
 	}
 }

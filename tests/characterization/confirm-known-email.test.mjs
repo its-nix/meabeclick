@@ -114,3 +114,31 @@ test('signed in as that family, or as the tutor, a booking books at once', async
     assert.deepEqual(childrenOf(dbPath, 'levi@example.com'), ['נוגה', 'אלון', 'מאיה']);
   } finally { await stop(); }
 });
+
+test("a booking made with someone else's email is signed out when the real owner confirms from the inbox", async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const first = await book(baseUrl, { name: 'נוגה', email: 'victim@example.com', day: '05' });
+    const handedOver = await first.json();
+    const bookerCookie = first.headers.getSetCookie().find(c => c.startsWith('maab_family=')).split(';')[0];
+    const signedIn = async cookie => (await (await fetch(`${baseUrl}/api/family`, { headers: { Cookie: cookie } })).json()).signedIn;
+    assert.equal(await signedIn(bookerCookie), true, 'the booker is signed in by the booking');
+
+    // Redeeming the link the booking handed back is the booker's own doing, not the owner's inbox.
+    await familySession(handedOver.portal.link);
+    assert.equal(await signedIn(bookerCookie), true, 'the handed-over link is not proof of the inbox');
+
+    // The owner, with a real inbox, confirms a booking held for them.
+    const held = await book(baseUrl, { name: 'אחר', email: 'victim@example.com', day: '06' });
+    assert.equal((await held.json()).awaitingConfirmation, true);
+    const hold = lastHold(dbPath);
+    const confirmed = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: confirmToken(hold.id, Date.parse(hold.expires_at)) }),
+    });
+    assert.equal(confirmed.status, 200);
+    const ownerCookie = confirmed.headers.getSetCookie().find(c => c.startsWith('maab_family=')).split(';')[0];
+    assert.equal(await signedIn(ownerCookie), true, 'the owner is signed in');
+    assert.equal(await signedIn(bookerCookie), false, "the booker's earlier session is gone");
+  } finally { await stop(); }
+});

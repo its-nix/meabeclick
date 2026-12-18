@@ -3,6 +3,7 @@ export const JOURNEYS = [
   { id: 'native-lessons', routes: ['/api/learning-feedback', '/api/native-lessons/[bookingId]', '/app/native-review-activities', '/app/native-review-activities/[bookingId]', '/api/native-activities/[bookingId]'] },
   { id: 'roles-smoke', routes: ['/api/frontend/auth', '/login', '/portal', '/app/dashboard', '/app/parent', '/app/student', '/api/login', '/api/logout', '/api/me', '/api/family'] },
   { id: 'public-booking', routes: ['/api/frontend/booking', '/api/frontend/confirm-booking', '/booking/questions/[bookingId]', '/api/booking-questionnaire/[bookingId]', '/', '/booking', '/confirm-booking', '/privacy', '/terms', '/api/availability', '/api/book', '/api/book/files', '/api/family/source', '/api/booking-preview', '/api/events', '/product-analytics/api/[kind]'] },
+  { id: 'site-feedback', routes: ['/feedback', '/api/feedback'] },
   { id: 'tutor-create', routes: ['/api/frontend/dashboard', '/app/dashboard', '/api/students'] },
   { id: 'tutor-profile', routes: ['/app/students/[code]', '/app/dashboard', '/api/students/[code]', '/api/students/[code]/activity', '/api/students/[code]/native-results'] },
   { id: 'homework-publish', routes: ['/app/students/[code]', '/app/student', '/app/parent', '/app/report/[booking]', '/api/students/[code]/activity', '/api/portal/[code]', '/api/portal/[code]/homework'] },

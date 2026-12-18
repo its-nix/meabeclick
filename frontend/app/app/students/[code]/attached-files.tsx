@@ -2,6 +2,7 @@ import { formatFileSize } from "../../../../../src/lib/booking-files";
 import { formatDateTime } from "../../../../../src/lib/dates";
 import type { TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { staffPanel } from "../../dashboard/staff-ui";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 /**
  * Files a family attached while booking: names, the booking each came with and Drive links, for tutors only.
@@ -18,7 +19,7 @@ export function AttachedFiles({ files }: { files: TutorStudentProfile["attachedF
           <li key={file.id} className="py-1">
             <div className="flex items-center justify-between gap-3">
               {file.url ? (
-                <a className="inline-flex min-h-11 min-w-0 items-center text-primary underline" href={file.url} target="_blank" rel="noopener noreferrer">
+                <a className="inline-flex min-h-11 min-w-0 items-center text-primary underline" href={safeHttpsUrl(file.url)} target="_blank" rel="noopener noreferrer">
                   <bdi dir="auto" className="truncate">{file.name}</bdi>
                 </a>
               ) : (

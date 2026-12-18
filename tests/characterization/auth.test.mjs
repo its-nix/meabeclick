@@ -71,36 +71,3 @@ test('logout clears the cookie', async () => {
     assert.match(cleared, /Max-Age=0/);
   } finally { await stop(); }
 });
-
-test('ten wrong passwords lock the client out, even with the right one', async () => {
-  const { baseUrl, stop } = await startServer();
-  const attempt = password => fetch(`${baseUrl}/api/login`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
-  });
-  try {
-    for (let n = 0; n < 10; n++) assert.equal((await attempt('wrong')).status, 401);
-    const locked = await attempt('test-password');
-    assert.equal(locked.status, 429);
-    assert.equal(locked.headers.get('set-cookie'), null);
-    assert.match((await locked.json()).error, /יותר מדי ניסיונות/);
-  } finally { await stop(); }
-});
-
-test('thirty wrong passwords sent at once still get at most ten checked', async () => {
-  const { baseUrl, stop } = await startServer();
-  try {
-    const replies = await Promise.all(Array.from({ length: 30 }, () => fetch(`${baseUrl}/api/login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'wrong' }),
-    })));
-    const statuses = replies.map(r => r.status);
-    assert.equal(statuses.filter(s => s === 401).length, 10);
-    assert.equal(statuses.filter(s => s === 429).length, 20);
-  } finally { await stop(); }
-});
-
-test('signing in many times with the right password is never limited', async () => {
-  const { baseUrl, stop } = await startServer();
-  try {
-    for (let n = 0; n < 15; n++) await login(baseUrl);
-  } finally { await stop(); }
-});

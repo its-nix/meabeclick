@@ -92,6 +92,20 @@ ${routes}
   assert.equal((await fetch(`${ingress}/api/me`)).status, 200);
   assert.equal((await fetch(`${ingress}/confirm-booking`)).headers.get('referrer-policy'), 'no-referrer');
   assert.equal((await fetch(`${ingress}/images/favicon.svg`)).status, 200);
+  // The feedback page is served by the Next app (not the retired UI), the footer
+  // links to it, and a message is accepted with the GitHub token unset.
+  const feedbackPage = await fetch(`${ingress}/feedback`);
+  assert.equal(feedbackPage.status, 200);
+  const feedbackHtml = await feedbackPage.text();
+  assert.match(feedbackHtml, /_next\/static/);
+  assert.match(feedbackHtml, /id="feedback-message"/);
+  assert.match(await (await fetch(`${ingress}/privacy`)).text(), /href="\/feedback"/);
+  const sentFeedback = await fetch(`${ingress}/api/feedback`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'בדיקת ingress', page: '/booking' }),
+  });
+  assert.equal(sentFeedback.status, 200);
+  assert.deepEqual(await sentFeedback.json(), { ok: true });
 
   const publicJourney = launch(process.execPath, ['tests/browser/next-public.mjs'], {
     NEXT_PREVIEW_URL: ingress, LEGACY_PUBLIC_URL: backend.baseUrl,
@@ -143,6 +157,51 @@ ${routes}
     assert.deepEqual(failures, []);
     await context.close();
   }
+  // The feedback form, wired end to end: footer link, fill, send, thank-you. The
+  // backend runs without a GitHub token (the harness drops it), so nothing is filed.
+  const feedbackContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const feedback = await feedbackContext.newPage();
+  feedback.setDefaultTimeout(10_000);
+  await feedback.goto(ingress + '/privacy');
+  await feedback.getByRole('navigation', { name: 'קישורים' }).getByRole('link', { name: 'משוב', exact: true }).click();
+  await feedback.waitForURL(ingress + '/feedback');
+  const send = feedback.getByRole('button', { name: 'שליחת המשוב' });
+  assert.equal(await send.isDisabled(), true);
+  await feedback.getByLabel('ההודעה', { exact: true }).fill('בדיקת דפדפן, בלי פרטים אישיים');
+  const posted = feedback.waitForResponse(response => new URL(response.url()).pathname === '/api/feedback');
+  await send.click();
+  assert.equal((await posted).status(), 200);
+  await feedback.getByRole('status').getByText('תודה! קיבלנו את ההודעה.').waitFor();
+  assert.equal(await feedback.getByLabel('ההודעה', { exact: true }).inputValue(), '');
+  // An over-limit edit is never cut: the text stays and sending is blocked.
+  const limit = feedback.getByLabel('ההודעה', { exact: true });
+  await limit.fill('א'.repeat(2000));
+  await limit.press('ControlOrMeta+Home');
+  await limit.pressSequentially('ב');
+  assert.equal((await limit.inputValue()).length, 2001);
+  assert.equal(await send.isDisabled(), true);
+  await feedback.getByText('ההודעה ארוכה מדי', { exact: false }).waitFor();
+  await limit.press('Backspace');
+  assert.equal((await limit.inputValue()).length, 2000);
+  assert.equal(await send.isDisabled(), false);
+  await limit.fill('');
+
+  // A refused or failed send keeps the visitor's text and says so.
+  for (const [label, fulfil, text] of [
+    ['429', route => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":"too many"}' }), 'ההודעה נשארה כאן'],
+    ['500', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server"}' }), 'היא נשארה כאן'],
+    ['network', route => route.abort('failed'), 'היא נשארה כאן'],
+  ]) {
+    await feedback.route('**/api/feedback', fulfil);
+    const draft = feedback.getByLabel('ההודעה', { exact: true });
+    await draft.fill(`טיוטה ${label}`);
+    await send.click();
+    await feedback.getByRole('status').getByText(text, { exact: false }).waitFor();
+    assert.equal(await draft.inputValue(), `טיוטה ${label}`, `the draft survives a ${label} answer`);
+    await feedback.unroute('**/api/feedback');
+  }
+  await feedbackContext.close();
+
   const created = await fetch(ingress + '/api/book', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ingress },
     body: JSON.stringify({

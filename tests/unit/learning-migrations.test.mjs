@@ -61,7 +61,7 @@ for(const from of [34,35]) test(`learning migration upgrades schema ${from} with
     migrate(db); // A restart must not reapply either migration.
     assert.equal(db.prepare('SELECT max(version) AS version FROM schema_version').get().version,Math.max(...MIGRATIONS.map(m=>m.version)));
     assert.deepEqual(db.prepare('SELECT * FROM lesson_materials').all(),material);
-    // Later migrations add columns (089: session_version); the records themselves must not change.
+    // Later migrations add columns (090: session_version); the records themselves must not change.
     const sameRecords=db.prepare('SELECT * FROM students_v2').all().map(({session_version,...row})=>row);
     assert.deepEqual(sameRecords,student.map(row=>({...row})));
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);

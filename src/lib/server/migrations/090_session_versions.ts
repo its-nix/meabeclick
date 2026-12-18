@@ -1,5 +1,5 @@
 /**
- * Migration 089 - sessions that can be revoked on the server.
+ * Migration 090 - sessions that can be revoked on the server.
  *
  * A signed session cookie carries its own expiry, so until now the only way to
  * end one early was to rotate SESSION_SECRET and sign everyone out. Each

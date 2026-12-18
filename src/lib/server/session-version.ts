@@ -5,7 +5,7 @@
  * has a `session_version` column. A token carries the version it was minted
  * under and is refused once the row's version has moved on, so raising it
  * signs that subject out everywhere. A token with no version field (minted
- * before migration 089) counts as version 0.
+ * before migration 090) counts as version 0.
  */
 import { handle, inTransaction } from './db.ts';
 

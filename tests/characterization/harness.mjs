@@ -52,6 +52,8 @@ const BLOCKED = [
   'LEARNING_GOOGLE_CLIENT_ID', 'LEARNING_GOOGLE_CLIENT_SECRET', 'LEARNING_GOOGLE_REFRESH_TOKEN',
   'LEARNING_GOOGLE_TOKEN_KEY', 'LEARNING_GOOGLE_WORKSPACE_FILE',
   'STUDENT_ASSISTANT_ENABLED', 'STUDENT_MEMORY_SYNC_ENABLED',
+  // The site feedback form files public GitHub issues: a test must never do that.
+  'GITHUB_FEEDBACK_TOKEN', 'GITHUB_FEEDBACK_REPO',
 ];
 
 /* Nikol's busy times, for every test: a feed that answers with an empty

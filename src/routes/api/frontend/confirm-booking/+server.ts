@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { confirmationPageData } from '../../../confirm-booking/confirmation-data.server.ts';
+import { confirmationPageData } from '$server/page-data/confirm-booking.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ url }) =>

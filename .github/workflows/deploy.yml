@@ -45,11 +45,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # tests/characterization/harness.mjs spawns build/index.js (the
-      # adapter-node production build) for every characterization test, so
-      # the build must exist before npm test runs.
+      # svelte-check (Type-check below) reads the types this build generates.
       - name: Build
         run: npm run build
+
+      # tests/characterization/harness.mjs boots the production runtime (the
+      # Next.js app plus the bundled API handlers) for every characterization
+      # test, so both must be built before npm test runs.
+      - name: Build the production Next.js runtime
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          npm run build:next-api
 
       # Must be green BEFORE the image is built — a broken build must fail
       # here, not on the VPS serving users. svelte-check is the
@@ -139,6 +148,8 @@ jobs:
         if: steps.pr_qa_select.outputs.learning == 'true'
         run: npm run test:pilot:browser
         env:
+          # These suites check the retired Svelte pages; they leave with them.
+          MEABECLICK_TEST_RUNTIME: sveltekit
           EVIDENCE_DIR: ${{ runner.temp }}/tutor-workspace-ui/visual-pilot
 
       - name: Check tutor workspace in Chromium
@@ -146,6 +157,8 @@ jobs:
         if: steps.pr_qa_select.outputs.workspace == 'true' || steps.pr_qa_select.outputs.tutor_create == 'true'
         run: npm run test:workspace:browser
         env:
+          # These suites check the retired Svelte pages; they leave with them.
+          MEABECLICK_TEST_RUNTIME: sveltekit
           EVIDENCE_DIR: ${{ runner.temp }}/tutor-workspace-ui
 
       - name: Check marketing charts in Chromium
@@ -153,6 +166,8 @@ jobs:
         if: steps.pr_qa_select.outputs.workspace == 'true'
         run: node tests/browser/marketing-trends.mjs
         env:
+          # These suites check the retired Svelte pages; they leave with them.
+          MEABECLICK_TEST_RUNTIME: sveltekit
           EVIDENCE_DIR: ${{ runner.temp }}/tutor-workspace-ui/charts
 
       - name: Save synthetic workspace screenshots
@@ -169,6 +184,7 @@ jobs:
         if: steps.pr_qa_select.outputs.invitations == 'true'
         run: npm run test:auth:browser
         env:
+          # Runs on the Next runtime production serves (the harness default).
           EVIDENCE_DIR: ${{ runner.temp }}/apple-role-journeys/google-onboarding
 
       - name: Check role journeys, responsive UI and contrast in Chromium
@@ -176,6 +192,8 @@ jobs:
         if: steps.pr_qa_select.outputs.run_ui == 'true'
         run: npm run test:ui:browser
         env:
+          # These suites check the retired Svelte pages; they leave with them.
+          MEABECLICK_TEST_RUNTIME: sveltekit
           EVIDENCE_DIR: ${{ runner.temp }}/apple-role-journeys
 
       - name: Save synthetic role journey screenshots

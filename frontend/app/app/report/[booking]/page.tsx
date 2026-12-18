@@ -5,7 +5,7 @@ import { backendPage } from '@/lib/backend';
 import { cn } from '@/lib/utils';
 import type { ReportPageData } from '../../../../../src/lib/report-frontend';
 import { safeTutorReturn } from '../../../../../src/lib/tutor-return';
-import { fmtDate, fmtTime } from '../../../../../src/routes/app/report/[booking]/report-time';
+import { fmtDate, fmtTime } from '../../../../../src/lib/report/report-time';
 import { StaffPageHeading, staffContent, staffPanel } from '../../dashboard/staff-ui';
 import { ReportEditor } from './report-editor';
 import { QuizEvidence } from './quiz-evidence';

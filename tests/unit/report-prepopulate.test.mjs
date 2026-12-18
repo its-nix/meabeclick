@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const {objectiveSkillMap,prepopulatedSkillIds}=await import('../../src/lib/server/reports/prepopulate.ts');
-const {QUICK_ASSESSMENT}=await import('../../src/routes/app/report/[booking]/quick-assessment.ts');
+const {QUICK_ASSESSMENT}=await import('../../src/lib/report/quick-assessment.ts');
 const {STATUSES,SATISFIED}=await import('../../src/lib/plan-status.ts');
 
 const skills=[{id:1,key:'area',title:'שטח מתחת לעקומה'},{id:2,key:'k2',title:'קוראים  שטח כהסתברות'},
@@ -40,7 +40,7 @@ test('the form never preselects an assessment; only coverage is prepopulated',()
  assert.match(quick,/QUICK_ASSESSMENT/);
  assert.match(quick,/onclick=\{[^}]*quick\(/,'a quick assessment is a click');
  assert.doesNotMatch(page,/statusChoice\s*=\s*\{[^}]+\}/,'statusChoice starts empty');
- const server=readFileSync('src/routes/app/report/[booking]/+page.server.ts','utf8');
+ const server=readFileSync('src/lib/server/page-data/report.ts','utf8');
  assert.match(server,/objectiveSkillMap/);
  assert.match(server,/deliverableMaterials/);
 });

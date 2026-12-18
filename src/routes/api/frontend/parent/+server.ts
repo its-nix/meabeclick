@@ -1,5 +1,5 @@
 import { frontendPage } from '$server/frontend-page.ts';
-import { load } from '../../../app/parent/+page.server.ts';
+import { load } from '$server/page-data/parent.ts';
 import type { RequestHandler } from './$types';
 
 /** The Next.js frontend receives the same session-scoped data as the original page. */

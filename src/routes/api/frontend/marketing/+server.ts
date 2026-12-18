@@ -1,5 +1,5 @@
 import { frontendPage } from '$server/frontend-page.ts';
-import { load } from '../../../app/marketing/+page.server';
+import { load } from '$server/page-data/marketing.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = event =>

@@ -1,13 +1,15 @@
 // tests/characterization/harness.mjs
 //
-// Spawns the production build (`build/index.js`, adapter-node's output) for
-// each test. Through Task 23 this could also spawn `server/app.mjs` — the
-// pre-migration Express app — selected via a TARGET env var, so the same
-// characterization suite could run as a diff detector against both
-// implementations during the migration. Task 24 deleted server/app.mjs (and
-// everything under api/, pages/, games/*.html) once the SvelteKit app was
-// verified and cut over, so there is only one target left to spawn. Run
-// `npm run build` before `npm test` — this harness does not build for you.
+// Spawns the runtime production serves for each test: the Next.js app in
+// frontend/ with the API handlers bundled by vite.api.config.ts
+// (build-next-api/api-runtime.mjs). Build both before `npm test` — this
+// harness does not build for you:
+//
+//   npm run build:next-api && npm run build --prefix frontend
+//
+// MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
+// `next start`. MEABECLICK_TEST_RUNTIME=sveltekit still boots the retired
+// SvelteKit build (build/index.js) while its pages are being removed.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
@@ -17,6 +19,9 @@ import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// Tests branch on this variable, so set the default before any test reads it.
+process.env.MEABECLICK_TEST_RUNTIME ??= 'next';
 
 /**
  * Ports are OS-assigned per call (bind to 0, read the assigned port, release
@@ -150,10 +155,8 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       Object.assign(childEnv, { GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile, FAKE_GOOGLE_LOG: googleLog });
     }
 
-    // The only remaining target since Task 24 deleted server/app.mjs — see
-    // this module's header comment. Requires `npm run build` to have been
-    // run first; a missing build/index.js surfaces as a boot error below
-    // (MODULE_NOT_FOUND in stderr), not a silent hang.
+    // See this module's header comment for what must be built first. A
+    // missing build surfaces as a boot error below, not a silent hang.
     const mailLog = join(dataDir, 'mail.jsonl');
     if (fakeMail) {
       await writeFile(mailLog, '');

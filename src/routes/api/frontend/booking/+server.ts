@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { bookingPageData } from '../../../booking/booking-data.server.ts';
+import { bookingPageData } from '$server/page-data/booking.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ locals }) =>

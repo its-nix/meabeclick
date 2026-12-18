@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = p => readFileSync(join(ROOT, p), 'utf8');
-const server = read('src/routes/app/report/[booking]/+page.server.ts');
+const server = read('src/lib/server/page-data/report.ts');
 const page = read('src/routes/app/report/[booking]/+page.svelte');
 
 test('the report load attaches an evidence draft to each skill', () => {

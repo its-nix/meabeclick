@@ -1,4 +1,4 @@
-import { confirmationPageData } from './confirmation-data.server.ts';
+import { confirmationPageData } from '$server/page-data/confirm-booking.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url, setHeaders }) => {

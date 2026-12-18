@@ -6,9 +6,9 @@ import { HydrationNotice } from '@/components/hydration-notice';
 import { Button } from '@/components/ui/button';
 import { STATUS_LABEL, STATUSES, type SkillStatus } from '../../../../../src/lib/plan-status';
 import type { DeliveryIntent, ReportableLesson, ReportResponse, ReportSkill } from '../../../../../src/lib/report-frontend';
-import { skillsForMode, skillsForTopic, topicsFor, type CoverageMode, type Topic } from '../../../../../src/routes/app/report/[booking]/coverage-skills';
-import { QUICK_ASSESSMENT, QUICK_LABEL } from '../../../../../src/routes/app/report/[booking]/quick-assessment';
-import { fmtDate, fmtTime } from '../../../../../src/routes/app/report/[booking]/report-time';
+import { skillsForMode, skillsForTopic, topicsFor, type CoverageMode, type Topic } from '../../../../../src/lib/report/coverage-skills';
+import { QUICK_ASSESSMENT, QUICK_LABEL } from '../../../../../src/lib/report/quick-assessment';
+import { fmtDate, fmtTime } from '../../../../../src/lib/report/report-time';
 import { fieldClass } from '../../../booking/booking-shell';
 import { staffPanel as cardClass } from '../../dashboard/staff-ui';
 

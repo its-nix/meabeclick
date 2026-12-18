@@ -31,14 +31,21 @@ const routes = [
   ['app/library/connection', 'verify'],
 ];
 
+// Page loaders now live in src/lib/server/page-data/; app/metrics is still a page route.
+const pageData = {
+  'app/metrics': '../../src/routes/app/metrics/+page.server.ts',
+  'app/marketing': '../../src/lib/server/page-data/marketing.ts',
+  'app/library/connection': '../../src/lib/server/page-data/library-connection.ts',
+};
+
 test('owner-only handlers reject an authenticated tutor before reading request data or invoking services', async t => {
   const { handle } = await import('../../src/lib/server/db.ts');
   const changes = handle().prepare('SELECT total_changes() AS count');
   for (const [path, action] of routes) {
     await t.test(path + ' ' + action, async subtest => {
       const page = ['load', 'connect', 'verify'].includes(action);
-      const mod = await import('../../src/routes/' + path + (page ? '/+page.server.ts' : '/+server.ts'));
-      const handler = mod[action] ?? mod.actions[action];
+      const mod = await import(page ? pageData[path] : '../../src/routes/' + path + '/+server.ts');
+      const handler = mod[action] ?? mod.connectionActions[action];
       const event = new Proxy({ locals: { tutor: { teacherId: 2, role: 'tutor' }, authenticated: true } }, {
         get(target, key) {
           assert.equal(key, 'locals', 'accessed event.' + String(key) + ' before denying tutor');

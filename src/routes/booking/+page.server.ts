@@ -1,4 +1,4 @@
-import { bookingPageData } from './booking-data.server.ts';
+import { bookingPageData } from '$server/page-data/booking.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, setHeaders }) => {

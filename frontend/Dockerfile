@@ -5,7 +5,6 @@ RUN npm ci
 COPY frontend/package.json frontend/package-lock.json ./frontend/
 RUN npm ci --prefix frontend
 COPY src/lib ./src/lib
-COPY src/routes/app/report ./src/routes/app/report
 COPY frontend ./frontend
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build --prefix frontend

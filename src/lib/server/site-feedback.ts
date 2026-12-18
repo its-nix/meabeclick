@@ -42,13 +42,19 @@ const SEPARATORS =
 const PHONE = new RegExp(`\\+?\\p{Nd}(?:${SEPARATORS}\\p{Nd}){6,}`, 'gu');
 
 // A dotted date (17.12.2026, 5.1.27) has enough digits to look like a phone
-// number but is not one, so it is kept. Only two-part-then-year dates qualify.
+// number but is not one. The date is its own alternative, tried first at every
+// position, so "17.12.2026 10:30" keeps the date and the time instead of
+// letting the phone pattern swallow the date plus the hour after it.
+const DATE_OR_PHONE = new RegExp(
+  `(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})(?!\\d|\\.\\d)|${PHONE.source}`,
+  'gu',
+);
 const DOTTED_DATE = /^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$/;
 
 export function redactPii(text: string): string {
   return text
     .replace(EMAIL, (match) => match.replace(HEBREW_PREFIX, `$1${REDACTED}`))
-    .replace(PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));
+    .replace(DATE_OR_PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));
 }
 
 const PAGE_MAX = 200;
@@ -66,21 +72,24 @@ const PUBLIC_SEGMENTS = new Set([
   'plan', 'report', 'receipt', 'done', 'callback',
 ]);
 
-/** The public part of a site path, or null when nothing of it is publishable. */
+/**
+ * The public part of a site path, or null when nothing of it is publishable.
+ * The one place a page is normalised: it cuts at the first segment that is not
+ * a route name and, past PAGE_MAX characters, at a segment boundary (never in
+ * the middle of a word). Applying it to its own output changes nothing, so the
+ * stored value and the published value are always the same.
+ */
 export function publicPagePath(path: string): string | null {
   const segments = path.slice(0, PAGE_INPUT_MAX).split('/').filter(Boolean);
   const kept: string[] = [];
+  let length = 0;
   for (const segment of segments) {
-    if (!PUBLIC_SEGMENTS.has(segment)) break;
+    if (!PUBLIC_SEGMENTS.has(segment) || length + segment.length + 1 > PAGE_MAX) break;
     kept.push(segment);
+    length += segment.length + 1;
   }
   if (segments.length > 0 && kept.length === 0) return null;
   return `/${kept.join('/')}`;
-}
-
-/** One line, at most PAGE_MAX characters: the page comes from the client. */
-function capPage(page: string): string {
-  return Array.from(page.replace(/\s+/g, ' ').trim()).slice(0, PAGE_MAX).join('');
 }
 
 /** A code fence one backtick longer than any run inside `text` (min 3). */
@@ -107,7 +116,7 @@ export function validateFeedback(
   return {
     ok: true,
     message: trimmed,
-    page: cleanPage === null ? null : capPage(redactPii(cleanPage)),
+    page: cleanPage,
   };
 }
 
@@ -133,9 +142,8 @@ export function buildIssue(
   // Rows saved by earlier code may hold a longer path: publish the public part only.
   const publicPage = page === null ? null : publicPagePath(page);
   if (publicPage !== null) {
-    const safePage = capPage(redactPii(publicPage));
-    const pageFence = fenceFor(safePage);
-    body = `עמוד:\n${pageFence}\n${safePage}\n${pageFence}\n\n${messageBlock}`;
+    const pageFence = fenceFor(publicPage);
+    body = `עמוד:\n${pageFence}\n${publicPage}\n${pageFence}\n\n${messageBlock}`;
   }
 
   return { title, body, labels: ['site-feedback'] };

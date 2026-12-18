@@ -154,6 +154,24 @@ ${routes}
     assert.deepEqual(failures, []);
     await context.close();
   }
+  // The feedback form, wired end to end: footer link, fill, send, thank-you. The
+  // backend runs without a GitHub token (the harness drops it), so nothing is filed.
+  const feedbackContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const feedback = await feedbackContext.newPage();
+  feedback.setDefaultTimeout(10_000);
+  await feedback.goto(ingress + '/privacy');
+  await feedback.getByRole('navigation', { name: 'קישורים' }).getByRole('link', { name: 'משוב', exact: true }).click();
+  await feedback.waitForURL(ingress + '/feedback');
+  const send = feedback.getByRole('button', { name: 'שליחת המשוב' });
+  assert.equal(await send.isDisabled(), true);
+  await feedback.getByLabel('ההודעה', { exact: true }).fill('בדיקת דפדפן, בלי פרטים אישיים');
+  const posted = feedback.waitForResponse(response => new URL(response.url()).pathname === '/api/feedback');
+  await send.click();
+  assert.equal((await posted).status(), 200);
+  await feedback.getByRole('status').getByText('תודה! קיבלנו את ההודעה.').waitFor();
+  assert.equal(await feedback.getByLabel('ההודעה', { exact: true }).inputValue(), '');
+  await feedbackContext.close();
+
   const created = await fetch(ingress + '/api/book', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ingress },
     body: JSON.stringify({

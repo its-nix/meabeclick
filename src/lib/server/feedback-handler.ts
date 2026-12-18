@@ -8,7 +8,7 @@
  * store and file the issue. The cheap checks that need no state come first on
  * purpose: junk, bots and malformed requests never use up the per-IP or the
  * site-wide hourly budget, which is spent only by messages that would really
- * be stored. (Parsing is bounded by Caddy's 512 KB body limit.)
+ * be stored. (Parsing is bounded by the request-body limit of the API runtime.)
  *
  * A non-empty `hp_field` is a bot filling a hidden field: answered exactly
  * like a success, nothing stored. (Not named `website`: browsers autofill

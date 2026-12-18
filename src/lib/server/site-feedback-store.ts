@@ -28,23 +28,32 @@ export function githubConfigFromEnv(): GithubConfig {
 // in-flight request, so without this a second submission would file it again.
 // singleton() keeps it across Vite HMR re-evaluation in dev.
 const inFlight = singleton('site-feedback-in-flight', () => new Set<number>());
+// Rows GitHub accepted but whose success could not be written to SQLite. They
+// stay `sent_at IS NULL` in the table, so this process must never post them
+// again (a restart forgets them: the one case that can still file twice).
+const postedUnrecorded = singleton('site-feedback-posted-unrecorded', () => new Set<number>());
 
 type Row = { id: number; message: string; page: string | null };
 
 /** Files one stored row. Returns true when GitHub accepted it. Never throws. */
 async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean> {
-  if (!cfg.token?.trim() || inFlight.has(row.id)) return false;
+  if (!cfg.token?.trim() || inFlight.has(row.id) || postedUnrecorded.has(row.id)) return false;
   const db = handle();
   // Only a still-unsent row under the attempt limit counts as an attempt. The
   // limit is checked here, not only when rows are selected: two overlapping
   // passes can pick the same row, and the slower one must not push it past it.
-  const claimed = db
-    .prepare(
-      `UPDATE site_feedback SET attempts = attempts + 1
-       WHERE id = ? AND sent_at IS NULL AND attempts < ?`,
-    )
-    .run(row.id, MAX_ATTEMPTS);
-  if (Number(claimed.changes) === 0) return false;
+  try {
+    const claimed = db
+      .prepare(
+        `UPDATE site_feedback SET attempts = attempts + 1
+         WHERE id = ? AND sent_at IS NULL AND attempts < ?`,
+      )
+      .run(row.id, MAX_ATTEMPTS);
+    if (Number(claimed.changes) === 0) return false;
+  } catch {
+    console.error('site feedback', 'claim');
+    return false;
+  }
   inFlight.add(row.id);
   try {
     const res = await (cfg.fetchImpl ?? fetch)(`https://api.github.com/repos/${cfg.repo}/issues`, {
@@ -71,13 +80,22 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
     } catch {
       // keep issueUrl null
     }
-    db.prepare(
-      `UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ? AND sent_at IS NULL`,
-    ).run(
-      now.toISOString(),
-      issueUrl,
-      row.id,
-    );
+    // GitHub has the issue from here on. If SQLite cannot record that (twice
+    // tried), remember it in memory so the row is never posted a second time.
+    const record = () =>
+      db
+        .prepare(`UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ? AND sent_at IS NULL`)
+        .run(now.toISOString(), issueUrl, row.id);
+    try {
+      record();
+    } catch {
+      try {
+        record();
+      } catch {
+        postedUnrecorded.add(row.id);
+        console.error('site feedback', 'record');
+      }
+    }
     return true;
   } catch {
     console.error('site feedback', 0);

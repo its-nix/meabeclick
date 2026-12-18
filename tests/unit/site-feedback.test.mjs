@@ -232,3 +232,30 @@ test('validateFeedback counts characters, so an emoji is one, not two', () => {
   assert.equal(F.validateFeedback({ message: '😀'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
   assert.equal(F.validateFeedback({ message: 'א'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
 });
+
+test('a time after a dotted date keeps both, while a phone beside a date is still removed', () => {
+  assert.equal(F.redactPii('ב-17.12.2026 10:30 בבוקר'), 'ב-17.12.2026 10:30 בבוקר');
+  assert.equal(F.redactPii('17.12.2026 בשעה 10:30'), '17.12.2026 בשעה 10:30');
+  const both = F.redactPii('ב-17.12.2026 התקשרו 052-123-4567');
+  assert.ok(both.includes('17.12.2026'));
+  assert.doesNotMatch(both, /4567|123/);
+  // A phone written with dots is not mistaken for a date.
+  assert.doesNotMatch(F.redactPii('05.21.23.45.67'), /\d{4}/);
+  assert.doesNotMatch(F.redactPii('052.12.2026'), /2026/);
+});
+
+test('the page normaliser is idempotent and cuts only at segment boundaries', () => {
+  const page = '/' + 'app/'.repeat(49) + 'privacy';
+  const once = F.publicPagePath(page);
+  assert.ok(once.length <= 200);
+  assert.ok(/(app\/)*app$/.test(once.slice(1)), `no partial segment: ${once.slice(-12)}`);
+  assert.equal(F.publicPagePath(once), once);
+  const stored = F.validateFeedback({ message: 'x', page }).page;
+  assert.equal(stored, once);
+  // What is stored is exactly what the issue shows.
+  assert.ok(F.buildIssue('x', stored).body.includes(`\n${stored}\n`));
+  for (const input of ['/', '/booking', '/app/tutor-setup/abc', '/unknown']) {
+    const n = F.publicPagePath(input);
+    assert.equal(n === null ? null : F.publicPagePath(n), n);
+  }
+});

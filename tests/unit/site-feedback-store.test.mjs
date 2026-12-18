@@ -325,3 +325,28 @@ test('overlapping retry passes never push a row past 5 attempts', async () => {
   assert.equal(row(last).attempts, 5);
   assert.equal(row(last).sent_at, null);
 });
+
+test('when GitHub accepted the issue but SQLite cannot record it, the row is never posted again', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  // Make every write of sent_at fail, as a locked or full database would.
+  handle().exec(`CREATE TRIGGER block_sent BEFORE UPDATE OF sent_at ON site_feedback
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  const { calls, fetchImpl } = fakeFetch(created);
+  let first;
+  try {
+    first = await S.submitFeedback({ message: 'לא נרשמה', page: null }, cfgWith(fetchImpl));
+    await first.retried;
+  } finally {
+    handle().exec(`DROP TRIGGER block_sent`);
+  }
+  assert.equal(first.sent, true, 'GitHub has it');
+  assert.equal(row(first.id).sent_at, null, 'but the database could not say so');
+
+  const next = await S.submitFeedback({ message: 'הבאה אחריה', page: null }, cfgWith(fetchImpl));
+  await next.retried;
+  assert.deepEqual(
+    calls.map((c) => JSON.parse(c.init.body).title),
+    ['לא נרשמה', 'הבאה אחריה'],
+    'the unrecorded row was not posted a second time',
+  );
+});

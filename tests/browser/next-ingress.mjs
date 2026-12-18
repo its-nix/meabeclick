@@ -170,6 +170,20 @@ ${routes}
   assert.equal((await posted).status(), 200);
   await feedback.getByRole('status').getByText('תודה! קיבלנו את ההודעה.').waitFor();
   assert.equal(await feedback.getByLabel('ההודעה', { exact: true }).inputValue(), '');
+  // A refused or failed send keeps the visitor's text and says so.
+  for (const [label, fulfil, text] of [
+    ['429', route => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":"too many"}' }), 'ההודעה נשארה כאן'],
+    ['500', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server"}' }), 'היא נשארה כאן'],
+    ['network', route => route.abort('failed'), 'היא נשארה כאן'],
+  ]) {
+    await feedback.route('**/api/feedback', fulfil);
+    const draft = feedback.getByLabel('ההודעה', { exact: true });
+    await draft.fill(`טיוטה ${label}`);
+    await send.click();
+    await feedback.getByRole('status').getByText(text, { exact: false }).waitFor();
+    assert.equal(await draft.inputValue(), `טיוטה ${label}`, `the draft survives a ${label} answer`);
+    await feedback.unroute('**/api/feedback');
+  }
   await feedbackContext.close();
 
   const created = await fetch(ingress + '/api/book', {

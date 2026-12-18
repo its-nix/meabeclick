@@ -267,3 +267,34 @@ test('look-alike characters cannot hide an email or phone in the public copy', (
     assert.ok(issue.body.includes(F.REDACTED), input);
   }
 });
+
+test('a pasted invitation, setup link or other secret never reaches the issue title or body', () => {
+  const secret = 'Qx7Lm2Vt9Rb4Nw8Kc3Hd6Fj1Ps5Zg0Ya2Ue4Io7Tq9';
+  const inputs = [
+    `הקישור לא עובד https://meabeclick.com/enter#${secret}`,
+    `לא נפתח /enter#${secret}`,
+    `${secret}`,
+    `https://meabeclick.com/app/tutor-setup/${secret}`,
+    `/app/tutor-setup/${secret}?x=1`,
+    `meabeclick.com/enter#${secret} תודה`,
+    `www.example.org/path?token=abc`,
+  ];
+  for (const input of inputs) {
+    const issue = F.buildIssue(input, null);
+    for (const part of [issue.title, issue.body]) {
+      assert.ok(!part.includes(secret), `${input} -> ${part}`);
+      assert.doesNotMatch(part, /\/enter|tutor-setup|https?:|www\./i, `${input} -> ${part}`);
+    }
+    assert.ok(issue.body.includes(F.REDACTED), input);
+  }
+  // Ordinary text is untouched.
+  assert.equal(F.redactPii('הכפתור לא עובד בדף ההזמנה'), 'הכפתור לא עובד בדף ההזמנה');
+});
+
+test('only a valid, standalone date is kept: an invalid date or a phone with a date shape is removed', () => {
+  assert.doesNotMatch(F.buildIssue('05.21.2345-67', null).body, /\d{4}|2345/);
+  assert.doesNotMatch(F.buildIssue('05.12.2345-67', null).title, /67/);
+  assert.doesNotMatch(F.redactPii('31.02.2345-6789'), /6789/);
+  assert.equal(F.redactPii('ב-31.12.2026'), 'ב-31.12.2026');
+  assert.equal(F.redactPii('ב-3.1.27 וב-17.12.2026 10:30'), 'ב-3.1.27 וב-17.12.2026 10:30');
+});

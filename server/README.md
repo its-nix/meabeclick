@@ -113,6 +113,14 @@ SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL;
 DELETE FROM site_feedback WHERE id IN (...);  -- the ones you do not want public
 ```
 
+A row that used all 5 attempts (GitHub was down or the token was wrong) is not
+retried again. Once GitHub works, read it first, then requeue it:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL AND attempts >= 5;
+UPDATE site_feedback SET attempts = 0 WHERE id IN (...);  -- the ones to file; delete the rest
+```
+
 Setting the token in `.env` takes effect only after the app container is
 recreated (see **Deploy**). To see what is still waiting afterwards:
 `SELECT id, created_at, attempts FROM site_feedback WHERE sent_at IS NULL;`

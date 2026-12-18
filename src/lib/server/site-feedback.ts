@@ -46,10 +46,25 @@ const PHONE = new RegExp(`\\+?\\p{Nd}(?:${SEPARATORS}\\p{Nd}){6,}`, 'gu');
 // position, so "17.12.2026 10:30" keeps the date and the time instead of
 // letting the phone pattern swallow the date plus the hour after it.
 const DATE_OR_PHONE = new RegExp(
-  `(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})(?!\\d|\\.\\d)|${PHONE.source}`,
+  `(?<![\\d.])(?:0?[1-9]|[12]\\d|3[01])\\.(?:0?[1-9]|1[0-2])\\.(?:(?:19|20)\\d{2}|\\d{2})(?!\\d|[.\\-\\u2010-\\u2015\\u2212\\u05BE]\\d)|${PHONE.source}`,
   'gu',
 );
 const DOTTED_DATE = /^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$/;
+
+// Links and tokens. A pasted family invitation (/enter#<secret>) or tutor setup
+// link (/app/tutor-setup/<code>) is a live sign-in credential, and a code
+// fence leaves it readable, so these are removed before anything else:
+// any web address, any link of ours, anything with a long fragment, and any
+// long base64url-looking run (the site's secrets are 43 characters of it).
+const LINKS_AND_SECRETS = new RegExp(
+  [
+    '(?:https?:\\/\\/|www\\.)[^\\s<>"\')\\]]+',
+    '\\S*\\/(?:enter|app\\/tutor-setup)(?:[\\/#?]\\S*)?',
+    '\\S*#[\\w-]{12,}\\S*',
+    '[A-Za-z0-9_-]{24,}',
+  ].join('|'),
+  'giu',
+);
 
 export function redactPii(text: string): string {
   // Match on the compatibility-normalised text, so full-width and other
@@ -57,6 +72,7 @@ export function redactPii(text: string): string {
   // contact detail; the public copy is the normalised one.
   return text
     .normalize('NFKC')
+    .replace(LINKS_AND_SECRETS, REDACTED)
     .replace(EMAIL, (match) => match.replace(HEBREW_PREFIX, `$1${REDACTED}`))
     .replace(DATE_OR_PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));
 }

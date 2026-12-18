@@ -31,6 +31,8 @@ const REMOVED = [
   'scripts/library-local.mjs', 'scripts/generate-learning-review.mjs', 'scripts/render-learning-video.mjs',
   'server/meabeclick-drive-sync.service', 'server/meabeclick-drive-sync.timer',
   'server/meabeclick-generation-health.service', 'server/meabeclick-generation-health.timer',
+  'scripts/import-ledger.mjs', 'scripts/export-native-review.mjs', 'src/lib/learning/education-level.ts',
+  'tests/browser/booking-navigation.mjs', 'tests/browser/game-delight.mjs',
 ];
 
 test('the classic game system and the legacy lesson pages and editors no longer exist', () => {

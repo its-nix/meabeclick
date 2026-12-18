@@ -9,34 +9,6 @@ import { dirname, join } from 'node:path';
 import { singleton } from './singleton.ts';
 import { migrate } from './migrations/index.ts';
 
-export type StudentRow = {
-  code: string;
-  name: string;
-  subject: string | null;
-  level: string | null;
-  student_pin: string;
-  parent_pin: string;
-  phone: string | null;
-  password: string | null;
-  created_at: string;
-};
-
-export type LessonRow = {
-  id: number;
-  slug: string;
-  student: string;
-  subject: string | null;
-  level: string | null;
-  topic: string | null;
-  title: string | null;
-  context: string | null;
-  at: string;
-  lesson_at: string | null;
-  status: string;
-  problem: string | null;
-  homework: string | null;
-};
-
 export type BookingRow = {
   id: number;
   name: string;
@@ -292,44 +264,6 @@ db.exec(`UPDATE students SET password = student_pin WHERE password IS NULL`);
    surfaces later as "statement has been finalized" on a previously fine
    handle. At this volume the prepare cost is irrelevant. */
 
-/* ── Lessons ──────────────────────────────────────────────────── */
-
-export interface LessonSummary {
-  slug: string;
-  student: string;
-  subject: string | null;
-  level: string | null;
-  topic: string | null;
-  title: string | null;
-  context: string | null;
-  at: string;
-  lessonAt: string | null;
-  status: string;
-  problem: string | null;
-  homework: unknown[];
-}
-
-/** `student` omitted → every lesson, for the tutor dashboard. */
-export function readLessons(student?: string): LessonSummary[] {
-  const rows = student
-    ? db.prepare(`SELECT * FROM lessons WHERE student=? ORDER BY at DESC LIMIT 50`).all(student) as LessonRow[]
-    : db.prepare(`SELECT * FROM lessons ORDER BY at DESC LIMIT 200`).all() as LessonRow[];
-
-  return summarizeLessons(rows);
-}
-
-function summarizeLessons(rows: LessonRow[]): LessonSummary[] {
-  return rows.map(r => ({
-    slug: r.slug, student: r.student, subject: r.subject, level: r.level,
-    topic: r.topic, title: r.title, context: r.context,
-    at: r.at, lessonAt: r.lesson_at, status: r.status, problem: r.problem,
-    homework: safeArr(r.homework),
-  }));
-}
-
-function safeArr(s: unknown): unknown[] { try { const a = JSON.parse(s as string); return Array.isArray(a) ? a : []; } catch { return []; } }
-
-
 /** Records that a booking's calendar write failed, for the dashboard to
  *  surface — see migration 059 for the table definition. */
 export function flagCalendarFailure(booking: { name: string; start: string }, message: unknown, teacherId: number | null = null): void {
@@ -349,56 +283,6 @@ export function listUnresolvedCalendarFailures(teacherId: number | null = null):
 export function resolveCalendarFailure(id: number | bigint): boolean {
   return db.prepare(`UPDATE calendar_failures SET resolved = 1 WHERE id = ?`).run(id).changes > 0;
 }
-
-
-/* ── Students and their access codes ──────────────────────────────
-   The tutor has to be able to read a code out loud to a parent, so these are
-   stored as-is rather than hashed. They guard homework and progress notes,
-   not money — and the whole list sits behind the tutor's own login. */
-
-const newPin = (): string => String(Math.floor(1000 + Math.random() * 9000));
-
-export interface CreateStudentInput {
-  code: string;
-  name: string;
-  subject?: string | null;
-  level?: string | null;
-  phone?: string | null;
-  password?: string | null;
-}
-
-export function createStudent({ code, name, subject, level, phone, password }: CreateStudentInput): StudentRow {
-  const row: StudentRow = {
-    code, name,
-    subject: subject ?? null,
-    level: level ?? null,
-    student_pin: newPin(),
-    parent_pin: newPin(),
-    phone: phone ?? null,
-    password: password || null,
-    created_at: new Date().toISOString(),
-  };
-  db.prepare(`
-    INSERT INTO students (code, name, subject, level, student_pin, parent_pin, phone, password, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(row.code, row.name, row.subject, row.level,
-         row.student_pin, row.parent_pin, row.phone, row.password, row.created_at);
-  return row;
-}
-
-const normalizeName = (name: unknown): string => String(name ?? '').trim().replace(/\s+/g, ' ');
-
-
-
-
-export function listStudents(): StudentRow[] {
-  return db.prepare(`SELECT * FROM students ORDER BY created_at`).all() as StudentRow[];
-}
-
-export function getStudent(code: string): StudentRow | null {
-  return (db.prepare(`SELECT * FROM students WHERE code = ?`).get(code) as StudentRow | undefined) ?? null;
-}
-
 
 
 export function deleteStudent(code: string): boolean {

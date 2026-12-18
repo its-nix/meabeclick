@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { PublicBrand, PublicFooter } from "./chrome";
 
 export function LegalPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
@@ -11,7 +10,6 @@ export function LegalPage({ title, intro, children }: { title: string; intro: st
         <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-8 lg:px-10">
           <PublicBrand />
           <div className="flex items-center gap-1 sm:gap-3">
-            <ThemeToggle />
             <a className={buttonVariants({ variant: "ghost", className: "min-w-11 px-2 sm:px-3" })} href="/" aria-label="חזרה לאתר">
               <ArrowRight aria-hidden="true" /><span className="hidden sm:inline">חזרה לאתר</span>
             </a>

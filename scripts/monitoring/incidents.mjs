@@ -2,26 +2,29 @@ import { createHash, createHmac } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const monitors = new Map([
-  ['public', { title: 'Public booking and availability', priority: 4 }],
-  ['isolated-browser', { title: 'Synthetic browser journeys', priority: 3 }],
-  ['isolated-backend', { title: 'Synthetic services and workers', priority: 3 }],
+  ['public', 'Public booking and availability'],
+  ['isolated-browser', 'Synthetic browser journeys'],
+  ['isolated-backend', 'Synthetic services and workers'],
 ]);
 
 // Monitor runs only count when they ran on the default branch from the schedule or a manual dispatch.
 const monitorEvents = ['schedule', 'workflow_dispatch'];
 const workflowFile = 'reliability.yml';
-// Bounds: GitHub history read per run, attempts per run, newer runs inspected, Todoist pages.
+// Bounds: GitHub history read per run, attempts per run, newer runs inspected, issues read.
 const maxAttempts = 10;
 const maxJobPages = 5;
 const jobPageSize = 100;
 const maxNewerRuns = 20;
-const maxTodoistPages = 20;
-// Todoist remembers a successful Sync command UUID for at least 14 days and may forget it any time
-// after that. Every write for a run happens after the run was created, so a writer only acts on runs
-// created within this window; an older rerun could not rely on Todoist skipping a replayed command.
-const replayWindowMs = 12 * 24 * 60 * 60 * 1000;
+const issuePageSize = 100;
 
-const leadReceipt = 'Lead notification admitted';
+// This repository is public: anyone can open an issue. Only one that this workflow's own token wrote
+// counts as an incident record. The label is for people; nothing is looked up by it.
+const incidentLabel = 'reliability-incident';
+const workflowBot = 'github-actions[bot]';
+const writtenByWorkflow = item => item?.user?.login === workflowBot && item.user.type === 'Bot';
+
+// The admission ID is internal to the receiver, so the public issue records only that it was admitted.
+const leadReceipt = 'Lead notification admitted.';
 function deliveryId(value) {
   const hex = createHash('sha256').update(value).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -180,184 +183,129 @@ export async function collectObservations({ github, repository, runId, attempt, 
   const created = Date.parse(run.created_at);
   if (!Number.isFinite(created) || created > now + 5 * 60_000) throw Error('GitHub run has no valid creation time');
   const superseded = await supersededMonitors(github, repository, run, history, observations);
-  const current = [...observations]
+  return [...observations]
     .filter(([monitor]) => !superseded.has(monitor))
-    .map(([monitor, observation]) => ({ monitor, runNumber: run.run_number, ...observation }));
-  if (current.length && now - created > replayWindowMs) {
-    throw Error('Run is older than the Todoist command replay window; refusing to write incidents');
-  }
-  return current;
+    .map(([monitor, observation]) => ({ monitor, runNumber: run.run_number, runCreated: run.created_at, ...observation }));
 }
 
-async function recordedRunNumber(github, repository, failureRunId) {
-  const run = await github(`/repos/${repository}/actions/runs/${failureRunId}`);
-  if (String(run?.id) !== failureRunId || !isId(run.run_number) || !monitorEvents.includes(run.event) ||
-      !String(run.path ?? '').split('@')[0].endsWith(`/${workflowFile}`)) {
-    throw Error('GitHub returned invalid recorded failure evidence');
-  }
-  return run.run_number;
+// Reads and writes incident issues. GitHub has no idempotency key for a create, so the writer looks for the
+// incident before it creates one. The workflow's concurrency group runs one writer at a time, so a rerun
+// after a lost response finds what the first try wrote. Updates set a whole state and can be repeated.
+export function githubIssues(github, repository) {
+  const root = `/repos/${repository}/issues`;
+  const list = async filter => {
+    const query = new URLSearchParams({ ...filter, creator: workflowBot, per_page: String(issuePageSize) });
+    const page = await github(`${root}?${query}`);
+    if (!Array.isArray(page)) throw Error('Invalid GitHub issue page');
+    // A full page may hide the incident, so nothing is decided from it.
+    if (page.length === issuePageSize) throw Error('Too many incident issues to read in one page');
+    const issues = page.filter(issue => writtenByWorkflow(issue) && !issue.pull_request);
+    if (issues.some(issue => !isId(issue.number))) throw Error('Invalid GitHub issue');
+    return issues.map(({ number, state, body }) => ({ number, state, body: body ?? '' }));
+  };
+  return {
+    open: () => list({ state: 'open' }),
+    updatedSince: since => list({ state: 'all', since }),
+    async create(issue) {
+      const created = await github(root, { method: 'POST', body: { ...issue, labels: [incidentLabel] } });
+      if (!isId(created?.number)) throw Error('GitHub returned no identity for the created incident');
+      return { number: created.number, body: issue.body };
+    },
+    update: (number, changes) => github(`${root}/${number}`, { method: 'PATCH', body: changes }),
+  };
 }
 
-const taskId = value => typeof value === 'string' && /^[\w-]+$/.test(value);
+// One line holds everything later runs need, so it survives a deleted Actions run and is replaced whole.
+const failureLine = ({ runId, attempt, runNumber, url }) => `Latest failure: ${runId}/${attempt} (run #${runNumber}) ${url}`;
+const failurePattern = /^Latest failure: \d+\/(\d+) \(run #(\d+)\) \S+(?=\r?$)/m;
+const latestFailure = issue => {
+  const match = issue.body.match(failurePattern);
+  return match && { attempt: Number(match[1]), runNumber: Number(match[2]) };
+};
 
-async function todoistPages(request, resource, scope) {
-  const results = [];
-  let cursor = null;
-  const seen = new Set();
-  let pages = 0;
-  do {
-    if (++pages > maxTodoistPages) throw Error(`Todoist ${resource} exceeds the page bound`);
-    const query = new URLSearchParams({ ...scope, limit: '200' });
-    if (cursor) query.set('cursor', cursor);
-    const page = await request(`/${resource}?${query}`);
-    const next = page?.next_cursor;
-    if (!Array.isArray(page?.results) || (next !== null && (typeof next !== 'string' || !next)) || seen.has(next)) {
-      throw Error(`Invalid Todoist ${resource} page`);
-    }
-    results.push(...page.results);
-    cursor = next;
-    seen.add(cursor);
-  } while (cursor);
-  return results;
-}
+const incidentBody = ({ key, title, failure, url }) => `<!-- ${key} -->
+The site check **${title}** failed.
 
-async function listTasks(request, project) {
-  const tasks = await todoistPages(request, 'tasks', { project_id: project });
-  for (const task of tasks) {
-    if (!taskId(task?.id) || typeof task.description !== 'string') throw Error('Invalid Todoist task');
-  }
-  return tasks;
-}
+Opened by ${url}
+${failure}
 
-// Runs one Sync command and requires its own status to be "ok". Todoist skips a command whose UUID
-// already succeeded and answers "ok" again (with the same temp ID mapping for a create), so a retry after
-// a lost response, a 5xx without sync_status, or a writer rerun repeats the command without repeating
-// its effect. Commands are sent one per request, in order, because a batch is not a transaction and
-// later commands still run after an earlier one fails.
-async function runCommand(sync, command) {
-  const response = await sync([command]);
-  const status = response?.sync_status?.[command.uuid];
-  if (status === 'ok') return response;
-  if (status && typeof status === 'object') {
-    const tag = /^[A-Z_]{1,64}$/.test(status.error_tag) ? status.error_tag : 'UNKNOWN';
-    throw Error(`Todoist rejected ${command.type} (${tag}, HTTP ${Number(status.http_code) || 'unknown'})`);
-  }
-  throw Error(`Todoist returned no status for ${command.type}`);
-}
+Open the latest failure's link to see which step failed. This issue is updated on each new failure and closes itself when the same check passes.
 
-export async function reconcileIncidents({
-  repository, runId, attempt, project, assignee, request, sync, github, notify, now,
-}) {
+This repository is public: never add student, family, payment or login details here.`;
+
+export async function reconcileIncidents({ repository, runId, attempt, assignee, issues, github, notify, now }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^\d+$/.test(runId) || !/^\d+$/.test(attempt) ||
       Number(attempt) < 1 || Number(attempt) > maxAttempts) {
     throw Error('Incident evidence requires a GitHub Actions repository, run ID and attempt');
   }
-  if (!project) throw Error('An incident project is required');
-  // Establish the complete shared GitHub history before any Todoist access. Resolve each monitor's
-  // saved failure before the first mutation so a corrupt incident blocks writes for its own monitor.
+  // Establish the complete shared run history before reading or writing any issue. A corrupt incident
+  // blocks writes only for its own monitor.
   const observations = await collectObservations({ github, repository, runId, attempt, now });
   if (!observations.length) return;
 
-  const tasks = await listTasks(request, project);
-  const incidentTasks = (list, key) => {
-    const matches = list.filter(task => task.description.split('\n')[0] === key);
-    if (matches.length > 1) throw Error(`Duplicate incident tasks for ${key}`);
-    return matches[0];
+  const open = await issues.open();
+  const recordsMonitor = (issue, key) => issue.body.split(/\r?\n/)[0] === `<!-- ${key} -->`;
+  const match = (key, listed) => {
+    const matches = listed.filter(issue => recordsMonitor(issue, key));
+    if (matches.length > 1) throw Error(`Duplicate incident issues for ${key}`);
+    const [issue] = matches;
+    const latest = issue && latestFailure(issue);
+    if (issue && !latest) throw Error(`Missing latest failure in incident ${key}`);
+    return { issue, latest };
   };
-
-  const matched = await Promise.allSettled(observations.map(async observation => {
-    const key = `monitor:${repository}:${observation.monitor}`;
-    const task = incidentTasks(tasks, key);
-    const latest = task?.description.match(/\nLatest failure: (\d+)\/(\d+)(?:\n|$)/);
-    if (task && !latest) throw Error(`Missing latest failure in incident ${key}`);
-    const latestRunNumber = !latest || latest[1] === runId
-      ? observation.runNumber
-      : await recordedRunNumber(github, repository, latest[1]);
-    return { observation, key, task, latest, latestRunNumber };
-  }));
   const pendingNotifications = [];
   const failures = [];
-  const reconcile = async match => {
-    const { key, latest, latestRunNumber, observation } = match;
-    const { monitor: id, outcome, jobId, attempt: jobAttempt, url, runNumber } = observation;
-    let { task } = match;
-    const config = monitors.get(id);
-    // Failure writes use the executing job and operation. Recovery and Lead receipt IDs use the
-    // incident evidence they record, which can remain stable when a later workflow run takes over.
-    const requestId = operation => deliveryId(`${key}:job:${jobId}:${operation}`);
-    const sameFailure = latest?.[1] === runId && latest?.[2] === String(jobAttempt);
-    if (task && (latestRunNumber > runNumber ||
-        (latest[1] === runId && Number(latest[2]) > jobAttempt))) return;
-    if (outcome === 'failure' && !task) {
-      const tempId = requestId('create-temp-id');
-      const result = await runCommand(sync, {
-        type: 'item_add', uuid: requestId('create'), temp_id: tempId,
-        args: {
-          content: `Reliability incident · ${config.title}`,
-          description: `${key}\nOpened by ${url}\nLatest failure: ${runId}/${jobAttempt}\nLatest evidence: ${url}\nUse the failed job logs and synthetic evidence to investigate. Record the fix PR and independent verification before deployment.`,
-          project_id: project,
-          ...(assignee ? { responsible_uid: assignee } : {}),
-          priority: config.priority,
-        },
-      });
-      const created = result.temp_id_mapping?.[tempId];
-      if (!taskId(created)) throw Error('Todoist returned no identity for the created incident');
-      // Read the incident back: a replayed create answers with the original task's ID even if that task
-      // has since been closed, so only an open task carrying this key may be used for receipts or wakes.
-      task = incidentTasks(await listTasks(request, project), key);
-      if (task?.id !== created) throw Error('The created incident is not the open incident for this check');
-    } else if (outcome === 'failure' && !sameFailure) {
-      const description = task.description
-        .replace(/\nLatest failure: [^\n]+/, `\nLatest failure: ${runId}/${jobAttempt}`)
-        .replace(/\nLatest evidence: [^\n]+/, `\nLatest evidence: ${url}`);
-      await runCommand(sync, { type: 'item_update', uuid: requestId('update'), args: { id: task.id, description } });
-      task = { ...task, description };
-    } else if (outcome === 'success' && task && !sameFailure) {
-      const failure = `${latest[1]}/${latest[2]}`;
-      const marker = `Recovery for failure ${failure}.`;
-      const notePrefix = `The same monitored job passed in https://github.com/${repository}/actions/runs/`;
-      const recoveryId = operation => deliveryId(`${key}:task:${task.id}:failure:${failure}:${operation}`);
-      const notes = await todoistPages(request, 'comments', { task_id: task.id });
-      // A prior success may have written this note and lost the response. The saved marker survives
-      // the provider's UUID retention window, and the same UUID covers concurrent or lagging reads.
-      if (!notes.some(note => typeof note?.content === 'string' && note.content.startsWith(notePrefix) &&
-          note.content.endsWith(`\n${marker}`))) {
-        await runCommand(sync, {
-          type: 'note_add', uuid: recoveryId('comment'),
-          args: { item_id: task.id, content: `The same monitored job passed in ${url}.\n${marker}` },
-        });
-      }
-      await runCommand(sync, { type: 'item_close', uuid: recoveryId('close'), args: { id: task.id } });
+  const reconcile = async observation => {
+    const { monitor: id, outcome, attempt: jobAttempt, url, runNumber } = observation;
+    const title = monitors.get(id);
+    const failure = failureLine({ runId, attempt: jobAttempt, runNumber, url });
+    // Above zero when the recorded failure is newer than this observation, zero when it is this one.
+    const order = recorded => recorded.runNumber - runNumber || recorded.attempt - jobAttempt;
+    const key = `monitor:${repository}:${id}`;
+    let { issue, latest } = match(key, open);
+    if (outcome === 'failure' && !issue) {
+      // Someone may have closed or reopened the incident by hand. One read covers both states: an open
+      // incident is used, and a closed one that already records this failure or a newer one ends the replay.
+      const recent = await issues.updatedSince(observation.runCreated);
+      ({ issue, latest } = match(key, recent.filter(other => other.state === 'open')));
+      const recorded = recent.filter(other => recordsMonitor(other, key)).map(latestFailure);
+      if (!issue && recorded.some(other => other && order(other) >= 0)) return;
     }
-    if (notify && outcome === 'failure') {
-      if (!taskId(task?.id) || typeof task.description !== 'string') {
-        throw Error('Todoist returned no incident task identity');
-      }
-      if (!task.description.split('\n').some(line => /^Lead notification admitted: [\w.:-]{1,128}$/.test(line))) {
-        pendingNotifications.push({ id, task, url });
-      }
+    if (latest && order(latest) > 0) return;
+    const sameFailure = latest && order(latest) === 0;
+    if (outcome === 'failure' && !issue) {
+      issue = await issues.create({
+        title: `Site check failed: ${title}`,
+        body: incidentBody({ key, title, failure, url }),
+        ...(assignee ? { assignees: [assignee] } : {}),
+      });
+    } else if (outcome === 'failure' && !sameFailure) {
+      const body = issue.body.replace(failurePattern, () => failure);
+      await issues.update(issue.number, { body });
+      issue = { ...issue, body };
+    } else if (outcome === 'success' && issue && !sameFailure) {
+      await issues.update(issue.number, {
+        body: `${issue.body}\n\nThe same check passed in ${url}`, state: 'closed', state_reason: 'completed',
+      });
+    }
+    if (notify && outcome === 'failure' && !issue.body.split(/\r?\n/).includes(leadReceipt)) {
+      pendingNotifications.push({ id, issue, url });
     }
   };
-  for (const [index, match] of matched.entries()) {
+  for (const observation of observations) {
     try {
-      if (match.status === 'rejected') throw match.reason;
-      await reconcile(match.value);
+      await reconcile(observation);
     } catch (error) {
-      failures.push(`${observations[index].monitor}: ${error.message}`);
+      failures.push(`${observation.monitor}: ${error.message}`);
     }
   }
-  const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, task, url }) => {
-    const identity = `${repository}:${id}:${task.id}`;
-    const admission = await notify({
+  const notifications = await Promise.allSettled(pendingNotifications.map(async ({ id, issue, url }) => {
+    const identity = `${repository}:${id}:${issue.number}`;
+    await notify({
       event_type: 'reliability-failure', repository, monitor: id,
-      incident: identity, incident_id: task.id, run_url: url,
+      incident: identity, incident_id: String(issue.number), run_url: url,
     }, deliveryId(`${identity}:notify`));
-    // The receipt's arguments depend on the admission, so the admission is part of its UUID: Todoist
-    // compares only the UUID and would silently skip a different receipt sent under a reused one.
-    await runCommand(sync, {
-      type: 'item_update', uuid: deliveryId(`${identity}:receipt:${admission}`),
-      args: { id: task.id, description: `${task.description}\n${leadReceipt}: ${admission}` },
-    });
+    await issues.update(issue.number, { body: `${issue.body}\n${leadReceipt}` });
   }));
   if (notifications.some(result => result.status === 'rejected')) {
     failures.push('One or more Hermes incident notifications did not complete');
@@ -400,54 +348,31 @@ export function hermesWebhook(endpoint, secret, { active, send = fetch } = {}) {
   };
 }
 
-function githubClient(token) {
-  if (!token) throw Error('Missing GitHub workflow history configuration');
-  return async path => {
-    const response = await fetch(`https://api.github.com${path}`, {
+export function githubClient(token, send = fetch) {
+  if (!token) throw Error('Missing GitHub token');
+  return async (path, { method = 'GET', body } = {}) => {
+    const response = await send(`https://api.github.com${path}`, {
+      method,
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) throw Error(`GitHub run evidence returned HTTP ${response.status}`);
+    if (!response.ok) throw Error(`GitHub ${method} returned HTTP ${response.status}`);
     return response.json();
   };
 }
 
 async function main() {
-  const token = process.env.RELIABILITY_TODOIST_TOKEN;
-  if (!token) throw Error('Missing reliability Todoist token');
-  // Reads use REST. Writes use Sync commands, whose UUIDs Todoist deduplicates; REST ignores
-  // X-Request-Id, so a REST write cannot be retried safely.
-  const request = async path => {
-    const response = await fetch(`https://api.todoist.com/api/v1${path}`, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) throw Error(`Todoist incident read returned HTTP ${response.status}`);
-    return response.json();
-  };
-  const sync = async commands => {
-    const response = await fetch('https://api.todoist.com/api/v1/sync', {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ commands: JSON.stringify(commands) }),
-    });
-    if (!response.ok) throw Error(`Todoist incident sync returned HTTP ${response.status}`);
-    return response.json();
-  };
-
+  const github = githubClient(process.env.RELIABILITY_GITHUB_TOKEN);
+  const repository = process.env.GITHUB_REPOSITORY;
   await reconcileIncidents({
-    repository: process.env.GITHUB_REPOSITORY,
+    repository,
     runId: process.env.GITHUB_RUN_ID,
     attempt: process.env.GITHUB_RUN_ATTEMPT,
-    project: process.env.RELIABILITY_TODOIST_PROJECT,
-    assignee: process.env.RELIABILITY_TODOIST_ASSIGNEE,
-    github: githubClient(process.env.RELIABILITY_GITHUB_TOKEN),
-    request,
-    sync,
+    assignee: process.env.RELIABILITY_INCIDENT_ASSIGNEE,
+    github,
+    issues: githubIssues(github, repository),
     notify: hermesWebhook(process.env.RELIABILITY_HERMES_URL, process.env.RELIABILITY_HERMES_SECRET, {
       active: process.env.RELIABILITY_HERMES_ACTIVE,
     }),

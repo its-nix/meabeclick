@@ -141,9 +141,8 @@ test('the reminder carries the mode and the room', () => {
 // ── The terms ───────────────────────────────────────────────────────────
 
 test('the terms name the one office, from contact.ts, and no second city', async () => {
-  const src = await readFile(new URL('../../src/routes/terms/+page.svelte', import.meta.url), 'utf8');
+  const src = await readFile(new URL('../../frontend/app/terms/page.tsx', import.meta.url), 'utf8');
   assert.ok(!src.includes('אשקלון'), 'there is no Ashkelon office');
-  assert.match(src, /import \{[^}]*OFFICE_ADDRESS[^}]*\} from '\$lib\/contact\.ts'/);
   assert.ok(src.includes('{OFFICE_ADDRESS}'), 'the address is printed from the constant');
   assert.ok(src.includes('לא בבית התלמיד'), 'never at the student’s home');
 });

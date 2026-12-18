@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const T = await import('../../src/lib/server/plans/templates.ts');
-const booking = readFileSync(join(process.cwd(), 'src/routes/booking/+page.svelte'), 'utf8');
+const { GRADE_LEVELS } = await import('../../src/lib/grade-levels.ts');
 
 const GRADE = 'כיתה ה–ו';
 const plan = () => T.templatesForSubject('מתמטיקה').find(x => x.id === 'math-5-6');
@@ -22,7 +22,7 @@ test(`${GRADE} is offered a plan`, () => {
   assert.ok(t, 'math-5-6 exists and loads');
   assert.deepEqual(T.validateTemplate(t), []);
   assert.equal(T.templateFitsLevel(t, GRADE), true);
-  assert.ok(booking.includes(`<option>${GRADE}</option>`), 'the level is spelled as booking spells it (with an en dash)');
+  assert.ok(GRADE_LEVELS.includes(GRADE), 'the level is spelled as booking spells it (with an en dash)');
   assert.equal(t.reviewed, null, 'not reviewed until the tutor has read it end to end');
   const skills = skillsOf(t);
   assert.ok(skills.length >= 20 && skills.length <= 30, `${skills.length} skills`);

@@ -7,19 +7,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const page = readFileSync(new URL('../../src/routes/booking/+page.svelte', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../../frontend/app/booking/booking-flow.tsx', import.meta.url), 'utf8');
 
-test("TUTOR_BUSY keeps the form, closes the sheet and reloads only their tutor's hours", () => {
-  const at = page.indexOf("data.code === 'TUTOR_BUSY'");
+test("TUTOR_BUSY keeps the form, drops the slot and reloads only their tutor's hours", () => {
+  const at = page.indexOf("reply.code === 'TUTOR_BUSY'");
   assert.ok(at > 0, 'the page knows the answer');
-  const branch = page.slice(at, at + 700);
-  assert.match(branch, /tutorFilter = data\.tutorId/);
-  assert.match(branch, /closeSheet\(\)/);
-  assert.match(branch, /loadSlots\(\)/);
-  assert.doesNotMatch(branch, /(name|email|phone) = ''/, 'nothing they typed is cleared');
+  const branch = page.slice(at, page.indexOf('} else if', at + 1));
+  assert.match(branch, /setTutor\(reply\.tutorId\)/);
+  assert.match(branch, /setSlot\(null\)/);
+  assert.match(branch, /setNotice\(/);
+  assert.match(branch, /loadSlots\(plan, reply\.tutorId\)/);
+  assert.doesNotMatch(branch, /set(Name|Email|Phone)\(''\)/, 'nothing they typed is cleared');
 });
 
 test('the hours ask for that tutor, and the page says whose they are', () => {
-  assert.match(page, /&tutor=\$\{tutorFilter\}/);
-  assert.match(page, /\{#if slotNotice\}/);
+  assert.match(page, /if \(teacher\) query\.set\('tutor', String\(teacher\)\)/);
+  assert.match(page, /\{notice && <p role="status"/);
 });

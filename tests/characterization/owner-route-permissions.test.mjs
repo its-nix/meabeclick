@@ -26,14 +26,13 @@ const routes = [
   ['api/learning-feedback', 'GET'], ['api/learning-feedback', 'POST'],
   ['api/learning-pilot', 'POST'], ['api/payments/all', 'GET'],
   ['app/native-review-activities', 'GET'],
-  ['app/metrics', 'load'], ['app/marketing', 'load'],
+  ['app/marketing', 'load'],
   ['app/library/connection', 'load'], ['app/library/connection', 'connect'],
   ['app/library/connection', 'verify'],
 ];
 
-// Page loaders now live in src/lib/server/page-data/; app/metrics is still a page route.
+// Page loaders live in src/lib/server/page-data/.
 const pageData = {
-  'app/metrics': '../../src/routes/app/metrics/+page.server.ts',
   'app/marketing': '../../src/lib/server/page-data/marketing.ts',
   'app/library/connection': '../../src/lib/server/page-data/library-connection.ts',
 };

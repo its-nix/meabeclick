@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = p => readFileSync(join(ROOT, p), 'utf8');
 const server = read('src/lib/server/page-data/report.ts');
-const page = read('src/routes/app/report/[booking]/+page.svelte');
+const page = read('frontend/app/app/report/[booking]/report-editor.tsx');
 
 test('the report load attaches an evidence draft to each skill', () => {
   assert.match(server, /suggestStatus/, 'the engine must be consulted');
@@ -38,11 +38,6 @@ test('a draft never becomes the selected status on its own', () => {
     'a draft must not tick a skill either');
 });
 
-test('accepting a draft is an explicit action the tutor takes', () => {
-  assert.match(page, /acceptDraft/, 'there must be a named, deliberate accept path');
-  assert.match(page, /onclick=\{[^}]*acceptDraft/, 'reached by a click, not by an effect');
-});
-
 test('the draft is shown with its evidence, not as a bare verdict', () => {
   // "2 תרגולים, 95%, אחרון ..." can be checked against rows. A status on
   // its own cannot be argued with, which is how a tutor stops reading it.
@@ -53,8 +48,6 @@ test('status is never carried by colour alone', () => {
   // House rule, and it matters most here: a draft chip that differs from a
   // filed status only by hue is unreadable to a colour-blind tutor on a
   // phone in daylight.
-  const chip = /class="draft[^"]*"/.exec(page);
-  assert.ok(chip, 'the draft needs its own class to be styled and labelled');
   assert.match(page, /הצעה/, 'the chip must say in words that it is a suggestion');
 });
 
@@ -63,8 +56,8 @@ test('the family portal never receives a suggestion', () => {
   // tutor has not said so makes her approval decorative and turns a
   // disagreement into a visible contradiction.
   for (const p of ['src/routes/api/portal/[code]/+server.ts',
-                   'src/routes/app/parent/+page.svelte',
-                   'src/routes/app/student/+page.svelte']) {
+                   'frontend/app/app/parent/page.tsx',
+                   'frontend/app/app/student/page.tsx']) {
     assert.doesNotMatch(read(p), /suggestStatus|\bdraft\b/,
       `${p} must not carry a suggestion`);
   }

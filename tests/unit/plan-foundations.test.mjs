@@ -466,11 +466,3 @@ test('the shipped foundation references cover elementary through bagrut and alwa
     ['math-3-4', 'math-3u', 'math-4u', 'math-5-6', 'math-5u', 'math-7', 'math-8', 'math-9']);
   for (const [id, r] of refs) assert.ok(T.isEarlierFoundation(T.templateById(r.split(':')[0]), T.templateById(id)), `${id} → ${r} goes to an earlier grade`);
 });
-
-test('LearningPlanTree no longer calls a practising skill «טרם התחלנו»', async () => {
-  const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../../src/lib/components/LearningPlanTree.svelte', import.meta.url), 'utf8');
-  const fn = src.match(/function statusFor[\s\S]*?\n  }/)[0];
-  assert.match(fn, /status === 'started'[^\n]*return 'בתהליך'/);
-  assert.match(fn, /return 'טרם התחלנו'/, 'only unassessed skills fall through to not-started');
-});

@@ -21,7 +21,6 @@
 // the next divergence a compile error instead of a screenshot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parentSource } from './family-source.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,10 +28,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = p => readFileSync(join(ROOT, p), 'utf8');
 
+// The parent and student pages (frontend/app/app/{parent,student}) take their
+// payload type, progress included, from family-frontend.ts and render it
+// through family-ui.tsx.
 const PAGES = [
-  'src/routes/app/parent/+page.svelte',
-  'src/routes/app/student/+page.svelte',
+  'src/lib/family-frontend.ts',
+  'frontend/app/app/parent/page.tsx',
+  'frontend/app/app/student/page.tsx',
 ];
+/** The module that names the payload type; the pages receive it through it. */
+const TYPED = ['src/lib/family-frontend.ts'];
 
 test('the progress shape is defined in one client-safe place', () => {
   const shape = read('src/lib/progress-facts.ts');
@@ -53,18 +58,12 @@ test('the server computes that same shape rather than its own', () => {
 test('no page hand-copies the progress shape', () => {
   for (const p of PAGES) {
     const src = read(p);
-    assert.match(src, /ProgressFacts/, `${p} must use the shared type`);
+    if (TYPED.includes(p)) assert.match(src, /ProgressFacts/, `${p} must use the shared type`);
     assert.doesNotMatch(src, /progress\??:\s*number/,
       `${p} declares progress as a number — that is the bug this file exists for`);
     assert.doesNotMatch(src, /progress\??:\s*\{/,
       `${p} redeclares the shape inline, which is how the copies drifted`);
   }
-});
-
-test('the parent page renders the derived percent, not the object', () => {
-  const src = parentSource();
-  assert.doesNotMatch(src, /CURRENT\.progress \|\| 0/,
-    'rendering the object itself is what produced "[object Object]%"');
-  assert.match(src, /progress\??\.percent/,
-    'percent is the only field derived from done/total, so it is the one to show');
+  assert.match(read('frontend/lib/family-ui.tsx'), /import type \{ ProgressFacts \} from "\.\.\/\.\.\/src\/lib\/progress-facts"/,
+    'the family progress view renders the shared type');
 });

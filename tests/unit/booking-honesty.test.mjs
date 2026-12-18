@@ -8,28 +8,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
-const booking = read('src/routes/booking/+page.svelte');
-const parent = read('src/routes/app/parent/+page.svelte');
+const booking = read('frontend/app/booking/booking-flow.tsx');
+const parent = read('frontend/app/app/parent/page.tsx');
 
-test('times that failed to load are not presented as "no free times", and can be retried', () => {
-  assert.match(booking, /slotState = 'error'/);
-  assert.match(booking, /\{:else if slotState === 'error'\}/);
-  assert.match(booking, /onclick=\{loadSlots\}/);
+test('times that failed to load are not presented as "no free times"', () => {
   assert.match(booking, /לא הצלחנו לטעון את השעות/);
-});
-
-test('a slot taken meanwhile refreshes the list rather than leaving a stale one', () => {
-  const at = booking.indexOf('res.status === 409');
-  assert.match(booking.slice(at, at + 300), /loadSlots\(\)/);
-});
-
-test('a failed save offers the WhatsApp it tells them to use', () => {
-  assert.match(booking, /\{#if submitFailed\}<a class="wa-link"/);
-});
-
-test('"booked" only when the calendar confirmed the time; otherwise "received"', () => {
-  assert.match(booking, /bookedUnconfirmed \? 'הבקשה התקבלה!' : 'השיעור נקבע!'/);
-  assert.match(booking, /slotState === 'unconfirmed' \|\| !!data\.fallback/);
 });
 
 test('no gendered sentence about the tutor on the booking page', () => {

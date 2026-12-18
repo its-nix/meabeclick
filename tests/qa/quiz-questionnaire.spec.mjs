@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:f
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {test as base, expect} from './fixtures.mjs';
+import {test as base, expect, PROXY_ADDRESS_ENV} from './fixtures.mjs';
 import {startServer} from '../characterization/harness.mjs';
 import {poolFixture, treeFixture} from '../unit/quiz-fixtures.mjs';
 
@@ -479,7 +479,7 @@ test('public-booking: a legacy form already open switches to the game after the 
   await expect(page.getByRole('heading', {name:'דקה להכנת השיעור שלכם'})).toBeVisible();
   expect(qa.row('SELECT 1 FROM booking_questionnaires WHERE booking_id=?', id)).toBeUndefined();
   const enabled = await startServer({cwd:serverWorkingDirectory, env:{
-    DB_PATH:qa.dbPath, ORIGIN:qa.browserUrl, SITE_URL:qa.browserUrl, QUIZ_QUESTIONNAIRE_ENABLED:'true',
+    DB_PATH:qa.dbPath, ORIGIN:qa.browserUrl, SITE_URL:qa.browserUrl, QUIZ_QUESTIONNAIRE_ENABLED:'true', ...PROXY_ADDRESS_ENV,
   }});
   try {
     await page.route(`**${api}`, async route => {

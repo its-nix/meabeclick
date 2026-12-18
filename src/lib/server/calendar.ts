@@ -347,18 +347,26 @@ function beforeDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
  *  hop, with one time limit over the DNS checks, the redirects and the body,
  *  and a size cap. */
 async function fetchFeed(url: string): Promise<string> {
-  const signal = AbortSignal.timeout(calendarNet.timeoutMs);
-  let current = url;
-  for (let hop = 0; ; hop++) {
-    await beforeDeadline(assertPublicFeed(current), signal);
-    const r = await fetch(current, { signal, redirect: 'manual' });
-    if (r.status >= 300 && r.status < 400 && r.headers?.get?.('location')) {
-      if (hop >= MAX_REDIRECTS) throw new Error('too many redirects');
-      current = new URL(r.headers.get('location')!, current).toString();
-      continue;
+  // A real timer, cleared when the read ends: AbortSignal.timeout() does not keep
+  // the process alive, so a stalled lookup could otherwise never be timed out.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), calendarNet.timeoutMs);
+  const { signal } = controller;
+  try {
+    let current = url;
+    for (let hop = 0; ; hop++) {
+      await beforeDeadline(assertPublicFeed(current), signal);
+      const r = await fetch(current, { signal, redirect: 'manual' });
+      if (r.status >= 300 && r.status < 400 && r.headers?.get?.('location')) {
+        if (hop >= MAX_REDIRECTS) throw new Error('too many redirects');
+        current = new URL(r.headers.get('location')!, current).toString();
+        continue;
+      }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await boundedText(r);
     }
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return boundedText(r);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

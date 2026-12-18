@@ -55,7 +55,8 @@ test('shared learner homework is scoped on every read, write and refreshed list'
     assert.deepEqual(payload.homework.map(h => h.task).sort(), ['foreign booking','historic file task','inconsistent booking','owned booking','unattributed task']);
     const refreshed = await read(cookie, 'PATCH', portal + '/homework', { id: legacy });
     assert.equal(refreshed.homework.length, 4);
-    assert.equal(refreshed.progress.note, 'Family progress');
+    // `family` is the child's own student link: the note is for parents only.
+    assert.equal(refreshed.progress.note, cookie === f.owner ? 'Family progress' : null);
   }
   assert.equal((await read(f.owner, 'PATCH', activity, { id: legacy, kind: 'homework', grade:'redo' })).homework.find(h => +h.id === legacy).grade, 'redo');
   assert.equal((await f.request(family,'PATCH',activity,{ id: own, kind:'homework', grade:'ok' })).status, 401);

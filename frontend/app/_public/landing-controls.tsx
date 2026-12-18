@@ -125,11 +125,7 @@ export function PublicMenu() {
           <h2 id="site-menu-title" className="text-xl font-bold">תפריט</h2>
           <button type="button" className={closeClass} aria-label="סגירת תפריט" onClick={modal.close}><X aria-hidden="true" /></button>
         </div>
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 font-medium">
-          <span>מצב כהה</span>
-          <ThemeToggle />
-        </div>
-        <nav aria-label="ניווט באתר" className="mt-3 grid gap-1 border-y border-border py-2">
+        <nav aria-label="ניווט באתר" className="mt-3 grid gap-1 border-t border-border py-2">
           {personalHref && <a href={personalHref} className={menuLink}>הדף שלי <ChevronLeft aria-hidden="true" className="size-4" /></a>}
           {[
             ["#subjects", "תחומים"],
@@ -143,6 +139,10 @@ export function PublicMenu() {
           <a href="/portal" className={menuLink}>כניסה לדף האישי <ChevronLeft aria-hidden="true" className="size-4" /></a>
           <a href="/app/dashboard" className={menuLink}>כניסה למורים <ChevronLeft aria-hidden="true" className="size-4" /></a>
         </nav>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-1 font-medium">
+          <span>מצב כהה</span>
+          <ThemeToggle />
+        </div>
         <p className="mt-4 text-sm text-muted-foreground">שאלות? אפשר להתקשר ל{contactTutor().name}</p>
         <TrackedLink href={`tel:+${TUTOR_PHONE}`} targetName="phone" dir="ltr" className="inline-flex min-h-11 items-center underline">
           {TUTOR_PHONE_DISPLAY}

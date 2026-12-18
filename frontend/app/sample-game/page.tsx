@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { createHash } from "node:crypto";
 import "katex/dist/katex.min.css";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { PublicBrand } from "../_public/chrome";
 import seed from "../../../src/lib/server/native-learning/public-sample.json";
 import { SampleQuiz } from "./sample-quiz";
@@ -28,7 +27,6 @@ export default function SampleGamePage() {
       <nav className="mx-auto flex min-h-16 w-full max-w-5xl items-center justify-between gap-2 px-4 py-2 sm:px-6" aria-label="ניווט חידון">
         <PublicBrand />
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <ThemeToggle />
           <Button asChild variant="outline"><a href="/booking">הזמנת שיעור</a></Button>
         </div>
       </nav>

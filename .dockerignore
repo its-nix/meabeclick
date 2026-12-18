@@ -31,6 +31,9 @@ portal
 tests
 .vercel
 .env
+.env.*
+!.env.example
+.cron-key.env
 service-account.json
 *.md
 /frontend/.next

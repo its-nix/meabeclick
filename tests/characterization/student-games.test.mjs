@@ -6,23 +6,21 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession } from './harness.mjs';
 import { chromium } from 'playwright-core';
 import { simulatedGoogle, homeworkAccounts } from '../simulated-lesson-review.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 function book(baseUrl) {
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() + 7 + (8 - start.getUTCDay()) % 7);
-  start.setUTCHours(8, 0, 0, 0);
-  const end = new Date(start.getTime() + 90 * 60_000);
+  const { start, end } = bookableSlot({ minutes: 90 });
   return fetch(`${baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'orit@example.com',
-      durationMin: 90, start: start.toISOString(), end: end.toISOString() }),
+      durationMin: 90, start, end }),
   });
 }
 
 test('approved homework and games reach the correct family sessions until withdrawal', async t => {
   const google = await simulatedGoogle(t);
   const { baseUrl, dbPath, dataDir, stop } = await startServer({
-    // The review fixture books next week's Monday and exercises the release flow immediately.
+    // The review fixture books a lesson a few days ahead and exercises the release flow immediately.
     env: { ...google.env, NATIVE_PREP_HORIZON_HOURS: String(14 * 24) },
   });
   const localLink = link => link.replace(google.env.SITE_URL, baseUrl);

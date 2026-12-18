@@ -11,7 +11,7 @@ import { ownerDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { isValidEmailAddress } from '$server/email-address.ts';
 import { getTeacher, normalizeEmail, teacherByEmail } from '$server/entities.ts';
-import { clearSourceIssues } from '$server/calendar.ts';
+import { assertPublicFeed, clearSourceIssues } from '$server/calendar.ts';
 import { parseAvailabilitySource, parseBusyAddresses, tutorCardView, updateTutorSettings, type TutorSettingsPatch } from '$server/tutor-settings.ts';
 import { parseTeachingHours } from '$lib/teaching-hours.ts';
 import type { RequestHandler } from './$types';
@@ -54,6 +54,14 @@ export const PATCH: RequestHandler = async (event) => {
   if (body.busyIcs !== undefined) {
     const list = parseBusyAddresses(body.busyIcs);
     if (!list) return json({ error: 'כל כתובת יומן צריכה להתחיל ב־https://' }, { status: 400 });
+    /* The same test every read makes (private and internal addresses are
+       refused), run now so the tutor hears about a bad address when they
+       save it, not as a calendar that quietly never loads. */
+    for (const address of list) {
+      try { await assertPublicFeed(address); } catch {
+        return json({ error: 'אחת מכתובות היומן לא מתאימה: צריך כתובת https ציבורית של יומן.' }, { status: 400 });
+      }
+    }
     patch.busyIcs = list;
   }
   if (body.teachingHours !== undefined) {

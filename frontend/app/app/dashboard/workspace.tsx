@@ -14,6 +14,7 @@ import { ProfileImport } from "./profile-import";
 import { OwnerFinance } from "./owner-finance";
 import { StaffPageHeading, staffContent, staffPanel } from "./staff-ui";
 import { TutorSettings } from "./tutor-settings";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 const link = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline";
 
@@ -169,8 +170,8 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                           {material.map(lesson => <div key={lesson.bookingId} className="mb-2">
                             <bdi className="block text-muted-foreground">{formatDateTime(lesson.start)}</bdi>
                             <div className="flex flex-wrap gap-x-2">
-                              {lesson.links?.slides && <a className={link} href={lesson.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת</a>}
-                              {lesson.links?.homework && <a className={link} href={lesson.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
+                              {lesson.links?.slides && <a className={link} href={safeHttpsUrl(lesson.links.slides.url)} target="_blank" rel="noopener noreferrer">מצגת</a>}
+                              {lesson.links?.homework && <a className={link} href={safeHttpsUrl(lesson.links.homework.url)} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
                             </div>
                           </div>)}
                         </details>

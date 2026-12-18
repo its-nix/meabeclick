@@ -6,6 +6,7 @@ import { findAccountByEmail } from '$server/entities.ts';
 import { enrollFromBooking } from '$server/enroll.ts';
 import { inTransaction } from '$server/db.ts';
 import { setFamilySession } from '$server/family-auth.ts';
+import { proveAccountInbox } from '$server/session-version.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 
 export const load = ({ cookies, setHeaders }: Pick<RequestEvent, 'cookies' | 'setHeaders'>): OnboardingPageData => {
@@ -35,6 +36,7 @@ export async function submitOnboarding({ request, cookies }: Pick<RequestEvent, 
         if (findAccountByEmail(pending.profile.email)) throw new Error('conflict');
         const enrolled = enrollFromBooking({ name, email: pending.profile.email, subject: SUBJECT, level, isSelf: role === 'learner' });
         const created = { kind: 'account' as const, id: enrolled.account.id };
+        if (pending.profile.authoritative) proveAccountInbox(created.id);
         linkGoogleIdentity(pending.profile, created);
         finishPendingProfile(pending.flow);
         return created;

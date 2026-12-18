@@ -11,6 +11,7 @@ import { QUICK_ASSESSMENT, QUICK_LABEL } from '../../../../../src/lib/report/qui
 import { fmtDate, fmtTime } from '../../../../../src/lib/report/report-time';
 import { fieldClass } from '../../../booking/booking-shell';
 import { staffPanel as cardClass } from '../../dashboard/staff-ui';
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 type Assessment = SkillStatus | '';
 type TopicDraft = Topic & { key: string };
@@ -253,7 +254,7 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
         {data.nativeUnavailable && <p className="rounded-lg bg-muted p-3 text-sm">לא הצלחנו לבדוק עכשיו את הגרסה הנוכחית של המצגת ב־Drive. אפשר לדווח נושאים ידנית.</p>}
         {mode === 'current' && data.nativeSource && (
           <div className="rounded-xl bg-muted p-3">
-            <p><a className="font-semibold text-primary underline" href={data.nativeSource.url} target="_blank" rel="noreferrer"><bdi>{data.nativeSource.slides.name}</bdi></a> · גרסה <bdi>{data.nativeSource.slides.version}</bdi></p>
+            <p><a className="font-semibold text-primary underline" href={safeHttpsUrl(data.nativeSource.url)} target="_blank" rel="noreferrer"><bdi>{data.nativeSource.slides.name}</bdi></a> · גרסה <bdi>{data.nativeSource.slides.version}</bdi></p>
             <p className="text-sm text-muted-foreground">{fmtDate(data.nativeSource.slides.modifiedAt)} · <bdi>{fmtTime(data.nativeSource.slides.modifiedAt)}</bdi></p>
             <label className="flex min-h-11 items-center gap-2 font-semibold">
               <input type="checkbox" className="size-5 shrink-0" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.currentTarget.checked)} /> לימדתי מהגרסה הזו של המצגת
@@ -404,8 +405,8 @@ export function ReportEditor({ data, returnTo }: { data: ReportableLesson; retur
             <div className="grid gap-2 rounded-xl bg-muted p-3">
               <p>תרגול חלופי מוכן לבדיקה.</p>
               <div className="flex flex-wrap gap-3 text-sm font-semibold text-primary underline underline-offset-2">
-                <a href={practiceReview.homeworkUrl} target="_blank" rel="noreferrer">דף העבודה</a>
-                <a href={practiceReview.slidesUrl} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
+                <a href={safeHttpsUrl(practiceReview.homeworkUrl)} target="_blank" rel="noreferrer">דף העבודה</a>
+                <a href={safeHttpsUrl(practiceReview.slidesUrl)} target="_blank" rel="noreferrer">חבילת הבדיקה הפרטית</a>
                 {practiceReview.gameUrl && <a href={practiceReview.gameUrl} target="_blank" rel="noreferrer">בדיקת המשחקים</a>}
               </div>
               {practiceReview.reviewFindings.map((finding, index) => (

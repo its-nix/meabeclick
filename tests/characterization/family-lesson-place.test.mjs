@@ -9,7 +9,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, redeemFamilyLink } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+import { israelDay } from '../../src/lib/dates.ts';
 import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
+
+const FIRST = bookableSlot({ day: 1, hour: 10, minutes: 45 });
+const SECOND = bookableSlot({ day: 2, hour: 10, minutes: 45 });
+/** Israel calendar date (YYYY-MM-DD) of an ISO instant. */
 
 const ROOM = 'https://meet.google.com/aaa-bbbb-ccc';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -20,7 +26,7 @@ const book = (baseUrl, over, cookie = null) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'נוגה ישראלי', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
     email: 'place@example.test', durationMin: 45,
-    start: '2028-01-10T10:00:00+02:00', end: '2028-01-10T10:45:00+02:00', ...over,
+    ...FIRST, ...over,
   }),
 }).then(r => r.json());
 
@@ -35,7 +41,7 @@ test('the next lesson carries its place: the room online, the office in person',
     const online = await book(baseUrl, { mode: 'online' });
     const cookie = await familySession(online.portal.link);
     const onlineData = await portal(baseUrl, online.portal.code, cookie);
-    assert.equal(onlineData.nextLesson.date, '2028-01-10', 'the date and time are still there');
+    assert.equal(onlineData.nextLesson.date, israelDay(FIRST.start), 'the date and time are still there');
     assert.equal(onlineData.nextLesson.time, '10:00');
     assert.deepEqual(onlineData.nextLesson.place, {
       mode: 'online', label: 'אונליין (Google Meet)', where: ROOM, href: ROOM,
@@ -43,7 +49,7 @@ test('the next lesson carries its place: the room online, the office in person',
 
     const office = await book(baseUrl, {
       name: 'דן ישראלי', mode: 'in_person',
-      start: '2028-01-11T10:00:00+02:00', end: '2028-01-11T10:45:00+02:00',
+      ...SECOND,
     }, cookie);
     const officeData = await portal(baseUrl, office.portal.code, cookie);
     assert.deepEqual(officeData.nextLesson.place, {
@@ -67,15 +73,15 @@ test('an online lesson whose tutor has no room never invents a link', async () =
     // And the overview a parent of two lands on says the same thing.
     await book(baseUrl, {
       name: 'דן ישראלי', mode: 'in_person',
-      start: '2028-01-11T10:00:00+02:00', end: '2028-01-11T10:45:00+02:00',
+      ...SECOND,
     }, cookie);
     const headers = { Cookie: cookie };
     const summary = await fetch(`${baseUrl}/api/frontend/parent`, { headers });
     assert.equal(summary.status, 200);
     const { overview } = await summary.json();
     const lessons = overview.children.map(child => child.nextLesson);
-    assert.deepEqual(lessons.find(lesson => lesson?.date === '2028-01-10')?.place, nextLesson.place);
-    assert.equal(lessons.find(lesson => lesson?.date === '2028-01-11')?.place.mode, 'in_person');
+    assert.deepEqual(lessons.find(lesson => lesson?.date === israelDay(FIRST.start))?.place, nextLesson.place);
+    assert.equal(lessons.find(lesson => lesson?.date === israelDay(SECOND.start))?.place.mode, 'in_person');
     const page = await fetch(`${baseUrl}/app/parent`, { headers });
     assert.equal(page.status, 200);
     const rendered = (await page.text()).replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');

@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LessonGenerationError, engineBin } from './lesson/engine.ts';
 import { spawnAgent } from './lesson/spawn.ts';
+import { askAgentEnv } from './lesson/agent-env.ts';
 import { compileStudentMemory, type CompiledMemory } from './student-memory/index.ts';
 import { newFence, sanitizeField } from './lesson/prompt.ts';
 import { compileRunFolder } from './native-learning/run-folder.ts';
@@ -158,6 +159,32 @@ export function buildAskPrompt(ctx: AskContext, question: string, history: Histo
 }
 
 /**
+ * The `codex exec` argument list for one question.
+ *
+ * A child's free text reaches this agent, so it runs sandboxed read-only with
+ * no shell and no web search, the same pattern public bookings use in
+ * visual-generation.ts. The previous version bypassed the sandbox entirely
+ * and could be prompt-injected into reading the server's files. Answering a
+ * question needs none of that: the only thing it writes is `-o answerPath`,
+ * which codex itself writes outside the model's sandbox.
+ */
+export function buildAskArgs(dir: string, answerPath: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const args = [
+    'exec', '-C', dir,
+    '--skip-git-repo-check', '--ephemeral', '--ignore-user-config',
+    '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec',
+    '-c', 'web_search="disabled"',
+    // Low, unlike generation's high: these are short scoped answers and a
+    // child is watching. This is the single biggest lever on the wait.
+    '-c', `model_reasoning_effort=${JSON.stringify(env.ASK_EFFORT || 'low')}`,
+    '-o', answerPath,
+  ];
+  if (env.ASK_MODEL) args.push('-m', env.ASK_MODEL);
+  args.push('-');
+  return args;
+}
+
+/**
  * Runs the agent and returns its answer text.
  *
  * Throws LessonGenerationError (shared with lesson generation, so the same
@@ -170,20 +197,10 @@ export async function askAgent(ctx: AskContext, question: string, history: Histo
 
   try {
     await compileRunFolder(dir, {context:{role:'chat',artifactTypes:['chat'],subject:'',templateId:null,skillKeys:[]}});
-    const args = [
-      'exec', '-C', dir,
-      '--skip-git-repo-check', '--ephemeral', '--ignore-user-config',
-      '--dangerously-bypass-approvals-and-sandbox',
-      // Low, unlike generation's high: these are short scoped answers and a
-      // child is watching. This is the single biggest lever on the wait.
-      '-c', `model_reasoning_effort=${JSON.stringify(process.env.ASK_EFFORT || 'low')}`,
-      '-o', answerPath,
-    ];
-    if (process.env.ASK_MODEL) args.push('-m', process.env.ASK_MODEL);
-    args.push('-');
+    const args = buildAskArgs(dir, answerPath);
 
     await spawnAgent(engineBin(), args, buildAskPrompt(ctx, question, history), dir, {
-      label: 'codex', timeoutMs: ASK_TIMEOUT_MS,
+      label: 'codex', timeoutMs: ASK_TIMEOUT_MS, env: askAgentEnv(process.env),
     });
 
     let raw: string;

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 test('a booking with no subject is a maths booking', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
@@ -13,7 +14,7 @@ test('a booking with no subject is a maths booking', async () => {
     const r = await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'נוגה ישראלי', level: 'כיתה ח', phone: '0501234567', email: 'nosubject@example.com',
-        durationMin: 90, start: '2027-06-01T10:00:00+03:00', end: '2027-06-01T11:30:00+03:00' }),
+        durationMin: 90, ...bookableSlot({ minutes: 90 }) }),
     });
     assert.equal(r.status, 200, await r.clone().text());
     const db = new DatabaseSync(dbPath, { readOnly: true });

@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, cookie = null) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -15,7 +16,7 @@ const book = (baseUrl, over = {}, cookie = null) => fetch(`${baseUrl}/api/book`,
   body: JSON.stringify({
     name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'ron@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());
@@ -108,7 +109,7 @@ test('another family\'s self-learner cannot read or claim this one\'s charges', 
   try {
     const a = await book(baseUrl, { isSelf: true });
     const b = await book(baseUrl, { isSelf: true, name: 'דנה לוי', email: 'dana@example.com',
-      start: '2027-03-17T10:00:00+02:00', end: '2027-03-17T11:30:00+02:00' });
+      ...bookableSlot({ day: 3, minutes: 90 }) });
     const cookieA = await familySession(a.portal.link);
     const cookieB = await familySession(b.portal.link);
     assert.equal((await get(baseUrl, `/api/portal/${b.portal.code}`, cookieA)).status, 401);

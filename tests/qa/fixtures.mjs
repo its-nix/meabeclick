@@ -9,6 +9,9 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** The app reads the visitor's address the way production does, behind the proxy below. */
+export const PROXY_ADDRESS_ENV = { ADDRESS_HEADER: 'x-forwarded-for', XFF_DEPTH: '1' };
+
 export { expect };
 const brandLogo = new URL('../../static/images/logos/logo-slate.svg', import.meta.url);
 
@@ -45,7 +48,10 @@ export const test = base.extend({
         return;
       }
       const upstream = httpRequest(server.baseUrl + incoming.url, {
-        method: incoming.method, headers: { ...incoming.headers, 'x-forwarded-proto': 'https' },
+        method: incoming.method,
+        // As Caddy does in production: it replaces any client X-Forwarded-For
+        // with the address it saw, which the app reads via ADDRESS_HEADER.
+        headers: { ...incoming.headers, 'x-forwarded-proto': 'https', 'x-forwarded-for': incoming.socket.remoteAddress },
       }, result => { response.writeHead(result.statusCode, result.headers); result.pipe(response); });
       upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
       incoming.pipe(upstream);
@@ -59,7 +65,7 @@ export const test = base.extend({
     const contexts = [];
     const errors = [];
     try {
-      server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
+      server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin, ...PROXY_ADDRESS_ENV,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
       // The QA gates claim to test the runtime production serves: fail fast if Next.js is not answering.
       if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
         expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');

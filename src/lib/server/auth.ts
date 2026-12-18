@@ -9,14 +9,17 @@
  * and signature. Rotating SESSION_SECRET invalidates every session at once.
  */
 
-import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import { error, json, redirect, type RequestEvent } from '@sveltejs/kit';
 import { getTeacher, type TeacherRole } from './entities.ts';
+import { revokeSessions } from './session-version.ts';
 
 export type TutorIdentity = { teacherId: number; role: TeacherRole };
 
 export const COOKIE_NAME = 'maab_session';
-const MAX_AGE  = 30 * 24 * 60 * 60 * 1000;   // 30 days
+const MAX_AGE  = 7 * 24 * 60 * 60 * 1000;    // 7 days
+/** The cookie's own lifetime, in seconds as `cookies.set` wants it. */
+export const COOKIE_MAX_AGE_SEC = MAX_AGE / 1000;
 const PASSWORD = process.env.ADMIN_PASSWORD;
 const SECRET   = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
 
@@ -36,10 +39,14 @@ export function currentTutor(tutor: TutorIdentity): TutorIdentity | null {
   return teacher?.active && teacher.role === tutor.role ? tutor : null;
 }
 
+/** Carries the teacher's session version, so signing out can end every device. */
 export function makeToken(teacherId: number, role: TeacherRole = 'owner'): string {
-  const payload = `${teacherId}.${Date.now() + MAX_AGE}`;
+  const payload = `${teacherId}.${Date.now() + MAX_AGE}.${getTeacher(teacherId)?.session_version ?? 0}`;
   return `${payload}.${sign(payload, role)}`;
 }
+
+/** Signs this tutor out on every device. */
+export const revokeTutorSessions = (teacherId: number): void => revokeSessions('teacher', teacherId);
 
 export function validToken(token: string | null): TutorIdentity | null {
   if (typeof token !== 'string') return null;
@@ -47,10 +54,11 @@ export function validToken(token: string | null): TutorIdentity | null {
   if (dot < 1) return null;
   const payload = token.slice(0, dot);
   const given   = Buffer.from(token.slice(dot + 1));
-  const match = /^(\d+)\.(\d+)$/.exec(payload);
+  // A token minted before session versions existed has no third field: version 0.
+  const match = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(payload);
   if (!match || Number(match[2]) <= Date.now()) return null;
   const teacher = getTeacher(Number(match[1]));
-  if (!teacher?.active) return null;
+  if (!teacher?.active || teacher.session_version !== Number(match[3] ?? 0)) return null;
   const want = Buffer.from(sign(payload, teacher.role));
   // Constant-time compare, and only after a length check — timingSafeEqual
   // throws on mismatched lengths.
@@ -104,13 +112,13 @@ export function ownerDenied(event: RequestEvent): Response | null {
   return apiAuthDenied(event) ?? (event.locals.tutor?.role === 'owner' ? null : json({ error: 'forbidden' }, { status: 403 }));
 }
 
+const digest = (value: string): Buffer => createHash('sha256').update(value).digest();
+
 /**
- * Checks a submitted password against ADMIN_PASSWORD in constant time
- * against a padded buffer so response timing does not leak the password's
- * length.
+ * Checks a submitted password against ADMIN_PASSWORD. Both sides are hashed
+ * first, so the comparison is constant-time, the length of the password does
+ * not leak, and no part of a long password is ignored.
  */
 export function checkPassword(given: string): boolean {
-  const a = Buffer.alloc(64); a.write(given);
-  const b = Buffer.alloc(64); b.write(PASSWORD ?? '\0no-password-set');
-  return !!PASSWORD && timingSafeEqual(a, b);
+  return !!PASSWORD && timingSafeEqual(digest(given), digest(PASSWORD));
 }

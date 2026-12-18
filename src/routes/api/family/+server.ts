@@ -11,9 +11,9 @@
  * answer, and a 401 here would make every page handle an error for the
  * ordinary case of a first visit.
  *
- * DELETE signs the family out on this device. It exists mainly for a shared
- * or borrowed device, and for a parent who used a child's browser to set
- * that child up.
+ * DELETE signs the family out, here and on every other device (their session
+ * version moves on). It exists mainly for a shared or borrowed device, and
+ * for a parent who used a child's browser to set that child up.
  */
 import { json } from '@sveltejs/kit';
 import { resolveFamilyAccess, defaultStudent } from '$server/family.ts';
@@ -47,7 +47,7 @@ export const GET: RequestHandler = ({ locals }) => {
   }, noStore);
 };
 
-export const DELETE: RequestHandler = ({ cookies }) => {
-  clearFamilySession(cookies);
+export const DELETE: RequestHandler = ({ cookies, locals }) => {
+  clearFamilySession(cookies, locals.family);
   return json({ ok: true });
 };

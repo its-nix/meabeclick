@@ -148,7 +148,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
        hand-typed integer that was 0 for every student on production and
        always had been, so a child with a lesson, homework and three games
        was told they were at zero. See progress.ts for what replaces it. */
-    data.progress = progressFor(code, visible, locals.tutor);
+    data.progress = progressFor(code, visible, locals.tutor, access);
 
     /* Lessons in the one shape both family pages read: slides linked, the
        tutor's note hidden, and "coming" apart from "happened". */

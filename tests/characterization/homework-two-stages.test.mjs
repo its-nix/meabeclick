@@ -11,13 +11,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     name: 'מאיה לוי', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501112233', email: 'two@example.com', durationMin: 90,
-    start: '2027-12-07T16:00:00+02:00', end: '2027-12-07T17:30:00+02:00', ...over,
+    ...bookableSlot({ day: 1, hour: 16, minutes: 90 }), ...over,
   }),
 }).then(r => r.json());
 
@@ -112,7 +113,7 @@ test('one family cannot submit another family\'s homework', async () => {
     const { booked, cookie, code, id } = await oneTask(baseUrl);
     const other = await book(baseUrl, {
       name: 'נועה כהן', email: 'other@example.com', phone: '0529998888',
-      start: '2027-12-08T09:00:00+02:00', end: '2027-12-08T09:45:00+02:00', durationMin: 45,
+      ...bookableSlot({ day: 2, hour: 9, minutes: 45 }), durationMin: 45,
     });
     const theirs = await familySession(other.portal.link);
 

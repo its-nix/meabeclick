@@ -11,8 +11,9 @@
  * family, and the student link opens one child's own board.
  *
  * Issuance supersedes older unused credentials for the same account or
- * student scope. Established sessions remain active, so helping a family
- * does not sign out a device that is already using the portal.
+ * student scope. A new account link leaves established sessions active, so
+ * helping a family does not sign out a device that is already using the
+ * portal. A new student link ends that student's earlier sessions.
  */
 import { json } from '@sveltejs/kit';
 import { canIssueStudentLink, scopedStudent } from '$server/tutor-scope.ts';
@@ -42,7 +43,8 @@ export const POST: RequestHandler = async (event) => {
 
     if (scope === 'account') {
       if (tutor.role !== 'owner' && !studentsForAccount(account.id).every(s => canIssueStudentLink(tutor, s.id))) return json({ error: 'לא מצאנו את התיק הזה. רעננו את הדף.' }, { status: 404 });
-      const credential = issueAccountCredential(account.id, { type: 'admin' });
+      // A tutor hands this one to the family they know, so it counts as the family's own.
+      const credential = issueAccountCredential(account.id, { type: 'admin' }, { provesInbox: true });
       return json({
         scope,
         accountName: account.name,

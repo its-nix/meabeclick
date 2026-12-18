@@ -7,6 +7,7 @@ import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {familySession, login, startServer} from './harness.mjs';
 import {poolFixture} from '../unit/quiz-fixtures.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 test('quiz HTTP approves with the flag off, keeps owned play receipts and shows tutor evidence after the lesson', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'quiz-http-'));
@@ -60,8 +61,8 @@ test('quiz HTTP approves with the flag off, keeps owned play receipts and shows 
     assert.equal((await off.post(approvalPath,approve,owner)).status, 200);
 
     const request = {name:'Synthetic quiz learner',subject:'מתמטיקה',level:'כיתה יא',
-      phone:'0500000000',email:'quiz-family@example.test',start:'2028-12-10T10:00:00+02:00',
-      end:'2028-12-10T11:30:00+02:00',durationMin:90,mode:'online',intake:{goals:'לתרגל'}};
+      phone:'0500000000',email:'quiz-family@example.test',...bookableSlot({minutes:90}),
+      durationMin:90,mode:'online',intake:{goals:'לתרגל'}};
     const result = await post('/api/book',request);
     assert.equal(result.status, 200);
     const family = await familySession((await result.json()).portal.link);
@@ -70,9 +71,8 @@ test('quiz HTTP approves with the flag off, keeps owned play receipts and shows 
     const assigned = db.prepare('SELECT result_json FROM booking_questionnaires WHERE booking_id=?').get(bookingId);
     assert.equal(JSON.parse(assigned.result_json).source, 'quiz-generic', 'submitted goals start assignment at booking');
     await t.test('grade-only bookings await the first quiz open or intake save', async () => {
-      for (const [day, action] of [[11, 'open'], [12, 'intake']]) {
-        const result = await post('/api/book',{...request,start:`2028-12-${day}T10:00:00+02:00`,
-          end:`2028-12-${day}T11:30:00+02:00`,intake:{grade:'כיתה יא'}},family);
+      for (const [day, action] of [[2, 'open'], [3, 'intake']]) {
+        const result = await post('/api/book',{...request,...bookableSlot({day,minutes:90}),intake:{grade:'כיתה יא'}},family);
         assert.equal(result.status, 200);
         const id = db.prepare('SELECT MAX(id) AS id FROM bookings_v2').get().id;
         const read = () => db.prepare('SELECT result_json FROM booking_questionnaires WHERE booking_id=?').get(id);

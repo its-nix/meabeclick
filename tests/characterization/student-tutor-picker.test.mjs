@@ -7,13 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[^]*?-->/g, '');
 const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name: 'דנה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
-    email: 'dana@example.com', durationMin: 90, start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' }),
+    email: 'dana@example.com', durationMin: 90, ...bookableSlot({ day: 1, hour: 10, minutes: 90 }) }),
 });
 function run(dbPath, sql, ...params) {
   const db = new DatabaseSync(dbPath);

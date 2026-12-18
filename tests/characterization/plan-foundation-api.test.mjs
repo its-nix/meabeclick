@@ -5,6 +5,7 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const skillsOf = (tree) => tree.flatMap(t => t.branches).flatMap(b => b.skills);
 const post = (baseUrl, planId, cookie, body) => fetch(`${baseUrl}/api/plans/${planId}/events`, {
@@ -19,7 +20,7 @@ async function grade9Plan(baseUrl, cookie) {
     body: JSON.stringify({
       name: 'נועה לוי', subject: 'מתמטיקה', level: 'כיתה ט',
       phone: '0501234567', email: 'found@example.com', durationMin: 90,
-      start: '2027-05-10T10:00:00+03:00', end: '2027-05-10T11:30:00+03:00',
+      ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
     }),
   }).then(r => r.json());
   const created = await fetch(`${baseUrl}/api/plans`, {

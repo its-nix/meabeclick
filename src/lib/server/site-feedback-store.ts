@@ -35,10 +35,15 @@ type Row = { id: number; message: string; page: string | null };
 async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean> {
   if (!cfg.token?.trim() || inFlight.has(row.id)) return false;
   const db = handle();
-  // Only a still-unsent row counts as an attempt; if it was sent meanwhile, skip.
+  // Only a still-unsent row under the attempt limit counts as an attempt. The
+  // limit is checked here, not only when rows are selected: two overlapping
+  // passes can pick the same row, and the slower one must not push it past it.
   const claimed = db
-    .prepare(`UPDATE site_feedback SET attempts = attempts + 1 WHERE id = ? AND sent_at IS NULL`)
-    .run(row.id);
+    .prepare(
+      `UPDATE site_feedback SET attempts = attempts + 1
+       WHERE id = ? AND sent_at IS NULL AND attempts < ?`,
+    )
+    .run(row.id, MAX_ATTEMPTS);
   if (Number(claimed.changes) === 0) return false;
   inFlight.add(row.id);
   try {

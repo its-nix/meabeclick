@@ -11,15 +11,21 @@ export function PublicBrand() {
   );
 }
 
+const FOOTER_LINKS = [
+  { href: "/terms", label: "תקנון" },
+  { href: "/privacy", label: "מדיניות פרטיות" },
+  { href: "/feedback", label: "משוב" },
+];
+
 export function PublicFooter() {
   return (
     <footer id="footer" className="border-y border-border bg-card">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-1 px-4 py-4 sm:px-8 lg:px-10">
         <PublicBrand />
         <nav className="flex flex-wrap gap-x-6 text-sm font-medium" aria-label="קישורים">
-          <a className="inline-flex min-h-11 items-center underline-offset-4 hover:text-primary hover:underline" href="/terms">תקנון</a>
-          <a className="inline-flex min-h-11 items-center underline-offset-4 hover:text-primary hover:underline" href="/privacy">מדיניות פרטיות</a>
-          <a className="inline-flex min-h-11 items-center underline-offset-4 hover:text-primary hover:underline" href="/feedback">משוב</a>
+          {FOOTER_LINKS.map(({ href, label }) => (
+            <a key={href} className="inline-flex min-h-11 items-center underline-offset-4 hover:text-primary hover:underline" href={href}>{label}</a>
+          ))}
         </nav>
         <span className="text-sm text-muted-foreground">© {new Date().getFullYear()} מאה בקליק</span>
       </div>

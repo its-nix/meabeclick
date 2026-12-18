@@ -17,7 +17,12 @@ test('the feedback page caps the message and warns against personal details', ()
   const src = both();
 
   assert.match(formFile(), /const MESSAGE_MAX = 2000;/);
-  assert.match(formFile(), /<textarea[^>]*maxLength=\{MESSAGE_MAX\}/s);
+  // Characters, not UTF-16 units: the textarea's maxLength is only a loose backstop.
+  assert.match(formFile(), /Array\.from\(text\)\.length/);
+  assert.match(formFile(), /setMessage\(cutToMax\(event\.target\.value\)\)/);
+  assert.match(formFile(), /<bdi>\{countChars\(message\)\}<\/bdi>/);
+  assert.match(formFile(), /<textarea[^>]*maxLength=\{MESSAGE_MAX \* 2\}/s);
+  assert.doesNotMatch(formFile(), /message\.length\}/);
   assert.match(src, /מספרי טלפון/);
   assert.doesNotMatch(src, /type="email"/);
   assert.doesNotMatch(src, /type="tel"/);
@@ -78,7 +83,8 @@ test('the page field is prefilled from ?from= only for a site path, cut to 200 c
 test('the footer links to the feedback page and the nav name covers more than legal documents', () => {
   const footer = read('frontend/app/_public/chrome.tsx');
 
-  assert.match(footer, /href="\/feedback">משוב<\/a>/);
+  assert.match(footer, /\{ href: "\/feedback", label: "משוב" \}/);
+  assert.equal(footer.match(/<a key=\{href\}/g).length, 1, 'one anchor definition for all footer links');
   assert.match(footer, /aria-label="קישורים"/);
   assert.doesNotMatch(footer, /aria-label="מסמכים משפטיים"/);
 });
@@ -128,22 +134,21 @@ for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]
 }
 
 test('the Svelte and Next privacy pages carry the same feedback wording', () => {
-  const words = (src, from, to) => {
-    const text = src.slice(src.indexOf(from)).split('</li>')[0].replace(/<[^>]+>/g, ' ').replace(/\{" "\}/g, ' ');
-    return text.replace(/\s+/g, ' ').trim();
+  const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\{" "\}/g, ' ').replace(/\s+/g, ' ').trim();
+  // The piece of `src` that starts at `from` and ends at the first `to` after it.
+  const piece = (src, from, to) => {
+    const start = src.indexOf(from);
+    assert.ok(start >= 0, `missing ${from}`);
+    return text(src.slice(start, src.indexOf(to, start)));
   };
-  assert.equal(
-    words(nextPrivacy(), '<strong>GitHub</strong>'),
-    words(sveltePrivacy(), '<strong>GitHub</strong>'),
-  );
-  assert.equal(
-    words(nextPrivacy(), '<strong>הודעות משוב</strong>'),
-    words(sveltePrivacy(), '<strong>הודעות משוב</strong>'),
-  );
-  assert.equal(
-    words(nextPrivacy(), '<h3>הודעת משוב שאתם בוחרים לשלוח</h3>').replace(/<\/p>.*/, ''),
-    words(sveltePrivacy(), '<h3>הודעת משוב שאתם בוחרים לשלוח</h3>').replace(/<\/p>.*/, ''),
-  );
+  for (const [from, to] of [
+    ['<strong>GitHub</strong>', '</li>'],
+    ['<strong>הודעות משוב</strong>', '</li>'],
+    ['<h3>הודעת משוב שאתם בוחרים לשלוח</h3>', '</p>'],
+    ['<strong>עודכן לאחרונה:</strong>', '</p>'],
+  ]) {
+    assert.equal(piece(nextPrivacy(), from, to), piece(sveltePrivacy(), from, to), from);
+  }
 });
 
 test('the privacy copy still names the endpoint the Svelte side mirrors', () => {

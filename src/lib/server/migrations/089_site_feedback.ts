@@ -1,5 +1,5 @@
 /**
- * Migration 088 — messages from the public /feedback page.
+ * Migration 089 — messages from the public /feedback page.
  *
  * `site_feedback` holds the visitor's message, the page they were on, and the
  * state of filing it as a GitHub issue (`sent_at`, `issue_url`, `attempts`).

@@ -241,9 +241,14 @@ test('a 2xx reply with an unreadable body still marks the row sent, so it is not
   assert.ok(r.sent_at);
   assert.equal(r.issue_url, null);
 
-  const next = await S.submitFeedback({ message: 'הבאה', page: null }, cfgWith(fakeFetch(created).fetchImpl));
+  // Same recorder for the second submission: a repost of the first message would show up in it.
+  const next = await S.submitFeedback({ message: 'הבאה', page: null }, cfgWith(fetchImpl));
   await next.retried;
-  assert.equal(calls.length, 1, 'the first message was not posted again');
+  assert.deepEqual(
+    calls.map((c) => JSON.parse(c.init.body).title),
+    ['גוף לא קריא', 'הבאה'],
+    'each message was posted exactly once',
+  );
 });
 
 test('an empty or whitespace-only token counts as no token', async () => {
@@ -291,4 +296,32 @@ test('the retry pass takes the oldest unsent rows first', async () => {
     ['חדשה', 'ישנה 1', 'ישנה 2', 'ישנה 3'],
   );
   assert.equal(handle().prepare(`SELECT COUNT(*) AS n FROM site_feedback WHERE sent_at IS NULL`).get().n, 2);
+});
+
+test('overlapping retry passes never push a row past 5 attempts', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const ins = handle().prepare(`INSERT INTO site_feedback (message, page, created_at, attempts) VALUES (?, NULL, ?, ?)`);
+  ins.run('ישנה א', '2026-12-01T00:00:00.000Z', 0);
+  const last = Number(ins.run('ישנה ב', '2026-12-02T00:00:00.000Z', 4).lastInsertRowid);
+
+  // Pass 1 selects both old rows and stops at the first, whose request stays open.
+  let release;
+  const held = new Promise((resolve) => { release = () => resolve(created()); });
+  const fetchImpl = (url, init) => {
+    const { title } = JSON.parse(init.body);
+    if (title === 'ישנה א') return held;
+    if (title === 'ישנה ב') return Promise.resolve(new Response('', { status: 502 }));
+    return Promise.resolve(created());
+  };
+  const first = await S.submitFeedback({ message: 'חדשה 1', page: null }, cfgWith(fetchImpl));
+  // Pass 2 reaches the second old row first, fails it (4 -> 5) and finishes.
+  const second = await S.submitFeedback({ message: 'חדשה 2', page: null }, cfgWith(fetchImpl));
+  await second.retried;
+  assert.equal(row(last).attempts, 5);
+
+  // Pass 1 now resumes with its stale selection and must not claim the row again.
+  release();
+  await first.retried;
+  assert.equal(row(last).attempts, 5);
+  assert.equal(row(last).sent_at, null);
 });

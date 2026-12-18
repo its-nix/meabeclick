@@ -94,10 +94,40 @@ test('buildIssue redacts phone numbers in title and body', () => {
 test('buildIssue keeps phone numbers out of the page line', () => {
   const { body } = F.buildIssue('hi', '/student/0521234567');
   assert.ok(!body.includes('0521234567'));
-  assert.ok(body.includes(F.REDACTED));
+  assert.doesNotMatch(body, /\d{4}/);
 });
 
-test('buildIssue puts a hostile page only inside a code fence', () => {
+test('a page path is cut at the first segment that is not a fixed route name', () => {
+  const cases = [
+    ['/', '/'],
+    ['/booking?x=1', '/booking'],
+    ['/booking/questions/123', '/booking/questions'],
+    ['/app/tutor-setup/Ab3dEf9Gh2JkLm', '/app/tutor-setup'],
+    ['/app/tutor-setup/done', '/app/tutor-setup/done'],
+    ['/app/plan/abc-def', '/app/plan'],
+    ['/privacy/extra/words', '/privacy'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(F.validateFeedback({ message: 'x', page: input }).page, expected, input);
+  }
+  for (const input of ['/unknown', '/Ab3dEf9Gh2Jk', '/אחר', 'https://evil.example', '', 'booking']) {
+    assert.equal(F.validateFeedback({ message: 'x', page: input }).page, null, input);
+  }
+});
+
+test('a setup-link code in the page never reaches the stored page or the issue', () => {
+  const secret = 'Zq8wK3mT7vB2nXc4';
+  const v = F.validateFeedback({ message: 'x', page: `/app/tutor-setup/${secret}?code=${secret}` });
+  assert.ok(v.ok);
+  assert.equal(v.page, '/app/tutor-setup');
+  // Rows saved by earlier code may still hold the long form: the issue builder cuts it too.
+  const issue = F.buildIssue('x', `/app/tutor-setup/${secret}`);
+  assert.ok(!issue.body.includes(secret));
+  assert.ok(!issue.title.includes(secret));
+  assert.ok(issue.body.includes('/app/tutor-setup'));
+});
+
+test('buildIssue publishes no hostile page text at all', () => {
   const pages = [
     '/ https://github.com/its-nix/meabeclick/issues/1',
     '/[x](https://evil.example)',
@@ -107,21 +137,50 @@ test('buildIssue puts a hostile page only inside a code fence', () => {
   ];
   for (const page of pages) {
     const { body } = F.buildIssue('hi', page);
-    // Everything outside the fenced blocks must be our own static label.
-    const outside = body
-      .replace(/(`{3,})\n[\s\S]*?\n\1/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    assert.equal(outside, 'עמוד:', `page ${JSON.stringify(page)} leaked outside fence: ${body}`);
+    assert.ok(!body.includes('עמוד:'), `page ${JSON.stringify(page)} produced a page block: ${body}`);
+    assert.doesNotMatch(body, /evil|octocat|GH-12|injected|github\.com/);
+    // Only the message fence remains.
+    assert.equal(body.replace(/(`{3,})\n[\s\S]*?\n\1/g, '').trim(), '');
   }
 });
 
-test('buildIssue caps the page at 200 characters on one line', () => {
-  const { body } = F.buildIssue('hi', '/' + 'a'.repeat(500));
-  assert.ok(!body.includes('a'.repeat(201)));
-  assert.ok(body.includes('a'.repeat(199)));
-  const v = F.validateFeedback({ message: 'hi', page: '/' + 'a'.repeat(500) });
-  assert.equal(v.page.length, 200);
+test('buildIssue puts an allowed page only inside a code fence', () => {
+  const { body } = F.buildIssue('hi', '/booking');
+  const outside = body.replace(/(`{3,})\n[\s\S]*?\n\1/g, '').replace(/\s+/g, ' ').trim();
+  assert.equal(outside, 'עמוד:');
+});
+
+test('a page of repeated route names is capped at 200 characters on one line', () => {
+  const page = '/' + 'app/'.repeat(300);
+  const v = F.validateFeedback({ message: 'hi', page });
+  assert.ok(v.ok);
+  assert.ok(Array.from(v.page).length <= 200);
+  assert.doesNotMatch(v.page, /\n/);
+  const { body } = F.buildIssue('hi', page);
+  assert.ok(!body.includes('app/'.repeat(60)));
+});
+
+test('huge input is refused or cut before any expensive work', () => {
+  const t0 = Date.now();
+  assert.equal(F.validateFeedback({ message: 'a'.repeat(500_000) }).ok, false);
+  const longPage = F.validateFeedback({ message: 'x', page: '/' + 'a'.repeat(500_000) });
+  assert.ok(longPage.ok);
+  assert.equal(longPage.page, null);
+  const dense = F.validateFeedback({ message: 'a'.repeat(F.MESSAGE_MAX) });
+  assert.ok(dense.ok);
+  F.buildIssue(dense.message, null);
+  F.buildIssue('x'.repeat(F.MESSAGE_MAX), '/' + 'a'.repeat(100_000));
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});
+
+test('redactPii catches internationalised email domains and full-width phone punctuation', () => {
+  for (const input of ['alice@bücher.example', 'דוד@דוגמה.ישראל', '052（123）4567', '０５２－１２３－４５６７', '052．123．4567']) {
+    const out = F.redactPii(`צרו קשר: ${input} תודה`);
+    assert.ok(out.includes(F.REDACTED), `${input} -> ${out}`);
+    assert.doesNotMatch(out, /bücher|דוגמה|123|１２３/);
+    const issue = F.buildIssue(`${input} שלום`, null);
+    assert.doesNotMatch(issue.title + issue.body, /bücher|דוגמה|123|１２３/, input);
+  }
 });
 
 test('redactPii catches phones written with RTL marks and typographic dashes', () => {
@@ -172,14 +231,4 @@ test('validateFeedback counts characters, so an emoji is one, not two', () => {
   assert.equal(F.validateFeedback({ message: '😀'.repeat(F.MESSAGE_MAX) }).ok, true);
   assert.equal(F.validateFeedback({ message: '😀'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
   assert.equal(F.validateFeedback({ message: 'א'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
-});
-
-test('a phone number cut by the 200-character page limit leaves no readable fragment', () => {
-  const lead = '/' + 'a'.repeat(195);
-  for (const page of [`${lead}0521234567`, `${lead}052-123-4567`]) {
-    const v = F.validateFeedback({ message: 'x', page });
-    assert.ok(v.ok);
-    assert.doesNotMatch(v.page, /\d{3}/, v.page);
-    assert.doesNotMatch(F.buildIssue('x', v.page).body, /\d{3}/);
-  }
 });

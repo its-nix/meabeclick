@@ -89,6 +89,20 @@ ${routes}
   assert.equal((await fetch(`${ingress}/api/me`)).status, 200);
   assert.equal((await fetch(`${ingress}/confirm-booking`)).headers.get('referrer-policy'), 'no-referrer');
   assert.equal((await fetch(`${ingress}/images/favicon.svg`)).status, 200);
+  // The feedback page is served by the Next app (not the retired UI), the footer
+  // links to it, and a message is accepted with the GitHub token unset.
+  const feedbackPage = await fetch(`${ingress}/feedback`);
+  assert.equal(feedbackPage.status, 200);
+  const feedbackHtml = await feedbackPage.text();
+  assert.match(feedbackHtml, /_next\/static/);
+  assert.match(feedbackHtml, /id="feedback-message"/);
+  assert.match(await (await fetch(`${ingress}/privacy`)).text(), /href="\/feedback"/);
+  const sentFeedback = await fetch(`${ingress}/api/feedback`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'בדיקת ingress', page: '/booking' }),
+  });
+  assert.equal(sentFeedback.status, 200);
+  assert.deepEqual(await sentFeedback.json(), { ok: true });
 
   const publicJourney = launch(process.execPath, ['tests/browser/next-public.mjs'], {
     NEXT_PREVIEW_URL: ingress, LEGACY_PUBLIC_URL: backend.baseUrl,

@@ -21,7 +21,11 @@ const FALLBACK_TITLE = 'משוב מהאתר';
 // local part (דוד.כהן@gmail.com) and an apostrophe (o'brien@x.com) are caught.
 // The domain stays ASCII.
 // A quoted local part ("דוד כהן"@x.com) may hold spaces, so it is its own branch.
-const EMAIL = /(?:"[^"\r\n]{1,64}"|[^\s@<>()[\],;:"]+)@[\w-]+(?:\.[\w-]+)+/gu;
+// The local part is bounded (an address cannot exceed 254 characters), so a long
+// run of text without an `@` cannot make the scan quadratic. The domain accepts
+// any letters and digits, so an internationalised domain (bücher.example) is
+// caught too.
+const EMAIL = /(?:"[^"\r\n]{1,64}"|[^\s@<>()[\],;:"]{1,254})@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/gu;
 // A one-letter Hebrew clitic glued with a hyphen (ב-, ל-, ו-) is a word, not
 // part of the address, so it stays when the address after it is removed.
 const HEBREW_PREFIX = /^(\p{Script=Hebrew}-)?[\s\S]+$/u;
@@ -29,9 +33,10 @@ const HEBREW_PREFIX = /^(\p{Script=Hebrew}-)?[\s\S]+$/u;
 // dashes (U+2010-2015, U+2212), the Hebrew maqaf (U+05BE), dots, parentheses,
 // and the invisible direction marks Hebrew keyboards and copy-paste add
 // (U+200E/F, U+202A-E, U+2066-9), zero-width characters (U+200B-D, U+2060,
-// U+FEFF) and the full-width hyphen (U+FF0D).
+// U+FEFF) and the full-width hyphen, parentheses and full stop (U+FF0D,
+// U+FF08, U+FF09, U+FF0E).
 const SEPARATORS =
-  '[\\s\\-.()\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\u2010-\\u2015\\u2212\\u05BE\\uFF0D\\uFEFF]*';
+  '[\\s\\-.()\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\u2010-\\u2015\\u2212\\u05BE\\uFF0D\\uFF08\\uFF09\\uFF0E\\uFEFF]*';
 // 7+ digits in any script (\p{Nd}: ASCII, Arabic-Indic, full-width ...),
 // optional leading plus: 052-123 4567, 0521234567, +972 52 123 4567.
 const PHONE = new RegExp(`\\+?\\p{Nd}(?:${SEPARATORS}\\p{Nd}){6,}`, 'gu');
@@ -47,6 +52,31 @@ export function redactPii(text: string): string {
 }
 
 const PAGE_MAX = 200;
+const PAGE_INPUT_MAX = 1000;
+
+// The only words of a page path that are published. The page is typed by the
+// visitor (or prefilled from ?from=), and some site paths end in a secret (a
+// tutor setup link carries a bearer code), so a path is cut at its first
+// segment that is not one of these fixed route names: the code, an id or any
+// free text after it never reaches the database or the public issue.
+const PUBLIC_SEGMENTS = new Set([
+  'booking', 'questions', 'confirm-booking', 'privacy', 'terms', 'login', 'portal', 'enter',
+  'onboarding', 'sample-game', 'feedback', 'app', 'parent', 'student', 'students', 'games',
+  'dashboard', 'quiz-content', 'library', 'connection', 'metrics', 'marketing', 'tutor-setup',
+  'plan', 'report', 'receipt', 'done', 'callback',
+]);
+
+/** The public part of a site path, or null when nothing of it is publishable. */
+export function publicPagePath(path: string): string | null {
+  const segments = path.slice(0, PAGE_INPUT_MAX).split('/').filter(Boolean);
+  const kept: string[] = [];
+  for (const segment of segments) {
+    if (!PUBLIC_SEGMENTS.has(segment)) break;
+    kept.push(segment);
+  }
+  if (segments.length > 0 && kept.length === 0) return null;
+  return `/${kept.join('/')}`;
+}
 
 /** One line, at most PAGE_MAX characters: the page comes from the client. */
 function capPage(page: string): string {
@@ -65,13 +95,15 @@ export function validateFeedback(
   if (typeof raw !== 'object' || raw === null) return { ok: false };
   const { message, page } = raw as { message?: unknown; page?: unknown };
   if (typeof message !== 'string') return { ok: false };
+  // A message cannot be longer than MESSAGE_MAX characters, i.e. at most twice
+  // that many UTF-16 units: refuse anything bigger before doing any work on it.
+  if (message.length > MESSAGE_MAX * 2 + 1000) return { ok: false };
   const trimmed = message.trim();
   // Count characters, not UTF-16 units: an emoji is one character to the visitor.
   const length = Array.from(trimmed).length;
   if (length === 0 || length > MESSAGE_MAX) return { ok: false };
-  const cleanPage = typeof page === 'string' ? (sanitizePath(page) ?? null) : null;
-  // Redact before cutting, so a phone number or address that straddles the
-  // cut cannot leave a readable fragment in the stored page.
+  const sitePath = typeof page === 'string' ? sanitizePath(page.slice(0, PAGE_INPUT_MAX)) : undefined;
+  const cleanPage = sitePath === undefined ? null : publicPagePath(sitePath);
   return {
     ok: true,
     message: trimmed,
@@ -98,8 +130,10 @@ export function buildIssue(
   // The page is client-controlled, so like the message it only appears inside
   // a code fence, never as text GitHub would render as a link or mention.
   let body = messageBlock;
-  if (page !== null) {
-    const safePage = capPage(redactPii(page));
+  // Rows saved by earlier code may hold a longer path: publish the public part only.
+  const publicPage = page === null ? null : publicPagePath(page);
+  if (publicPage !== null) {
+    const safePage = capPage(redactPii(publicPage));
     const pageFence = fenceFor(safePage);
     body = `עמוד:\n${pageFence}\n${safePage}\n${pageFence}\n\n${messageBlock}`;
   }

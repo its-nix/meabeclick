@@ -330,7 +330,7 @@ try {
 
     await page.goto(base);
     for (const [name, slug] of [['תקנון', 'terms'], ['מדיניות פרטיות', 'privacy']]) {
-      await page.getByRole('navigation', { name: 'מסמכים משפטיים' }).getByRole('link', { name, exact: true }).click();
+      await page.getByRole('navigation', { name: 'קישורים' }).getByRole('link', { name, exact: true }).click();
       assert.equal(new URL(page.url()).pathname, `/${slug}`);
       const migrated = await page.locator('main').innerText();
       assert.ok(migrated.includes('ניקול ניסימוב'));

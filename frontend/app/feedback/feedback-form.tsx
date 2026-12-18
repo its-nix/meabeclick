@@ -4,6 +4,10 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 
 const MESSAGE_MAX = 2000;
+// The route counts characters (an emoji is one), so the page does too; the
+// textarea's own maxLength counts UTF-16 units and would cut emoji messages short.
+const countChars = (text: string) => Array.from(text).length;
+const cutToMax = (text: string) => (countChars(text) > MESSAGE_MAX ? Array.from(text).slice(0, MESSAGE_MAX).join("") : text);
 const field = "block min-h-11 w-full rounded-lg border border-input bg-background px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const label = "block text-base font-semibold";
 
@@ -14,8 +18,8 @@ type Outcome = "idle" | "sent" | "rate" | "error";
  * 200 is the thank-you (the route also answers 200 when GitHub is down and to
  * a filled honeypot), 429 is the rate limit, anything else - and a thrown
  * fetch - is a retry message that keeps the visitor's text. The client
- * enforces the same limits as the route (2000 characters, not blank) because
- * every attempt, even a rejected one, spends the visitor's hourly budget.
+ * enforces the same limits as the route (2000 characters, not blank) so a
+ * message the route would refuse is never sent.
  */
 export function FeedbackForm({ initialPage }: { initialPage: string }) {
   const [message, setMessage] = useState("");
@@ -27,7 +31,7 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
   const canSend = !sending && message.trim().length > 0;
 
   function changeMessage(event: ChangeEvent<HTMLTextAreaElement>) {
-    setMessage(event.target.value);
+    setMessage(cutToMax(event.target.value));
   }
   function changePage(event: ChangeEvent<HTMLInputElement>) {
     setPagePath(event.target.value);
@@ -43,6 +47,7 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
     setOutcome("idle");
     try {
       const path = pagePath.trim();
+      const sentMessage = message;
       const response = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -54,7 +59,8 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
       });
       if (response.status === 200) {
         setOutcome("sent");
-        setMessage("");
+        // Keep anything typed while the request was in flight.
+        setMessage((current) => (current === sentMessage ? "" : current));
       } else if (response.status === 429) {
         setOutcome("rate");
       } else {
@@ -75,7 +81,7 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
           id="feedback-message"
           name="message"
           rows={7}
-          maxLength={MESSAGE_MAX}
+          maxLength={MESSAGE_MAX * 2}
           dir="auto"
           required
           aria-describedby="feedback-count"
@@ -84,7 +90,7 @@ export function FeedbackForm({ initialPage }: { initialPage: string }) {
           className={`${field} resize-y leading-relaxed`}
         />
         <div id="feedback-count" className="text-sm text-muted-foreground">
-          <bdi>{message.length}</bdi> מתוך <bdi>{MESSAGE_MAX}</bdi>
+          <bdi>{countChars(message)}</bdi> מתוך <bdi>{MESSAGE_MAX}</bdi>
         </div>
       </div>
 

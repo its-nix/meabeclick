@@ -301,3 +301,24 @@ test('a booked student can be read back through their own portal page', async ()
     assert.equal(enrolled.email, 'reach@example.com');
   } finally { await stop(); }
 });
+
+test('booking fields must be real text of a sane length, checked before anyone is enrolled', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const post = over => fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(booking(over)),
+    });
+    assert.equal((await post({ name: { first: 'דנה' } })).status, 400, 'an object name is not a name');
+    assert.equal((await post({ level: ['כיתה י'] })).status, 400, 'an array level is not a level');
+    assert.equal((await post({ name: 'א'.repeat(81) })).status, 400, 'a name past 80 characters is refused');
+    const phone = await post({ phone: 'call me' });
+    assert.equal(phone.status, 400);
+    assert.deepEqual(await phone.json(), { error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' });
+
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const students = db.prepare(`SELECT COUNT(*) AS n FROM students_v2`).get().n;
+    db.close();
+    assert.equal(students, 0, 'a refused booking must not leave a student behind');
+  } finally { await stop(); }
+});

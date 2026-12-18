@@ -1,0 +1,43 @@
+/**
+ * The booking form's own fields, checked at the public boundary.
+ *
+ * A request body is unvalidated JSON, not the BookBody shape it is typed as.
+ * Before this check an object or array passed the "is it filled in" test and
+ * was later turned into text such as "[object Object]" inside the student
+ * record, the calendar event and the email subject, and a value could be as
+ * long as the whole request body.
+ */
+import { isIsraeliPhone } from '../contact.ts';
+
+/** Longest value each field may hold, after trimming. The form trims level to 60 too. */
+export const BOOKING_FIELD_LIMITS = { name: 80, subject: 40, level: 60 } as const;
+
+const TEXT_FIELDS = ['name', 'subject', 'phone', 'level'] as const;
+const OPTIONAL_TEXT = ['request', 'topic'] as const;
+
+export type BookingFieldProblem = 'incomplete' | 'too-long' | 'phone';
+
+/**
+ * Trims the text fields in place and says what is wrong, or null.
+ * A field that is present but not a string makes the booking incomplete;
+ * an optional note sent as a number keeps its text ("5"), and one sent as an
+ * object or array is dropped, as if it had not been sent.
+ */
+export function checkBookingFields(body: Record<string, unknown>): BookingFieldProblem | null {
+  for (const key of OPTIONAL_TEXT) {
+    const value = body[key];
+    if (typeof value === 'number' || typeof value === 'boolean') body[key] = String(value);
+    else if (value !== undefined && typeof value !== 'string') delete body[key];
+  }
+  for (const key of TEXT_FIELDS) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string') return 'incomplete';
+    body[key] = value.trim();
+  }
+  for (const [key, max] of Object.entries(BOOKING_FIELD_LIMITS)) {
+    if (typeof body[key] === 'string' && (body[key] as string).length > max) return 'too-long';
+  }
+  if (typeof body.phone === 'string' && body.phone && !isIsraeliPhone(body.phone)) return 'phone';
+  return null;
+}

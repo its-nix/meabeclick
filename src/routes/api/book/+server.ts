@@ -13,6 +13,7 @@ import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
 import { addLessonRequest } from '$server/requests.ts';
 import { readJson } from '$server/http.ts';
+import { checkBookingFields } from '$server/booking-fields.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
 import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
@@ -282,7 +283,20 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
      before anything reads the body, so it can never be taken for a receipt. */
   delete (body as Record<string, unknown>).heldFiles;
   delete (body as Record<string, unknown>).heldFilesSkipped;
-  body.subject = String(body.subject ?? '').trim() || SUBJECT;
+
+  /* Real strings of a sane length, before isComplete() reads them as filled
+     in and before anything is enrolled or any hour claimed. */
+  const fieldProblem = checkBookingFields(body as Record<string, unknown>);
+  if (fieldProblem === 'phone') {
+    return json({ error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' }, { status: 400 });
+  }
+  if (fieldProblem === 'too-long') {
+    return json({ error: 'אחד הפרטים בהזמנה ארוך מדי. קצרו אותו ונסו שוב.' }, { status: 400 });
+  }
+  if (fieldProblem) {
+    return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
+  }
+  body.subject = body.subject || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account

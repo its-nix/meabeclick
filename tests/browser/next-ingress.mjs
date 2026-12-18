@@ -173,7 +173,7 @@ ${routes}
   // An over-limit edit is never cut: the text stays and sending is blocked.
   const limit = feedback.getByLabel('ההודעה', { exact: true });
   await limit.fill('א'.repeat(2000));
-  await limit.press('Home');
+  await limit.press('ControlOrMeta+Home');
   await limit.pressSequentially('ב');
   assert.equal((await limit.inputValue()).length, 2001);
   assert.equal(await send.isDisabled(), true);

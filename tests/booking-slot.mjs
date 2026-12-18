@@ -51,10 +51,10 @@ export function bookableSlot({ day = 1, hour = 10, minute = 0, minutes = 45, now
   throw new Error(`bookableSlot: no ${day}th Sunday–Thursday in the window`);
 }
 
-/** The `n`th of several distinct hours on the first bookable day (1..5 → 10:00, 12:00 … 18:00,
- *  so even a 2-hour lesson ends inside the 21:00 teaching day),
+/** The `n`th of several distinct hours on the first bookable day (1..6 → 09:00, 11:00 … 19:00,
+ *  so even a 2-hour lesson ends by the 21:00 end of the teaching day),
  *  for tests that number their bookings and need each to keep its own hour and order. */
 export function numberedSlot(n, minutes = 45) {
-  if (!(n >= 1 && n <= 5)) throw new Error(`numberedSlot: n must be 1..5, got ${n}`);
-  return bookableSlot({ day: 1, hour: 8 + 2 * n, minutes });
+  if (!(n >= 1 && n <= 6)) throw new Error(`numberedSlot: n must be 1..6, got ${n}`);
+  return bookableSlot({ day: 1, hour: 7 + 2 * n, minutes });
 }

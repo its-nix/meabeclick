@@ -19,7 +19,7 @@ const confirmToken = (id, expMs) => {
   return `${payload}.${createHmac('sha256', SECRET).update(payload).digest('base64url')}`;
 };
 
-// `day` '01'..'05' names a distinct 90-minute slot; the same name is the same slot.
+// `day` '01'..'06' names a distinct 90-minute slot; the same name is the same slot.
 const slotFor = day => numberedSlot(Number(day), 90);
 const book = (baseUrl, { name, email, day, cookie }) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',

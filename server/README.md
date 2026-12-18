@@ -262,10 +262,28 @@ restart makes every run in between answer 401: up to an hour for the
 report-prompt timer, or up to a week for the Saturday reminder. Rotate with:
 
 ```bash
-# edit CRON_KEY in .env, then recreate the app ON THE TAG IT IS ALREADY
-# RUNNING — never a bare `docker compose up -d`:
-APP_TAG=$(docker inspect mea-beclick-app-1 --format '{{.Config.Image}}' | sed 's/.*://') \
-  docker compose up -d
+# After editing .env, recreate the app ON THE IMAGE IT IS ALREADY RUNNING —
+# never a bare `docker compose up -d`. Paste the whole block: it runs in a
+# subshell, so a failed step stops it without closing your session.
+(
+  set -euo pipefail
+  cd /home/meabeclick/mea-beclick
+  image=$(docker inspect mea-beclick-app-1 --format '{{.Config.Image}}')
+  pin=$(mktemp); trap 'rm -f "$pin"' EXIT
+  printf 'services:\n  app:\n    image: %s\n' "$image" > "$pin"
+  export APP_TAG=running-image   # compose insists on a value; the pin file wins
+  files=(-f docker-compose.yml)
+  [ -f docker-compose.override.yml ] && files+=(-f docker-compose.override.yml)
+  files+=(-f "$pin")
+  # `--pull never` needs every image on the box, Caddy's included; the app
+  # image is already here. A missing Caddy image fails halfway through the
+  # recreate and leaves the app stopped.
+  docker compose "${files[@]}" config --images | while read -r img; do
+    docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img"
+  done
+  docker compose "${files[@]}" up -d --no-build --pull never
+  docker compose "${files[@]}" ps
+)
 ```
 
 > A bare `docker compose up -d` here used to roll production backwards. It
@@ -275,6 +293,14 @@ APP_TAG=$(docker inspect mea-beclick-app-1 --format '{{.Config.Image}}' | sed 's
 > Nothing failed; the site stayed up serving old code. `docker-compose.yml`
 > now refuses to start without an explicit `APP_TAG`, so that mistake is
 > no longer available.
+>
+> Do not set `APP_TAG` from the running image with `sed 's/.*://'`, as this
+> section used to say. Production runs the app **by digest**
+> (`ghcr.io/its-nix/meabeclick@sha256:…`), so that command yields a bare hex
+> string, `compose` looks for an image tagged with it, and the recreate fails
+> with the app stopped (2026-12-18, when the feedback token was added). The
+> pin file above names the exact running image instead, the same way
+> `server/deploy-production.sh` does.
 
 ### Teaching-rule activation
 

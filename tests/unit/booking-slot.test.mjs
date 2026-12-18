@@ -27,3 +27,11 @@ test('the booking endpoint refuses a time that has passed or lies past the slot 
   assert.equal(at('2026-12-27T10:00:00Z'), false, 'past the window');
   assert.equal(at('2030-01-01T10:00:00Z'), false, 'years ahead');
 });
+
+test('the window edges: starting exactly now is refused, ending exactly at the window end is accepted', () => {
+  const now = new Date('2026-12-18T12:00:00Z');
+  const windowEnd = Date.parse('2026-12-26T00:00:00Z'); // the UTC midnight after the 7th day
+  assert.equal(bookableTime(now.getTime(), now.getTime() + 45 * 60_000, now), false, 'start === now');
+  assert.equal(bookableTime(windowEnd - 45 * 60_000, windowEnd, now), true, 'end === window end');
+  assert.equal(bookableTime(windowEnd - 45 * 60_000 + 1, windowEnd + 1, now), false, 'one millisecond past it');
+});

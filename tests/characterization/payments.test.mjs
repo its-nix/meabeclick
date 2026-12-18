@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, login } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
+import { israelDay } from '../../src/lib/dates.ts';
 
 // An hour POST /api/book accepts, and the Israel date it falls on.
 const SLOT = bookableSlot({ minutes: 90 });
-const SLOT_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(SLOT.start));
+const SLOT_DATE = israelDay(SLOT.start);
 
 /**
  * Makes a student's lessons ones already given on `day` (YYYY-MM-DD): the

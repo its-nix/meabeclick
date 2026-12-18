@@ -9,13 +9,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, familySession } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
+import { israelDay } from '../../src/lib/dates.ts';
 
 // A lesson at 17:00 in Israel, sent as the booking page sends it: an ISO
 // string in UTC (14:00Z or 15:00Z, depending on daylight saving).
 const SLOT = bookableSlot({ hour: 17, minutes: 90 });
 const START = SLOT.start;
 // The Israel calendar date of that lesson, as YYYY-MM-DD.
-const START_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(START));
+const START_DATE = israelDay(START);
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name: 'נועה כהן', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',

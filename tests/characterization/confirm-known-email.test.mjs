@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login, familySession } from './harness.mjs';
-import { bookableSlot } from '../booking-slot.mjs';
+import { numberedSlot } from '../booking-slot.mjs';
 
 const SECRET = 'test-secret-not-a-real-one';
 const confirmToken = (id, expMs) => {
@@ -20,7 +20,7 @@ const confirmToken = (id, expMs) => {
 };
 
 // `day` '01'..'05' names a distinct 90-minute slot; the same name is the same slot.
-const slotFor = day => bookableSlot({ day: 1, hour: 8 + 2 * Number(day), minutes: 90 });
+const slotFor = day => numberedSlot(Number(day), 90);
 const book = (baseUrl, { name, email, day, cookie }) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },

@@ -24,7 +24,7 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP_FAMILY = 'booking.desktop@example.com';
 const PHONE_FAMILY = 'booking.phone@example.com';
 const LEARNER = 'נועה בדיקה';
-// Five lessons, each at its own day and hour inside the booking window.
+// The desktop booking's hour, inside the booking window (the other bookings pick their own).
 const DESKTOP_WHEN = bookableSlot({ day: 1, hour: 10, minutes: 90 }).start;
 
 const slot = iso => {

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createHmac } from 'node:crypto';
 import { startServer, familySession } from './harness.mjs';
-import { bookableSlot } from '../booking-slot.mjs';
+import { numberedSlot } from '../booking-slot.mjs';
 
 // `day` '01'..'05' names a distinct slot; the same name is the same slot.
-const slotFor = day => bookableSlot({ day: 1, hour: 8 + 2 * Number(day), minutes: 45 });
+const slotFor = day => numberedSlot(Number(day), 45);
 const body = (day, extra = {}) => ({
   name: 'תלמיד לדוגמה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
   email: 'source-family@example.test', durationMin: 45, mode: 'online',

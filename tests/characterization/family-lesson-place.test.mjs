@@ -10,12 +10,12 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, redeemFamilyLink } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
+import { israelDay } from '../../src/lib/dates.ts';
+import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
 
 const FIRST = bookableSlot({ day: 1, hour: 10, minutes: 45 });
 const SECOND = bookableSlot({ day: 2, hour: 10, minutes: 45 });
 /** Israel calendar date (YYYY-MM-DD) of an ISO instant. */
-const israelDay = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(iso));
-import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
 
 const ROOM = 'https://meet.google.com/aaa-bbbb-ccc';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };

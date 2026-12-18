@@ -18,7 +18,8 @@ const DAY_MS = 24 * 3600 * 1000;
 /** Israel's UTC offset in minutes at that instant (120 or 180). */
 function israelOffsetMinutes(ms) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit',
   }).formatToParts(new Date(ms)).map(p => [p.type, p.value]));
   const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
   return Math.round((asUtc - Math.floor(ms / 60_000) * 60_000) / 60_000);
@@ -48,4 +49,12 @@ export function bookableSlot({ day = 1, hour = 10, minute = 0, minutes = 45, now
     return { start: new Date(startMs).toISOString(), end: new Date(startMs + minutes * 60_000).toISOString() };
   }
   throw new Error(`bookableSlot: no ${day}th Sunday–Thursday in the window`);
+}
+
+/** The `n`th of several distinct hours on the first bookable day (1..5 → 10:00, 12:00 … 18:00,
+ *  so even a 2-hour lesson ends inside the 21:00 teaching day),
+ *  for tests that number their bookings and need each to keep its own hour and order. */
+export function numberedSlot(n, minutes = 45) {
+  if (!(n >= 1 && n <= 5)) throw new Error(`numberedSlot: n must be 1..5, got ${n}`);
+  return bookableSlot({ day: 1, hour: 8 + 2 * n, minutes });
 }

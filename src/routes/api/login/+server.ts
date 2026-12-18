@@ -20,14 +20,16 @@ import type { RequestHandler } from './$types';
 const MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
 export const POST: RequestHandler = async ({ request, cookies, url, getClientAddress }) => {
-  const client = getClientAddress();
-  if (!loginFailures.allows(client)) {
-    return json({ error: 'יותר מדי ניסיונות. חכו רבע שעה ונסו שוב.' }, { status: 429 });
-  }
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const given = String((body as Record<string, unknown>)?.password ?? '');
 
+  /* The limit check, the password check and the count run with no await
+     between them, so parallel guesses cannot all pass the check first. */
+  const client = getClientAddress();
+  if (!loginFailures.allows(client)) {
+    return json({ error: 'יותר מדי ניסיונות. חכו רבע שעה ונסו שוב.' }, { status: 429 });
+  }
   if (!checkPassword(given)) {
     loginFailures.count(client);
     return json({ error: 'סיסמה שגויה' }, { status: 401 });

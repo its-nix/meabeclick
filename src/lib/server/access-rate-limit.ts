@@ -7,6 +7,7 @@ type Bucket = { started: number; count: number };
  */
 export function windowLimit(windowMs: number, limit: number) {
   const keys = new Map<string, Bucket>();
+  let swept = 0;
   return {
     allows(key: string, now = Date.now()): boolean {
       const bucket = keys.get(key);
@@ -19,7 +20,8 @@ export function windowLimit(windowMs: number, limit: number) {
         keys.set(key, bucket);
       }
       bucket.count += 1;
-      if (keys.size > 2_000) {
+      if (keys.size > 2_000 && now - swept >= windowMs) {
+        swept = now;
         for (const [k, value] of keys) if (now - value.started >= windowMs) keys.delete(k);
       }
     },
@@ -38,7 +40,8 @@ const accessSite = windowLimit(60_000, 600);
 
 /** Access-code and Google sign-in attempts. Returns only a boolean; callers
  * keep the same public invalid-credential response. */
-export function allowAccessAttempt(client: string, now = Date.now()): boolean {
+export function allowAccessAttempt(client: string): boolean {
+  const now = Date.now();
   return take(accessClients, client, now) && take(accessSite, 'site', now);
 }
 
@@ -53,6 +56,7 @@ export const loginFailures = windowLimit(15 * 60_000, 10);
  * Booking requests from anyone not signed in as a tutor, per client: 20 an
  * hour. A family books one or two lessons; this stops one client from filling
  * the calendar, the student list and the mail queue with made-up bookings.
+ * Refused requests count too, so probing with bad bodies is bounded as well.
  */
 const bookingClients = windowLimit(60 * 60_000, 20);
 export function allowBookingAttempt(client: string, now = Date.now()): boolean {

@@ -20,23 +20,30 @@ const FALLBACK_TITLE = 'משוב מהאתר';
 // Any run of non-space, non-delimiter characters before the `@`, so a Hebrew
 // local part (דוד.כהן@gmail.com) and an apostrophe (o'brien@x.com) are caught.
 // The domain stays ASCII.
-const EMAIL = /[^\s@<>()[\],;:"]+@[\w-]+(?:\.[\w-]+)+/gu;
+// A quoted local part ("דוד כהן"@x.com) may hold spaces, so it is its own branch.
+const EMAIL = /(?:"[^"\r\n]{1,64}"|[^\s@<>()[\],;:"]+)@[\w-]+(?:\.[\w-]+)+/gu;
 // A one-letter Hebrew clitic glued with a hyphen (ב-, ל-, ו-) is a word, not
 // part of the address, so it stays when the address after it is removed.
 const HEBREW_PREFIX = /^(\p{Script=Hebrew}-)?[\s\S]+$/u;
 // What people put between phone digits: whitespace, ASCII and typographic
 // dashes (U+2010-2015, U+2212), the Hebrew maqaf (U+05BE), dots, parentheses,
 // and the invisible direction marks Hebrew keyboards and copy-paste add
-// (U+200E/F, U+202A-E, U+2066-9).
-const SEPARATORS = '[\\s\\-.()\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u2010-\\u2015\\u2212\\u05BE]*';
+// (U+200E/F, U+202A-E, U+2066-9), zero-width characters (U+200B-D, U+2060,
+// U+FEFF) and the full-width hyphen (U+FF0D).
+const SEPARATORS =
+  '[\\s\\-.()\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\u2010-\\u2015\\u2212\\u05BE\\uFF0D\\uFEFF]*';
 // 7+ digits in any script (\p{Nd}: ASCII, Arabic-Indic, full-width ...),
 // optional leading plus: 052-123 4567, 0521234567, +972 52 123 4567.
 const PHONE = new RegExp(`\\+?\\p{Nd}(?:${SEPARATORS}\\p{Nd}){6,}`, 'gu');
 
+// A dotted date (17.12.2026, 5.1.27) has enough digits to look like a phone
+// number but is not one, so it is kept. Only two-part-then-year dates qualify.
+const DOTTED_DATE = /^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})$/;
+
 export function redactPii(text: string): string {
   return text
     .replace(EMAIL, (match) => match.replace(HEBREW_PREFIX, `$1${REDACTED}`))
-    .replace(PHONE, REDACTED);
+    .replace(PHONE, (match) => (DOTTED_DATE.test(match) ? match : REDACTED));
 }
 
 const PAGE_MAX = 200;
@@ -59,9 +66,17 @@ export function validateFeedback(
   const { message, page } = raw as { message?: unknown; page?: unknown };
   if (typeof message !== 'string') return { ok: false };
   const trimmed = message.trim();
-  if (trimmed.length === 0 || trimmed.length > MESSAGE_MAX) return { ok: false };
+  // Count characters, not UTF-16 units: an emoji is one character to the visitor.
+  const length = Array.from(trimmed).length;
+  if (length === 0 || length > MESSAGE_MAX) return { ok: false };
   const cleanPage = typeof page === 'string' ? (sanitizePath(page) ?? null) : null;
-  return { ok: true, message: trimmed, page: cleanPage === null ? null : capPage(cleanPage) };
+  // Redact before cutting, so a phone number or address that straddles the
+  // cut cannot leave a readable fragment in the stored page.
+  return {
+    ok: true,
+    message: trimmed,
+    page: cleanPage === null ? null : capPage(redactPii(cleanPage)),
+  };
 }
 
 export function buildIssue(
@@ -84,7 +99,7 @@ export function buildIssue(
   // a code fence, never as text GitHub would render as a link or mention.
   let body = messageBlock;
   if (page !== null) {
-    const safePage = redactPii(capPage(page));
+    const safePage = capPage(redactPii(page));
     const pageFence = fenceFor(safePage);
     body = `עמוד:\n${pageFence}\n${safePage}\n${pageFence}\n\n${messageBlock}`;
   }

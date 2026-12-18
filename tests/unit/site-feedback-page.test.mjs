@@ -35,14 +35,23 @@ test('the textarea has a visible label and the page is a RTL Hebrew legal-shell 
 test('the feedback page has a honeypot a visitor cannot reach, not named like a browser-autofill field', () => {
   const form = formFile();
 
-  assert.match(form, /<input[^>]*name="hp_field"/s);
-  const honeypot = form.match(/<input[^>]*name="hp_field"[^>]*\/>/s)?.[0] ?? '';
-  assert.match(honeypot, /tabIndex=\{-1\}/);
-  assert.match(honeypot, /autoComplete="off"/);
-  assert.match(form, /aria-hidden="true"/);
-  // Clipped in place, never display:none (bots skip those) or off-screen.
-  assert.doesNotMatch(form, /display:\s*none|(?<![\w-])hidden(?![\w-])/);
-  assert.doesNotMatch(form, /name="website"|website/i);
+  // The input sits inside a wrapper that is hidden from assistive tech and
+  // clipped in place: never display:none (bots skip those), never off-screen.
+  const wrapper = form.match(/<div aria-hidden="true"([^>]*)>\s*<label[^>]*>[^<]*<\/label>\s*(<input[^>]*name="hp_field"[^>]*\/>)\s*<\/div>/s);
+  assert.ok(wrapper, 'honeypot input is inside an aria-hidden wrapper with its own label');
+  const [, wrapperAttrs, input] = wrapper;
+  assert.match(wrapperAttrs, /pointer-events-none/);
+  assert.match(wrapperAttrs, /overflow-hidden/);
+  assert.match(wrapperAttrs, /opacity-0/);
+  assert.match(wrapperAttrs, /clip-path/);
+  assert.match(input, /tabIndex=\{-1\}/);
+  assert.match(input, /autoComplete="off"/);
+  assert.match(input, /type="text"/);
+  assert.doesNotMatch(wrapperAttrs, /display:\s*none|(?<![\w-])hidden(?![\w-])|-9999|left-\[|right-\[/);
+  assert.doesNotMatch(form, /name="website"|website|name="url"/i);
+  // Only the honeypot is hidden; the real fields are not.
+  assert.equal(form.match(/aria-hidden="true"/g).length, 1);
+  // It is what the route reads: the request body carries the typed value.
   assert.match(form, /hp_field: hpField/);
 });
 
@@ -105,6 +114,19 @@ for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]
   });
 }
 
+for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]) {
+  test(`the ${name} privacy page lists the feedback form under what we collect and calls it optional`, () => {
+    const src = privacy();
+    const collect = src.slice(src.indexOf('<h2>איזה מידע אנחנו אוספים</h2>'), src.indexOf('<h2>למה אנחנו משתמשים במידע</h2>'));
+
+    assert.match(collect, /<h3>הודעת משוב שאתם בוחרים לשלוח<\/h3>/);
+    assert.match(collect, /לא מבקש שם או פרטי קשר/);
+    assert.match(collect, /לא נשמרים בו כתובת IP/);
+    // The transfers list is introduced as required-for-service plus the optional feedback.
+    assert.match(src, /וכן הודעת משוב\s+שאתם בוחרים לשלוח:/);
+  });
+}
+
 test('the Svelte and Next privacy pages carry the same feedback wording', () => {
   const words = (src, from, to) => {
     const text = src.slice(src.indexOf(from)).split('</li>')[0].replace(/<[^>]+>/g, ' ').replace(/\{" "\}/g, ' ');
@@ -117,6 +139,10 @@ test('the Svelte and Next privacy pages carry the same feedback wording', () => 
   assert.equal(
     words(nextPrivacy(), '<strong>הודעות משוב</strong>'),
     words(sveltePrivacy(), '<strong>הודעות משוב</strong>'),
+  );
+  assert.equal(
+    words(nextPrivacy(), '<h3>הודעת משוב שאתם בוחרים לשלוח</h3>').replace(/<\/p>.*/, ''),
+    words(sveltePrivacy(), '<h3>הודעת משוב שאתם בוחרים לשלוח</h3>').replace(/<\/p>.*/, ''),
   );
 });
 

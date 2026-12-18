@@ -6,6 +6,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// site-feedback.ts imports marketing.ts, which opens the database: use a
+// throwaway one, never the default file.
+process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'site-feedback-pure-')), 'results.db');
 
 const F = await import('../../src/lib/server/site-feedback.ts');
 
@@ -136,4 +143,43 @@ test('redactPii catches emails with a Hebrew local part or an apostrophe', () =>
   assert.equal(F.redactPii('שלחו ל-דוד.כהן@gmail.com תודה'), `שלחו ל-${F.REDACTED} תודה`);
   assert.equal(F.redactPii("o'brien@x.com"), F.REDACTED);
   assert.equal(F.redactPii('כתבו ב-a.b@gmail.com'), `כתבו ב-${F.REDACTED}`);
+});
+
+test('redactPii keeps dotted dates but still removes dotted phone numbers', () => {
+  assert.equal(F.redactPii('זה קרה ב-17.12.2026 בבוקר'), 'זה קרה ב-17.12.2026 בבוקר');
+  assert.equal(F.redactPii('ב-5.1.27'), 'ב-5.1.27');
+  assert.doesNotMatch(F.redactPii('052.123.4567'), /\d{3}/);
+  assert.doesNotMatch(F.redactPii('05.21.23.4567'), /\d{4}/);
+  assert.ok(F.redactPii('052.123.4567').includes(F.REDACTED));
+});
+
+test('redactPii catches phones split by zero-width characters or a full-width hyphen', () => {
+  for (const sep of ['​', '‌', '‍', '⁠', '﻿', '－']) {
+    const out = F.redactPii(`052${sep}123${sep}4567`);
+    assert.ok(out.includes(F.REDACTED), `separator U+${sep.codePointAt(0).toString(16)}`);
+    assert.doesNotMatch(out, /\d{3}/);
+  }
+});
+
+test('redactPii catches an email whose local part is quoted', () => {
+  const out = F.redactPii('כתבו ל-"דוד כהן"@example.com בבקשה');
+  assert.doesNotMatch(out, /example\.com|@/);
+  assert.ok(out.includes(F.REDACTED));
+  assert.ok(out.startsWith('כתבו ל-'));
+});
+
+test('validateFeedback counts characters, so an emoji is one, not two', () => {
+  assert.equal(F.validateFeedback({ message: '😀'.repeat(F.MESSAGE_MAX) }).ok, true);
+  assert.equal(F.validateFeedback({ message: '😀'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
+  assert.equal(F.validateFeedback({ message: 'א'.repeat(F.MESSAGE_MAX + 1) }).ok, false);
+});
+
+test('a phone number cut by the 200-character page limit leaves no readable fragment', () => {
+  const lead = '/' + 'a'.repeat(195);
+  for (const page of [`${lead}0521234567`, `${lead}052-123-4567`]) {
+    const v = F.validateFeedback({ message: 'x', page });
+    assert.ok(v.ok);
+    assert.doesNotMatch(v.page, /\d{3}/, v.page);
+    assert.doesNotMatch(F.buildIssue('x', v.page).body, /\d{3}/);
+  }
 });

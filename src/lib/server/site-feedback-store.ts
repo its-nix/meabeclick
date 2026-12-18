@@ -19,7 +19,7 @@ const TIMEOUT_MS = 10_000;
 
 export function githubConfigFromEnv(): GithubConfig {
   return {
-    token: process.env.GITHUB_FEEDBACK_TOKEN || undefined,
+    token: process.env.GITHUB_FEEDBACK_TOKEN?.trim() || undefined,
     repo: process.env.GITHUB_FEEDBACK_REPO || DEFAULT_REPO,
   };
 }
@@ -33,7 +33,7 @@ type Row = { id: number; message: string; page: string | null };
 
 /** Files one stored row. Returns true when GitHub accepted it. Never throws. */
 async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean> {
-  if (!cfg.token || inFlight.has(row.id)) return false;
+  if (!cfg.token?.trim() || inFlight.has(row.id)) return false;
   const db = handle();
   // Only a still-unsent row counts as an attempt; if it was sent meanwhile, skip.
   const claimed = db
@@ -57,9 +57,18 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
       console.error('site feedback', res.status);
       return false;
     }
-    const json = (await res.json()) as { html_url?: unknown };
-    const issueUrl = typeof json.html_url === 'string' ? json.html_url : null;
-    db.prepare(`UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ?`).run(
+    // GitHub accepted the issue, so the row counts as sent even if the reply
+    // body is unreadable: leaving it unsent would file the same issue again.
+    let issueUrl: string | null = null;
+    try {
+      const json = (await res.json()) as { html_url?: unknown };
+      if (typeof json.html_url === 'string') issueUrl = json.html_url;
+    } catch {
+      // keep issueUrl null
+    }
+    db.prepare(
+      `UPDATE site_feedback SET sent_at = ?, issue_url = ? WHERE id = ? AND sent_at IS NULL`,
+    ).run(
       now.toISOString(),
       issueUrl,
       row.id,
@@ -80,7 +89,7 @@ async function fileRow(row: Row, cfg: GithubConfig, now: Date): Promise<boolean>
  */
 async function retryPending(excludeId: number, cfg: GithubConfig, now: Date): Promise<void> {
   try {
-    if (!cfg.token) return;
+    if (!cfg.token?.trim()) return;
     const pending = handle()
       .prepare(
         `SELECT id, message, page FROM site_feedback

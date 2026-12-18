@@ -230,3 +230,65 @@ test('the table has no column that could hold identifying data', () => {
   const offenders = columns.filter((c) => /name|phone|email|ip|session|cookie/i.test(c));
   assert.deepEqual(offenders, [], 'no column here may match this pattern');
 });
+
+test('a 2xx reply with an unreadable body still marks the row sent, so it is not filed twice', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const { calls, fetchImpl } = fakeFetch(() => new Response('<html>not json</html>', { status: 201 }));
+  const res = await S.submitFeedback({ message: 'גוף לא קריא', page: null }, cfgWith(fetchImpl));
+  await res.retried;
+  assert.equal(res.sent, true);
+  const r = row(res.id);
+  assert.ok(r.sent_at);
+  assert.equal(r.issue_url, null);
+
+  const next = await S.submitFeedback({ message: 'הבאה', page: null }, cfgWith(fakeFetch(created).fetchImpl));
+  await next.retried;
+  assert.equal(calls.length, 1, 'the first message was not posted again');
+});
+
+test('an empty or whitespace-only token counts as no token', async () => {
+  for (const token of ['', '   ', '\n']) {
+    const { calls, fetchImpl } = fakeFetch(created);
+    const res = await S.submitFeedback({ message: 'טוקן ריק', page: null }, cfgWith(fetchImpl, token));
+    await res.retried;
+    assert.equal(res.sent, false);
+    assert.equal(calls.length, 0, `token ${JSON.stringify(token)} must not reach GitHub`);
+  }
+  const saved = process.env.GITHUB_FEEDBACK_TOKEN;
+  try {
+    process.env.GITHUB_FEEDBACK_TOKEN = '   ';
+    assert.equal(S.githubConfigFromEnv().token, undefined);
+    process.env.GITHUB_FEEDBACK_TOKEN = ' abc ';
+    assert.equal(S.githubConfigFromEnv().token, 'abc');
+  } finally {
+    if (saved === undefined) delete process.env.GITHUB_FEEDBACK_TOKEN; else process.env.GITHUB_FEEDBACK_TOKEN = saved;
+  }
+});
+
+test('each retry adds one attempt, and a failing row stops after 5', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const old = handle()
+    .prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`)
+    .run('ישנה שנכשלת', '2026-12-01T00:00:00.000Z');
+  const oldId = Number(old.lastInsertRowid);
+  const failing = fakeFetch(() => new Response('', { status: 502 }));
+  for (let i = 1; i <= 6; i++) {
+    const res = await S.submitFeedback({ message: `חדשה ${i}`, page: null }, cfgWith(failing.fetchImpl));
+    await res.retried;
+    assert.equal(row(oldId).attempts, Math.min(i, 5), `after submission ${i}`);
+  }
+});
+
+test('the retry pass takes the oldest unsent rows first', async () => {
+  handle().exec(`DELETE FROM site_feedback`);
+  const ins = handle().prepare(`INSERT INTO site_feedback (message, page, created_at) VALUES (?, NULL, ?)`);
+  for (let i = 1; i <= 5; i++) ins.run(`ישנה ${i}`, `2026-12-0${i}T00:00:00.000Z`);
+  const { calls, fetchImpl } = fakeFetch(created);
+  const res = await S.submitFeedback({ message: 'חדשה', page: null }, cfgWith(fetchImpl));
+  await res.retried;
+  assert.deepEqual(
+    calls.map((c) => JSON.parse(c.init.body).title),
+    ['חדשה', 'ישנה 1', 'ישנה 2', 'ישנה 3'],
+  );
+  assert.equal(handle().prepare(`SELECT COUNT(*) AS n FROM site_feedback WHERE sent_at IS NULL`).get().n, 2);
+});

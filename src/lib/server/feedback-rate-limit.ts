@@ -12,6 +12,8 @@
  *
  * Order matters: a call refused by the per-IP check never touches the
  * global counter, so one noisy IP cannot use up everyone else's budget.
+ * The caller (feedback-handler.ts) asks only after the message has passed
+ * validation, so malformed requests and honeypot hits spend no budget.
  */
 import { singleton } from './singleton.ts';
 import { sweepStaleRateLimitEntries } from './events-rate-limit.ts';

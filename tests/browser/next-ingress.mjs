@@ -83,6 +83,9 @@ ${routes}
   const guard = await fetch(`${ingress}/app/marketing?days=30`, { redirect: 'manual' });
   assert.equal(guard.status, 307);
   assert.equal(guard.headers.get('location'), '/login?next=%2Fapp%2Fmarketing%3Fdays%3D30');
+  const games = await fetch(`${ingress}/app/library/games`, { redirect: 'manual' });
+  assert.equal(games.status, 307, 'a signed-out visitor to the games page is sent to log in');
+  assert.equal(games.headers.get('location'), '/login?next=%2Fapp%2Flibrary%2Fgames');
   const receipt = await fetch(`${ingress}/app/receipt/123`);
   assert.equal(receipt.status, 404);
   assert.match(await receipt.text(), /הדף לא נמצא/);

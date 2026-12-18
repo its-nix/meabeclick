@@ -83,6 +83,9 @@ ${routes}
   const guard = await fetch(`${ingress}/app/marketing?days=30`, { redirect: 'manual' });
   assert.equal(guard.status, 307);
   assert.equal(guard.headers.get('location'), '/login?next=%2Fapp%2Fmarketing%3Fdays%3D30');
+  const games = await fetch(`${ingress}/app/library/games`, { redirect: 'manual' });
+  assert.equal(games.status, 307, 'a signed-out visitor to the games page is sent to log in');
+  assert.equal(games.headers.get('location'), '/login?next=%2Fapp%2Flibrary%2Fgames');
   const receipt = await fetch(`${ingress}/app/receipt/123`);
   assert.equal(receipt.status, 404);
   assert.match(await receipt.text(), /הדף לא נמצא/);
@@ -155,12 +158,13 @@ ${routes}
   const invite = new URL(portal.link);
   await invitation.goto(ingress + invite.pathname + invite.hash);
   assert.equal(await invitation.locator('html').getAttribute('data-theme'), 'light');
-  await invitation.getByRole('switch', { name: 'מצב כהה' }).click();
+  assert.equal(await invitation.getByRole('switch', { name: 'מצב כהה' }).count(), 0, 'the invitation page has no theme switch');
   await invitation.getByRole('button', { name: 'כניסה במכשיר הזה בלי Google' }).click();
   await invitation.waitForURL(ingress + '/app/parent');
   await invitation.getByRole('main').waitFor();
   assert.equal(await invitation.locator('html').getAttribute('dir'), 'rtl');
   assert.ok(await invitation.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await invitation.getByRole('switch', { name: 'מצב כהה' }).click();
   assert.equal(await invitation.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
   assert.equal(await invitation.getByRole('switch', { name: 'מצב כהה' }).getAttribute('aria-checked'), 'true');
   assert.equal(await invitation.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);

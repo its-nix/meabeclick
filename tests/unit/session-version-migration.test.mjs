@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../src/lib/server/migrations/index.ts';
 import { MIGRATIONS } from '../../src/lib/server/migrations/list.ts';
 
-test('088 starts every existing session at version 0 and marks only accounts that already proved their inbox', () => {
+test('089 starts every existing session at version 0 and marks only accounts that already proved their inbox', () => {
   const db = new DatabaseSync(':memory:');
   try {
     migrate(db, MIGRATIONS.filter(m => m.version <= 87));

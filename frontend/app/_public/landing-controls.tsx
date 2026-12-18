@@ -165,7 +165,7 @@ export function TutorProfile({ tutor }: { tutor: Tutor }) {
         onClick={modal.show}
         className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-card ps-2 pe-3 text-sm font-semibold hover:border-primary/45 hover:bg-secondary"
       >
-        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 bg-secondary object-cover" />
+        <img src={tutor.photo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-full bg-secondary object-cover" />
         {tutor.name}
       </button>
       <dialog ref={modal.dialog} className={modalClass} aria-labelledby={headingId} onClose={modal.closed}>

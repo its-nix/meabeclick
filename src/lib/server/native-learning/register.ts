@@ -5,16 +5,26 @@ import type {NativeLessonJob} from './jobs.ts';
 import {exportGamesFile,gamesFileText} from './games-file.ts';
 import type {VisualLesson} from '../../learning/deck/model.ts';
 import type {CentralArtifact} from '../central-drive/source.ts';
-import {centralFileUrl,type CentralFile} from '../central-drive/api.ts';
+import {centralFileUrl,type centralDriveApi} from '../central-drive/api.ts';
+import {sameFolderAccess} from './homework-placement.ts';
 
 export interface GamesFileReceipt {id:string;url:string;sha256:string}
-/** Writes the editable games JSON next to the review Slides/Docs (private folder; answers stay in it). Idempotent: the blob key includes the content hash. */
-export async function writeNativeGamesFile(api:{blob:(a:CentralArtifact,parent:string)=>Promise<{file:CentralFile}>},folderId:string,bundle:VisualLesson,bookingId:number):Promise<GamesFileReceipt|null> {
+type GamesApi=Pick<ReturnType<typeof centralDriveApi>,'folder'|'uploaded'|'blob'|'json'>;
+/** Saves the lesson's games JSON (with answers) in the one private folder that holds every lesson's games.
+ * The file is the game from then on: a retry finds it by the content first written and leaves a person's edits and place alone.
+ * Only a file still in the lesson's review folder, where they used to be saved, is moved. */
+export async function writeNativeGamesFile(api:GamesApi,folders:{gamesId:string;reviewFolderId:string},bundle:VisualLesson,bookingId:number):Promise<GamesFileReceipt|null> {
  if(!bundle?.games?.length)return null;
  const buffer=Buffer.from(gamesFileText(exportGamesFile(bundle,`booking-${bookingId}`)),'utf8');
  const sha256=createHash('sha256').update(buffer).digest('hex'),md5=createHash('md5').update(buffer).digest('hex');
  const artifact:CentralArtifact={key:`native-games:${bookingId}:${sha256}`,name:`משחקים — שיעור ${bookingId}.json`,folders:[],mimeType:'application/json',sha256,md5,size:buffer.length,role:'game',lesson:null,version:null,read:async(offset=0,length=buffer.length)=>buffer.subarray(offset,offset+length)} as CentralArtifact;
- const {file}=await api.blob(artifact,folderId);
+ const folder=(await api.folder('native-games-practice','תרגול אחרי השיעור',folders.gamesId)).id;
+ // An upload that was cut off has no checksum yet; blob() finishes it.
+ const saved=api.uploaded(artifact),file=saved?.md5Checksum?saved:(await api.blob(artifact,saved?.parents?.[0]??folder)).file;
+ if(file.parents?.length===1&&file.parents[0]===folders.reviewFolderId&&await sameFolderAccess(api,folders.reviewFolderId,folder)){
+  const moved=await api.json(`https://www.googleapis.com/drive/v3/files/${file.id}?addParents=${folder}&removeParents=${folders.reviewFolderId}&fields=id,parents`,{method:'PATCH'});
+  if(moved.id!==file.id||moved.parents?.length!==1||moved.parents[0]!==folder)throw Error('conflict');
+ }
  return {id:file.id,url:centralFileUrl(file),sha256};
 }
 

@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import { staffPanel } from '../dashboard/staff-ui';
-import { approvalLabel, ownerQuizData, QuizReviewLayout, reviewLink, type QuizCatalog } from './review';
+import { approvalLabel, quizData, QuizReviewLayout, reviewLink, type QuizCatalog } from './review';
 
 export const metadata: Metadata = { title: 'אישור משחקים לפני שיעור', robots: { index: false, follow: false } };
 
 export default async function QuizContentPage() {
-  const { versions, invalidFiles } = await ownerQuizData<QuizCatalog>('/api/quiz-tree-approvals');
+  const { versions, invalidFiles } = await quizData<QuizCatalog>('/api/quiz-tree-approvals');
   return <QuizReviewLayout title="משחקים לפני שיעור" description="אפשר לקרוא כל גרסה ולבדוק את השאלות והמסלולים לפני האישור.">
     {versions.length === 0 && invalidFiles.length === 0 ? (
       <section className={staffPanel}>

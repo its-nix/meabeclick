@@ -179,7 +179,7 @@ export function nativeLearningWorker(){return worker??=nativeLessonWorker({
   if(index.id!==workspace.indexId||index.mimeType!=='application/vnd.google-apps.spreadsheet'||index.trashed||index.appProperties?.meaCentralScope!==api.scope||!index.owners?.some((o:{emailAddress?:string})=>o.emailAddress?.toLowerCase()===access.config.ownerEmail.toLowerCase()))throw Error('ownership');
   if(!Array.isArray(index.permissions)||index.permissions.some((p:{type?:string})=>!['user','group'].includes(p.type??'')))throw Error('privacy');
   const profile=await api.profile({id:student.id,code:student.code,name:student.name,goals:student.goals,style:student.style,notes:student.notes,progress:student.progress,progress_note:student.progress_note,subjects:enrollmentsForStudent(student.id).map(e=>e.subject).join(', ')},folder.id,workspace.indexId);
-  const gamesFile=bundle?await writeNativeGamesFile(api,receipt.reviewFolderId,bundle,job.bookingId):null;
+  const gamesFile=bundle?await writeNativeGamesFile(api,{gamesId:workspace.gamesId,reviewFolderId:receipt.reviewFolderId},bundle,job.bookingId):null;
   await appendNativeDraftRecords(api,workspace.indexId,nativeDraftRecords(job,receipt,student.name,{profileUrl:centralFileUrl(profile.file),folderUrl:centralFileUrl(folder)},gamesFile));
  },
 });}

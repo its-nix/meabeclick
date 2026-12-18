@@ -6,7 +6,7 @@ import { STATUS_LABEL } from '../../../../../../src/lib/plan-status';
 import type { Pool, Tree } from '../../../../../../src/lib/server/quiz/types';
 import { staffPanel } from '../../../dashboard/staff-ui';
 import { QuizApprovalAction } from '../../approval-action';
-import { approvalLabel, ownerQuizData, QuizReviewLayout, reviewLink, type QuizReview } from '../../review';
+import { approvalLabel, quizData, QuizReviewLayout, reviewLink, type QuizReview } from '../../review';
 
 export const metadata: Metadata = { title: 'בדיקת גרסת משחק', robots: { index: false, follow: false } };
 
@@ -125,15 +125,15 @@ export default async function QuizVersionPage({ params }: { params: Promise<{ tr
   const { treeId, version: rawVersion } = await params;
   const version = Number(rawVersion);
   if (!/^[a-z][a-z0-9-]*$/.test(treeId) || !/^[1-9][0-9]*$/.test(rawVersion) || !Number.isSafeInteger(version)) notFound();
-  const review = await ownerQuizData<QuizReview>(`/api/quiz-tree-approvals/${encodeURIComponent(treeId)}/${version}`, true);
+  const review = await quizData<QuizReview>(`/api/quiz-tree-approvals/${encodeURIComponent(treeId)}/${version}`, true);
   const { content, hash, validationError, approval, state } = review;
   const tree = content && 'nodes' in content ? content : null;
   const approvalHash = approval?.content_hash;
-  const action = state === 'approved' && approvalHash ? { action: 'revoke' as const, hash: approvalHash }
+  const action = !review.canDecide ? null : state === 'approved' && approvalHash ? { action: 'revoke' as const, hash: approvalHash }
     : state === 'unapproved' && hash && !validationError ? { action: 'approve' as const, hash } : null;
   const topicTitle = [...new Set(review.curriculum.flatMap(template => template.topics))].join(' · ');
   const title = treeId === 'generic' ? 'מאגר השאלות הכללי' : topicTitle || 'בדיקת גרסת משחק';
-  return <QuizReviewLayout back title={title} description={<><bdi dir="ltr">{treeId}</bdi> · גרסה <bdi>{version}</bdi></>}>
+  return <QuizReviewLayout back={review.canDecide ? { href: '/app/quiz-content', label: 'חזרה לגרסאות המשחק' } : { href: '/app/library/games', label: 'חזרה לכל המשחקים' }} title={title} description={<><bdi dir="ltr">{treeId}</bdi> · גרסה <bdi>{version}</bdi></>}>
     <section className={staffPanel}>
       <h2 className={headings}>{approvalLabel[state]}</h2>
       {validationError && <p className="mb-3 wrap-anywhere text-destructive">הגרסה לא זמינה. <bdi>{validationError}</bdi></p>}

@@ -16,7 +16,7 @@ export default async function LibraryPage() {
     ["חומרי ההוראה", [
       ["מצגות", folder(workspace.presentationsId), Presentation],
       ["תרגול לבית", folder(workspace.homeworkId), BookOpen],
-      ["משחקים ופעילויות", folder(workspace.gamesId), Gamepad2],
+      ["משחקים ופעילויות", "/app/library/games", Gamepad2],
       ["הערות למורה", folder(workspace.notesId), NotebookPen],
     ]],
     ["תלמידים ותכנון", [
@@ -25,7 +25,7 @@ export default async function LibraryPage() {
       ["תבניות", folder(workspace.templatesId), Files],
       ["מדריך למרחב", `https://docs.google.com/document/d/${encodeURIComponent(workspace.guideId)}/edit`, Folder],
     ]],
-  ] as const : [];
+  ] as const : [["חומרי ההוראה", [["משחקים ופעילויות", "/app/library/games", Gamepad2]]]] as const;
 
   return <>
     <TutorHeader section="library" />
@@ -38,15 +38,15 @@ export default async function LibraryPage() {
       {groups.map(([title, items]) => <section className="grid gap-3" key={title} aria-label={title}>
         <h2 className="text-xl font-bold">{title}</h2>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {items.map(([label, href, Icon]) => <li key={label}>
-            <a className="group flex h-full min-h-16 items-center gap-3 rounded-full border border-border bg-card px-5 py-3 leading-snug font-semibold transition-colors hover:border-primary/50 md:py-4" href={href} target="_blank" rel="noopener noreferrer">
+          {items.map(([label, href, Icon]) => { const external = !href.startsWith("/"); return <li key={label}>
+            <a className="group flex h-full min-h-16 items-center gap-3 rounded-full border border-border bg-card px-5 py-3 leading-snug font-semibold transition-colors hover:border-primary/50 md:py-4" href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
               <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-primary">
                 <Icon className="size-5" aria-hidden="true" />
               </span>
               <span className="min-w-0">{label}</span>
-              <ExternalLink className="ms-auto size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+              {external && <ExternalLink className="ms-auto size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />}
             </a>
-          </li>)}
+          </li>; })}
         </ul>
       </section>)}
     </main>

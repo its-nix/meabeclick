@@ -7,6 +7,7 @@ import {familySession} from '../characterization/harness.mjs';
 import {STUDENT_GAMES_PATH} from '../../src/lib/native-links.ts';
 import {REMOVED_ROUTES} from '../../scripts/pr-qa/removed-routes.mjs';
 import {BRAND_LOGO_SRC} from '../../src/lib/brand.ts';
+import {bookableSlot} from '../booking-slot.mjs';
 
 test.use({ studentAssistant: true });
 
@@ -107,7 +108,7 @@ test('public-booking: a new family is asked how it heard of us once, after booki
   };
   const question = page.getByLabel(/^איך שמעתם עלינו/);
 
-  let dialog = await openDetails('2028-11-06T08:00:00.000Z');
+  let dialog = await openDetails(bookableSlot({ day: 1, hour: 10, minutes: 90 }).start);
   await dialog.locator('.who-card', { hasText: 'הילד/ה שלי' }).click();
   await dialog.locator('#inp-name').fill('נועם בדיקה');
   await dialog.locator('#inp-level').selectOption('כיתה ג–ד');
@@ -126,7 +127,7 @@ test('public-booking: a new family is asked how it heard of us once, after booki
   await qa.evidence(page, 'first-booking-source');
 
   // The first booking signed this browser in, so the family is now known.
-  dialog = await openDetails('2028-11-13T08:00:00.000Z');
+  dialog = await openDetails(bookableSlot({ day: 2, hour: 10, minutes: 90 }).start);
   await dialog.locator('.who-card', { hasText: 'אונליין' }).click();
   await dialog.locator('.sheet-foot .btn-primary').click();
   await expect(dialog.locator('#contact-summary')).toBeVisible();
@@ -441,10 +442,11 @@ test('payments: teacher marks debt paid and parent balance follows persisted dat
 });
 
 test('payments: a self-learner has one home with progress, payments and booking', async ({ qa }) => {
+  const slot = bookableSlot({ hour: 10, minutes: 90 });
   const booked = await (await fetch(`${qa.baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'ron-self@example.com',
-      durationMin: 90, start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00', isSelf: true }),
+      durationMin: 90, ...slot, isSelf: true }),
   })).json();
   qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
   const home = `/app/student?s=${booked.portal.code}`;
@@ -458,7 +460,7 @@ test('payments: a self-learner has one home with progress, payments and booking'
   await expect(page.getByRole('heading', { level: 1, name: 'התשלומים שלי', exact: true })).toBeVisible();
   await expect(launcher).toBeInViewport({ ratio: 1 });
   const charges = page.getByRole('list', { name: 'חיובים', exact: true }).getByRole('listitem');
-  const charge = charges.filter({ hasText: '2027' }).first();
+  const charge = charges.filter({ hasText: slot.start.slice(0, 4) }).first();
   await expect(charge).toContainText('₪215');
   await page.getByRole('button', { name: 'שילמתי' }).filter({ visible: true }).first().click();
   await expect(page.getByText('ממתין לאישור').filter({ visible: true }).first()).toBeVisible();
@@ -533,7 +535,7 @@ test.describe('assistant deferred', () => {
     const booked = await (await fetch(`${qa.baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'ron-off@example.com',
-        durationMin: 90, start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00', isSelf: true }),
+        durationMin: 90, ...bookableSlot({ hour: 10, minutes: 90 }), isSelf: true }),
     })).json();
     qa.cookies.self = await familySession(booked.portal.link.replace(qa.browserUrl, qa.baseUrl));
     const page = await qa.page('self');

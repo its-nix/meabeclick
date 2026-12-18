@@ -83,8 +83,10 @@ try {
   const HOUR = 3_600_000;
   // Inside the 72h preparation horizon (the server default): the worker claims it.
   const near = new Date(Math.floor((Date.now() + 24 * HOUR) / HOUR) * HOUR);
-  // Beyond the horizon: its preparation waits and nothing is claimed.
-  const distant = new Date(Date.now() + 10 * 24 * HOUR);
+  // Beyond the horizon: its preparation waits and nothing is claimed. Still
+  // inside the 7-day window the booking page offers (bookableTime), which
+  // POST /api/book enforces.
+  const distant = new Date(Date.now() + 5 * 24 * HOUR);
   const book = (name, email, start) => post('/api/book', {
     name, subject: 'מתמטיקה', level: 'כיתה ט',
     email, phone: '0501234567',

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login } from './harness.mjs';
 import { fixture } from './booking-wiring-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 process.env.SESSION_SECRET = 'test-secret-not-a-real-one'; // the harness server's secret
 const { signFileToken, verifyFileToken } = await import('../../src/lib/server/booking-files/token.ts');
@@ -23,9 +24,14 @@ const upload = (baseUrl, bytes, name = 'a.pdf', type = 'application/pdf') => {
   form.set('file', new Blob([bytes], { type }), name);
   return fetch(`${baseUrl}/api/book/files`, { method: 'POST', headers: { Origin: baseUrl }, body: form });
 };
+// Distinct bookable hours: the default one, and the others a test books beside it.
+const SLOT_12 = bookableSlot({ day: 1, hour: 10, minutes: 45 });
+const SLOT_13 = bookableSlot({ day: 2, hour: 10, minutes: 45 });
+const SLOT_14 = bookableSlot({ day: 3, hour: 10, minutes: 45 });
+const SLOT_15 = bookableSlot({ day: 1, hour: 12, minutes: 45 });
 const body = (name, extra = {}) => ({
   name, subject: 'מתמטיקה', request: '', phone: '0501234567', email: `${encodeURIComponent(name)}@example.com`.replace(/%/g, ''),
-  level: 'כיתה ט', durationMin: 45, start: '2027-05-12T10:00:00+03:00', end: '2027-05-12T10:45:00+03:00', ...extra,
+  level: 'כיתה ט', durationMin: 45, ...SLOT_12, ...extra,
 });
 const book = (baseUrl, payload) => fetch(`${baseUrl}/api/book`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
 const query = (dbPath, sql, ...params) => {
@@ -119,7 +125,7 @@ test('a receipt is good for one booking; a second family using it is told and st
   try {
     const token = signFileToken({ id: 'heldFileONCE0001', size: 5, name: 'once.pdf' }).token;
     assert.equal((await (await book(baseUrl, body('ראשון', { intake: { intake_file_tokens: [token] } }))).json()).filesNotice, undefined);
-    const second = await book(baseUrl, body('שני', { start: '2027-05-13T10:00:00+03:00', end: '2027-05-13T10:45:00+03:00', intake: { intake_file_tokens: [token] } }));
+    const second = await book(baseUrl, body('שני', { ...SLOT_13, intake: { intake_file_tokens: [token] } }));
     assert.equal(second.status, 200);
     assert.match((await second.json()).filesNotice, /קובץ אחד לא צורף/);
     assert.equal(query(dbPath, 'SELECT count(*) n FROM booking_files')[0].n, 1);
@@ -153,12 +159,12 @@ test('a returning family sending links of its own never loses the tutors\' links
     const page = await (await fetch(`${baseUrl}/api/frontend/booking`, { headers: { Cookie: cookie } })).json();
     assert.deepEqual(page.students[0].intake.materialLinks, [legacy], 'only the link stored before is given back; the files are not');
 
-    const again = (day, intake) => fetch(`${baseUrl}/api/book`, {
+    const again = (slot, intake) => fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify(body('משפחה חוזרת', { start: `2027-05-${day}T10:00:00+03:00`, end: `2027-05-${day}T10:45:00+03:00`, intake })),
+      body: JSON.stringify(body('משפחה חוזרת', { ...slot, intake })),
     });
-    assert.equal((await again(14, { intake_material_links: 'https://docs.google.com/document/d/other12345678/edit' })).status, 200);
-    assert.equal((await again(15, { intake_clear: ['materialLinks'] })).status, 200);
+    assert.equal((await again(SLOT_14, { intake_material_links: 'https://docs.google.com/document/d/other12345678/edit' })).status, 200);
+    assert.equal((await again(SLOT_15, { intake_clear: ['materialLinks'] })).status, 200);
     const stored = () => JSON.parse(query(dbPath, `SELECT l.material_links FROM learner_intake l JOIN students_v2 s ON s.id = l.student_id WHERE s.name = ?`, 'משפחה חוזרת')[0].material_links);
     assert.deepEqual(stored(), [legacy], 'nothing a family sends adds, replaces or clears the links already stored');
     assert.deepEqual(filed(), ['heldFileKEEP0001'], 'through all of that the file stays on file for the tutors');
@@ -212,7 +218,7 @@ test('a known family confirming late keeps the files it attached, and is told ab
     const dying = signFileToken({ id: 'heldFileLATE0001', size: 12, name: 'late.pdf' }, Date.now() - BOOKING_FILES.tokenTtlMs + lifeLeft).token;
     const forged = 'v1.forged.receipt';
     const held = await book(baseUrl, body('זר', {
-      email: 'known-files@example.com', start: '2027-05-13T10:00:00+03:00', end: '2027-05-13T10:45:00+03:00',
+      email: 'known-files@example.com', ...SLOT_13,
       intake: { intake_file_tokens: [dying, forged] },
     }));
     assert.equal(held.status, 200, await held.clone().text());
@@ -249,9 +255,9 @@ test('a heldFiles field sent in a booking request is ignored: no claim, no prote
     const real = signFileToken({ id: 'realFileForHold01', size: 12, name: 'real.pdf' }).token;
     // A known family's booking is held for confirmation: once with only a forged claim, once with a real receipt beside one.
     const sent = [
-      await book(baseUrl, body('זר', { email: 'forger@example.com', start: '2027-05-13T10:00:00+03:00', end: '2027-05-13T10:45:00+03:00', heldFiles: forged, heldFilesSkipped: 7 })),
+      await book(baseUrl, body('זר', { email: 'forger@example.com', ...SLOT_13, heldFiles: forged, heldFilesSkipped: 7 })),
       await book(baseUrl, body('זר', {
-        email: 'forger@example.com', start: '2027-05-14T10:00:00+03:00', end: '2027-05-14T10:45:00+03:00',
+        email: 'forger@example.com', ...SLOT_14,
         heldFiles: forged, heldFilesSkipped: 7, intake: { intake_file_tokens: [real], heldFiles: forged },
       })),
     ];
@@ -279,7 +285,7 @@ test('a heldFiles field sent in a booking request is ignored: no claim, no prote
     assert.equal(confirmed.status, 200, await confirmed.clone().text());
     assert.deepEqual(query(dbPath, 'SELECT file_id FROM booking_files').map(r => r.file_id), ['realFileForHold01']);
     // The same field on an ordinary booking claims nothing either.
-    const plain = await book(baseUrl, body('אחר', { start: '2027-05-15T10:00:00+03:00', end: '2027-05-15T10:45:00+03:00', heldFiles: forged }));
+    const plain = await book(baseUrl, body('אחר', { ...SLOT_15, heldFiles: forged }));
     assert.equal(plain.status, 200, await plain.clone().text());
     assert.deepEqual(query(dbPath, 'SELECT file_id FROM booking_files').map(r => r.file_id), ['realFileForHold01']);
   } finally { await stop(); }

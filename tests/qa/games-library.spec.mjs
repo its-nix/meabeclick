@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 import { seedRetired } from '../learning-archive-fixture.mjs';
 import { visualDeckFixture } from '../visual-deck-fixture.mjs';
 import { exportGamesFile, gamesFileText } from '../../src/lib/server/native-learning/games-file.ts';
@@ -35,7 +36,7 @@ async function connect(qa, page) {
 async function lessonWithGames(qa, { name, title, day, gameTitle }) {
   const response = await qa.request('/api/book', { method: 'POST', cookie: '', json: {
     name, subject: 'מתמטיקה', level: 'כיתה יא · 3 יחידות', phone: '0505551212', email: `games-${day}@example.test`, durationMin: 90,
-    start: `2028-12-${day}T10:00:00+02:00`, end: `2028-12-${day}T11:30:00+02:00` } });
+    ...bookableSlot({ day, hour: 10, minutes: 90 }) } });
   expect(response.status, await response.clone().text()).toBe(200);
   const student = qa.row('SELECT id FROM students_v2 WHERE code=?', (await response.json()).portal.code);
   const { id: bookingId } = qa.row('SELECT id FROM bookings_v2 WHERE student_id=?', student.id);
@@ -53,8 +54,8 @@ test('workspace: every game is on one page, read from Drive, and an edit there i
   const page = await qa.page('tutor');
   await connect(qa, page);
   mutate(qa, db => { if (!db.prepare('SELECT 1 FROM learning_archive').get()) seedRetired(db); });
-  const algebra = await lessonWithGames(qa, { name: 'נועה לדוגמה', title: 'משוואות ריבועיות', day: 11, gameTitle: 'פעולה הפוכה' });
-  const normal = await lessonWithGames(qa, { name: 'איתי לדוגמה', title: 'התפלגות נורמלית', day: 12, gameTitle: 'שטח מתחת לעקומה' });
+  const algebra = await lessonWithGames(qa, { name: 'נועה לדוגמה', title: 'משוואות ריבועיות', day: 1, gameTitle: 'פעולה הפוכה' });
+  const normal = await lessonWithGames(qa, { name: 'איתי לדוגמה', title: 'התפלגות נורמלית', day: 2, gameTitle: 'שטח מתחת לעקומה' });
   const save = () => writeFileSync(driveList, JSON.stringify([algebra.file, normal.file]));
   save();
 

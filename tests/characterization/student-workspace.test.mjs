@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
@@ -13,14 +14,14 @@ const privatePage = ({ headers }) => {
 const book = (baseUrl, day, name, email) => fetch(baseUrl + '/api/book', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name, subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567', email,
-    durationMin: 45, mode: 'online', start: `2028-01-${day}T10:00:00+02:00`, end: `2028-01-${day}T10:45:00+02:00` }),
+    durationMin: 45, mode: 'online', ...bookableSlot({ day, hour: 10, minutes: 45 }) }),
 }).then(r => r.json());
 
 test('overview is a linked student table; guarded detail keeps only the selected student tools', async () => {
   const { baseUrl, stop } = await startServer();
   try {
-    const first = await book(baseUrl, '10', 'Workspace Student A', 'workspace-a@example.test');
-    const second = await book(baseUrl, '11', 'Workspace Student B', 'workspace-b@example.test');
+    const first = await book(baseUrl, 1, 'Workspace Student A', 'workspace-a@example.test');
+    const second = await book(baseUrl, 2, 'Workspace Student B', 'workspace-b@example.test');
     const admin = await login(baseUrl);
     const headers = { Cookie: admin };
     const overview = await fetch(baseUrl + '/app/dashboard', { headers });

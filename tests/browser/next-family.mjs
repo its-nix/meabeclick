@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright-core';
 import { startServer, familySession, login } from '../characterization/harness.mjs';
 import { startNextBrowserFrontend } from './next-browser-frontend.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 // Build both applications before running node tests/browser/next-family.mjs.
 // Each run starts a disposable SQLite backend, with no external credentials.
@@ -30,15 +31,15 @@ try {
   const book = async (name, day, cookie) => {
     const response = await api(server.baseUrl, 'book', {
       name, email: 'next-family@example.test', phone: '0501234567', subject: 'מתמטיקה', level: 'כיתה ט',
-      durationMin: 90, mode: 'online', start: `2028-01-${day}T08:00:00.000Z`, end: `2028-01-${day}T09:30:00.000Z`,
+      durationMin: 90, mode: 'online', ...bookableSlot({ day, minutes: 90 }),
     }, cookie);
     assert.equal(response.status, 200);
     return response.json();
   };
   const firstName = 'נועה אלכסנדרה מאיה לביא פרידמן לדוגמה';
-  const first = await book(firstName, '10');
+  const first = await book(firstName, 1);
   const parent = await familySession(first.portal.link);
-  const second = await book('איתי לדוגמה', '11', parent);
+  const second = await book('איתי לדוגמה', 2, parent);
   const invitation = await api(server.baseUrl, 'student-link', { code: first.portal.code }, parent);
   assert.ok(invitation.ok);
   const student = await familySession((await invitation.json()).link);

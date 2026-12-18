@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession } from '../characterization/harness.mjs';
 import { startNextBrowserFrontend } from './next-browser-frontend.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright-core');
@@ -23,11 +24,14 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP_FAMILY = 'booking.desktop@example.com';
 const PHONE_FAMILY = 'booking.phone@example.com';
 const LEARNER = 'נועה בדיקה';
+// The desktop booking's hour, inside the booking window (the other bookings pick their own).
+const DESKTOP_WHEN = bookableSlot({ day: 1, hour: 10, minutes: 90 }).start;
 
 const slot = iso => {
   const start = new Date(iso);
   const end = new Date(start.getTime() + 90 * 60_000);
-  return { dateLabel: `יום לבדיקה, ${iso.slice(0, 10)}`, timeLabel: '10:00', start: start.toISOString(), end: end.toISOString() };
+  const timeLabel = start.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return { dateLabel: `יום לבדיקה, ${iso.slice(0, 10)}`, timeLabel, start: start.toISOString(), end: end.toISOString() };
 };
 
 const server = await startServer({ fakeGoogle: true, fakeMail: true });
@@ -60,7 +64,7 @@ async function chooseLesson(page, when) {
   await page.goto(`${server.baseUrl}/booking`);
   await page.locator('.dur-card', { hasText: '90 דקות' }).click();
   await page.getByRole('button', { name: /^המשך עם/ }).click();
-  await page.locator('.slot', { hasText: '10:00' }).first().click();
+  await page.locator('.slot', { hasText: offered[0].timeLabel }).first().click();
   await page.getByRole('dialog').waitFor();
 }
 
@@ -192,17 +196,17 @@ try {
   await planPage.close();
 
   const desktopRun = await guestLesson(desktop, {
-    viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, when: '2099-03-22T10:00:00+02:00',
+    viewport: DESKTOP, label: 'desktop-guest', email: DESKTOP_FAMILY, when: DESKTOP_WHEN,
   });
   const phoneRun = await guestLesson(phone, {
-    viewport: PHONE, label: 'phone-guest', email: PHONE_FAMILY, when: '2099-04-19T10:00:00+03:00',
+    viewport: PHONE, label: 'phone-guest', email: PHONE_FAMILY, when: bookableSlot({ day: 1, hour: 14, minutes: 90 }).start,
   });
 
   let db = dbRead();
   const desktopBookings = familyRows(db, `SELECT b.id, b.start, b.series_id, b.teacher_id FROM bookings_v2 b
     JOIN students_v2 s ON s.id = b.student_id JOIN accounts a ON a.id = s.account_id WHERE a.email = ? ORDER BY b.start`, DESKTOP_FAMILY);
   assert.deepEqual(desktopBookings.map(r => r.start), [
-    '2099-03-22T08:00:00.000Z',
+    DESKTOP_WHEN,
   ]);
   assert.equal(desktopBookings[0].series_id, null);
   const phoneBookings = familyRows(db, `SELECT b.id, b.start, b.series_id FROM bookings_v2 b
@@ -229,7 +233,7 @@ try {
   const family = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
   await family.addCookies([{ name: cookieName, value: cookieValue, url: server.baseUrl, httpOnly: true, sameSite: 'Lax' }]);
 
-  const retained = await returningLesson(family, { when: '2099-05-17T10:00:00+03:00', edit: false });
+  const retained = await returningLesson(family, { when: bookableSlot({ day: 2, hour: 10, minutes: 90 }).start, edit: false });
   assert.equal(retained.tutor, desktopRun.tutor, 'a returning family keeps its tutor');
   assert.equal(await retained.page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
   db = dbRead();
@@ -239,7 +243,7 @@ try {
   assert.deepEqual(kept.slice(1).map(s => [s.schoolTopics, s.goals]), [['משוואות ריבועיות', 'הכנה למבחן']]);
   db.close();
 
-  const cleared = await returningLesson(family, { when: '2099-06-07T10:00:00+03:00', edit: true });
+  const cleared = await returningLesson(family, { when: bookableSlot({ day: 3, hour: 10, minutes: 90 }).start, edit: true });
   assert.equal(await cleared.page.locator('#confirmation-title').textContent(), 'השיעור נקבע!');
   db = dbRead();
   const changed = familyRows(db, `SELECT s.intake_json FROM booking_intake_snapshots s
@@ -256,7 +260,7 @@ try {
   const before = dbRead();
   const bookingsBefore = before.prepare('SELECT COUNT(*) AS n FROM bookings_v2').get().n;
   before.close();
-  await chooseLesson(held, '2099-06-28T10:00:00+03:00');
+  await chooseLesson(held, bookableSlot({ day: 2, hour: 14, minutes: 90 }).start);
   // Keep the advisory preview pending through checkout. The real booking API
   // must still check availability and create the confirmation hold.
   await held.route('**/api/booking-preview', () => {});

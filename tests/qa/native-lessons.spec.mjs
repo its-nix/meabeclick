@@ -2,14 +2,16 @@ import {test,expect} from './fixtures.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {seedRetired} from '../learning-archive-fixture.mjs';
 import {formatDateTime} from '../../src/lib/dates.ts';
+import {bookableSlot} from '../booking-slot.mjs';
 const PREPARATION={request:'להבין שטחים בעקומה',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'};
 // The server's preparation horizon is 72h (NATIVE_PREP_HORIZON_HOURS is unset here). Near is claimed by the worker; distant is never claimed.
+// Distant is the 3rd upcoming Sunday–Thursday at 12:00, at least four days ahead, so past the horizon yet inside the 7-day booking window.
 // A near booking would otherwise wait 10 minutes for W1 answers, so these tests turn the W1 hold off.
-const NEAR_HOURS=24,DISTANT_HOURS=24*10;
+const NEAR_HOURS=24,DISTANT=()=>Date.parse(bookableSlot({day:3,hour:12,minutes:90}).start);
 test.use({serverEnv:{NATIVE_QUESTIONNAIRE_GRACE_MINUTES:'0'}});
 
-async function book(qa,{hoursAhead=DISTANT_HOURS,email='native-calibration@example.test',level='כיתה יא · 3 יחידות'}={}){
- const start=new Date(Date.now()+hoursAhead*3_600_000),end=new Date(start.getTime()+90*60_000);
+async function book(qa,{hoursAhead,email='native-calibration@example.test',level='כיתה יא · 3 יחידות'}={}){
+ const start=new Date(hoursAhead===undefined?DISTANT():Date.now()+hoursAhead*3_600_000),end=new Date(start.getTime()+90*60_000);
  const response=await qa.request('/api/book',{method:'POST',cookie:'',json:{name:'כיול נורמלית',subject:'מתמטיקה',level,phone:'0505551212',email,durationMin:90,start:start.toISOString(),end:end.toISOString()}});
  expect(response.status,await response.clone().text()).toBe(200);
  const result=await response.json(),student=qa.row('SELECT id FROM students_v2 WHERE code=?',result.portal.code),booking=qa.row('SELECT id FROM bookings_v2 WHERE student_id=? ORDER BY id DESC LIMIT 1',student.id);
@@ -19,7 +21,7 @@ function mutate(qa,callback){const db=new DatabaseSync(qa.dbPath);try{db.exec('P
 async function bind(qa,booking){return qa.request(`/api/native-lessons/${booking.bookingId}`,{method:'POST',json:{studentId:booking.studentId,preparation:PREPARATION}});}
 
 test('native-lessons: a real booking is durable and flag-off authoring stays tutor-visible and private',async({qa})=>{
- mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS}),later=await book(qa,{hoursAhead:DISTANT_HOURS,email:'native-later@example.test'});
+ mutate(qa,db=>seedRetired(db));const booking=await book(qa,{hoursAhead:NEAR_HOURS}),later=await book(qa,{email:'native-later@example.test'});
  for(const b of [booking,later])expect(qa.row('SELECT count(*) n FROM native_lesson_jobs WHERE booking_id=?',b.bookingId).n).toBe(1);
  expect((await bind(qa,later)).status).toBe(200);
  expect((await bind(qa,booking)).status).toBe(200);

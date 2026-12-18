@@ -9,19 +9,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer, login, familySession } from './harness.mjs';
 import { simulatedGoogle, homeworkAccounts } from '../simulated-lesson-review.mjs';
 import { post } from './report-native-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-/** Intake through /api/book for a lesson next week, inside the preparation horizon the review needs. */
-function book(baseUrl, cookie, weeksAhead = 1) {
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() + weeksAhead * 7 + (8 - start.getUTCDay()) % 7);
-  start.setUTCHours(8, 0, 0, 0);
-  const end = new Date(start.getTime() + 90 * 60_000);
+/** Intake through /api/book for an upcoming lesson, inside the window the booking page offers
+ *  and the preparation horizon the review needs. `day` picks a distinct Sunday–Thursday. */
+function book(baseUrl, cookie, day = 1) {
+  const { start, end } = bookableSlot({ day, hour: 10, minutes: 90 });
   return fetch(`${baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
     body: JSON.stringify({ name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'orit@example.com',
-      intake: { schoolTopics: 'הסתברות' }, durationMin: 90, start: start.toISOString(), end: end.toISOString() }),
+      intake: { schoolTopics: 'הסתברות' }, durationMin: 90, start, end }),
   }).then(r => r.json());
 }
 

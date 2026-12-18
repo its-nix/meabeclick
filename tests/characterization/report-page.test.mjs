@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה יא',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
   }),
 }).then(r => r.json());
 
@@ -93,7 +94,7 @@ test('a cancelled lesson shows an explanation, not a fillable form', async () =>
 test('a future lesson shows an explanation, not a fillable form', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
-    await book(baseUrl); // booked in 2027 — never aged into the past
+    await book(baseUrl); // booked in the future — never aged into the past
     const cookie = await login(baseUrl);
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);

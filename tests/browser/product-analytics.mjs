@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { familySession, startServer } from '../characterization/harness.mjs';
 import { startNextBrowserFrontend } from './next-browser-frontend.mjs';
 import { startFakeProductAnalytics } from './fake-product-analytics.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const fake = process.env.PRODUCT_ANALYTICS_FAKE === '1' ? await startFakeProductAnalytics() : undefined;
 const website = fake ? '930a77dd-bd9c-4857-b564-f62956a4ef82' : process.env.PRODUCT_ANALYTICS_TEST_WEBSITE_ID;
@@ -146,7 +147,7 @@ try {
   await navigation;
   assert.equal(await page.locator('script[src*="recorder.js"]').count(), 0);
 
-  let starts = '2030-06-05T07:00:00.000Z';
+  let starts = bookableSlot({ day: 1, hour: 10, minutes: 90 }).start;
   await context.route('**/api/availability?*', route => route.fulfill({ json: {
     calendarConnected: true, calendarFailures: 0, slots: [{
       start: starts, end: new Date(Date.parse(starts) + 90 * 60_000).toISOString(),
@@ -200,7 +201,7 @@ try {
   await childContext.close();
   await page.getByRole('button', { name: 'לא', exact: true }).click();
 
-  starts = '2030-06-06T07:00:00.000Z';
+  starts = bookableSlot({ day: 2, hour: 10, minutes: 90 }).start;
   await page.goto(`${app.baseUrl}/booking`);
   const returning = await chooseSlot();
   await returning.locator('.pick-card', { hasText: 'נועה בדיקה' }).click();
@@ -224,7 +225,7 @@ try {
     const seen = name => payloads.filter(data => data.payload.name === name).length;
     const beforeFallback = seen('booking_completed');
     const beforeRegistration = seen('registration_completed');
-    starts = '2030-06-07T07:00:00.000Z';
+    starts = bookableSlot({ day: 3, hour: 10, minutes: 90 }).start;
     await page.goto(app.baseUrl + '/booking');
     const fallback = await chooseSlot();
     await fallback.locator('.pick-card', { hasText: 'נועה בדיקה' }).click();
@@ -244,7 +245,7 @@ try {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         name: 'תלמידת אישור בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
-        email: sentinel, durationMin: 90, start: '2030-06-10T07:00:00.000Z', end: '2030-06-10T08:30:00.000Z',
+        email: sentinel, durationMin: 90, ...bookableSlot({ day: 3, hour: 14, minutes: 90 }),
       }),
     });
     assert.equal((await hold.json()).awaitingConfirmation, true);

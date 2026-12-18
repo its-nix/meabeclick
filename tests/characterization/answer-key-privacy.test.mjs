@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const KEY = 'תשובון-סודי: x=4';
 
@@ -16,7 +17,7 @@ test('the family never receives the answer key; the tutor does', async () => {
     const booked = await (await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'נוגה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567', email: 'key@example.com',
-        durationMin: 90, start: '2027-06-01T10:00:00+03:00', end: '2027-06-01T11:30:00+03:00' }),
+        durationMin: 90, ...bookableSlot({ minutes: 90 }) }),
     })).json();
     const db = new DatabaseSync(dbPath);
     const sid = db.prepare('SELECT id FROM students_v2 WHERE code = ?').get(booked.portal.code).id;

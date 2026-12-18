@@ -9,8 +9,10 @@
  */
 import { isIsraeliPhone } from '../contact.ts';
 
-/** Longest value each field may hold, after trimming. The form trims level to 60 too. */
-export const BOOKING_FIELD_LIMITS = { name: 80, subject: 40, level: 60 } as const;
+/** Longest value each field may hold, after trimming. The Next form slices level to 60
+ *  and phone to 30 too. The phone needs its own cap: isIsraeliPhone ignores
+ *  spaces and dashes, so padding alone would otherwise pass it at any length. */
+export const BOOKING_FIELD_LIMITS = { name: 80, subject: 40, level: 60, phone: 30 } as const;
 
 const TEXT_FIELDS = ['name', 'subject', 'phone', 'level'] as const;
 const OPTIONAL_TEXT = ['request', 'topic'] as const;
@@ -36,7 +38,8 @@ export function checkBookingFields(body: Record<string, unknown>): BookingFieldP
     body[key] = value.trim();
   }
   for (const [key, max] of Object.entries(BOOKING_FIELD_LIMITS)) {
-    if (typeof body[key] === 'string' && (body[key] as string).length > max) return 'too-long';
+    const value = body[key];
+    if (typeof value === 'string' && value.length > max) return 'too-long';
   }
   if (typeof body.phone === 'string' && body.phone && !isIsraeliPhone(body.phone)) return 'phone';
   return null;

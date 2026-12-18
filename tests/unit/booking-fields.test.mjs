@@ -30,14 +30,19 @@ test('a note sent as an object is dropped rather than stringified; a number keep
 
 test('over-long values are refused', () => {
   for (const [key, max] of Object.entries(BOOKING_FIELD_LIMITS)) {
-    assert.equal(checkBookingFields({ ...valid(), [key]: 'א'.repeat(max) }), null, `${key} at the limit`);
-    assert.equal(checkBookingFields({ ...valid(), [key]: 'א'.repeat(max + 1) }), 'too-long', `${key} past the limit`);
+    const fill = key === 'phone' ? n => '050 123 4567'.padEnd(n, '-') : n => 'א'.repeat(n);
+    assert.equal(checkBookingFields({ ...valid(), [key]: fill(max) }), null, `${key} at the limit`);
+    assert.equal(checkBookingFields({ ...valid(), [key]: fill(max + 1) }), 'too-long', `${key} past the limit`);
   }
+});
+
+test('a valid number padded with spaces to any length is still refused', () => {
+  assert.equal(checkBookingFields({ ...valid(), phone: '0501234567' + ' '.repeat(100_000) + '1' }), 'too-long');
 });
 
 test('the phone must be an Israeli number, as the form already requires', () => {
   for (const ok of ['0501234567', '+972 50 123 4567', '03-1234567']) assert.equal(checkBookingFields({ ...valid(), phone: ok }), null, ok);
-  for (const bad of ['12', 'call me', '0'.repeat(40)]) assert.equal(checkBookingFields({ ...valid(), phone: bad }), 'phone', bad);
+  for (const bad of ['12', 'call me', '0'.repeat(20)]) assert.equal(checkBookingFields({ ...valid(), phone: bad }), 'phone', bad);
 });
 
 test('missing fields are left for the completeness check', () => {

@@ -9,6 +9,7 @@ import type {VisualLesson} from '../../learning/deck/model.ts';
 import {getNativeLessonJob} from './jobs.ts';
 import {exportGamesFile,gamesFileText} from './games-file.ts';
 import {approvedRelease} from './games.ts';
+import {wasGameVersionApproved} from './game-versions.ts';
 import {driveFileId,type ApprovalSheet} from './approval-sync.ts';
 import {deliverableMaterials,lessonDelivery,practiceCoverage,PracticeCoverageError,receiptRelease,studentDeliveryEnabled,type DeliverableMaterial,type LessonDelivery} from './delivery-materials.ts';
 
@@ -105,7 +106,7 @@ function reportTarget(grids:Grids,booking:BookingRow,releaseId:string,m:Delivera
   if(m.kind==='homework')return !!handle().prepare('SELECT 1 FROM native_homework_documents WHERE material_id=? AND doc_id=? AND student_id=?')
    .get(m.materialId,homeworkApproval?.docId??bundle!.homeworkId,booking.student_id);
   const live=approvedRelease(m.materialId);
-  return live?.releaseId===expectedRelease&&live.contentSha256===expectedFingerprint&&live.fileId===expectedFileId
+  return live?.releaseId===expectedRelease&&(live.contentSha256===expectedFingerprint||wasGameVersionApproved(live.fileId,live.contentSha256))&&live.fileId===expectedFileId
    &&live.studentId===booking.student_id&&live.bookingId===booking.id;
  };
  return {signature,assertCoverage,released,privateReplacement:replaced&&!historical&&candidate?.state!=='approved',homeworkApproval,apply(){
@@ -213,7 +214,7 @@ export function undelivered(delivery:LessonDelivery,result:unknown,grids:Record<
    const release=approvedRelease(m.materialId),row=materials.row(m.materialId);
    if(row!==null && release && !r?.error && !r?.rejections?.some(x=>x.materialId===m.materialId) &&
       (!materials.get(row,'release_id') || release.releaseId===materials.get(row,'release_id')) &&
-      release.contentSha256===(replacement?.replaceGames?replacement.games!.sha256:materials.get(row,'content_sha256')) && release.bookingId===booking.id &&
+      (release.contentSha256===(replacement?.replaceGames?replacement.games!.sha256:materials.get(row,'content_sha256')) || wasGameVersionApproved(release.fileId,release.contentSha256)) && release.bookingId===booking.id &&
       release.studentId===booking.student_id && release.fileId===driveFileId(replacement?.replaceGames?replacement.games!.url:materials.get(row,'url')))continue;
    out.push(`${m.materialId}: ${r?.rejections?.find(x=>x.materialId===m.materialId)?.code??r?.error??'games_not_approved'}`);
   }else{

@@ -4,8 +4,20 @@ import {workspaceFixture} from '../learning-workspace-fixture.mjs';
 import {workspaceTables,workspaceHeader} from '../../src/lib/learning/workspace.ts';
 import {learningFiles} from '../../src/lib/server/learning-google.ts';
 import {provider} from '../central-drive-fixture.mjs';
+import {blobMarker} from '../../src/lib/server/central-drive/api.ts';
 const central=provider();
 let disabledDrive=false;
+/** Files a test puts in Drive, as a person would: FAKE_DRIVE_FILES names a JSON list that is read again before every Drive call. */
+function handPlacedFiles(){
+ const path=process.env.FAKE_DRIVE_FILES;
+ if(!path||!existsSync(path))return;
+ for(const {text,role,sha256,...file} of JSON.parse(readFileSync(path,'utf8'))){
+  const content=Buffer.from(text),folder=[...central.files.values()].find(f=>f.appProperties?.meaCentralScope);
+  if(!folder)continue;
+  central.files.set(file.id,{...file,mimeType:'application/json',size:String(content.length),content,owners:folder.owners,permissions:[{type:'user'}],
+   appProperties:{meaCentralScope:folder.appProperties.meaCentralScope,meaCentralKey:blobMarker({role,mimeType:'application/json',sha256})}});
+ }
+}
 
 export async function fakeLearningGoogle(url,init){
  if(url.hostname==='docs.googleapis.com'&&url.pathname==='/v1/documents/report-synthetic-homework'){
@@ -13,6 +25,11 @@ export async function fakeLearningGoogle(url,init){
  }
  if(process.env.LEARNING_GOOGLE_CLIENT_ID!=='synthetic-learning-client')return null;
  const workspace=JSON.parse(readFileSync(process.env.LEARNING_GOOGLE_WORKSPACE_FILE,'utf8'));
+ handPlacedFiles();
+ if(url.pathname.startsWith('/drive/v3/files/')&&url.searchParams.get('alt')==='media'){
+  const file=central.files.get(url.pathname.split('/').at(-1));
+  return file?.content?new Response(file.content):Response.json({},{status:404});
+ }
  if(url.hostname==='oauth2.googleapis.com'&&url.pathname==='/token'){
   const form=new URLSearchParams(String(init.body??''));
   if(form.get('client_id')!=='synthetic-learning-client')return null;

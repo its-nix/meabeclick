@@ -113,6 +113,18 @@ are gone and its tables were dropped by migration 047. Game results are recorded
 (`src/lib/server/plans/evidence.ts`). The cutover design's "historical lesson
 URLs remain valid" and the old-gallery redirects no longer apply.
 
+**All games in one place (Lior, 2026-12-17).** `/app/library/games`, opened from
+"משחקים ופעילויות" in מרחב ההוראה, lists every pre-lesson quiz and every practice
+game. Practice games are based on their JSON files in Drive: the page reads,
+previews and reports on the file itself, and new files are saved in
+`תרגול אחרי השיעור` inside the shared games folder. A tutor may edit that file.
+The student keeps the last approved copy until a tutor who may access the lesson
+approves the exact edited version on the page; a broken or missing file never
+takes that copy away. Approving a file does not release it: the lesson's own
+approval still does. Every tutor can read the quizzes; only the owner approves
+them. The quizzes stay in the repository until step 2 moves them to Drive. See
+`docs/superpowers/specs/2026-12-17-all-games-page-design.md`.
+
 Done for phase A: a generated plan, slides, and homework reach the
 student's page without Nikol touching them, for at least 80% of lessons
 (a lesson's homework is generated with it; the strict share). Homework

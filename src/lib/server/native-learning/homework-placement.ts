@@ -25,16 +25,19 @@ export async function placeHomeworkDoc(api:Pick<Drive,'scope'|'ownerEmail'|'json
     doc.parents?.length!==1)throw Error('conflict');
  if(doc.parents[0]===studentFolderId)return;
  if(doc.parents[0]!==reviewFolderId||!Array.isArray(doc.permissions)||doc.permissions.some(p=>!['user','group'].includes(p.type)))throw Error('privacy');
- // A move changes inherited access. Require the two folders to grant the same
- // access, so the move neither exposes a draft nor drops a tutor's inherited role.
+ if(!await sameFolderAccess(api,reviewFolderId,studentFolderId))throw Error('homework_folder_access_conflict');
+ const moved=await api.json(`${url}?addParents=${studentFolderId}&removeParents=${reviewFolderId}&fields=id,parents`,{method:'PATCH'});
+ if(moved.id!==docId||moved.parents?.length!==1||moved.parents[0]!==studentFolderId)throw Error('conflict');
+}
+/** A move changes inherited access. Both folders must grant the same access, so a move
+ * neither exposes a draft nor drops a tutor's inherited role. */
+export async function sameFolderAccess(api:Pick<Drive,'json'>,from:string,to:string):Promise<boolean> {
  const folderPermissions=async(folderId:string)=>{
   const folder=await api.json(`${FILES}/${folderId}?fields=id,mimeType,permissions(id,type,role),trashed`);
   if(folder.id!==folderId||folder.mimeType!==FOLDER||folder.trashed||
      !Array.isArray(folder.permissions)||folder.permissions.some((p:FolderPermission)=>!p.id||!p.role||!['user','group'].includes(p.type)))throw Error('privacy');
   return folder.permissions.map((p:FolderPermission)=>JSON.stringify([p.id,p.type,p.role])).sort().join('\n');
  };
- const [before,after]=await Promise.all([folderPermissions(reviewFolderId),folderPermissions(studentFolderId)]);
- if(before!==after)throw Error('homework_folder_access_conflict');
- const moved=await api.json(`${url}?addParents=${studentFolderId}&removeParents=${reviewFolderId}&fields=id,parents`,{method:'PATCH'});
- if(moved.id!==docId||moved.parents?.length!==1||moved.parents[0]!==studentFolderId)throw Error('conflict');
+ const [before,after]=await Promise.all([folderPermissions(from),folderPermissions(to)]);
+ return before===after;
 }

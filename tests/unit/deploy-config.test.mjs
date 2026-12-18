@@ -64,12 +64,36 @@ test('pull requests run the gates', () => {
 });
 
 test('only main pushes publish and deploy, and there is no staging', () => {
-  for (const gated of [step('Publish verified image'), productionJob]) {
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  for (const gated of [publishJob, productionJob]) {
     assert.match(gated, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   }
-  assert.match(productionJob, /needs: build/);
+  assert.match(productionJob, /needs: publish/);
   assert.doesNotMatch(workflow, /workflow_dispatch|resolve-release|staging/i,
     'production deploys straight from a verified main build; nothing else may gate or feed it');
+});
+
+test('the job that runs tests and scripts cannot write to GHCR; only the publish job can', () => {
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  assert.doesNotMatch(buildJob, /packages:\s*write|docker\/login-action|docker push/);
+  assert.match(buildJob, /permissions:\n      contents: read\n/);
+  assert.match(publishJob, /permissions:\n      contents: read\n      packages: write\n/);
+  assert.doesNotMatch(publishJob, /actions\/checkout/, 'the job holding the write token runs no repository code');
+  assert.doesNotMatch(productionJob, /packages:\s*write/);
+});
+
+test('every workflow step pins its action by full commit SHA and checkout drops its token', () => {
+  for (const [name, text] of [['deploy', workflow], ['next-frontend', nextWorkflow],
+    ['reliability', readFileSync(join(root, '.github/workflows/reliability.yml'), 'utf8')]]) {
+    for (const m of text.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)) {
+      if (m[1].startsWith('./')) continue;
+      assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]} must be pinned by commit SHA`);
+      assert.match(m[2], /^\s+# v\d/, `${name}: ${m[1]} needs a version comment`);
+    }
+    const checkouts = [...text.matchAll(/uses: actions\/checkout@[^\n]*\n((?:\s+[^\n-][^\n]*\n)*)/g)];
+    for (const c of checkouts) assert.match(c[1], /persist-credentials: false/, `${name}: checkout must not persist its token`);
+  }
 });
 
 function step(name) {
@@ -87,7 +111,11 @@ test('the required build boots the same image that it publishes', () => {
   assert.doesNotMatch(build, /if:|push:|continue-on-error:/);
   assert.doesNotMatch(smoke, /if:|continue-on-error:/);
   const tag = '${{ steps.image.outputs.name }}:${{ github.sha }}';
-  for (const imageStep of [build, smoke, publish]) assert.ok(imageStep.includes(tag));
+  for (const imageStep of [build, smoke]) assert.ok(imageStep.includes(tag));
+  // The publish job pushes the very image the build job tested, handed over as an artifact.
+  assert.ok(publish.includes('${{ needs.build.outputs.image }}:${{ github.sha }}'));
+  assert.match(step('Export verified image'), /docker save "\$IMAGE"/);
+  assert.match(step('Load verified image'), /docker load/);
   assert.match(smoke, /bash scripts\/smoke-release-image\.sh "\$IMAGE"/);
   assert.match(publish, /docker push "\$IMAGE"/);
   assert.ok(workflow.indexOf(build) < workflow.indexOf(smoke));
@@ -283,10 +311,12 @@ test('a GitHub API error cannot masquerade as a superseding commit',()=>{
 });
 
 
-test('build exposes both the image name and the published digest', () => {
-  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  deploy:'));
-  assert.match(buildJob, /outputs:\n      image: \$\{\{ steps\.image\.outputs\.name \}\}\n      digest: \$\{\{ steps\.publish\.outputs\.digest \}\}/);
-  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.build\.outputs\.digest \}\}/);
+test('build exposes the image name, publish exposes the published digest', () => {
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  deploy:'));
+  assert.match(buildJob, /outputs:\n      image: \$\{\{ steps\.image\.outputs\.name \}\}\n    steps:/);
+  assert.match(publishJob, /outputs:\n      digest: \$\{\{ steps\.publish\.outputs\.digest \}\}/);
+  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.publish\.outputs\.digest \}\}/);
 });
 
 test('the production browser smoke script is included in the Docker build context',()=>{
@@ -298,7 +328,7 @@ test('the production browser smoke script is included in the Docker build contex
 });
 
 test('code, UI and Next verification gate the required build and the deploy does not rebuild', () => {
-  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  deploy:'));
+  const buildJob = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  publish:'));
   assert.match(workflow, /^\s{2}verify-code:/m);
   assert.match(workflow, /^\s{2}verify-ui:/m);
   assert.match(workflow, /^  verify-next:\n(?:[\s\S]*?\n)?    uses: \.\/\.github\/workflows\/next-frontend\.yml$/m);
@@ -319,7 +349,7 @@ test('PR runs cancel superseded runs without cancelling or queuing main runs', (
 });
 
 test('production deploy pins the VPS to the CI-verified SHA and digest and fails closed with a dedicated key', () => {
-  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.build\.outputs\.digest \}\}/);
+  assert.match(productionJob, /IMAGE_DIGEST: \$\{\{ needs\.publish\.outputs\.digest \}\}/);
   assert.match(productionJob, /PRODUCTION_DEPLOY_SSH_KEY: \$\{\{ secrets\.PRODUCTION_DEPLOY_SSH_KEY \}\}/);
   assert.doesNotMatch(productionJob, /secrets\.DEPLOY_SSH_KEY/,
     'production deploy must not reuse the legacy DEPLOY_SSH_KEY that could trigger an unpinned forced command');
@@ -354,4 +384,53 @@ test('production deploy verifies the live site after SSH rollout succeeds', () =
   assert.match(verify, /next_asset_healthy js && next_asset_healthy css/);
   assert.match(verify, /"https:\/\/meabeclick\.com\$asset"/);
   assert.match(verify, /\[\[ "\$asset_code" == 200 \]\]/);
+});
+
+test('the app container keeps its hardening and its trust in one proxy hop', () => {
+  const appBlock = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  caddy:'));
+  assert.match(appBlock, /cap_drop:\s*\n\s*-\s*ALL\b/, 'no Linux capabilities');
+  assert.match(appBlock, /security_opt:\s*\n(?:\s*#.*\n)*\s*-\s*no-new-privileges:true/, 'no gaining privileges');
+  assert.match(appBlock, /^\s*mem_limit:\s*\S+/m, 'a memory limit');
+  assert.match(appBlock, /^\s*pids_limit:\s*\d+/m, 'a process limit');
+  assert.match(appBlock, /-\s*BODY_SIZE_LIMIT=11M\b/, 'a request body limit');
+  // The per-address rate limits read the client address from what Caddy appends.
+  assert.match(appBlock, /-\s*ADDRESS_HEADER=x-forwarded-for\b/);
+  assert.match(appBlock, /-\s*XFF_DEPTH=1\b/);
+});
+
+test('the Caddy log drops query strings and setup codes from the URI, and never logs the Referer', () => {
+  const caddyfile = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../server/Caddyfile'), 'utf8');
+  const rules = [...caddyfile.matchAll(/request>uri regexp (\S+) (\S+)/g)];
+  const rule = rules[0];
+  assert.ok(rule, 'the URI filter is configured');
+  assert.equal(rules.length, 2, 'once for Caddy\'s own messages (global options) and once for the access log');
+  assert.ok(rules.every(r => r[1] === rule[1] && r[2] === rule[2]), 'both use the same rule');
+  assert.equal(caddyfile.match(/request>headers>Referer delete/g)?.length, 2);
+  assert.ok(caddyfile.trimStart().startsWith('# ') && caddyfile.indexOf('\n{\n\tlog {') < caddyfile.indexOf('(analyticsUpstream)'),
+    'the global options block comes first, as Caddy requires');
+  assert.match(caddyfile, /resp_headers>Location delete/, 'a redirect to the setup page is not logged');
+  // Caddy fills $1 $2 $3 like Go's Expand; JS spells the same replacement the same way.
+  const logged = uri => uri.replace(new RegExp(rule[1]), rule[2]);
+
+  assert.equal(logged('/app/tutor-setup/ABCD-1234?utm=x'), '/app/tutor-setup/');
+  assert.equal(logged('/api/frontend/tutor-setup/ABCD-1234/done?code=zzz'), '/api/frontend/tutor-setup//done');
+  assert.equal(logged('/api/tutor-setup/start?code=SECRET&state=s'), '/api/tutor-setup/');
+  assert.equal(logged('/auth/google/callback?code=a&state=b'), '/auth/google/callback');
+  assert.equal(logged('/booking'), '/booking');
+  for (const uri of ['/app/tutor-setup/ABCD-1234?utm=x', '/api/tutor-setup/start?code=SECRET&state=s']) {
+    assert.doesNotMatch(logged(uri), /ABCD|SECRET|state|\?/);
+  }
+});
+
+test('the pinned Caddy digest is the one the README tells the operator to pre-pull before merging', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const compose = readFileSync(join(root, 'docker-compose.yml'), 'utf8');
+  const readme = readFileSync(join(root, 'server/README.md'), 'utf8');
+  const script = readFileSync(join(root, 'server/deploy-production.sh'), 'utf8');
+  const pinned = compose.match(/image: (caddy:2-alpine@sha256:[0-9a-f]{64})/)?.[1];
+  assert.ok(pinned, 'Caddy is pinned by digest');
+  const section = readme.slice(readme.indexOf('### Before merging a change that pins a new Caddy image'));
+  assert.ok(section.slice(0, section.indexOf('### Rollback')).includes(`docker pull ${pinned}`), 'the README pulls exactly that digest');
+  assert.match(script, /docker pull "\$image"/, 'and the script itself pulls any image that is missing, before up');
+  assert.ok(script.indexOf('docker pull "$image"') < script.indexOf('up -d --no-build --pull never'));
 });

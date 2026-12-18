@@ -5,6 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+// The feed guard resolves hostnames before fetching; these tests must not
+// touch DNS, so every name resolves to a public address.
+{
+  const { calendarNet } = await import('../../src/lib/server/calendar.ts');
+  calendarNet.lookup = async () => [{ address: '142.250.74.110', family: 4 }];
+}
+
 const TIME_MIN = '2026-01-01T00:00:00.000Z';
 const TIME_MAX = '2026-01-31T00:00:00.000Z';
 

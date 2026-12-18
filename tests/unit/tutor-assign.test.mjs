@@ -14,6 +14,10 @@ const S = await import('../../src/lib/server/tutor-settings.ts');
 const C = await import('../../src/lib/server/tutor-candidates.ts');
 const A = await import('../../src/lib/server/tutor-assign.ts');
 const D = await import('../../src/lib/server/tutor-day.ts');
+// The calendar guard resolves a feed's host before fetching it. These tests
+// mock fetch for made-up hosts, so resolution is answered with a public address.
+const { calendarNet } = await import('../../src/lib/server/calendar.ts');
+calendarNet.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
 
 /** A tutor's calendar as the booking paths read it: hours mode has no windows. */
 const cal = (busy, windows = null) => ({ busy, windows });

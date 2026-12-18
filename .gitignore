@@ -21,6 +21,9 @@ node_modules/
 /.claude/worktrees/
 /.superpowers/
 /.env
+/.env.*
+!/.env.example
+/.cron-key.env
 /docker-compose.override.yml
 /service-account.json
 

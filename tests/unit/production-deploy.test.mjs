@@ -17,6 +17,8 @@ async function fixture(t, {
   runningImageId = 'sha256:verified-id',
   overrideImage = null,
   forcedConfigImage = null,
+  sidecarImage = null,
+  sidecarCached = true,
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'prod-deploy-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -47,7 +49,9 @@ printf 'docker APP_TAG=%s %s\\n' "\${APP_TAG:-}" "$*" >> "$OPS_LOG"
 case "$1" in
   pull) exit 0 ;;
   image)
-    if [[ "$3" == *"@"* ]]; then
+    if [[ -n '${sidecarImage ?? ''}' && "$3" == '${sidecarImage ?? ''}' ]]; then
+      ${sidecarCached ? "printf 'sha256:sidecar-id\\n'" : 'exit 1'}
+    elif [[ "$3" == *"@"* ]]; then
       printf 'sha256:verified-id\\n'
     else
       printf '%s\\n' '${tagImageId}'
@@ -77,7 +81,8 @@ case "$1" in
           resolved="\${img//\\$\\{APP_TAG\\}/\${APP_TAG:-}}"
         fi
       done
-      printf '{"services":{"app":{"image":"%s"}}}\\n' "$resolved"
+      sidecar='${sidecarImage ? `,"caddy":{"image":"${sidecarImage}"}` : ''}'
+      printf '{"services":{"app":{"image":"%s"}%s}}\\n' "$resolved" "$sidecar"
       exit 0
     fi
     if [[ " $* " == *' ps '* ]]; then printf 'prod-container\\n'; fi
@@ -161,6 +166,27 @@ test('production deploy pins checkout and container to the exact verified SHA an
     assert.ok(opsLog.includes(`git merge --ff-only ${currentCommit}`));
     assert.match(opsLog, new RegExp(`docker APP_TAG=${currentCommit} compose -f docker-compose\\.yml -f .+pin-image\\.compose\\.yml config --format json`));
     assert.match(opsLog, new RegExp(`docker APP_TAG=${currentCommit} compose -f docker-compose\\.yml -f .+pin-image\\.compose\\.yml up -d --no-build --pull never`));
+  });
+
+const caddyImage = 'caddy:2-alpine@sha256:' + 'd'.repeat(64);
+
+test('production deploy pulls a pinned sidecar image that is not on the box yet, before starting Compose',
+  { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
+    const { run, log } = await fixture(t, { sidecarImage: caddyImage, sidecarCached: false });
+    const result = await run(currentCommit, currentDigest);
+    assert.equal(result.code, 0, result.stderr);
+    const opsLog = await readFile(log, 'utf8');
+    const pulled = opsLog.indexOf(`pull ${caddyImage}`);
+    assert.ok(pulled >= 0, 'the missing image is pulled');
+    assert.ok(pulled < opsLog.indexOf(' up -d '), 'and before Compose starts, which never pulls');
+  });
+
+test('production deploy does not pull a sidecar image that is already on the box',
+  { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
+    const { run, log } = await fixture(t, { sidecarImage: caddyImage, sidecarCached: true });
+    const result = await run(currentCommit, currentDigest);
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(await readFile(log, 'utf8'), new RegExp(`pull ${caddyImage.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   });
 
 test('a host-local docker-compose.override.yml setting another app image cannot bypass the verified digest pin',

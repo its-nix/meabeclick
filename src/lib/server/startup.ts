@@ -1,5 +1,5 @@
 import {
-  checkEnv, checkDataDir, checkPortalDir, checkGoogleLogin, checkLessonEngine, checkPlanTemplates,
+  checkEnv, checkAdminPasswordStrength, checkDataDir, checkPortalDir, checkGoogleLogin, checkLessonEngine, checkPlanTemplates,
 } from './boot-checks.ts';
 import { singleton } from './singleton.ts';
 import { startTelemetry } from './telemetry.ts';
@@ -16,6 +16,7 @@ export function startServer({ dev }: { dev: boolean }) {
     const { readFamilySession } = await import('./family-auth.ts');
 
     if (!dev) {
+      checkAdminPasswordStrength();
       checkDataDir();
       checkPortalDir();
       checkGoogleLogin();

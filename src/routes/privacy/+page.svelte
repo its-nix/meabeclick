@@ -13,8 +13,11 @@
    *   - the third-party list mirrors calendar.ts (Google Calendar), email.ts
    *     (Gmail), native-learning/authoring.ts (AI authoring), ask.ts and api/ask (the
    *     question box: first name, level, subject, recent lessons),
-   *     native-learning/register.ts (a folder per student in the business's Drive) and the
-   *     Google Fonts <link> in +layout.svelte
+   *     native-learning/register.ts (a folder per student in the business's Drive),
+   *     the Google Fonts <link> in +layout.svelte, and
+   *     site-feedback.ts / site-feedback-store.ts / api/feedback (the /feedback
+   *     form: stored in `site_feedback`, filed as a PUBLIC GitHub issue after
+   *     phone numbers and emails are removed; no name, contact detail or IP)
    *   - the measurement paragraph mirrors $lib/marketing.ts and migration
    *     016: a random id in localStorage (not a cookie), first-touch UTM for
    *     30 days, events in our own database with no name/phone/email/IP,
@@ -36,6 +39,8 @@
   title="מדיניות פרטיות"
   intro="אנחנו מלמדים ילדים, ולכן אנחנו אוספים עליהם מידע — מה הם לומדים, במה הם מתקשים ואיך הם מתקדמים. הדף הזה מסביר בעברית פשוטה איזה מידע נאסף, למה, מי רואה אותו, כמה זמן הוא נשמר ומה אתם יכולים לדרוש שנעשה איתו."
 >
+  <p><strong>עודכן לאחרונה:</strong> 17 בדצמבר 2026</p>
+
   <h2>מי אנחנו</h2>
   <p>
     מאה בקליק היא שירות שיעורים פרטיים המופעל על ידי ניקול ניסימוב
@@ -129,6 +134,14 @@
     דרך הגדרות המדידה. הבחירה נשמרת בדפדפן עד 90 יום.
   </p>
 
+  <h3>הודעת משוב שאתם בוחרים לשלוח</h3>
+  <p>
+    אם תשלחו הודעה בדף <a href="/feedback">משוב</a>, נשמרים הטקסט שכתבתם והעמוד
+    שציינתם, אם ציינתם. הטופס לא מבקש שם או פרטי קשר, ולא נשמרים בו כתובת IP או
+    מזהה של הדפדפן. אנחנו מבקשים לא לכתוב בהודעה פרטים אישיים, כי היא מתפרסמת
+    (ראו בהמשך, בפרק על העברת מידע).
+  </p>
+
   <h2>למה אנחנו משתמשים במידע</h2>
   <ul>
     <li>לקבוע שיעורים ולשבץ אותם ביומן, ולאשר אותם מולכם.</li>
@@ -165,7 +178,8 @@
   <h2>למי המידע מועבר</h2>
   <p>
     אנחנו לא מוכרים ולא משתפים מידע אישי עם צדדים שלישיים לצורכי שיווק. העברות
-    המידע היחידות הן אלה שנדרשות כדי שהשירות יעבוד:
+    המידע היחידות הן אלה שנדרשות כדי שהשירות יעבוד, וכן הודעת משוב
+    שאתם בוחרים לשלוח:
   </p>
   <ul>
     <li>
@@ -189,6 +203,15 @@
       <strong>Google Drive</strong> — חומרי השיעורים נשמרים גם כמסמכים ב-Google
       Drive של העסק, בתיקייה על שם התלמיד/ה, כדי שנוכל לערוך אותם. התיקיות אינן
       משותפות עם אף אחד מחוץ לעסק.
+    </li>
+    <li>
+      <strong>GitHub</strong> — הודעה שנשלחה בדף <a href="/feedback">משוב</a>
+      מתפרסמת כפנייה (issue) <strong>ציבורית</strong> במאגר הקוד של האתר ב-GitHub,
+      וכל אחד יכול לקרוא אותה. לפני הפרסום מוסרים אוטומטית מספרי טלפון וכתובות
+      דואר אלקטרוני מהטקסט, אבל הסינון אינו מושלם, ולכן הטופס מבקש לא לכתוב
+      בהודעה פרטים אישיים. הטופס לא מבקש שם או פרטי קשר, ולא נשמרים בו כתובת IP או
+      מזהה של הדפדפן. ההודעה, והעמוד שציינתם אם ציינתם, נשמרים גם במסד הנתונים
+      שלנו. ההעתק במסד הנתונים נשמר כפי שנכתב, בלי הסינון, ואינו פומבי.
     </li>
     <li>
       <strong>אחסון האתר</strong> — האתר והמידע יושבים על שרת ייעודי בשליטתנו אצל
@@ -270,6 +293,12 @@
     <li>
       <strong>ספירת הביקורים וההזמנות</strong> (ראו "מידע טכני ומדידה") נמחקת
       אחרי 365 יום.
+    </li>
+    <li>
+      <strong>הודעות משוב</strong> (דף <a href="/feedback">משוב</a>): ההעתק במסד
+      הנתונים שלנו לא נמחק אוטומטית, והוא נשמר עד שתבקשו שנמחק אותו. פנייה שפורסמה
+      ב-GitHub נשארת פומבית עד שנמחק אותה. הטופס לא שומר פרטי זיהוי, ולכן בבקשת
+      מחיקה כתבו לנו איזו הודעה היא שלכם.
     </li>
   </ul>
 

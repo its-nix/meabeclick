@@ -7,6 +7,12 @@ services:
     restart: unless-stopped
     environment:
       MEABECLICK_BACKEND_URL: http://app:3000
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 512
     networks:
       - internal
   caddy:

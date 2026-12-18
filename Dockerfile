@@ -1,11 +1,15 @@
-FROM node:22-slim AS legacy-builder
+# Base image pinned by digest (resolved 2026-12-17 from node:22-slim) so a
+# rebuild cannot silently pull a different image. To take security updates,
+# re-resolve with `docker buildx imagetools inspect node:22-slim` and bump the
+# digest in every FROM line of this file and frontend/Dockerfile.
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS legacy-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-slim AS next-builder
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS next-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -15,7 +19,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN node scripts/vendor-learning.mjs && npm run build:next-api && npm --prefix frontend run build
 
-FROM node:22-slim AS runtime
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -100,4 +104,9 @@ CMD ["node", "next/frontend/server.js"]
 
 FROM runtime AS legacy-app
 COPY --from=legacy-builder --chown=node:node /app/build ./build
+# /api/me is unauthenticated and always answers 200 (src/routes/api/me); it is
+# the same route the deploy's own health wait and the characterization harness
+# poll. Node's fetch because the slim image carries no curl.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/me').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "build/index.js"]

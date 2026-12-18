@@ -18,12 +18,19 @@ export function splitAddresses(raw?: string | null): string[] {
 
 export const busyAddresses = (t: Pick<TeacherRow, 'busy_ics'>): string[] => splitAddresses(t.busy_ics);
 
+const MAX_BUSY_ADDRESSES = 10;
+const MAX_ADDRESS_LEN = 2048;
+
 /** The dashboard's address field: https addresses only — a private Google
  *  iCal address is one. null = refused, with nothing half-saved. */
 export function parseBusyAddresses(raw: unknown): string[] | null {
   if (typeof raw !== 'string') return null;
   const list = splitAddresses(raw);
-  const https = (u: string) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
+  if (list.length > MAX_BUSY_ADDRESSES) return null;
+  const https = (u: string) => {
+    if (u.length > MAX_ADDRESS_LEN) return false;
+    try { const url = new URL(u); return url.protocol === 'https:' && !url.username && !url.password; } catch { return false; }
+  };
   return list.every(https) ? list : null;
 }
 

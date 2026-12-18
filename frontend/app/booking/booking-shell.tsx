@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { BRAND_LOGO_SRC } from '../../../src/lib/brand';
 import quizStyles from './booking-quiz.module.css';
 
@@ -15,7 +14,6 @@ export function BookingShell({ children }: { children: ReactNode }) {
             מאה בקליק
           </a>
           <div className="flex items-center gap-1 sm:gap-3">
-            <ThemeToggle />
             <Button asChild variant="ghost" className="min-w-11 px-2 sm:px-3">
               <a href="/" aria-label="חזרה לאתר"><ArrowRight aria-hidden="true" /><span className="hidden sm:inline">חזרה לאתר</span></a>
             </Button>

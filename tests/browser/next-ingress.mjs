@@ -155,12 +155,13 @@ ${routes}
   const invite = new URL(portal.link);
   await invitation.goto(ingress + invite.pathname + invite.hash);
   assert.equal(await invitation.locator('html').getAttribute('data-theme'), 'light');
-  await invitation.getByRole('switch', { name: 'מצב כהה' }).click();
+  assert.equal(await invitation.getByRole('switch', { name: 'מצב כהה' }).count(), 0, 'the invitation page has no theme switch');
   await invitation.getByRole('button', { name: 'כניסה במכשיר הזה בלי Google' }).click();
   await invitation.waitForURL(ingress + '/app/parent');
   await invitation.getByRole('main').waitFor();
   assert.equal(await invitation.locator('html').getAttribute('dir'), 'rtl');
   assert.ok(await invitation.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await invitation.getByRole('switch', { name: 'מצב כהה' }).click();
   assert.equal(await invitation.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
   assert.equal(await invitation.getByRole('switch', { name: 'מצב כהה' }).getAttribute('aria-checked'), 'true');
   assert.equal(await invitation.getByRole('button', { name: 'הגדרות מדידת שימוש' }).count(), 0);

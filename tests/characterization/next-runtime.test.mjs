@@ -12,6 +12,13 @@ test('the unified runtime exits when production startup checks fail', { skip }, 
   );
 });
 
+test('an https site with no ADDRESS_HEADER refuses to start, so rate limits stay per client', { skip }, async () => {
+  await assert.rejects(
+    startServer({ env: { ORIGIN: 'https://meabeclick.example', ADDRESS_HEADER: '' } }),
+    /server exited 1 before listening:[\s\S]*ADDRESS_HEADER is unset/,
+  );
+});
+
 test('a mistyped link gets the Hebrew 404 page while unknown API routes return JSON', { skip }, async t => {
   const app = await startServer();
   t.after(app.stop);

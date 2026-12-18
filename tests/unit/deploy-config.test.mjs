@@ -403,3 +403,16 @@ test('the Caddy log drops query strings and setup codes from the URI, and never 
     assert.doesNotMatch(logged(uri), /ABCD|SECRET|state|\?/);
   }
 });
+
+test('the pinned Caddy digest is the one the README tells the operator to pre-pull before merging', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const compose = readFileSync(join(root, 'docker-compose.yml'), 'utf8');
+  const readme = readFileSync(join(root, 'server/README.md'), 'utf8');
+  const script = readFileSync(join(root, 'server/deploy-production.sh'), 'utf8');
+  const pinned = compose.match(/image: (caddy:2-alpine@sha256:[0-9a-f]{64})/)?.[1];
+  assert.ok(pinned, 'Caddy is pinned by digest');
+  const section = readme.slice(readme.indexOf('### Before merging a change that pins a new Caddy image'));
+  assert.ok(section.slice(0, section.indexOf('### Rollback')).includes(`docker pull ${pinned}`), 'the README pulls exactly that digest');
+  assert.match(script, /docker pull "\$image"/, 'and the script itself pulls any image that is missing, before up');
+  assert.ok(script.indexOf('docker pull "$image"') < script.indexOf('up -d --no-build --pull never'));
+});

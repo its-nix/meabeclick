@@ -7,7 +7,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { FamilyIdentity } from './family-auth.ts';
 import { handle, inTransaction } from './db.ts';
 import { consumeCredentialId } from './access-credentials.ts';
-import { proveAccountInbox } from './session-version.ts';
+import { accountInboxProven, proveAccountInbox } from './session-version.ts';
 import { findAccountByEmail } from './entities.ts';
 import { resolveFamilyAccess } from './family.ts';
 import { isValidEmailAddress, normalizeEmail } from './email-address.ts';
@@ -143,8 +143,17 @@ export function linkGoogleIdentity(profile: GoogleProfile, identity: FamilyIdent
     throw new Error('parent-account');
   }
   if (hasGoogleIdentity(identity)) throw new Error('conflict');
-  handle().prepare(`INSERT INTO google_identities (subject, scope_kind, scope_id, email, created_at) VALUES (?, ?, ?, ?, ?)`)
-    .run(profile.subject, identity.kind, identity.id, profile.email, new Date().toISOString());
+  /* An account whose owner has not yet proved the inbox may be one a booker
+     made with someone else's email. A Google sign-in that is that very address
+     is proof itself; any other is kept only until the first proof, which
+     removes it, so it cannot outlast the sessions that proof ends. */
+  let provisional = 0;
+  if (identity.kind === 'account' && !accountInboxProven(identity.id)) {
+    if (profile.authoritative && normalizeEmail(access.account.email) === profile.email) proveAccountInbox(identity.id);
+    else provisional = 1;
+  }
+  handle().prepare(`INSERT INTO google_identities (subject, scope_kind, scope_id, email, created_at, provisional) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(profile.subject, identity.kind, identity.id, profile.email, new Date().toISOString(), provisional);
 }
 
 export function completeGoogleIdentity(profile: GoogleProfile, flow: GoogleFlow): FamilyIdentity | null {
@@ -165,7 +174,13 @@ export function completeGoogleIdentity(profile: GoogleProfile, flow: GoogleFlow)
     }
     const linked = linkedGoogleIdentity(profile.subject);
     if (linked) {
-      if (!resolveFamilyAccess(linked)) throw new Error('expired');
+      const access = resolveFamilyAccess(linked);
+      if (!access) throw new Error('expired');
+      // Signing in with a verified Google address that is the account's own is
+      // proof of the inbox, whichever way the identity was linked.
+      if (linked.kind === 'account' && profile.authoritative && normalizeEmail(access.account.email) === profile.email) {
+        proveAccountInbox(linked.id);
+      }
       return linked;
     }
     const account = findAccountByEmail(profile.email);

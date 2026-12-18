@@ -30,7 +30,7 @@ before(async () => {
 });
 
 test('account credentials are 15-minute, hashed at rest, and one-time', () => {
-  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId }, { provesInbox: true });
   assert.match(issued.link, /^https:\/\/example\.test\/enter#[A-Za-z0-9_-]{40,}$/);
   assert.equal(issued.expiresAt - issued.createdAt, 15 * 60 * 1000);
 
@@ -49,7 +49,7 @@ test('account credentials are 15-minute, hashed at rest, and one-time', () => {
 });
 
 test('expired links fail with the same null result without logging their secret', () => {
-  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId }, { provesInbox: true });
   const token = issued.link.split('#')[1];
   db().prepare(`UPDATE access_credentials SET expires_at = ? WHERE id = ?`)
     .run(new Date(Date.now() - 1).toISOString(), issued.id);
@@ -77,7 +77,7 @@ test('student issuance atomically replaces its unused link but not a sibling', (
 });
 
 test('simultaneous redemption has exactly one winner', async () => {
-  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId }, { provesInbox: true });
   const token = issued.link.split('#')[1];
 
   const results = await Promise.all([
@@ -100,7 +100,7 @@ test('malformed and unknown credentials are rejected and counted, never written 
 });
 
 test('sustained junk traffic cannot flush the audit evidence of real credentials', () => {
-  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId }, { provesInbox: true });
   assert.ok(access.consumeLinkCredential(issued.link.split('#')[1]));
   for (let attempt = 0; attempt < 10_050; attempt++) {
     assert.equal(access.consumeLinkCredential(attempt % 2 ? 'short-secret' : 'B'.repeat(43)), null);
@@ -112,7 +112,7 @@ test('sustained junk traffic cannot flush the audit evidence of real credentials
 });
 
 test('secrets are stored under a keyed hash, and a link stored under the old plain hash still redeems once', () => {
-  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId });
+  const issued = access.issueAccountCredential(accountId, { type: 'self_service', id: accountId }, { provesInbox: true });
   const token = issued.link.split('#')[1];
   const plain = createHash('sha256').update(`link:${token}`).digest('hex');
   const stored = db().prepare(`SELECT secret_hash FROM access_credentials WHERE id = ?`).get(issued.id).secret_hash;
@@ -130,9 +130,9 @@ test('the first redemption for an account ends its earlier sessions; later ones 
     .run(new Date().toISOString(), email).lastInsertRowid);
   const version = () => db().prepare(`SELECT session_version AS v FROM accounts WHERE id = ?`).get(fresh).v;
   assert.equal(version(), 0);
-  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }).link.split('#')[1]);
+  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }, { provesInbox: true }).link.split('#')[1]);
   assert.equal(version(), 1, 'a session made when the account was created by an unverified booking is now dead');
-  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }).link.split('#')[1]);
+  access.consumeLinkCredential(access.issueAccountCredential(fresh, { type: 'system' }, { provesInbox: true }).link.split('#')[1]);
   assert.equal(version(), 1, 'a second device signing in does not sign out the first');
 });
 

@@ -22,7 +22,7 @@ test('089 starts every existing session at version 0 and marks no account as hav
     const row = id => db.prepare('SELECT session_version AS v, email_verified_at AS verified FROM accounts WHERE id = ?').get(id);
     assert.deepEqual([row(redeemed).v, row(google).v], [0, 0]);
     assert.deepEqual([row(redeemed).verified, row(google).verified], [null, null]);
-    assert.equal(db.prepare("SELECT proves_inbox AS p FROM access_credentials WHERE id = 'c1'").get().p, 1, 'links already issued keep counting');
+    assert.equal(db.prepare("SELECT proves_inbox AS p FROM access_credentials WHERE id = 'c1'").get().p, 0, 'a link issued before the migration is of unknown provenance, so it does not count');
     assert.equal(db.prepare('SELECT session_version AS v FROM teachers LIMIT 1').get()?.v ?? 0, 0);
   } finally { db.close(); }
 });

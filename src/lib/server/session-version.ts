@@ -7,7 +7,7 @@
  * signs that subject out everywhere. A token with no version field (minted
  * before migration 089) counts as version 0.
  */
-import { handle } from './db.ts';
+import { handle, inTransaction } from './db.ts';
 
 export type SessionSubject = 'teacher' | 'account' | 'student';
 
@@ -26,16 +26,37 @@ export function revokeSessions(subject: SessionSubject, id: number): void {
   handle().prepare(`UPDATE ${TABLE[subject]} SET session_version = session_version + 1 WHERE id = ?`).run(id);
 }
 
+export function accountInboxProven(accountId: number): boolean {
+  const row = handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?')
+    .get(accountId) as { email_verified_at: string | null } | undefined;
+  return !!row?.email_verified_at;
+}
+
 /**
- * The account has just proved it controls its inbox (redeemed an emailed link,
- * confirmed a booking from it, or signed in with a verified Google address).
+ * The account has just proved it controls its inbox (redeemed a link that was
+ * emailed to it, confirmed a held booking from that email, or signed in with
+ * a verified Google address that is its own).
+ *
  * A booking that creates an account signs the booker in without that proof,
- * so the first proof ends every session from before it. Later proofs leave
- * the family's remembered devices alone.
+ * and gives them a link and possibly a Google sign-in. The first proof ends
+ * every session from before it, cancels the links that were not sent to the
+ * address (so none can open a session afterwards) and removes Google sign-ins
+ * linked in the meantime. Later proofs leave the family's devices alone.
  */
 export function proveAccountInbox(accountId: number): void {
-  handle().prepare(`
-    UPDATE accounts SET email_verified_at = ?, session_version = session_version + 1
-    WHERE id = ? AND email_verified_at IS NULL
-  `).run(new Date().toISOString(), accountId);
+  inTransaction(() => {
+    const now = new Date().toISOString();
+    const first = handle().prepare(`
+      UPDATE accounts SET email_verified_at = ?, session_version = session_version + 1
+      WHERE id = ? AND email_verified_at IS NULL
+    `).run(now, accountId).changes === 1;
+    if (!first) return;
+    handle().prepare(`
+      UPDATE access_credentials SET revoked_at = ?, audit_reason = 'superseded'
+      WHERE scope_kind = 'account' AND scope_id = ? AND proves_inbox = 0
+        AND consumed_at IS NULL AND revoked_at IS NULL
+    `).run(now, accountId);
+    handle().prepare(`DELETE FROM google_identities WHERE scope_kind = 'account' AND scope_id = ? AND provisional = 1`)
+      .run(accountId);
+  });
 }

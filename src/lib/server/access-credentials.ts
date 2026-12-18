@@ -20,10 +20,12 @@ export type CredentialIssuer = {
 };
 
 type IssueOptions = {
-  /** False for a link handed to whoever made the request (the booking response)
-   *  rather than sent to the account's address: redeeming it proves nothing
+  /** Said at every issue, never assumed. True only for a link that goes to the
+   *  account's own address, or that a tutor hands to the family: redeeming it
+   *  shows the family has it. False for one handed to whoever made the request
+   *  (the booking response) or copied to staff: redeeming it proves nothing
    *  about the inbox. */
-  provesInbox?: boolean;
+  provesInbox: boolean;
   /** Keep the account's other unused links valid, so this extra one does not
    *  cancel the emailed link issued just before it. */
   keepOthers?: boolean;
@@ -62,7 +64,7 @@ function insertCredential(
   issuer: CredentialIssuer,
   createdAt: string,
   expiresAt: string,
-  provesInbox = true,
+  provesInbox: boolean,
 ): string {
   const id = randomUUID();
   handle().prepare(`
@@ -112,7 +114,7 @@ function recordAudit(credentialId: string | null, outcome: AuditOutcome, at: str
   }
 }
 
-export function issueAccountCredential(accountId: number, issuer: CredentialIssuer, options: IssueOptions = {}): IssuedLink {
+export function issueAccountCredential(accountId: number, issuer: CredentialIssuer, options: IssueOptions): IssuedLink {
   return inTransaction(() => {
     const createdAt = Date.now();
     const createdIso = new Date(createdAt).toISOString();
@@ -120,7 +122,7 @@ export function issueAccountCredential(accountId: number, issuer: CredentialIssu
     const secret = randomBytes(32).toString('base64url');
     if (!options.keepOthers) revokeUnused('account', accountId, createdIso);
     const id = insertCredential(
-      'account', accountId, secret, issuer, createdIso, new Date(expiresAt).toISOString(), options.provesInbox !== false,
+      'account', accountId, secret, issuer, createdIso, new Date(expiresAt).toISOString(), options.provesInbox,
     );
     return { id, link: linkFor(secret), createdAt, expiresAt };
   });
@@ -135,7 +137,7 @@ export function issueStudentCredentials(studentId: number, issuer: CredentialIss
     revokeUnused('student', studentId, createdIso);
     // Ends the sessions the previous link opened, here and on every device.
     revokeSessions('student', studentId);
-    const id = insertCredential('student', studentId, secret, issuer, createdIso, new Date(expiresAt).toISOString());
+    const id = insertCredential('student', studentId, secret, issuer, createdIso, new Date(expiresAt).toISOString(), false);
     return { id, link: linkFor(secret), createdAt, expiresAt };
   });
 }
@@ -169,9 +171,15 @@ export function consumeLinkCredential(rawSecret: unknown): FamilyIdentity | null
       : row.revoked_at ? 'revoked' : row.consumed_at ? 'replayed' : row.expires_at <= now ? 'expired' : 'unknown';
     recordAudit(row.id, outcome, now);
     if (updated.changes !== 1) return null;
-    if (row.scope_kind === 'account' && row.proves_inbox) proveAccountInbox(row.scope_id);
-    return { kind: row.scope_kind, id: row.scope_id };
+    return redeemed(row);
   });
+}
+
+/** What a successful redemption leaves behind, whichever way the link was opened:
+ *  the identity it opens, and the inbox proof when this link carries one. */
+function redeemed(row: { scope_kind: FamilyKind; scope_id: number; proves_inbox: number }): FamilyIdentity {
+  if (row.scope_kind === 'account' && row.proves_inbox) proveAccountInbox(row.scope_id);
+  return { kind: row.scope_kind, id: row.scope_id };
 }
 
 /** Read only: neither a chat preview nor starting Google consumes the invitation. */
@@ -194,7 +202,6 @@ export function consumeCredentialId(id: string): FamilyIdentity | null {
       WHERE id = ? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ?`).run(now, id, now);
     if (result.changes !== 1) return null;
     recordAudit(id, 'consumed', now);
-    if (row.scope_kind === 'account' && row.proves_inbox) proveAccountInbox(row.scope_id);
-    return { kind: row.scope_kind, id: row.scope_id };
+    return redeemed(row);
   });
 }

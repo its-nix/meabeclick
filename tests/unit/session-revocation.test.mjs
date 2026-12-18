@@ -16,6 +16,7 @@ const auth = await import('../../src/lib/server/auth.ts');
 const family = await import('../../src/lib/server/family-auth.ts');
 const versions = await import('../../src/lib/server/session-version.ts');
 const logout = await import('../../src/routes/api/logout/+server.ts');
+const google = await import('../../src/lib/server/google-login.ts');
 const credentials = await import('../../src/lib/server/access-credentials.ts');
 const familyRoute = await import('../../src/routes/api/family/+server.ts');
 
@@ -145,7 +146,7 @@ test('redeeming the link a booking handed to its booker does not count as the ow
   const victim = entities.createAccount({ name: 'קורבן', credential: 'v', email: 'victim2@example.test' }).id;
   const bookerSession = sessionCookie({ kind: 'account', id: victim });
 
-  const emailed = credentials.issueAccountCredential(victim, { type: 'system' });
+  const emailed = credentials.issueAccountCredential(victim, { type: 'system' }, { provesInbox: true });
   const handoff = credentials.issueAccountCredential(victim, { type: 'system' }, { provesInbox: false, keepOthers: true });
 
   assert.deepEqual(credentials.consumeLinkCredential(secretOf(handoff.link)), { kind: 'account', id: victim });
@@ -160,9 +161,53 @@ test('redeeming the link a booking handed to its booker does not count as the ow
 
 test('a plain emailed link is proof, and issuing another normal link still replaces the unused one', () => {
   const account = entities.createAccount({ name: 'רגיל', credential: 'r', email: 'plain@example.test' }).id;
-  const first = credentials.issueAccountCredential(account, { type: 'system' });
-  const second = credentials.issueAccountCredential(account, { type: 'system' });
+  const first = credentials.issueAccountCredential(account, { type: 'system' }, { provesInbox: true });
+  const second = credentials.issueAccountCredential(account, { type: 'system' }, { provesInbox: true });
   assert.equal(credentials.consumeLinkCredential(secretOf(first.link)), null, 'superseded');
   assert.deepEqual(credentials.consumeLinkCredential(secretOf(second.link)), { kind: 'account', id: account });
+  assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(account).email_verified_at);
+});
+
+test('a handed-over link that is still unused when the owner proves the inbox can no longer open a session', () => {
+  const account = entities.createAccount({ name: 'מוקדם', credential: 'e', email: 'early@example.test' }).id;
+  const emailed = credentials.issueAccountCredential(account, { type: 'system' }, { provesInbox: true });
+  const handoff = credentials.issueAccountCredential(account, { type: 'system' }, { provesInbox: false, keepOthers: true });
+  const staff = credentials.issueAccountCredential(account, { type: 'system' }, { provesInbox: false, keepOthers: true });
+
+  assert.deepEqual(credentials.consumeLinkCredential(secretOf(emailed.link)), { kind: 'account', id: account });
+  assert.equal(credentials.consumeLinkCredential(secretOf(handoff.link)), null, 'the booking response link is cancelled');
+  assert.equal(credentials.consumeLinkCredential(secretOf(staff.link)), null, 'and so is the copy sent to staff');
+});
+
+const profile = (subject, email, authoritative = true) => ({ subject, email, name: 'x', authoritative });
+
+test('a Google sign-in linked to an unproven account for another address goes when the owner proves the inbox', () => {
+  const account = entities.createAccount({ name: 'גוגל', credential: 'g', email: 'owner-g@example.test' }).id;
+  google.linkGoogleIdentity(profile('attacker-sub', 'attacker@gmail.com'), { kind: 'account', id: account });
+  const flagged = () => handle().prepare('SELECT provisional FROM google_identities WHERE subject = ?').get('attacker-sub');
+  assert.equal(flagged().provisional, 1);
+  assert.deepEqual(google.linkedGoogleIdentity('attacker-sub'), { kind: 'account', id: account }, 'it works while nobody has proved the inbox');
+
+  versions.proveAccountInbox(account);
+  assert.equal(google.linkedGoogleIdentity('attacker-sub'), null, 'the first proof removes it');
+  google.linkGoogleIdentity(profile('owner-sub', 'owner-g@example.test'), { kind: 'account', id: account });
+  assert.ok(google.linkedGoogleIdentity('owner-sub'), 'the owner can now link their own');
+});
+
+test('linking the account\'s own verified Google address is proof, and is not provisional', () => {
+  const account = entities.createAccount({ name: 'בעלים', credential: 'o', email: 'self-g@example.test' }).id;
+  const session = sessionCookie({ kind: 'account', id: account });
+  google.linkGoogleIdentity(profile('self-sub', 'self-g@example.test'), { kind: 'account', id: account });
+  assert.equal(handle().prepare('SELECT provisional FROM google_identities WHERE subject = ?').get('self-sub').provisional, 0);
+  assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(account).email_verified_at);
+  assert.equal(family.readFamilySession(session), null, 'the earlier session ended');
+});
+
+test('signing in through an already linked identity with the account\'s own verified address is first proof', () => {
+  const account = entities.createAccount({ name: 'מקושר', credential: 'l', email: 'linked-g@example.test' }).id;
+  handle().prepare("INSERT INTO google_identities (subject, scope_kind, scope_id, email, created_at) VALUES ('linked-sub', 'account', ?, 'linked-g@example.test', '2026-01-01')").run(account);
+  const session = sessionCookie({ kind: 'account', id: account });
+  assert.deepEqual(google.completeGoogleIdentity(profile('linked-sub', 'linked-g@example.test'), { intent: 'login' }), { kind: 'account', id: account });
+  assert.equal(family.readFamilySession(session), null);
   assert.ok(handle().prepare('SELECT email_verified_at FROM accounts WHERE id = ?').get(account).email_verified_at);
 });

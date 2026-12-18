@@ -14,7 +14,8 @@
  * address. A booking that creates an account signs the booker in without
  * proving that, and hands them a link of their own (`proves_inbox` = 0), so
  * neither counts. The first real proof raises the account's counter and ends
- * every session from before it.
+ * every session from before it, cancels every link of that kind still unused,
+ * and removes any Google sign-in linked to the account in the meantime.
  *
  * Nothing is backfilled: an old consumed link may have been the one handed to
  * a booker, so no record on file shows the owner ever proved the inbox. Each
@@ -26,5 +27,11 @@ ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE students_v2 ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN email_verified_at TEXT;
 
-ALTER TABLE access_credentials ADD COLUMN proves_inbox INTEGER NOT NULL DEFAULT 1;
+-- Proof is explicit at issuance. A link issued before this migration has unknown
+-- provenance (it may be the one a booking handed back), so it does not count.
+ALTER TABLE access_credentials ADD COLUMN proves_inbox INTEGER NOT NULL DEFAULT 0;
+-- A Google identity linked to an account whose inbox was not yet proven, with an
+-- address that did not match it. The first proof removes it. Identities that
+-- exist now are not marked: nothing shows which of them were made that way.
+ALTER TABLE google_identities ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;
 `;

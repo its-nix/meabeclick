@@ -222,16 +222,19 @@ function prepareDelivery(
     created: enrolled.created,
     accountCreated: enrolled.accountCreated,
     student: { code: enrolled.student.code, name: enrolled.student.name },
-    portalLink: issueAccountCredential(enrolled.account.id, { type: 'system' }).link,
+    portalLink: issueAccountCredential(enrolled.account.id, { type: 'system' }, { provesInbox: true }).link,
     teacherName: enrolled.teacherName,
   } : null;
   const mayHandOver = enrolled && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
-  /* The link in the response goes to whoever sent the request, who has not
-     shown they own the address. It is a link of its own that does not count as
-     proof of the inbox; the emailed one still does, and stays valid beside it. */
+  /* The link in the response goes to whoever sent the request, and the copy to
+     the staff mailbox to someone else again; neither has shown they own the
+     address. Each is a link of its own that does not count as proof of the
+     inbox. The family's emailed one does, and stays valid beside them. */
+  const unproven = { provesInbox: false, keepOthers: true };
   const handoffLink = enrolled && mayHandOver
-    ? issueAccountCredential(enrolled.account.id, { type: 'system' }, { provesInbox: false, keepOthers: true }).link
+    ? issueAccountCredential(enrolled.account.id, { type: 'system' }, unproven).link
     : null;
+  const staffLink = enrolled ? issueAccountCredential(enrolled.account.id, { type: 'system' }, unproven).link : null;
   const response = {
     place: enrolled ? place : null,
     portal: forEmail && handoffLink ? {
@@ -265,7 +268,7 @@ function prepareDelivery(
     }
 
     const [emailed, familyEmailed] = await Promise.all([
-      sendBookingEmail(booking, inCalendar, forEmail).catch(err => {
+      sendBookingEmail(booking, inCalendar, forEmail && staffLink ? { ...forEmail, portalLink: staffLink } : forEmail).catch(err => {
         flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`, tutor.id);
         return false;
       }),

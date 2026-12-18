@@ -67,6 +67,8 @@ SESSION_SECRET=<openssl rand -hex 32>
 CALLMEBOT_API_KEY=<optional — WhatsApp notifications; see "The weekly reminder" below>
 GMAIL_USER=<gmail address booking confirmations send from>
 GMAIL_APP_PASSWORD=<gmail app password>
+GITHUB_FEEDBACK_TOKEN=<optional - fine-grained token, "Issues: write" on the one repo; see "Site feedback" below>
+GITHUB_FEEDBACK_REPO=<optional - owner/repo the feedback issues go to; default its-nix/meabeclick>
 GOOGLE_SERVICE_ACCOUNT_EMAIL=<service account email, for writing calendar events>
 GOOGLE_SERVICE_ACCOUNT_KEY_FILE=/app/service-account.json
 SITE_URL=https://meabeclick.com
@@ -79,6 +81,49 @@ the dashboard's "מורים" card. A server upgraded from before that copies
 `CALENDAR_ID` and `CALENDAR_ICS_URLS` onto the first tutor's row on its first
 boot and logs `took over CALENDAR_ID and CALENDAR_ICS_URLS`; delete both lines
 from `.env` after that, with a backup first.
+
+### Site feedback (`/feedback`)
+
+The public feedback form stores each message in `site_feedback` and files it
+as an issue in this **public** repo, with the label `site-feedback`, after
+removing phone numbers and emails. Two optional `.env` values drive it:
+
+- `GITHUB_FEEDBACK_TOKEN` — a fine-grained personal access token limited to
+  the one repo with "Issues: write" (nothing else). Never commit it. Without
+  it the form still works: messages are stored with `sent_at` empty and are
+  filed on a later submission once the token is set (5 attempts per row).
+- `GITHUB_FEEDBACK_REPO` — `owner/repo`, default `its-nix/meabeclick`.
+
+Neither is a required variable, so a missing token does not stop the app
+from booting. Create the label once, before the first submission, so every
+issue lands under the same named label:
+
+```bash
+gh label create site-feedback --repo its-nix/meabeclick \
+  --description "Feedback from the public site form" --color 1d76db
+```
+
+**Before adding the token, review the backlog.** Rows collect with
+`attempts = 0` until the token exists, and once it does they are filed as
+**public** issues, 3 per submission, including whatever a bot POSTed straight
+to the endpoint. Read what is waiting and delete the unwanted rows first:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL;
+DELETE FROM site_feedback WHERE id IN (...);  -- the ones you do not want public
+```
+
+A row that used all 5 attempts (GitHub was down or the token was wrong) is not
+retried again. Once GitHub works, read it first, then requeue it:
+
+```sql
+SELECT id, message, page FROM site_feedback WHERE sent_at IS NULL AND attempts >= 5;
+UPDATE site_feedback SET attempts = 0 WHERE id IN (...);  -- the ones to file; delete the rest
+```
+
+Setting the token in `.env` takes effect only after the app container is
+recreated (see **Deploy**). To see what is still waiting afterwards:
+`SELECT id, created_at, attempts FROM site_feedback WHERE sent_at IS NULL;`
 
 ### Calendar reads: what blocks a slot, and how fresh it is
 

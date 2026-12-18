@@ -7,6 +7,10 @@
 //
 //   npm run build:next-api && npm run build --prefix frontend
 //
+// Browser tests that load the learning player's assets also need static/
+// copied into Next's public folder, as the image does (`cp -R static/.
+// frontend/public/`, after `node scripts/vendor-learning.mjs`).
+//
 // MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
 // `next start`. MEABECLICK_TEST_RUNTIME=sveltekit still boots the retired
 // SvelteKit build (build/index.js) while its pages are being removed.

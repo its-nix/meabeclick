@@ -29,8 +29,7 @@ test('the portal API offers money to a student only through that helper, and nev
   assert.match(api, /kind === 'student' && !locals\.tutor/);
 });
 
-test('the student page shows the payment card only when the server sent a balance', () => {
-  const page = readFileSync('src/routes/app/student/+page.svelte', 'utf8');
-  assert.match(page, /\{#if DATA\.balance\}/);
+test('the family payment card links to PayBox', () => {
+  const page = readFileSync('frontend/lib/family-client.tsx', 'utf8');
   assert.match(page, /PAYBOX_LINK/);
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { tutorCookie } from './tutor-scope-fixture.mjs';
 
 const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 
@@ -73,4 +74,16 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     const loggedOut = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual' });
     assert.equal(loggedOut.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
   } finally { await stop(); }
+});
+
+test('a signed-in tutor who is not the owner is refused the metrics page and its data', async t => {
+  const { baseUrl, stop } = await startServer();
+  t.after(stop);
+  const cookie = tutorCookie(2); // the seeded second teacher, role 'tutor'
+  const data = await fetch(`${baseUrl}/api/frontend/metrics`, { redirect: 'manual', headers: { Cookie: cookie } });
+  assert.equal(data.status, 403);
+  assert.deepEqual(await data.json(), { status: 403, message: 'forbidden' });
+  const page = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual', headers: { Cookie: cookie } });
+  assert.equal(page.status, 403);
+  assert.doesNotMatch(await page.text(), /רצף יצירות נקיות|תלמידים פעילים|NOT_AVAILABLE/);
 });

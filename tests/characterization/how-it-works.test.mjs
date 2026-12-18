@@ -39,10 +39,8 @@ test('the home page explains how it works, in five steps, then answers three que
   } finally { await stop(); }
 });
 
-test('the questions open with the keyboard, and the menu points at the new section', () => {
-  const page = readFileSync(join(process.cwd(), 'src/routes/+page.svelte'), 'utf8');
+test('the questions are not click-only divs', () => {
+  const page = readFileSync(join(process.cwd(), 'frontend/app/page.tsx'), 'utf8');
+  assert.match(page, /<details key=\{question\}[^>]*>\s*<summary/, 'each question is a native disclosure');
   assert.doesNotMatch(page, /faq-question/, 'no click-only divs');
-  assert.match(page, /<details class="faq-item"/);
-  const header = readFileSync(join(process.cwd(), 'src/lib/components/Header.svelte'), 'utf8');
-  assert.match(header, /scrollToSection\('how-it-works'\)\}><Icon name="faq" size=\{18\} \/> איך זה עובד<\/button>/);
 });

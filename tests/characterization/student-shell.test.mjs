@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const DESTINATIONS = ['בית', 'שיעורי בית', 'משחקים'];
 const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
@@ -21,7 +22,7 @@ async function studentBoard(baseUrl, query = '', removePortalFrom) {
     body: JSON.stringify({
       name: 'אלון', subject: 'מתמטיקה', level: 'כיתה יא',
       phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-      start: '2027-12-01T10:00:00+02:00', end: '2027-12-01T11:30:00+02:00',
+      ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
     }),
   })).json();
   const parent = await familySession(booked.portal.link);

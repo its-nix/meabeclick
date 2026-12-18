@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const NIKOL = 1, LIOR = 2;
-const HOUR = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' };
-const LATER = { start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T11:30:00+02:00' };
+const HOUR = bookableSlot({ minutes: 90 });
+const LATER = bookableSlot({ day: 2, minutes: 90 });
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
 import {DatabaseSync} from 'node:sqlite';
+import { bookableSlot } from '../booking-slot.mjs';
 
 test('harness boots the built SvelteKit app and tears it down', async () => {
   const { baseUrl, stop } = await startServer();
@@ -66,7 +67,7 @@ test('the harness keeps lesson generation switched off', async () => {
       body: JSON.stringify({
         name: 'תלמיד בדיקה', subject: 'מתמטיקה', level: 'כיתה ט',
         phone: '0501234567', email: 'test@example.com', durationMin: 90,
-        start: '2027-07-04T10:00:00+03:00', end: '2027-07-04T11:30:00+03:00',
+        ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
       }),
     });
     assert.equal(booked.status, 200, 'the booking itself must still succeed');

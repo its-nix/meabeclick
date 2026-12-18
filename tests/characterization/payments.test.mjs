@@ -2,11 +2,31 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+
+// An hour POST /api/book accepts, and the Israel date it falls on.
+const SLOT = bookableSlot({ minutes: 90 });
+const SLOT_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(SLOT.start));
+
+/**
+ * Makes a student's lessons ones already given on `day` (YYYY-MM-DD): the
+ * booking and the charge dated to it. /api/book refuses a past hour, so a
+ * test books an upcoming one and then moves it.
+ */
+function givenOn(dbPath, code, day) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const student = 'SELECT id FROM students_v2 WHERE code = ?';
+    db.prepare(`UPDATE bookings_v2 SET start = ?, "end" = ? WHERE student_id = (${student})`)
+      .run(`${day}T08:00:00.000Z`, `${day}T09:30:00.000Z`, code);
+    db.prepare(`UPDATE payments SET date = ? WHERE student_id = (${student})`).run(day, code);
+  } finally { db.close(); }
+}
 
 const booking = (over = {}) => ({
   name: 'דנה כהן', subject: 'מתמטיקה', level: 'כיתה י',
   phone: '0501234567', email: 'dana@example.com', durationMin: 90,
-  start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+  ...SLOT,
   ...over,
 });
 
@@ -32,7 +52,7 @@ test('a booking creates exactly one owed charge at the plan price', async () => 
     assert.equal(rows[0].amount_agorot, 21500, '₪215 for a 90-minute lesson, in agorot');
     assert.equal(rows[0].kind, 'double');
     assert.equal(rows[0].status, 'owed');
-    assert.equal(rows[0].date, '2027-03-15', 'dated to the lesson, not to today');
+    assert.equal(rows[0].date, SLOT_DATE, 'dated to the lesson, not to today');
     assert.ok(rows[0].booking_id, 'the charge must point at its booking');
   } finally { await stop(); }
 });
@@ -44,7 +64,7 @@ test('a 135-minute lesson is recordable', async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(booking({
-        durationMin: 135, end: '2027-03-15T12:15:00+02:00',
+        durationMin: 135, end: bookableSlot({ minutes: 135 }).end,
       })),
     });
     assert.equal(r.status, 200);
@@ -78,11 +98,10 @@ test('the parent sees a due balance for a lesson already given', async () => {
     const r = await fetch(`${baseUrl}/api/book`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(booking({
-        start: '2026-01-05T10:00:00+02:00', end: '2026-01-05T11:30:00+02:00',
-      })),
+      body: JSON.stringify(booking()),
     });
     const { portal } = await r.json();
+    givenOn(dbPath, portal.code, '2026-01-05');
     const cookie = await familySession(portal.link);
 
     const res = await fetch(`${baseUrl}/api/portal/${portal.code}?kind=parent`, { headers: { Cookie: cookie } });
@@ -107,7 +126,7 @@ test('a future lesson is upcoming, not due', async () => {
     const cookie = await familySession(portal.link);
 
     const data = await (await fetch(`${baseUrl}/api/portal/${portal.code}?kind=parent`, { headers: { Cookie: cookie } })).json();
-    assert.equal(data.balance.dueAgorot, 0, 'a lesson in 2027 is not owed today');
+    assert.equal(data.balance.dueAgorot, 0, 'a lesson still to come is not owed today');
     assert.equal(data.balance.upcomingAgorot, 21500);
   } finally { await stop(); }
 });
@@ -141,9 +160,10 @@ test('the tutor marks a charge paid, and can undo it', async () => {
   try {
     const r = await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(booking({ start: '2026-01-05T10:00:00+02:00', end: '2026-01-05T11:30:00+02:00' })),
+      body: JSON.stringify(booking()),
     });
     const { portal } = await r.json();
+    givenOn(dbPath, portal.code, '2026-01-05');
     const cookie = await login(baseUrl);
 
     const listed = await (await fetch(`${baseUrl}/api/payments?student=${portal.code}`, { headers: { Cookie: cookie } })).json();
@@ -182,13 +202,14 @@ test('the tutor marks a charge paid, and can undo it', async () => {
 });
 
 test('a batch containing an unknown id writes nothing', async () => {
-  const { baseUrl, stop } = await startServer();
+  const { baseUrl, dbPath, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/api/book`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(booking({ start: '2026-01-05T10:00:00+02:00', end: '2026-01-05T11:30:00+02:00' })),
+      body: JSON.stringify(booking()),
     });
     const { portal } = await r.json();
+    givenOn(dbPath, portal.code, '2026-01-05');
     const cookie = await login(baseUrl);
     const listed = await (await fetch(`${baseUrl}/api/payments?student=${portal.code}`, { headers: { Cookie: cookie } })).json();
 
@@ -204,7 +225,7 @@ test('a batch containing an unknown id writes nothing', async () => {
 });
 
 test('marking one child\'s charge paid does not touch a sibling\'s charge', async () => {
-  const { baseUrl, stop } = await startServer();
+  const { baseUrl, dbPath, stop } = await startServer();
   try {
     // Same email, different names: one account, two students — the shape
     // the dashboard's picked-across-panels bug needed to prove safe.
@@ -213,12 +234,15 @@ test('marking one child\'s charge paid does not touch a sibling\'s charge', asyn
       body: JSON.stringify(booking({ name, email: 'dana@example.com', start, end })),
     });
 
-    const r1 = await bookFor('דנה כהן', '2026-01-05T10:00:00+02:00', '2026-01-05T11:30:00+02:00');
+    const r1 = await bookFor('דנה כהן', SLOT.start, SLOT.end);
     const { portal: portal1 } = await r1.json();
+    givenOn(dbPath, portal1.code, '2026-01-05');
     // The second child is booked by the parent, signed in.
     const parent = await familySession(portal1.link);
-    const r2 = await bookFor('יובל כהן', '2026-01-06T10:00:00+02:00', '2026-01-06T11:30:00+02:00', parent);
+    const second = bookableSlot({ day: 2, minutes: 90 });
+    const r2 = await bookFor('יובל כהן', second.start, second.end, parent);
     const { portal: portal2 } = await r2.json();
+    givenOn(dbPath, portal2.code, '2026-01-06');
     assert.notEqual(portal1.code, portal2.code, 'two distinct students');
 
     const cookie = await login(baseUrl);
@@ -245,7 +269,7 @@ test('a booking whose duration has no plan is refused before it claims the hour'
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(booking({
-        durationMin: 60, end: '2027-03-15T11:00:00+02:00',
+        durationMin: 60, end: bookableSlot({ minutes: 60 }).end,
       })),
     });
     assert.equal(r.status, 400);

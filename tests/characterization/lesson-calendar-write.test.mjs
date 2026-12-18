@@ -8,8 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
-const HOUR = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' };
+const HOUR = bookableSlot({ day: 1, hour: 10, minutes: 90 });
 const NIKOL_ROOM = 'https://meet.google.com/aaa-bbbb-ccc';
 const LIOR_ROOM = 'https://meet.google.com/ddd-eeee-fff';
 

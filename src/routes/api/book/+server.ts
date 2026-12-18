@@ -4,6 +4,7 @@ import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
+import { bookableTime } from '$server/tutor-slots.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
@@ -323,6 +324,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   }
   if (!calendarWindowFits(Date.parse(body.start), Date.parse(body.end))) {
     return json({ error: 'אי אפשר לקבוע שיעור במועד הזה. בחרו שעה מהרשימה.' }, { status: 400 });
+  }
+  /* Only an hour the slot list could offer: not one that has passed, and
+     not one past the window it shows. A direct request used to book any
+     date, and with it a charge, emails and a lesson-preparation job. */
+  if (!bookableTime(Date.parse(body.start), Date.parse(body.end))) {
+    return json({ error: 'המועד הזה כבר לא פנוי להזמנה. רעננו את הדף ובחרו שעה מהרשימה.' }, { status: 400 });
   }
 
 

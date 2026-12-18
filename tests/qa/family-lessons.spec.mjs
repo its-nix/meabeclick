@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
 import { familySession } from '../characterization/harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
 
 test.use({ studentAssistant: true });
@@ -19,7 +20,7 @@ for (const role of ['parent', 'self']) {
       const response = await qa.request('/api/book', { method: 'POST', cookie: '', json: {
         name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567',
         email: 'self@example.test', durationMin: 45, isSelf: true, mode: 'online',
-        start: '2028-01-10T10:00:00+02:00', end: '2028-01-10T10:45:00+02:00',
+        ...bookableSlot({ hour: 10, minutes: 45 }),
       } });
       expect(response.ok).toBe(true);
       const { portal } = await response.json();
@@ -141,7 +142,7 @@ test('parent-history: the self-learner home stays compact with no upcoming lesso
   const response = await qa.request('/api/book', { method: 'POST', cookie: '', json: {
     name: 'רון אברהם', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567',
     email: 'empty-self@example.test', durationMin: 45, isSelf: true, mode: 'online',
-    start: '2099-01-10T10:00:00+02:00', end: '2099-01-10T10:45:00+02:00',
+    ...bookableSlot({ hour: 10, minutes: 45 }),
   } });
   expect(response.ok).toBe(true);
   const { portal } = await response.json();

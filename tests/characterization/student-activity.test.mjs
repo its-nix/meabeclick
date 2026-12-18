@@ -16,20 +16,26 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+
+const SLOT_A = bookableSlot({ day: 1, hour: 10, minutes: 90 });
+const SLOT_B = bookableSlot({ day: 2, hour: 9, minutes: 45 });
+/** Israel calendar date (YYYY-MM-DD) of an ISO instant. */
+const israelDay = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(iso));
 
 const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'family-a@example.com', durationMin: 90,
-    start: '2027-04-12T10:00:00+03:00', end: '2027-04-12T11:30:00+03:00', ...over,
+    ...SLOT_A, ...over,
   }),
 }).then(r => r.json());
 
 const SIBLINGLESS_B = {
   name: 'נועה לוי', email: 'family-b@example.com', subject: 'פיזיקה',
   level: 'כיתה ז', phone: '0529998888', durationMin: 45,
-  start: '2027-04-13T09:00:00+03:00', end: '2027-04-13T09:45:00+03:00',
+  ...SLOT_B,
 };
 
 const activity = (baseUrl, code, cookie) =>
@@ -75,7 +81,7 @@ test('the card is served from the server, not from whatever the browser remember
 
     // The booking is the source of "next lesson" — not a field the tutor
     // retyped into her own browser.
-    assert.equal(view.nextLesson.date, '2027-04-12');
+    assert.equal(view.nextLesson.date, israelDay(SLOT_A.start));
     assert.equal(view.nextLesson.time, '10:00');
     assert.equal(view.nextLesson.type, 'כפול', '90 minutes is a double');
 
@@ -118,7 +124,7 @@ test('a lesson is attributed by booking, never by the student\'s name', async ()
     // production really does have two students called נוגה, and a name
     // match would put one family's lesson on the other's card.
     const b = await book(baseUrl, { email: 'namesake@example.com', phone: '0527778888',
-      start: '2027-09-06T09:00:00+03:00', end: '2027-09-06T09:45:00+03:00', durationMin: 45 });
+      ...bookableSlot({ day: 3, hour: 9, minutes: 45 }), durationMin: 45 });
     assert.notEqual(a.portal.code, b.portal.code);
     const cookie = await login(baseUrl);
 
@@ -178,7 +184,7 @@ test('one family\'s activity never appears on another family\'s card', async () 
 
     const viewB = await (await activity(baseUrl, b.portal.code, cookie)).json();
     assert.equal(viewB.homework.length, 0, 'family B was set no homework');
-    assert.equal(viewB.nextLesson.date, '2027-04-13', 'and keeps its own booking');
+    assert.equal(viewB.nextLesson.date, israelDay(SLOT_B.start), 'and keeps its own booking');
     assert.ok(!viewB.sessions.some(s => s.notes === 'שיעור ראשון'));
   } finally { await stop(); }
 });

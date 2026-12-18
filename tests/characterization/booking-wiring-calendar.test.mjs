@@ -26,7 +26,7 @@ test('move patches the stored calendar event when the tutor stays the same', asy
   assert.equal(response.status, 200);
   const patch = calendar().find(r => r.method === 'PATCH' && r.url.endsWith('/events/fake-event-1'));
   assert.ok(patch);
-  assert.equal(JSON.parse(patch.body).start.dateTime, '2099-03-29T07:00:00.000Z');
+  assert.equal(JSON.parse(patch.body).start.dateTime, new Date(second.start).toISOString());
   assert.deepEqual(mail().filter(m => /הועבר/.test(m.subject)).map(m => m.to).sort(),
     ['learner@example.test', 'owner@example.test']);
 });

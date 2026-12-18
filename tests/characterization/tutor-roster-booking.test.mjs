@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedRetired } from '../learning-archive-fixture.mjs';
 import { fixture, assertHidden, now, tutorCookie } from './tutor-scope-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+
+const SLOT = bookableSlot({ day: 1, hour: 10, minutes: 45 });
 
 test('only the owner can delete a student shared by two tutors', async t => {
   const f = await fixture(t);
@@ -80,7 +83,7 @@ test('payment batches reject any unassigned or missing charge before changing as
 test('booking for a family checks the student before enrollment, reservations or payment', async t => {
   const f = await fixture(t);
   const body = { name: 'scope-b', email: 'shared@example.test', level: 'כיתה ח', phone: '0501234567',
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45 };
+    ...SLOT, durationMin: 45 };
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, name: 'missing' });
   assert.equal((await f.request(f.owner, 'POST', '/api/book', body)).status, 200);
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, email: 'unknown@example.test' });
@@ -155,7 +158,7 @@ for (const demote of [false,true]) test(
     f.db.prepare('SELECT count(*) AS n FROM ' + table).get().n);
   const before = counts();
   const response = await f.request(demote ? f.owner : f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
-    level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
+    level:'כיתה ח',phone:'0501234567',...SLOT,durationMin:45});
   assert.ok(reads > 0);
   assert.equal(response.status,demote ? 401 : 404);
   assert.deepEqual(counts(),before);
@@ -207,7 +210,7 @@ test('a booking cannot switch to a namesake when the requested email moves durin
   const counts = () => ['bookings_v2','payments'].map(table => f.db.prepare('SELECT count(*) AS n FROM '+table).get().n);
   const before = counts();
   const res = await f.request(f.tutor,'POST','/api/book',{name:a.name,email:'shared@example.test',level:'כיתה ח',phone:'0501234567',
-    start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
+    ...SLOT,durationMin:45});
   assert.equal(res.status,404);
   assert.equal(f.db.prepare("SELECT id FROM accounts WHERE email='shared@example.test'").get().id,b.account_id);
   assert.deepEqual(counts(),before);

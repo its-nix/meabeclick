@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -13,7 +14,7 @@ const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, 
   body: JSON.stringify({
     name: 'נועה כהן', subject: 'מתמטיקה', level: 'כיתה ח',
     phone: '0501234567', email: 'family@example.com', durationMin: 90,
-    start: '2027-04-05T10:00:00+03:00', end: '2027-04-05T11:30:00+03:00', ...over,
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }), ...over,
   }),
 }).then(r => r.json());
 
@@ -25,7 +26,7 @@ test('a stranger who books with a known family email gets no way into that famil
 
     const stranger = await book(baseUrl, {
       name: 'מישהו אחר', phone: '0529999999', durationMin: 45,
-      start: '2027-04-06T10:00:00+03:00', end: '2027-04-06T10:45:00+03:00',
+      ...bookableSlot({ day: 2, hour: 10, minutes: 45 }),
     });
     assert.equal(stranger.portal ?? null, null, 'no link and no child code in the response');
     // Since 2026-09-28 the booking itself waits for the family to confirm it
@@ -41,7 +42,7 @@ test('the same family, signed in, still gets its own child handed over', async (
     const first = await book(baseUrl);
     const cookie = await familySession(first.portal.link);
     const again = await book(baseUrl, {
-      start: '2027-04-07T10:00:00+03:00', end: '2027-04-07T11:30:00+03:00',
+      ...bookableSlot({ day: 3, hour: 10, minutes: 90 }),
     }, { Cookie: cookie });
     assert.equal(again.portal?.code, first.portal.code);
   } finally { await stop(); }

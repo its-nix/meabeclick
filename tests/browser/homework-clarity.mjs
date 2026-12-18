@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { startServer, login, familySession } from '../characterization/harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright-core');
 const evidenceDir = process.env.EVIDENCE_DIR ?? join(tmpdir(), 'homework-clarity-evidence');
@@ -16,7 +17,7 @@ const report = { syntheticOnly: true, browser: browser.version(), viewports: [],
 try {
   const booking = await fetch(`${server.baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'תלמיד בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567', email: 'homework@example.com', durationMin: 45, start: '2027-04-15T10:00:00.000Z', end: '2027-04-15T10:45:00.000Z' }),
+    body: JSON.stringify({ name: 'תלמיד בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567', email: 'homework@example.com', durationMin: 45, ...bookableSlot({ hour: 13, minutes: 45 }) }),
   });
   assert.equal(booking.status, 200);
   const { portal } = await booking.json();

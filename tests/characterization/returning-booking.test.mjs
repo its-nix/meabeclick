@@ -14,6 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -21,7 +22,7 @@ const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, 
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());
@@ -35,7 +36,7 @@ test('a returning family is offered their own children, with contact details fil
     const cookie = await familySession(first.portal.link);
     await book(baseUrl, {
       name: 'נועה כהן', subject: 'פיזיקה', level: 'כיתה ז', durationMin: 45,
-      start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T10:45:00+02:00',
+      ...bookableSlot({ day: 2, hour: 10, minutes: 45 }),
     }, { Cookie: cookie });
 
     const html = await (await fetch(`${baseUrl}/booking`, { headers: { Cookie: cookie } })).text();
@@ -95,7 +96,7 @@ test('booking again for a known child reuses the student, and charges the new pl
     const session = await familySession(first.portal.link);
     const again = await book(baseUrl, {
       durationMin: 45,
-      start: '2027-05-20T10:00:00+02:00', end: '2027-05-20T10:45:00+02:00',
+      ...bookableSlot({ day: 3, hour: 10, minutes: 45 }),
     }, { Cookie: session });
 
     assert.equal(again.portal.code, first.portal.code, 'the same child, not a second record');

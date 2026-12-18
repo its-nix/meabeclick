@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from '../characterization/harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 async function openPort() {
   const server = createServer();
@@ -147,7 +148,7 @@ ${routes}
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ingress },
     body: JSON.stringify({
       name: 'משפחה לדוגמה', email: 'next-ingress@example.test', phone: '0501234567', subject: 'מתמטיקה', level: 'כיתה ח',
-      durationMin: 90, mode: 'online', start: '2028-01-10T08:00:00.000Z', end: '2028-01-10T09:30:00.000Z',
+      durationMin: 90, mode: 'online', ...bookableSlot({ hour: 10, minutes: 90 }),
     }),
   });
   assert.equal(created.status, 200);

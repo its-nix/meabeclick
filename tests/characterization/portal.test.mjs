@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 // The denial body changed with the access model: there is no pin to be
 // wrong about any more. See 'family-session-portal' in expected-changes.mjs.
 const DENIED = { status: 401, body: { error: 'אין גישה לדף הזה' } };
 
-const SLOT = { start: '2027-05-11T10:00:00+02:00', end: '2027-05-11T10:45:00+02:00' };
+const SLOT = bookableSlot({ day: 1, hour: 10, minutes: 45 });
 
 /** Books a family in through the front door and returns their handoff. */
 async function bookFamily(baseUrl, over = {}) {

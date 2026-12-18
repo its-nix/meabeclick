@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fixture, second, session } from './booking-wiring-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const snapshots = db => db.prepare('SELECT intake_json FROM booking_intake_snapshots ORDER BY booking_id')
   .all().map(row => JSON.parse(row.intake_json));
@@ -29,7 +30,7 @@ test('signed-in intake prefill and partial updates preserve earlier snapshots', 
   assert.deepEqual(snapshots(db).map(row => [row.schoolTopics, row.goals]), [
     ['משוואות ריבועיות', 'הכנה למבחן'], ['משוואות ריבועיות', 'שיפור הציון'],
   ]);
-  const third = { start: '2099-04-05T10:00:00+03:00', end: '2099-04-05T11:30:00+03:00' };
+  const third = bookableSlot({ day: 3, hour: 10, minutes: 90 });
   assert.equal((await book({ ...third, intake: { intake_clear: ['goals'] } }, cookie)).status, 200);
   assert.equal(snapshots(db)[2].goals, null);
   assert.equal(snapshots(db)[2].schoolTopics, 'משוואות ריבועיות');
@@ -75,7 +76,7 @@ test('assignment preview identifies continuity only in the matching family sessi
 test('a single lesson hold shows its price and concurrent confirmations book it once', async t => {
   const { db, book, post, mail, calendar } = await fixture(t, true);
   assert.equal((await book()).status, 200);
-  const held = await book({ ...second, end: '2099-03-29T10:45:00+03:00', durationMin: 45, intake: { goals: 'להתכונן לבגרות' } });
+  const held = await book({ ...bookableSlot({ day: 2, hour: 10, minutes: 45 }), durationMin: 45, intake: { goals: 'להתכונן לבגרות' } });
   assert.deepEqual(await held.json(), { ok: true, awaitingConfirmation: true, emailed: true });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 1);
   assert.equal(snapshots(db).length, 1);
@@ -117,10 +118,10 @@ test('retiring recurring booking releases legacy holds and preserves confirmed l
   const token = new URL(message.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)[0]).searchParams.get('t');
   const pending = db.prepare('SELECT id FROM pending_bookings').get();
   db.prepare("UPDATE pending_bookings SET body = json_set(body, '$.weeks', 3) WHERE id = ?").run(pending.id);
-  const later = { start: '2099-04-05T10:00:00+03:00', end: '2099-04-05T11:30:00+03:00' };
+  const later = bookableSlot({ day: 3, hour: 10, minutes: 90 });
   db.prepare('INSERT INTO booking_hold_slots (hold_id, start, "end") VALUES (?, ?, ?)').run(pending.id, later.start, later.end);
 
-  await book({ ...later, start: '2099-04-12T10:00:00+03:00', end: '2099-04-12T11:30:00+03:00' });
+  await book(bookableSlot({ day: 1, hour: 14, minutes: 90 }));
   const activeHolds = () => db.prepare("SELECT id FROM pending_bookings WHERE expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ORDER BY id").all().map(row => row.id);
   assert.deepEqual(activeHolds(), [pending.id, pending.id + 1]);
   assert.equal((await post('book', { confirm: token })).status, 410, 'a legacy token cannot book even before expiry');

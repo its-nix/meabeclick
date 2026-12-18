@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 /**
  * A booked student with a real learning plan, and the first skill in it.
@@ -21,7 +22,7 @@ async function planWithSkill(baseUrl, cookie) {
     body: JSON.stringify({
       name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה יא',
       phone: '0501234567', email: 'plan@example.com', durationMin: 90,
-      start: '2027-05-10T10:00:00+03:00', end: '2027-05-10T11:30:00+03:00',
+      ...bookableSlot({ minutes: 90 }),
     }),
   }).then(r => r.json());
 
@@ -137,7 +138,7 @@ test('a correction naming an event from another plan is not found, and says no m
       body: JSON.stringify({
         name: 'נועה לוי', subject: 'מתמטיקה', level: 'כיתה יא',
         phone: '0529998888', email: 'other@example.com', durationMin: 45,
-        start: '2027-05-11T09:00:00+03:00', end: '2027-05-11T09:45:00+03:00',
+        ...bookableSlot({ day: 2, hour: 9, minutes: 45 }),
       }),
     }).then(r => r.json());
     const other = await (await fetch(`${baseUrl}/api/plans`, {

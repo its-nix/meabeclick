@@ -6,6 +6,7 @@ import { expect } from '@playwright/test';
 import { familySession, login, startServer } from '../characterization/harness.mjs';
 import { tutorCookie } from '../characterization/tutor-scope-fixture.mjs';
 import { israelDay } from '../../src/lib/dates.ts';
+import { bookableSlot } from '../booking-slot.mjs';
 
 assert.equal(process.env.MEABECLICK_TEST_RUNTIME, 'next');
 const app = await startServer();
@@ -21,13 +22,13 @@ try {
     body: JSON.stringify({
       name, email, phone: '0501234567',
       subject: 'מתמטיקה', level: 'כיתה ח', mode: 'online', durationMin: 45,
-      start: `2099-01-${day}T10:00:00+02:00`, end: `2099-01-${day}T10:45:00+02:00`,
+      ...bookableSlot({ day, hour: 10, minutes: 45 }),
     }),
   });
-  const booked = await book('Finance Fixture', 'finance-fixture@example.test', '14');
+  const booked = await book('Finance Fixture', 'finance-fixture@example.test', 1);
   assert.equal(booked.status, 200);
   const { portal } = await booked.json();
-  const cancellation = await book('Cancelled Fixture', 'finance-cancelled@example.test', '15');
+  const cancellation = await book('Cancelled Fixture', 'finance-cancelled@example.test', 2);
   assert.equal(cancellation.status, 200);
   const cancelledCode = (await cancellation.json()).portal.code;
   const past = days => new Date(Date.now() - days * 86400000).toISOString();

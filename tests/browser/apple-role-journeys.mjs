@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { startServer, login, familySession } from '../characterization/harness.mjs';
 import { readFileSync } from 'node:fs';
 import { matrixPaths, MATRIX_ROUTES } from '../../scripts/pr-qa/matrix.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 const impact = process.env.PR_QA_PLAN ? JSON.parse(readFileSync(process.env.PR_QA_PLAN, 'utf8')) : null;
 const scoped = impact?.mode === 'selected';
 
@@ -18,7 +19,7 @@ const server = await startServer({ env: { GOOGLE_WEB_CLIENT_ID: 'synthetic-clien
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : chromium.executablePath()), headless: true });
 const report = { syntheticOnly: true, baseline, pages: [], errors: [], contrast: [] };
 const book = async (name, day, cookie) => {
-  const response = await fetch(server.baseUrl + '/api/book', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify({ name, email: 'apple-ui@example.test', phone: '0501234567', subject: 'מתמטיקה', level: 'כיתה ט', durationMin: 90, mode: 'online', start: `2028-01-${day}T08:00:00.000Z`, end: `2028-01-${day}T09:30:00.000Z` }) });
+  const response = await fetch(server.baseUrl + '/api/book', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify({ name, email: 'apple-ui@example.test', phone: '0501234567', subject: 'מתמטיקה', level: 'כיתה ט', durationMin: 90, mode: 'online', ...bookableSlot({ day, hour: 10, minutes: 90 }) }) });
   assert.equal(response.status, 200); return response.json();
 };
 const portal = {
@@ -31,9 +32,9 @@ const portal = {
   homework: [{ id: 101, task: 'פתרו את המשוואה x + 7 = 12 ובדקו את התשובה.', assigned: '2026-11-04', due: '2028-01-09', submitted: false, graded: false }, { id: 102, task: 'פתרו 3x = 18.', assigned: '2026-10-28', submitted: true, graded: true, grade: 'ok' }],
 };
 try {
-  const first = await book('נועה לדוגמה', '10');
+  const first = await book('נועה לדוגמה', 1);
   const parent = await familySession(first.portal.link);
-  const second = await book('איתי לדוגמה', '11', parent);
+  const second = await book('איתי לדוגמה', 2, parent);
   const admin = await login(server.baseUrl);
   const plan = await fetch(server.baseUrl + '/api/plans', { method: 'POST', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: first.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'חיזוק הביטחון במתמטיקה' }) });
   assert.ok(plan.ok, await plan.text());
@@ -45,7 +46,7 @@ try {
   db.prepare('INSERT INTO bookings_v2 (student_id,enrollment_id,start,"end",duration,at,status) VALUES (?,?,?,?,90,?,\'confirmed\')').run(studentRow.id, studentRow.enrollment, start, new Date(Date.parse(start) + 5400000).toISOString(), start);
   db.prepare("INSERT OR REPLACE INTO engine_status (engine,kind,at) VALUES ('codex','engine-auth',?)").run(new Date().toISOString());
   const pastBooking = db.prepare('SELECT id FROM bookings_v2 ORDER BY id DESC LIMIT 1').get().id;
-  await book('תלמיד נוסף לבדיקה', '12');
+  await book('תלמיד נוסף לבדיקה', 3);
   const pending = db.prepare('SELECT id,expires_at FROM pending_bookings ORDER BY id DESC LIMIT 1').get();
   const payload = `p.${pending.id}.${Date.parse(pending.expires_at)}`;
   const confirmationToken = payload + '.' + createHmac('sha256', 'test-secret-not-a-real-one').update(payload).digest('base64url');

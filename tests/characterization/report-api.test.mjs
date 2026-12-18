@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login, familySession } from './harness.mjs';
 import { openReportDatabase, book, post, pastLesson, nativeLesson } from './report-native-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 /** A child's own session, which is what /app/student serves — a parent's
  *  account-level session is redirected to /app/parent instead. Mirrors
@@ -111,7 +112,7 @@ test('a lesson that has not happened yet cannot be reported', async () => {
     await post(`${baseUrl}/api/plans`, {
       code: booked.portal.code, subject: 'מתמטיקה', templateId: 'math-5u', goal: 'בגרות',
     }, cookie);
-    // The booking is in 2027 and was never aged.
+    // The booking is still to come and was never aged.
     const res = await post(`${baseUrl}/api/reports`, { bookingId: 1, note: 'מוקדם מדי', entries: [] }, cookie);
     assert.equal(res.status, 400);
   } finally { await stop(); }
@@ -171,7 +172,7 @@ test("a node from another student's plan is refused", async () => {
     const mine = await pastLesson(baseUrl, dbPath);
     const theirs = await book(baseUrl, {
       name: 'דנה לוי', email: 'dana@example.com',
-      start: '2027-03-17T10:00:00+02:00', end: '2027-03-17T11:30:00+02:00',
+      ...bookableSlot({ day: 3, minutes: 90 }),
     });
     const other = await (await post(`${baseUrl}/api/plans`, {
       code: theirs.portal.code, subject: 'מתמטיקה', templateId: 'math-4u', goal: 'בגרות',

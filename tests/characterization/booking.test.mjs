@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 // The repo's own portal/ directory — never where a test's fabricated
 // bookings should land. See server/enroll.mjs's PORTAL_DIR override. It is
@@ -14,8 +15,8 @@ import { startServer, login, familySession } from './harness.mjs';
 const REAL_PORTAL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'portal');
 const portalEntries = () => existsSync(REAL_PORTAL_DIR) ? readdirSync(REAL_PORTAL_DIR).sort() : [];
 
-/** A fixed future slot. Dates are literals so the test never depends on "now". */
-const SLOT = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00' };
+/** A future slot inside the 7-day window POST /api/book accepts. */
+const SLOT = bookableSlot({ day: 1, hour: 10, minutes: 45 });
 
 // `email` is required since the family-access rebuild: it is the address
 // the portal link is sent to, and identity for a returning family. See the
@@ -198,7 +199,7 @@ test('booking twice with the same email is one family, not two', async () => {
     const session = await familySession(first.portal.link);
     const second = await post({
       email: 'DANA@Example.com  ',
-      start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T10:45:00+02:00',
+      ...bookableSlot({ day: 2, hour: 10, minutes: 45 }),
     }, session);
     assert.equal(second.portal.code, first.portal.code, 'a returning family must not fork into a second student');
     assert.equal(second.portal.isNewFamily, false);
@@ -206,7 +207,7 @@ test('booking twice with the same email is one family, not two', async () => {
     // A sibling on the same account is a new student, not a new family.
     const sibling = await post({
       name: 'יונתן כהן',
-      start: '2027-03-17T10:00:00+02:00', end: '2027-03-17T10:45:00+02:00',
+      ...bookableSlot({ day: 3, hour: 10, minutes: 45 }),
     }, session);
     assert.notEqual(sibling.portal.code, first.portal.code);
     assert.equal(sibling.portal.isNewFamily, false);
@@ -253,6 +254,33 @@ test('two simultaneous bookings of one hour produce exactly one winner', async (
     const [a, b] = await Promise.all([post('הורה א'), post('הורה ב')]);
     const statuses = [a.status, b.status].sort();
     assert.deepEqual(statuses, [200, 409], 'exactly one booking must win the hour');
+  } finally { await stop(); }
+});
+
+test('an hour that has passed or lies past the 7-day window is refused and books nothing', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const DAY_MS = 24 * 3600 * 1000;
+    const hourAt = ms => {
+      const start = new Date(Math.floor(ms / 3600_000) * 3600_000);
+      return { start: start.toISOString(), end: new Date(start.getTime() + 45 * 60_000).toISOString() };
+    };
+    const yesterday = hourAt(Date.now() - DAY_MS);
+    const monthAhead = hourAt(Date.parse(SLOT.start) + 30 * DAY_MS);
+    for (const [label, slot] of [['yesterday', yesterday], ['30 days ahead', monthAhead]]) {
+      const r = await fetch(`${baseUrl}/api/book`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(booking(slot)),
+      });
+      assert.equal(r.status, 400, `a lesson ${label} must be refused`);
+      assert.deepEqual(await r.json(), { error: 'המועד הזה כבר לא פנוי להזמנה. רעננו את הדף ובחרו שעה מהרשימה.' });
+    }
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const count = db.prepare(`SELECT COUNT(*) AS n FROM bookings_v2`).get().n;
+    db.close();
+    assert.equal(count, 0, 'a refused hour must leave no booking behind');
   } finally { await stop(); }
 });
 

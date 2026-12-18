@@ -346,7 +346,7 @@ try {
     }
     // Pages without the switch still follow a saved dark choice.
     await context.addCookies([{ name: 'mbc_theme', value: 'dark', url: base }]);
-    for (const path of ['/privacy', '/booking', '/sample-game']) {
+    for (const path of ['/terms', '/privacy', '/booking', '/sample-game']) {
       await page.goto(base + path);
       assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark', `${path} follows the saved theme`);
       assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, `${path} has no theme switch`);

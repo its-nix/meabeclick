@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "rendererHash": "14794aef14276b4c9a59842c81c1b079e33c78e25890e460dccfb63ff95184f5",
+  "rendererHash": "18c59e414125c3112bbb33a49dca595b9d9267e7e78b59e4e58be1464f3c7c75",
   "files": {
-    "Dockerfile": "52cf71f1e673725baae98f9cb5274cc554eb134ad3c0962694c163a0ede4fcd3",
-    "package-lock.json": "1b85ad10deb22e23ab917557ea9ead147a3b7675d3e89b71d387a2ded774df85",
+    "Dockerfile": "6d4706d7a4e750ecfdcca590ff62bcc0e7f1471d9f9e9c8d66483078b8b0aedb",
+    "package-lock.json": "417e1f9214c0852d0f1c6bed590d0905b3b152180aaee1e596b673fc1a4904c1",
     "src/lib/brand.ts": "354f37bcbf0eb760732af67d0694e607e1183bdde4b983510c14e42cb469b9cd",
     "src/lib/learning/deck/model.ts": "cdc8e06de6fb99c6b1b35ddb6e19223cd411621a2a43f9dafd61de0e859cd8e5",
     "src/lib/learning/deck/normal.ts": "55bbcde5a9b72349154b2e79e33b124725d79f1225345bbb01da1b421bc77c5c",

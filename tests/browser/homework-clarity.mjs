@@ -1,5 +1,5 @@
 // Synthetic engineering smoke. No production/AT or independent UX approval implied.
-// npm run build; PLAYWRIGHT_MODULE=/path/to/playwright-core/index.mjs node tests/browser/homework-clarity.mjs
+// npm run build:next-api && npm run build --prefix frontend; PLAYWRIGHT_MODULE=/path/to/playwright-core/index.mjs node tests/browser/homework-clarity.mjs
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

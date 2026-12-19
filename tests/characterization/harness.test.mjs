@@ -5,7 +5,7 @@ import { startServer, login } from './harness.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import { bookableSlot } from '../booking-slot.mjs';
 
-test('harness boots the built SvelteKit app and tears it down', async () => {
+test('harness boots the built production runtime and tears it down', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/api/me`);
@@ -98,8 +98,7 @@ test('a port somebody else answers on is not mistaken for our server', async () 
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ impostor: true }));
   });
-  const bindAddress = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '127.0.0.1' : '0.0.0.0';
-  await new Promise(r => impostor.listen(0, bindAddress, r));
+  await new Promise(r => impostor.listen(0, '127.0.0.1', r));
   const taken = impostor.address().port;
   try {
     const { baseUrl, stop } = await startServer({ ports: [taken] });

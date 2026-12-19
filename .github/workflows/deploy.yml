@@ -47,9 +47,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # svelte-check (Type-check below) reads the types this build generates.
-      - name: Build
-        run: npm run build
+      # Copies KaTeX and the Heebo font into static/learning-assets, which
+      # tests and the learning player read.
+      - name: Vendor learning assets
+        run: node scripts/vendor-learning.mjs
 
       # tests/characterization/harness.mjs boots the production runtime (the
       # Next.js app plus the bundled API handlers) for every characterization
@@ -63,17 +64,14 @@ jobs:
           npm run build:next-api
 
       # Must be green BEFORE the image is built — a broken build must fail
-      # here, not on the VPS serving users. svelte-check is the
-      # sveltekit-side type/template check.
+      # here, not on the VPS serving users.
       - name: Run tests
         run: npm test
 
-      # Runs svelte-check and enforces a ceiling on WARNINGS as well as
-      # errors. `npm run check` alone ignored warnings, so the count drifted
-      # and each new one joined a pile nobody read — a pile that turned out
-      # to hold a real bug (see the script's header, and #79).
+      # tsc over the API handlers, server code and tests (tsconfig.json).
+      # The Next app type-checks inside its own build.
       - name: Type-check
-        run: node scripts/check-warnings.mjs
+        run: npm run check
 
   verify-ui:
     runs-on: ubuntu-latest
@@ -107,9 +105,9 @@ jobs:
           PR_QA_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_QA_EVENT: ${{ github.event_name }}
 
-      - name: Build
+      - name: Vendor learning assets
         if: steps.pr_qa_select.outputs.run_ui == 'true'
-        run: npm run build
+        run: node scripts/vendor-learning.mjs
 
       # Production serves the unified Next.js runtime, so the journey gate runs there.
       - name: Build the production Next.js runtime

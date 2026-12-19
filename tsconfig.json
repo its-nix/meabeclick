@@ -1,5 +1,7 @@
 {
-  "extends": "$app/tsconfig",
+  // Type-checks the API handlers, server code and tests with plain tsc
+  // (`npm run check`). The Next.js app in frontend/ has its own tsconfig.
+  //
   // allowImportingTsExtensions: server modules under src/lib/server/ are
   // imported with an explicit ".ts" extension (e.g. db.ts importing
   // "./singleton.ts") because tests/unit/*.test.mjs run those modules
@@ -7,7 +9,22 @@
   // explicit extension to resolve the file. Do not remove this flag or
   // "clean up" those extensions to be bare specifiers — it will break the
   // unit tests. Ratified as ruling P9, task 7.
+  //
+  // paths mirror the $lib and $server aliases in vite.api.config.ts.
   "compilerOptions": {
+    "paths": {
+      "$lib": ["./src/lib"],
+      "$lib/*": ["./src/lib/*"],
+      "$server": ["./src/lib/server"],
+      "$server/*": ["./src/lib/server/*"]
+    },
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
     "allowJs": true,
     "checkJs": true,
     "jsx": "react-jsx",
@@ -17,19 +34,15 @@
     "skipLibCheck": true,
     "sourceMap": true,
     "strict": true,
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
-    ".svelte-kit/types/**/$types.d.ts",
-    "vite.config.js",
-    "vite.config.ts",
+    "vite.api.config.ts",
     "src/**/*.js",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "src/**/*.svelte",
     "tests/**/*.js",
-    "tests/**/*.ts",
-    "tests/**/*.svelte"
+    "tests/**/*.ts"
   ]
 }

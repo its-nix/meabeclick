@@ -1,7 +1,7 @@
 // Synthetic-only browser journey for the integrated lesson report: one confirmation files
 // the report and records delivery intent behind the owner gate; a failed or interrupted
 // delivery shows on the dashboard and retries without filing again. Desktop 1280x800 and
-// phone 390x844. Build first (npm run build).
+// phone 390x844. Build first (npm run build:next-api && npm run build --prefix frontend).
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

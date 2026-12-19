@@ -12,7 +12,7 @@
  *
  * Migrations are an explicit TypeScript registry (see ./list.ts), not files
  * discovered from disk: a directory scan works when this file's source
- * directory still has its `.sql` siblings (`node --test`, `vite dev`) but
+ * directory still has its `.sql` siblings (`node --test`) but
  * not once Vite bundles this module into a build chunk with no `.sql` files
  * beside it. Importing the SQL as a module forces the bundler to carry it.
  */

@@ -42,7 +42,7 @@ async function studentBoard(baseUrl, query = '', removePortalFrom) {
 /** HTML with comments removed.
  *
  *  Twice now an assertion has passed against this repo's own explanatory
- *  COMMENTS rather than its markup — the app.html note about viewport-fit
+ *  COMMENTS rather than its markup — the old app.html note about viewport-fit
  *  contains the string "viewport-fit=cover", so a naive match on the page
  *  succeeded with the real meta tag deleted. Comments are served to the
  *  browser; strip them before asserting anything about the document. */
@@ -54,7 +54,7 @@ const navOf = html => html.match(next
 
 /** Concatenated contents of every stylesheet the page links. */
 async function stylesheetsOf(baseUrl, html) {
-  // Attribute order is not guaranteed — SvelteKit emits href before rel —
+  // Attribute order is not guaranteed — some renderers emit href before rel —
   // so match the tag first and pull href out of it.
   const hrefs = (html.match(/<link[^>]*rel="stylesheet"[^>]*>/g) ?? [])
     .map(tag => tag.match(/href="([^"]+)"/)?.[1])

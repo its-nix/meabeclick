@@ -1,7 +1,7 @@
 // tests/characterization/returning-booking.test.mjs
 //
 // What a family's second booking should cost them. The page's server load
-// reads the family session that hooks.server.ts already resolves on every
+// reads the family session that the API runtime already resolves on every
 // request — which booking previously ignored, so a parent who books monthly
 // re-typed a name, subject, level, email and phone the server already knew.
 //

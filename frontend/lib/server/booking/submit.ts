@@ -75,11 +75,13 @@ async function takeFiles(deps: SubmitDeps, files: File[]): Promise<{ ids: number
  * Inside a transaction: the student for this request (a new one, or the chosen one brought up to date), then the
  * booking and its charge. Null when the slot was taken meanwhile.
  */
-export function bookInTransaction(deps: SubmitDeps, req: BookingRequest, tutorId: number, existing: number | null): { bookingId: number; studentId: number } | null {
+export function bookInTransaction(
+  deps: SubmitDeps, req: BookingRequest, tutorId: number, existing: number | null, exceptHoldId?: number,
+): { bookingId: number; studentId: number } | null {
   const { db } = deps;
   const at = deps.now().toISOString();
   return inTransaction(db, () => {
-    if (slotTaken(db, tutorId, req.start, req.end, deps.now())) return null;
+    if (slotTaken(db, tutorId, req.start, req.end, deps.now(), exceptHoldId)) return null;
     let studentId: number;
     if (existing === null) {
       studentId = createStudent(db, {

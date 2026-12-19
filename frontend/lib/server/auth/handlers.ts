@@ -18,6 +18,11 @@ export interface AuthDeps {
   exchangeCode: (config: GoogleConfig, code: string, verifier: string) => Promise<string>;
   now: () => Date;
   siteUrl: string;
+  /**
+   * A link request is answered this long after it arrives, known email or not, so the answer's timing
+   * cannot tell whether an email has an account. Default LINK_ANSWER_MS.
+   */
+  linkAnswerMs?: number;
 }
 
 export interface AuthHandlers {
@@ -54,6 +59,10 @@ export const SIGN_IN_ERRORS: Record<SignInError, string> = Object.freeze({
 const HOUR = 3_600_000;
 const EMAIL_LIMIT = 3, IP_LIMIT = 10;
 const FLOW_COOKIE_SEC = 600;
+/** Long enough for a usual Gmail send to finish before the answer. */
+export const LINK_ANSWER_MS = 2500;
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
   const site = new URL(deps.siteUrl);
@@ -156,18 +165,25 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
       const allowed = allow(deps.db, `ip:${ip}`, IP_LIMIT, HOUR, now) && allow(deps.db, `email:${email}`, EMAIL_LIMIT, HOUR, now);
       if (!allowed) return fail('too-many');
+      // Known or not, the answer comes at the same moment. Only a send that has already failed by then
+      // is reported (the plan's honest-outage ruling); a later failure is logged.
+      const answerAt = sleep(deps.linkAnswerMs ?? LINK_ANSWER_MS).then(() => 'answer' as const);
       const token = issueEmailLink(deps.db, email, now);
-      if (token) {
-        if (!deps.mailer) return fail('mail');
+      let outcome: 'answer' | 'sent' | 'failed' = 'answer';
+      if (token && !deps.mailer) outcome = 'failed';
+      else if (token && deps.mailer) {
         const link = new URL('/signin/link', site);
         link.searchParams.set('t', token);
-        try {
-          await deps.mailer.send(signInEmail(email, link.toString()));
-        } catch {
-          return fail('mail');
+        const sending = deps.mailer.send(signInEmail(email, link.toString())).then(() => 'sent' as const, () => 'failed' as const);
+        outcome = await Promise.race([sending, answerAt]);
+        if (outcome === 'answer') {
+          void sending.then(result => {
+            if (result === 'failed') console.error('sign-in email: the send failed after the page had answered');
+          });
         }
       }
-      return to('/signin?sent=1');
+      await answerAt;
+      return outcome === 'failed' ? fail('mail') : to('/signin?sent=1');
     },
 
     async confirmLink(req) {

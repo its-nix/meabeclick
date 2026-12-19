@@ -12,7 +12,7 @@ const SITE = 'https://site.example';
 const { publicKey, privateKey } = await generateKeyPair('RS256');
 const googleKeys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'k', alg: 'RS256' }] });
 
-async function setup({ mailer = 'fake', withGoogle = true } = {}) {
+async function setup({ mailer = 'fake', withGoogle = true, linkAnswerMs = 0 } = {}) {
   const db = openDatabase(':memory:');
   const tutorId = addTutor(db, { email: 'tutor@gmail.com', name: 'Test Tutor', role: 'tutor' }, NOW);
   const student = (firstName, payerEmail, studentEmail = null) =>
@@ -39,6 +39,7 @@ async function setup({ mailer = 'fake', withGoogle = true } = {}) {
     },
     now: () => new Date(NOW),
     siteUrl: SITE,
+    linkAnswerMs,
   };
   const h = createAuthHandlers(deps);
   const google = async (as, c) => {
@@ -83,6 +84,42 @@ test('requesting a link answers the same for known and unknown emails', async ()
 test('an invalid email is sent back with its error', async () => {
   const { h } = await setup();
   assert.equal(location(await h.requestEmailLink(post('/signin/email', { email: 'no-at' }))), '/signin?error=invalid-email');
+});
+
+test('a link request answers at the same moment for known and unknown emails', async () => {
+  const slow = { send: () => new Promise(resolve => setTimeout(resolve, 300)) };
+  const fast = { async send() {} };
+  for (const mailer of [slow, fast]) {
+    const { h } = await setup({ mailer, linkAnswerMs: 120 });
+    for (const email of ['kid@example.com', 'nobody@example.com']) {
+      const started = performance.now();
+      const res = await h.requestEmailLink(post('/signin/email', { email }));
+      const took = performance.now() - started;
+      assert.equal(location(res), '/signin?sent=1', email);
+      assert.ok(took >= 110 && took < 250, `${email} took ${Math.round(took)} ms`);
+    }
+  }
+});
+
+test('a mail failure is reported only if it comes before the answer', async () => {
+  const early = { async send() { throw new Error('smtp down'); } };
+  const { h } = await setup({ mailer: early, linkAnswerMs: 120 });
+  const started = performance.now();
+  assert.equal(location(await h.requestEmailLink(post('/signin/email', { email: 'kid@example.com' }))), '/signin?error=mail');
+  assert.ok(performance.now() - started >= 110);
+  const late = { send: () => new Promise((_, reject) => setTimeout(() => reject(new Error('smtp down')), 250)) };
+  const errors = [];
+  const original = console.error;
+  console.error = (...args) => errors.push(args.join(' '));
+  try {
+    const { h: h2 } = await setup({ mailer: late, linkAnswerMs: 60 });
+    assert.equal(location(await h2.requestEmailLink(post('/signin/email', { email: 'kid@example.com' }))), '/signin?sent=1');
+    await new Promise(resolve => setTimeout(resolve, 300));
+  } finally {
+    console.error = original;
+  }
+  assert.equal(errors.length, 1);
+  assert.ok(!errors[0].includes('kid@example.com'), 'the log names no email');
 });
 
 test('a cross-site post is refused', async () => {

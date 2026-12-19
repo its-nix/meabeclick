@@ -202,4 +202,21 @@ ALTER TABLE charges ADD COLUMN paid_at TEXT;
 ALTER TABLE charges ADD COLUMN settled_by_tutor_id INTEGER REFERENCES tutors(id);
 `,
   },
+  {
+    version: 12,
+    name: 'reminders',
+    sql: `
+CREATE TABLE reminders (id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  kind TEXT NOT NULL CHECK (kind IN ('before-lesson')), status TEXT NOT NULL CHECK (status IN ('pending','sent','failed')),
+  detail TEXT, at TEXT NOT NULL, UNIQUE (booking_id, kind));
+`,
+  },
+  {
+    // A past lesson the import brings in only so its unpaid charge keeps its date: history, never reported or reminded.
+    version: 13,
+    name: 'history-only',
+    sql: `
+ALTER TABLE bookings ADD COLUMN history_only INTEGER NOT NULL DEFAULT 0 CHECK (history_only IN (0,1));
+`,
+  },
 ]);

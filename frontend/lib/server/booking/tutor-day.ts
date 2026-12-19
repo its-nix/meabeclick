@@ -3,7 +3,7 @@
  * built, so the availability page, the tutor choice at submit and a move
  * can never disagree about whose hours come from where.
  *
- * Adapted from src/lib/server/tutor-day.ts: the logic is unchanged, but it
+ * Adapted from the old backend's tutor-day module: the logic is unchanged, but it
  * reads availabilitySource and teachingHours from the tutor's calendar
  * settings object instead of a `teachers` row.
  *
@@ -13,7 +13,7 @@
  * whose feed could not be read, or whose calendar was not read at all, has NO
  * windows: closed, never guessed at.
  */
-import type { TeachingHours } from '../../../../src/lib/teaching-hours.ts';
+import type { TeachingHours } from '../../shared/teaching-hours.ts';
 import type { BusyInterval, TutorDay } from './slots.ts';
 
 export interface TutorCalendarSettings {

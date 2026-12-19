@@ -10,7 +10,7 @@ import { ensureFolders } from '../drive/folders.ts';
 import { storeFile } from '../drive/files.ts';
 import { lessonFolders, studentFolders } from '../drive/layout.ts';
 import type { JobHandler } from '../jobs/runner.ts';
-import { israelDay } from '../../../../src/lib/dates.ts';
+import { israelDay } from '../../shared/dates.ts';
 
 /** A job failure with a short code, such as 'drive-unavailable'. */
 export class JobError extends Error {

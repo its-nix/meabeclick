@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { calendarPageView } from "@/lib/server/booking/calendar-admin";
 import { database } from "@/lib/server/db";
-import { WEEKDAYS, WEEKDAY_NAMES } from "../../../../src/lib/teaching-hours";
+import { WEEKDAYS, WEEKDAY_NAMES } from "../../../lib/shared/teaching-hours";
 import { authLink, fieldClass } from "../../(auth)/auth-card";
 import { Filled } from "../../practice/filled";
 import { CALENDAR_ERRORS, TUTOR_PAGES_COPY as P, fill } from "../pages-copy";

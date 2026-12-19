@@ -13,7 +13,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { getStudent, studentsForEmail } from '../accounts.ts';
-import { planFor } from '../../../../src/lib/plans.ts';
+import { planFor } from '../../shared/plans.ts';
 import { fetchTutorBusy } from './ical.ts';
 import { buildBookingWindow, pickTutor, tutorSlots, unionSlots, type BusyInterval, type Slot, type TutorDay } from './slots.ts';
 import { busyFor } from './store.ts';

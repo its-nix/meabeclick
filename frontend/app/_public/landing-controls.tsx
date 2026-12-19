@@ -6,10 +6,10 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { WhatsAppButton } from "@/components/ui/whatsapp-button";
 import { cn } from "@/lib/utils";
-import { initMarketing, track } from "../../../src/lib/marketing";
-import { lockScroll } from "../../../src/lib/scroll-lock";
-import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from "../../../src/lib/contact";
-import { contactTutor, type Tutor } from "../../../src/lib/tutors";
+import { initMarketing, track } from "../../lib/shared/marketing";
+import { lockScroll } from "../../lib/shared/scroll-lock";
+import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from "../../lib/shared/contact";
+import { contactTutor, type Tutor } from "../../lib/shared/tutors";
 
 const whatsAppText = "היי, אשמח לשמוע על שיעורים פרטיים במתמטיקה";
 const whatsAppHref = `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent(whatsAppText)}`;
@@ -36,7 +36,7 @@ export function TrackedLink({
 
 export function BookingLink({ children = "בדקו מועד לשיעור", trackRageClick }: { children?: ReactNode; trackRageClick?: boolean }) {
   return (
-    <TrackedLink targetName="booking" href="/booking" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
+    <TrackedLink targetName="booking" href="/book" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
       {children}
       <ArrowLeft aria-hidden="true" />
     </TrackedLink>

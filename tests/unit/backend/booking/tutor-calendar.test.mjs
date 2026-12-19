@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../../../frontend/lib/server/db.ts';
 import { readTutorCalendar, setTutorCalendar, bookableTutors } from '../../../../frontend/lib/server/booking/tutor-calendar.ts';
-import { DEFAULT_HOURS } from '../../../../src/lib/teaching-hours.ts';
+import { DEFAULT_HOURS } from '../../../../frontend/lib/shared/teaching-hours.ts';
 import { NOW, seedStudent } from '../helpers.mjs';
 
 function tutor(db, email = 'tutor@example.com') {

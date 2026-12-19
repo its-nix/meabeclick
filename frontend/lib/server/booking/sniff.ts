@@ -3,7 +3,7 @@
  * sender hopes; only the content decides. Nothing here decompresses or parses
  * deeply: a PDF, an image, or a ZIP whose central directory names a Word body.
  */
-import { BOOKING_FILE_TYPES, type BookingFileKind } from '../../../../src/lib/booking-files.ts';
+import { BOOKING_FILE_TYPES, type BookingFileKind } from '../../shared/booking-files.ts';
 
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1']);
 /** Where a PDF's `%PDF-` may start: after an optional byte-order mark and white space, and no deeper than this. */

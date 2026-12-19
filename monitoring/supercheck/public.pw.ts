@@ -2,35 +2,32 @@ import { expect, test } from '@playwright/test';
 
 const origin = 'https://meabeclick.com';
 
-test('homepage offers booking and protected dashboards require a session', async ({ request }) => {
+test('the home page offers booking and the booking page answers', async ({ request }) => {
   const home = await request.get(origin, { maxRedirects: 0 });
   expect(home.status()).toBe(200);
-  expect(await home.text()).toMatch(/href="\/booking(?:[?#"][^>]*|")/);
-  const booking = await request.get(origin + '/booking', { maxRedirects: 0 });
-  expect(booking.status()).toBe(200);
-  for (const [path, signIn] of [
-    ['/app/dashboard', '/login'],
-    ['/app/student', '/portal'],
-    ['/app/parent', '/portal'],
-  ]) {
+  expect(await home.text()).toMatch(/href="\/book(?:[?#"][^>]*|")/);
+  const book = await request.get(origin + '/book', { maxRedirects: 0 });
+  expect(book.status()).toBe(200);
+});
+
+test('the old booking link goes to the new booking page', async ({ request }) => {
+  const old = await request.get(origin + '/booking', { maxRedirects: 0 });
+  expect(old.status()).toBe(308);
+  expect(new URL(old.headers().location!, origin).pathname).toBe('/book');
+});
+
+test('the tutor and student pages require a session', async ({ request }) => {
+  for (const path of ['/tutor', '/student']) {
     const page = await request.get(origin + path, { maxRedirects: 0 });
     expect([302, 303, 307, 308]).toContain(page.status());
     const destination = new URL(page.headers().location!, origin);
     expect(destination.origin).toBe(origin);
-    expect(destination.pathname).toBe(signIn);
+    expect(destination.pathname).toBe('/signin');
   }
 });
 
-test('availability serves well-formed slots and reports a working calendar', async ({ request }) => {
-  const response = await request.get(origin + '/api/availability?duration=90', { maxRedirects: 0 });
-  expect(response.status()).toBe(200);
-  const result = await response.json();
-  expect(Array.isArray(result.slots)).toBe(true);
-  expect(result.calendarConnected).toBe(true);
-  expect(result.calendars).toBeGreaterThan(0);
-  expect(result.calendarFailures).toBe(0);
-  for (const slot of result.slots) {
-    expect(typeof slot.start).toBe('string');
-    expect(Number.isFinite(Date.parse(slot.start))).toBe(true);
-  }
+test('the health check answers', async ({ request }) => {
+  const health = await request.get(origin + '/healthz', { maxRedirects: 0 });
+  expect(health.status()).toBe(200);
+  expect(await health.json()).toEqual({ ok: true });
 });

@@ -26,7 +26,7 @@
 /** A busy stretch of time, in ISO strings (was declared in calendar.ts). */
 export type BusyInterval = { start: string; end: string };
 import { mergeWindows, windowsOnDay } from './windows.ts';
-import { minutesOf, type TeachingHours, type Weekday } from '../../../../src/lib/teaching-hours.ts';
+import { minutesOf, type TeachingHours, type Weekday } from '../../shared/teaching-hours.ts';
 
 export const BUFFER_MIN = 30; // after a calendar commitment
 export const LESSON_BREAK_MIN = 15; // after a lesson someone booked here

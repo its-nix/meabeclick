@@ -4,7 +4,7 @@ import { allow } from '../auth/rate-limit.ts';
 import { endSession, readSession, type Session } from '../auth/sessions.ts';
 import type { DriveApi } from '../drive/api.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
-import { planFor } from '../../../../src/lib/plans.ts';
+import { planFor } from '../../shared/plans.ts';
 import { availableSlots, type Who } from './availability.ts';
 import { confirmHold } from './confirm.ts';
 import { BOOKING_UPLOAD, parseBookingForm } from './request.ts';

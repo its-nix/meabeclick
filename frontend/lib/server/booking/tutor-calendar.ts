@@ -7,8 +7,8 @@
  * never logged and never put in an error: errors name the field only.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_HOURS, parseTeachingHours } from '../../../../src/lib/teaching-hours.ts';
-import { meetUrl as parseMeetUrl } from '../../../../src/lib/lesson-mode.ts';
+import { DEFAULT_HOURS, parseTeachingHours } from '../../shared/teaching-hours.ts';
+import { meetUrl as parseMeetUrl } from '../../shared/lesson-mode.ts';
 import type { TutorCalendarSettings } from './tutor-day.ts';
 
 const MAX_BUSY_ADDRESSES = 10;

@@ -2,7 +2,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { issueSentLink } from '../auth/links.ts';
 import { getBooking } from '../booking/store.ts';
-import { waNumber } from '../../../../src/lib/contact.ts';
+import { waNumber } from '../../shared/contact.ts';
 
 export function familyMessage(f: { tutorName: string; studentFirstName: string; link: string }): string {
   return `שלום, כאן ${f.tutorName} ממאה בקליק.\nסיימנו את השיעור עם ${f.studentFirstName}. סיכום השיעור והדף מהשיעור מחכים בדף האישי, ושם יופיע גם התרגול:\n${f.link}`;

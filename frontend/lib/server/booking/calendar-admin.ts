@@ -4,7 +4,7 @@
  * are secrets: the view gives only their count (ruling R12), and form errors name the field only.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { WEEKDAYS, type TeachingHours } from '../../../../src/lib/teaching-hours.ts';
+import { WEEKDAYS, type TeachingHours } from '../../shared/teaching-hours.ts';
 import { activeTutorById, type Tutor } from '../accounts.ts';
 import { writeLessonEvent, type CalendarDeps } from './after.ts';
 import { getBooking } from './store.ts';

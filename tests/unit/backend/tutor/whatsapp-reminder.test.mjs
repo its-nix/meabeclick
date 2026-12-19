@@ -7,7 +7,7 @@ import { cronAuthorized } from '../../../../frontend/lib/server/cron.ts';
 import { fileReport } from '../../../../frontend/lib/server/reports/file.ts';
 import { redeemLink } from '../../../../frontend/lib/server/auth/links.ts';
 import { hashToken } from '../../../../frontend/lib/server/auth/tokens.ts';
-import { lessonWhen } from '../../../../src/lib/dates.ts';
+import { lessonWhen } from '../../../../frontend/lib/shared/dates.ts';
 import { addBooking, count, DAY, HOUR, loopDb, now } from './loop-fixture.mjs';
 
 const MIN = 60_000;

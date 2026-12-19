@@ -7,7 +7,7 @@ import { getJob, jobsByKey, MAX_ATTEMPTS, retryJob } from '../../../../frontend/
 import { runDueJobs } from '../../../../frontend/lib/server/jobs/runner.ts';
 import { fileReport } from '../../../../frontend/lib/server/reports/file.ts';
 import { notesUploadHandler } from '../../../../frontend/lib/server/reports/notes-job.ts';
-import { israelDay } from '../../../../src/lib/dates.ts';
+import { israelDay } from '../../../../frontend/lib/shared/dates.ts';
 import { fakeDrive } from '../drive-fake.mjs';
 import { addBooking, count, HOUR, loopDb, now } from './loop-fixture.mjs';
 

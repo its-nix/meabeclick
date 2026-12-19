@@ -198,10 +198,11 @@ test('file responses keep their own sandbox policy: the proxy skips them', () =>
   for (const path of ['/tutor', '/tutor/report/5', '/tutor/bookings/5', '/book']) assert.equal(matcher.test(path), true, path);
 });
 
-test('the job runner starts with the app, before the old API runtime', () => {
+test('the job runner starts with the app, and the old API runtime is gone', () => {
   const src = readFileSync(new URL('../../../../frontend/instrumentation.ts', import.meta.url), 'utf8');
-  const start = src.indexOf('startDefaultJobRunner'), api = src.indexOf('MEABECLICK_NEXT_API_ENTRY');
-  assert.ok(start > 0 && api > start);
+  const start = src.indexOf('startDefaultJobRunner');
+  assert.ok(start > 0);
+  assert.doesNotMatch(src, /MEABECLICK_NEXT_API_ENTRY|api-runtime/);
   assert.ok(src.indexOf('NEXT_RUNTIME') < start);
   assert.match(src, /MEABECLICK_JOBS/);
 });

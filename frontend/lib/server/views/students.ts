@@ -5,7 +5,7 @@ import { scopeLabel } from '../../tree/scope-label.ts';
 import type { Tutor } from '../accounts.ts';
 import { teaches } from '../files/serve.ts';
 import { recordTreeEvents } from '../tree-store.ts';
-import { israelDay } from '../../../../src/lib/dates.ts';
+import { israelDay } from '../../shared/dates.ts';
 
 /** The owner sees everyone; a tutor sees the students they teach or have a lesson with. */
 export function canSeeStudent(db: DatabaseSync, tutor: Tutor, studentId: number): boolean {
@@ -23,7 +23,7 @@ export function tutorStudents(db: DatabaseSync, tutor: Tutor, query: string, now
   const rows = db.prepare(`
     SELECT s.id, s.first_name, s.last_name, s.grade, s.levels,
       (SELECT group_concat(e.email, ' ') FROM student_emails e WHERE e.student_id = s.id) AS emails,
-      (SELECT MIN(b.start) FROM bookings b WHERE b.student_id = s.id AND b.status = 'booked' AND b."end" > :now) AS next_lesson
+      (SELECT MIN(b.start) FROM bookings b WHERE b.student_id = s.id AND b.status = 'booked' AND b.history_only = 0 AND b."end" > :now) AS next_lesson
     FROM students s`).all({ now: now.toISOString() }) as {
     id: number; first_name: string; last_name: string; grade: number; levels: string; emails: string | null; next_lesson: string | null;
   }[];
@@ -48,7 +48,7 @@ export function cancellableLessons(db: DatabaseSync, tutor: Tutor, studentId: nu
   // Israel is at most 3 hours ahead of UTC, so a day back covers every lesson that starts today there.
   const since = new Date(now.getTime() - 86_400_000).toISOString();
   const rows = db.prepare(`SELECT b.id, b.start, b.minutes, b.tutor_id FROM bookings b
-    WHERE b.student_id = ? AND b.status = 'booked' AND b.start >= ?
+    WHERE b.student_id = ? AND b.status = 'booked' AND b.history_only = 0 AND b.start >= ?
       AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id)
     ORDER BY b.start, b.id`).all(studentId, since) as { id: number; start: string; minutes: number; tutor_id: number }[];
   return rows

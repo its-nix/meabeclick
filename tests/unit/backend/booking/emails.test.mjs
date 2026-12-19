@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { familyBookedEmail, tutorBookedEmail, holdConfirmEmail } from '../../../../frontend/lib/server/booking/emails.ts';
-import { lessonPlace } from '../../../../src/lib/lesson-mode.ts';
+import { lessonPlace } from '../../../../frontend/lib/shared/lesson-mode.ts';
 
 const ROOM = 'https://meet.google.com/abc-defg-hij';
 // 2026-12-21 10:00 UTC is 12:00 in Israel (UTC+2 in winter).

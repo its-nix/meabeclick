@@ -1,6 +1,6 @@
 // Dates as people read them, in Israel time: words for families, DD/MM/YYYY for tutors (VOICE.md, "Typography and RTL").
 // Server emails keep their own formats.
-import { formatDateTime, israelTime } from '../../src/lib/dates.ts';
+import { formatDateTime, israelTime } from './shared/dates.ts';
 
 const FAMILY_DAY = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'long' });
 

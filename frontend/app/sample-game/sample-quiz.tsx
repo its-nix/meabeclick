@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, Flag, Lightbulb, RotateCcw, Star } f
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { mathText } from "../../../src/lib/learning/math";
+import { mathText } from "@/lib/math-text";
 import styles from "./sample-quiz.module.css";
 
 type Round = { id: string; title: string; prompt: string; givens: string; kind: string; options: string[] };
@@ -83,11 +83,11 @@ export function SampleQuiz({ rounds, version }: { rounds: Round[]; version: stri
     let next: RoundState;
     try {
       if (!sessionReady.current) {
-        const session = await fetch("/api/sample-game", { cache: "no-store" });
+        const session = await fetch("/sample-game/grade", { cache: "no-store" });
         if (!session.ok) throw new Error("Sample quiz session unavailable");
         sessionReady.current = true;
       }
-      const response = await fetch("/api/sample-game", {
+      const response = await fetch("/sample-game/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version, taskId: round.id, action, input: state.input, eventId: crypto.randomUUID() }),
@@ -138,7 +138,7 @@ export function SampleQuiz({ rounds, version }: { rounds: Round[]; version: stri
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Button type="button" variant="outline" data-game-restart onClick={() => { setRoundStates({}); move(0); }}><RotateCcw aria-hidden="true" /> מההתחלה</Button>
-        <Button asChild><a href="/booking">הזמנת שיעור</a></Button>
+        <Button asChild><a href="/book">הזמנת שיעור</a></Button>
       </div>
     </Card> : <Card data-round={index} className="gap-0 py-0">
       <form className="flex flex-col" data-task={round.id} aria-labelledby="sample-question" onSubmit={event => { event.preventDefault(); void grade("attempt"); }}>

@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { database } from "@/lib/server/db";
 import { tutorPayments } from "@/lib/server/payments";
 import { tutorDate } from "@/lib/when";
-import { formatAgorot } from "../../../../src/lib/plans";
+import { formatAgorot } from "../../../lib/shared/plans";
 import { TUTOR_PAGES_COPY as P } from "../pages-copy";
 import { requireTutor } from "../tutor";
 

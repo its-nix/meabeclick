@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bookingEvent } from '../../../../frontend/lib/server/booking/event.ts';
-import { lessonPlace } from '../../../../src/lib/lesson-mode.ts';
-import { OFFICE_ADDRESS } from '../../../../src/lib/contact.ts';
+import { lessonPlace } from '../../../../frontend/lib/shared/lesson-mode.ts';
+import { OFFICE_ADDRESS } from '../../../../frontend/lib/shared/contact.ts';
 
 const ROOM = 'https://meet.google.com/abc-defg-hij';
 const booking = {

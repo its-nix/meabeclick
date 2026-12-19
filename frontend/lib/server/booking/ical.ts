@@ -13,7 +13,7 @@
 import ical from 'node-ical';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
-import { isAvailabilityTitle, isNearMissTitle } from '../../../../src/lib/availability-tag.ts';
+import { isAvailabilityTitle, isNearMissTitle } from '../../shared/availability-tag.ts';
 import { mergeWindows } from './windows.ts';
 import type { BusyInterval } from './slots.ts';
 

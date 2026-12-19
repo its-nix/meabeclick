@@ -5,9 +5,9 @@ import { masterTree } from "@/lib/server/master";
 import { currentSession } from "@/lib/server/session";
 import { bookingTopics, type BookingTopicGroup } from "@/lib/tree/topics";
 import type { Level } from "@/lib/tree/master";
-import { PLANS, formatPrice } from "../../../src/lib/plans";
-import { MODE_LABEL } from "../../../src/lib/lesson-mode";
-import { BOOKING_FILE_ACCEPT } from "../../../src/lib/booking-files";
+import { PLANS, formatPrice } from "../../lib/shared/plans";
+import { MODE_LABEL } from "../../lib/shared/lesson-mode";
+import { BOOKING_FILE_ACCEPT } from "../../lib/shared/booking-files";
 import { AuthCard } from "../(auth)/auth-card";
 import { BookForm, type Prefill } from "./book-form";
 

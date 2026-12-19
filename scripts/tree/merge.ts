@@ -3,6 +3,7 @@
  * a draft master tree. After the content pass (plan 1, task 3) the master
  * file is edited by hand and this merge is not re-run.
  */
+import { TEMPLATE_PREFIX } from '../../frontend/lib/tree/legacy-keys.ts';
 import { PLACEHOLDER_EMOJI, STRANDS, topicMinGrade, type Level, type MasterSkill, type MasterTopic, type MasterTree, type Placement, type StrandKey } from '../../frontend/lib/tree/master.ts';
 
 export interface MergeReport {
@@ -16,10 +17,6 @@ interface TemplateBranch { key: string; title: string; skills: TemplateSkill[] }
 interface TemplateTopic { key: string; title: string; branches: TemplateBranch[] }
 interface Template { id: string; topics: TemplateTopic[]; curriculum?: { placements?: { grade: string; skillKeys: string[] }[] } }
 
-const PREFIX: Record<string, string> = {
-  'math-1-2': 'g1-2', 'math-3-4': 'g3-4', 'math-5-6': 'g5-6', 'math-7': 'g7', 'math-8': 'g8', 'math-9': 'g9',
-  'math-3u': 'hs', 'math-4u': 'hs', 'math-5u': 'hs',
-};
 const LEVEL: Record<string, Level> = { 'math-3u': 3, 'math-4u': 4, 'math-5u': 5 };
 /** High-school title precedence: the first template in this list names a shared topic or skill. */
 const PRECEDENCE = ['math-4u', 'math-5u', 'math-3u'];
@@ -46,7 +43,7 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
   const seeTitle = (key: string, title: string) => { if (!(titles[key] ??= []).includes(title)) titles[key].push(title); };
 
   for (const t of templates) {
-    const prefix = PREFIX[t.id];
+    const prefix = TEMPLATE_PREFIX[t.id];
     if (!prefix) throw new Error(`unknown template ${t.id}`);
     const gradesOf = new Map<string, number[]>();
     for (const p of t.curriculum?.placements ?? []) {
@@ -85,7 +82,7 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
   }
 
   for (const t of templates) {
-    const prefix = PREFIX[t.id];
+    const prefix = TEMPLATE_PREFIX[t.id];
     for (const top of t.topics) for (const b of top.branches) for (const s of b.skills) {
       const topic = topics.get(`${prefix}.${b.key}`)!;
       for (const r of s.requires ?? []) {
@@ -95,7 +92,7 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
       }
       for (const ref of s.foundationRequires ?? []) {
         const at = ref.indexOf(':');
-        const other = at > 0 && PREFIX[ref.slice(0, at)] ? topicOfSkill.get(`${PREFIX[ref.slice(0, at)]}.${ref.slice(at + 1)}`) : undefined;
+        const other = at > 0 && TEMPLATE_PREFIX[ref.slice(0, at)] ? topicOfSkill.get(`${TEMPLATE_PREFIX[ref.slice(0, at)]}.${ref.slice(at + 1)}`) : undefined;
         if (!other) topic.noteList.push(`foundation ref not found: ${ref}`);
         else if (other !== topic.key) topic.needSet.add(other);
       }

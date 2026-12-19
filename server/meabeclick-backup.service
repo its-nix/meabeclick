@@ -7,6 +7,8 @@
 
 [Unit]
 Description=מאה בקליק — daily SQLite backup
+# A backup that did not run is the failure nobody sees until a restore.
+OnFailure=meabeclick-health-alert@%n.service
 
 [Service]
 Type=oneshot

@@ -5,7 +5,7 @@ import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
 import { familyLessons } from "@/lib/server/views/lessons";
 import { familyDay, familyWhen } from "@/lib/when";
-import { planLabel } from "../../../../src/lib/plans";
+import { planLabel } from "../../../lib/shared/plans";
 import { authLink } from "../../(auth)/auth-card";
 import { Filled } from "../../practice/filled";
 import { STUDENT_COPY as C } from "../copy";

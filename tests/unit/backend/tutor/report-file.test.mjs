@@ -159,7 +159,7 @@ test('the form view lists in-scope topics with their colors', () => {
   assert.equal(topics.find(t => t.key === 'alg.top'), undefined);
   // grade 8: functions has only grade-10 topics, so it is left out.
   assert.deepEqual(v.strands.map(s => s.title), ['מספרים ופעולות', 'אלגברה', 'גאומטריה וטריגונומטריה', 'הסתברות וסטטיסטיקה']);
-  assert.deepEqual(v.strands[1].topics.map(t => t.key), ['alg.base', 'alg.mid']);
+  assert.deepEqual(v.strands[1].topics.map(t => t.key), ['alg.mid', 'alg.base']);
   assert.equal(reportFormView(db, master, other, bookingId), 'forbidden');
   assert.equal(reportFormView(db, master, tutor, 999), 'not-found');
   assert.notEqual(reportFormView(db, master, owner, bookingId), 'forbidden');

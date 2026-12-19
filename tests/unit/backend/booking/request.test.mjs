@@ -81,10 +81,17 @@ test('up to 20 files are taken, whatever their size; more is refused', () => {
 test('bookingTopics lists only topics in scope, by strand', () => {
   const eight = bookingTopics(master, { grade: 8, levels: [] });
   assert.deepEqual(eight.map(s => [s.strand, s.topics.map(t => t.key)]), [
-    ['numbers', ['num.band']], ['algebra', ['alg.base', 'alg.mid']], ['geometry', ['geo.only']], ['data', ['dat.only']],
+    ['numbers', ['num.band']], ['algebra', ['alg.mid', 'alg.base']], ['geometry', ['geo.only']], ['data', ['dat.only']],
   ]);
   assert.equal(eight[1].title, 'אלגברה');
-  assert.equal(eight[1].topics[1].emoji, '🪜');
+  assert.equal(eight[1].topics[0].emoji, '🪜');
   const eleven = bookingTopics(master, { grade: 11, levels: [4] });
   assert.deepEqual(eleven.find(s => s.strand === 'functions').topics.map(t => t.key), ['hs.four']);
+});
+
+test('bookingTopics puts the grade\'s own topics first, then earlier grades, newest first', () => {
+  const eight = bookingTopics(master, { grade: 8, levels: [] });
+  assert.deepEqual(eight.find(s => s.strand === 'algebra').topics.map(t => t.key), ['alg.mid', 'alg.base']);
+  const nine = bookingTopics(master, { grade: 9, levels: [] });
+  assert.deepEqual(nine.find(s => s.strand === 'algebra').topics.map(t => t.key), ['alg.top', 'alg.mid', 'alg.base']);
 });

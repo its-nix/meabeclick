@@ -13,8 +13,10 @@ Run from the repository root with Node 22.18 or later.
 ```sh
 npm ci
 npm ci --prefix frontend
-npm run build
+node scripts/vendor-learning.mjs
+npm run build:next-api
 npm run build --prefix frontend
+cp -R static/. frontend/public/
 npx playwright install chromium
 node tests/browser/next-ingress.mjs
 node tests/browser/next-family.mjs

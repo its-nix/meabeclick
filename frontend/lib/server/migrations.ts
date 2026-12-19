@@ -169,4 +169,27 @@ CREATE TABLE practice_notices (id INTEGER PRIMARY KEY, slot TEXT NOT NULL UNIQUE
   dismissed_at TEXT, dismissed_by INTEGER REFERENCES tutors(id));
 `,
   },
+  {
+    version: 10,
+    name: 'practice',
+    sql: `
+CREATE TABLE assignments (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id),
+  version_id INTEGER NOT NULL REFERENCES library_versions(id), report_id INTEGER REFERENCES lesson_reports(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','submitted','marked','passed')),
+  assigned_at TEXT NOT NULL, submitted_at TEXT, marked_at TEXT, UNIQUE (student_id, version_id));
+CREATE INDEX assignments_student ON assignments(student_id, assigned_at);
+CREATE TABLE answer_files (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  question_id TEXT NOT NULL, seq INTEGER NOT NULL CHECK (seq >= 1), file_id INTEGER NOT NULL UNIQUE REFERENCES drive_files(id),
+  added_at TEXT NOT NULL, removed_at TEXT, UNIQUE (assignment_id, question_id, seq));
+CREATE TABLE homework_marks (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  question_id TEXT NOT NULL, mark TEXT NOT NULL CHECK (mark IN ('correct','partly','wrong')), comment TEXT NOT NULL DEFAULT '',
+  tutor_id INTEGER NOT NULL REFERENCES tutors(id), at TEXT NOT NULL);
+CREATE INDEX homework_marks_assignment ON homework_marks(assignment_id, question_id, id);
+CREATE TABLE game_plays (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE game_results (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  play_id INTEGER NOT NULL UNIQUE REFERENCES game_plays(id), correct INTEGER NOT NULL, total INTEGER NOT NULL CHECK (total > 0),
+  passed INTEGER NOT NULL CHECK (passed IN (0,1)), at TEXT NOT NULL, CHECK (correct BETWEEN 0 AND total));
+`,
+  },
 ]);

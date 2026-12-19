@@ -38,3 +38,7 @@ export function homeworkFile(overrides = {}) {
     ...overrides,
   };
 }
+
+/** The right answer for a quizContent() round: choice index 1 or the number 6. */
+export const rightAnswer = roundId => (Number(roundId.slice(1)) % 2 === 1 ? 1 : '6');
+export const wrongAnswer = roundId => (Number(roundId.slice(1)) % 2 === 1 ? 0 : '5');

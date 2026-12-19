@@ -3,8 +3,8 @@
  *
  * `TUTOR_PHONE` is international digits with no `+` or separators, the form
  * `wa.me/...` and `tel:+...` links need. `TUTOR_PHONE_DISPLAY` is the
- * local form parents actually read, already hardcoded in
- * `src/lib/components/Header.svelte`'s sidebar.
+ * local form parents actually read (the landing page's contact button,
+ * frontend/app/_public/landing-controls.tsx).
  *
  * Every surface imports it from here — pages, the booking confirmation
  * email, enrollment's portal seed and the tutor's WhatsApp notifications.

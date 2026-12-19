@@ -92,9 +92,9 @@ test('the footer links to the feedback page and the nav name covers more than le
   assert.doesNotMatch(footer, /aria-label="מסמכים משפטיים"/);
 });
 
-test('the retired Svelte feedback page and footer link are gone', () => {
+test('the retired Svelte feedback page and footer are gone', () => {
   assert.throws(() => read('src/routes/feedback/+page.svelte'), /ENOENT/);
-  assert.doesNotMatch(read('src/lib/components/Footer.svelte'), /\/feedback/);
+  assert.throws(() => read('src/lib/components/Footer.svelte'), /ENOENT/);
 });
 
 test('the Next privacy page discloses that feedback becomes a public GitHub issue', () => {

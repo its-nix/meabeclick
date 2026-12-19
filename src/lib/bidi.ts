@@ -5,7 +5,7 @@
  * formula: digits and Latin letters form separate directional runs, and the
  * minus and equals signs between them take the paragraph's direction, so
  * the parts come out reordered. Wrapping each formula in its own
- * left-to-right isolate (FormulaText.svelte) keeps it whole, and leaves the
+ * left-to-right isolate (FormulaText in frontend/lib/family-ui.tsx) keeps it whole, and leaves the
  * Hebrew around it alone.
  *
  * A formula starts at a digit, a Latin letter or "(", and ends at one of

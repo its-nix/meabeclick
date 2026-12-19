@@ -1,7 +1,7 @@
 // Backs up the new backend's database: a local copy, then the owner's Drive (MeaBeclick/backups), 14 days each.
 // Usage: node scripts/backend/backup-db.mjs
 // The directory is BACKUP_DIR, else <DATA_DIR or ./data>/backups. Exits 1 only if the local copy fails.
-// Plan 7 wires this into the nightly timer; until then the old database is the live one.
+// The nightly timer runs it inside the app container: server/backup-db.sh (meabeclick-backup.service).
 import { chmodSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { database } from '../../frontend/lib/server/db.ts';

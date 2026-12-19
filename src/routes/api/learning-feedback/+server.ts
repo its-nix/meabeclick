@@ -1,10 +1,10 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {ownerDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
 import {nativeWorkspace} from '$server/learning-archive.ts';
 import {listFeedbackArtifacts,listFeedbackReviews,acceptedFeedbackRules,learningFeedbackEvidence} from '$server/learning-feedback/store.ts';
 import {learningFeedbackWorker,bootstrapFeedbackSample} from '$server/learning-feedback/worker.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 const headers={'Cache-Control':'private, no-store'};
 export const GET:RequestHandler=event=>{
  const denied=ownerDenied(event);if(denied)return denied;

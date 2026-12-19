@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
-/** A fixed future slot. Dates are literals so the test never depends on "now". */
-const SLOT = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00' };
+/** A future slot inside the window POST /api/book accepts. */
+const SLOT = bookableSlot({ day: 1, hour: 10 });
 
 // `email` is required since the family-access rebuild: it is the address
 // the portal link is sent to, and identity for a returning family. See the
@@ -167,7 +168,7 @@ test('a signed-in family can correct its source on a successful booking', async 
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify(booking({
         name: 'ילד שני', durationMin: 45,
-        start: '2027-04-10T10:00:00+02:00', end: '2027-04-10T10:45:00+02:00',
+        ...bookableSlot({ day: 2, hour: 10 }),
         heardFrom: 'google',
         heardDetail: 'should not stick',
       })),
@@ -254,8 +255,7 @@ test('אחר stores a short explanation, and the same text on any other choice i
         heardDetail: 'should not stick',
         email: 'google-source@example.com',
         name: 'גוגל',
-        start: '2027-05-02T10:00:00+02:00',
-        end: '2027-05-02T10:45:00+02:00',
+        ...bookableSlot({ day: 3, hour: 10 }),
       })),
     });
     assert.equal(google.status, 200);

@@ -1,12 +1,13 @@
 import {createHmac} from 'node:crypto';
 import {test,expect} from './fixtures.mjs';
+import {bookableSlot} from '../booking-slot.mjs';
 
 test.use({serverEnv:{QUIZ_QUESTIONNAIRE_ENABLED:'false'}});
 
 test('public-booking: owned single lesson questionnaire saves exact answers on phone and desktop',async({qa})=>{
  const booked=await qa.request('/api/book',{method:'POST',cookie:qa.cookies.parent,json:{
   name:'תלמיד בדיקה qa',email:'learning-qa@example.com',phone:'0509876543',subject:'מתמטיקה',level:'כיתה ט',
-  durationMin:90,mode:'online',start:'2028-12-20T10:00:00Z',end:'2028-12-20T11:30:00Z',
+  durationMin:90,mode:'online',...bookableSlot({day:1,hour:12,minutes:90}),
  }});
  expect(booked.status,await booked.clone().text()).toBe(200);
  const body=await booked.json(),id=body.questionnaireBookingId;expect(Number.isSafeInteger(id)).toBe(true);expect(body.seriesId).toBeUndefined();
@@ -33,7 +34,7 @@ test('public-booking: owned single lesson questionnaire saves exact answers on p
 test('public-booking: verified email confirmation navigates to the owned questionnaire',async({qa})=>{
  const held=await qa.request('/api/book',{method:'POST',cookie:'',json:{
   name:'תלמיד בדיקה qa',email:'learning-qa@example.com',phone:'0509876543',subject:'מתמטיקה',level:'כיתה ט',
-  durationMin:90,mode:'online',start:'2028-12-21T10:00:00Z',end:'2028-12-21T11:30:00Z',
+  durationMin:90,mode:'online',...bookableSlot({day:2,hour:12,minutes:90}),
  }});
  expect(held.status).toBe(200);const pending=await held.json();expect(pending.awaitingConfirmation).toBe(true);expect(pending.questionnaireBookingId).toBeUndefined();
  const hold=qa.row('SELECT id,expires_at FROM pending_bookings ORDER BY id DESC LIMIT 1');
@@ -52,7 +53,7 @@ test('public-booking: verified email confirmation navigates to the owned questio
 test('public-booking: transient questionnaire generation failures preserve input and allow retry',async({qa})=>{
  const booked=await qa.request('/api/book',{method:'POST',cookie:qa.cookies.parent,json:{
   name:'תלמיד בדיקה qa',email:'learning-qa@example.com',phone:'0509876543',subject:'מתמטיקה',level:'כיתה ט',
-  durationMin:90,mode:'online',start:'2028-12-22T10:00:00Z',end:'2028-12-22T11:30:00Z',
+  durationMin:90,mode:'online',...bookableSlot({day:3,hour:12,minutes:90}),
  }});expect(booked.status).toBe(200);const id=(await booked.json()).questionnaireBookingId;
  const page=await qa.page('parent');let failures=0;
  await page.route(`**/api/booking-questionnaire/${id}`,route=>{

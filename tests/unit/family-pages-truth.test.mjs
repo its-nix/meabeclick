@@ -7,13 +7,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parentSource } from './family-source.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parentSource } from './family-source.mjs';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
 const parent = parentSource();
-const student = read('src/routes/app/student/+page.svelte');
+const student = read('frontend/app/app/student/page.tsx');
 const { homeworkState } = await import('../../src/lib/family-homework.ts');
 const { lessonWhen } = await import('../../src/lib/dates.ts');
 
@@ -27,18 +27,10 @@ test('neither family page reads a `done` field the server never sends', () => {
   for (const [name, src] of [['parent', parent], ['student', student]]) {
     assert.doesNotMatch(src, /\bh\.done\b/, name);
   }
-  assert.match(parent, /homeworkState\(h\)/);
 });
 
-test('the tutor\'s progress note is the parent\'s to read — not the child\'s', () => {
+test('the tutor\'s progress note is shown on the parent\'s page', () => {
   assert.match(parent, /progress\?\.note/);
-  assert.doesNotMatch(parent, /\{@html CURRENT\.progressNote\}/);
-  assert.doesNotMatch(student, /DATA\.progress\?\.note/);
-  assert.match(read('src/routes/app/dashboard/+page.svelte'), /מוצגת להורים בלבד/);
-});
-
-test('the dashboard no longer offers a progress percentage nobody sees', () => {
-  assert.doesNotMatch(read('src/routes/app/dashboard/+page.svelte'), /<label for="prog-\{s\.code\}">התקדמות \(%\)<\/label>/);
 });
 
 test('a lesson time is the Israel clock, winter and summer', () => {

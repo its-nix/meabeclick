@@ -1,4 +1,4 @@
-import { isHttpError, isRedirect, json } from '@sveltejs/kit';
+import { isHttpError, isRedirect, json } from './runtime-responses.ts';
 
 export async function frontendPage<T>(load: (setHeaders: (headers: Record<string, string>) => void) => T | Promise<T>) {
   const headers = new Headers();

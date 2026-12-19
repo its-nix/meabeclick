@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 test('an enrolled booking writes intake memory: structured facts student-visible, free text tutor-private', async () => {
   const { baseUrl, dbPath, stop } = await startServer();
@@ -14,7 +15,7 @@ test('an enrolled booking writes intake memory: structured facts student-visible
       body: JSON.stringify({
         name: 'נועה זיכרון', subject: 'מתמטיקה', request: 'פונקציות',
         phone: '0501234567', email: 'memory-family@example.com', level: 'כיתה יא', durationMin: 45,
-        start: '2027-04-12T10:00:00+03:00', end: '2027-04-12T10:45:00+03:00',
+        ...bookableSlot({ day: 1, hour: 10, minutes: 45 }),
         intake: { grade: 'כיתה יא', bagrutUnits: 5, difficulties: 'לחץ במבחנים', goals: 'להגיע ל-90' },
       }),
     });

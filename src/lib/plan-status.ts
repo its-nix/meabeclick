@@ -56,7 +56,7 @@ export const VISIBILITIES: Visibility[] = ['active', 'paused', 'hidden'];
 /**
  * The plan page's "הצג" filter chips. Shared between the server load (which
  * validates the ?filter= a report-filing redirect or any other link may
- * carry — see src/routes/app/plan/[code]/+page.server.ts) and the page
+ * carry — see src/lib/server/page-data/plan.ts) and the page
  * itself (which renders the chips and applies the filter to the tree), so
  * the set of valid values can't drift between the two.
  */

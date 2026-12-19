@@ -2,18 +2,14 @@
 //
 // No page may serve build-template syntax to a browser.
 //
-// The unit test beside this one guards src/app.html specifically. This one
-// guards the OUTCOME, on real rendered pages, because the failure it comes
-// from was invisible everywhere else: a comment in app.html mentioned
-// `%sveltekit.head%`, the build substituted that occurrence instead of the
-// real one, Svelte's `-->` markers closed the comment early, and the tail of
-// an English sentence rendered above the header on every page of the live
-// site — while the literal string "%sveltekit.head%" was served where the
-// head injection should have been.
-//
-// The build passed. svelte-check passed. Every other characterization test
-// passed, because they all assert on markup in the body and the damage was
-// in the head. Only looking at what a browser actually receives finds this.
+// It guards the OUTCOME, on real rendered pages, because the failure it comes
+// from was invisible everywhere else: under the retired SvelteKit shell, a
+// comment in its HTML template mentioned `%sveltekit.head%`, the build
+// substituted that occurrence instead of the real one, and the tail of an
+// English sentence rendered above the header on every page of the live site.
+// The build and every body-markup test passed; only looking at what a
+// browser actually receives finds this. The pages are now Next.js, and the
+// head checks below still hold for any template.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './harness.mjs';

@@ -28,6 +28,6 @@ test('sessions grade correct and wrong, and cap memory',()=>{
  assert.equal(S.ensureSampleSession(id),id);assert.notEqual(S.ensureSampleSession('nope'),'nope');
 });
 test('the landing page links the native sample, not the legacy lesson',()=>{
- const page=readFileSync('src/routes/+page.svelte','utf8');
+ const page=readFileSync('frontend/app/page.tsx','utf8');
  assert.ok(page.includes('href="/sample-game"'));assert.ok(!page.includes('/learn/parabolas'));
 });

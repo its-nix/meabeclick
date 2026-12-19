@@ -1,9 +1,9 @@
-import {error} from '@sveltejs/kit';
+import {error} from '$server/runtime-responses.ts';
 import {requireOwner} from '$server/auth.ts';
 import {documentHeaders} from '$server/document-policy.ts';
 import {getPilot,ensurePreviewSession} from '$server/visual-pilot.ts';
 import {renderVisualDeck} from '$server/visual-deck-render.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 /** Protected review runtime; no assignments, learner scores, or delivery. */
 export const GET:RequestHandler=event=>{
  requireOwner(event);

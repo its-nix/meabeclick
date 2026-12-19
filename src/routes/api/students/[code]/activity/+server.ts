@@ -1,6 +1,6 @@
 import { readPortalLessonSlugs } from '$lib/server/portal-file';
 /** Server-backed activity for one tutor-dashboard student card. */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { inTransaction } from '$server/db.ts';
 import { apiAuthDenied } from '$server/auth.ts';
@@ -13,7 +13,7 @@ import {
 import type { TutorHomework } from '$lib/tutor-homework.ts';
 import { israelDay, lessonWhen } from '$lib/dates.ts';
 import type { StudentRow } from '$server/entities.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 function view(student: StudentRow, teacherId: number | null) {
   const booking = nextBookingForStudent(student.id, undefined, teacherId);

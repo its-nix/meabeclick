@@ -1,9 +1,10 @@
 import { currentTutor, type TutorIdentity } from '$server/auth.ts';
-import { json, type Cookies } from '@sveltejs/kit';
+import { json, type Cookies } from '$server/runtime-responses.ts';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
+import { bookableTime } from '$server/tutor-slots.ts';
 import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, openHoldCount, MAX_OPEN_HOLDS_PER_ACCOUNT, type ConfirmationOutcome } from '$server/pending-bookings.ts';
 import { allowBooking, allowBookingConfirmation } from '$server/booking-rate-limit.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
@@ -17,8 +18,8 @@ import { readJson } from '$server/http.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
 import { proveAccountInbox } from '$server/session-version.ts';
-import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
-import type { RequestHandler } from './$types';
+import { withBookingSideEffects } from '$server/booking-side-effects.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import { isLessonMode, lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { bookingEvent } from '$server/booking-event.ts';
@@ -120,8 +121,8 @@ const isComplete = (b: BookBody): b is ConfirmedBookBody =>
   && isOptionalCode(b.code) && planFor(b.durationMin) !== null;
 
 // lesson_requests.text is unbounded TEXT and the booking textarea has no
-// server-enforced limit of its own — see the matching maxlength on both
-// textareas in +page.svelte. Keep this number in sync with those.
+// server-enforced limit of its own — see the matching maxLength on the
+// request textarea in frontend/app/booking/booking-flow.tsx. Keep the two in sync.
 const MAX_REQUEST_LEN = 500;
 
 // Same cap marketing.ts's recordEvent applies to every string it stores —
@@ -366,6 +367,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   }
   if (!calendarWindowFits(Date.parse(body.start), Date.parse(body.end))) {
     return json({ error: 'אי אפשר לקבוע שיעור במועד הזה. בחרו שעה מהרשימה.' }, { status: 400 });
+  }
+  /* Only an hour the slot list could offer: not one that has passed, and
+     not one past the window it shows. A direct request used to book any
+     date, and with it a charge, emails and a lesson-preparation job. */
+  if (!bookableTime(Date.parse(body.start), Date.parse(body.end))) {
+    return json({ error: 'המועד הזה כבר לא פנוי להזמנה. רעננו את הדף ובחרו שעה מהרשימה.' }, { status: 400 });
   }
 
 

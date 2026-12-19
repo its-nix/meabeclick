@@ -1,7 +1,7 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {sessionStudent} from '$server/native-learning/student-session.ts';
 import {studentGameAction,StudentGameError} from '$server/native-learning/student-games.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 /** Student and booking come from the session and the URL path checked against the student's approved copy; the body carries only the answer. */
 export const POST:RequestHandler=async({locals,params,request})=>{

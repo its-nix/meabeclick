@@ -1,7 +1,7 @@
-import {json,error} from '@sveltejs/kit';
+import {json,error} from '$server/runtime-responses.ts';
 import {requireOwner} from '$server/auth.ts';
 import {centralLearningSync,SYNC_ERRORS} from '$server/central-drive/sync.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 export const GET:RequestHandler=event=>{
  requireOwner(event);event.setHeaders({'Cache-Control':'private, no-store'});

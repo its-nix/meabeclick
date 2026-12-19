@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {startServer,familySession} from './harness.mjs';
-const booking={name:'Synthetic learner',subject:'מתמטיקה',level:'כיתה יא',phone:'0500000000',email:'synthetic-questionnaire@example.com',start:'2028-12-10T10:00:00+02:00',end:'2028-12-10T11:30:00+02:00',durationMin:90,mode:'online'};
+import { bookableSlot } from '../booking-slot.mjs';
+const booking={name:'Synthetic learner',subject:'מתמטיקה',level:'כיתה יא',phone:'0500000000',email:'synthetic-questionnaire@example.com',...bookableSlot({day:1,hour:10,minutes:90}),durationMin:90,mode:'online'};
 test('Q1 HTTP booked family can use its owned questionnaire API; anonymous, child, foreign and CSRF requests cannot generate',async()=>{
  const {baseUrl,dbPath,stop}=await startServer({env:{CODEX_BIN:'/nonexistent/q1-no-real-model'}});
  try{
@@ -21,7 +22,7 @@ test('Q1 HTTP booked family can use its owned questionnaire API; anonymous, chil
   const childLink=await fetch(`${baseUrl}/api/student-link`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({code:body.portal.code})});
   const share=await childLink.json();assert.ok(share.link);const childCookie=await familySession(share.link);
   assert.equal((await fetch(url,{headers:{Cookie:childCookie}})).status,401);
-  const otherBooked=await fetch(`${baseUrl}/api/book`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...booking,name:'Other learner',email:'other-questionnaire@example.com',start:'2028-12-11T10:00:00+02:00',end:'2028-12-11T11:30:00+02:00'})});
+  const otherBooked=await fetch(`${baseUrl}/api/book`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...booking,name:'Other learner',email:'other-questionnaire@example.com',...bookableSlot({day:2,hour:10,minutes:90})})});
   const otherBody=await otherBooked.json();const otherCookie=await familySession(otherBody.portal.link);
   assert.equal((await fetch(url,{headers:{Cookie:otherCookie}})).status,404);
   const headers={Cookie:cookie,'Content-Type':'application/json'};

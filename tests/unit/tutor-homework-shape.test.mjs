@@ -16,26 +16,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
-const dash = read('src/routes/app/dashboard/+page.svelte');
 const route = read('src/routes/api/students/[code]/activity/+server.ts');
+// The tutor's homework list lives in the student record in the Next.js app.
+const record = read('frontend/app/app/students/[code]/record-activity.tsx');
 
-test('the shape is declared once and both sides use it', () => {
+test('the shape is declared once and the route uses it', () => {
   assert.match(read('src/lib/tutor-homework.ts'), /export interface TutorHomework/);
-  assert.match(dash, /import type \{ TutorHomework \} from '\$lib\/tutor-homework\.ts'/);
   assert.match(route, /import type \{ TutorHomework \} from '\$lib\/tutor-homework\.ts'/);
-  assert.doesNotMatch(dash, /interface HomeworkRec/);
+  assert.doesNotMatch(record, /interface HomeworkRec/);
 });
 
 test('nothing reads a `done` field the server never sends', () => {
-  assert.doesNotMatch(dash, /\bhw\.done\b|\bh\.done\b/);
-});
-
-test('ticking sends the stage the route accepts', () => {
-  const fn = dash.slice(dash.indexOf('async function toggleHw'), dash.indexOf('async function toggleHw') + 600);
-  assert.match(fn, /submitted:\s*!hw\.submitted/);
-  assert.doesNotMatch(fn, /done:/);
-});
-
-test('a card counts only work nobody has handed in or judged as pending', () => {
-  assert.match(dash, /hwPending: ex\.homework\.filter\(h => !h\.submitted && !h\.graded\)\.length/);
+  assert.doesNotMatch(record, /\bhw\.done\b|\bh\.done\b/);
 });

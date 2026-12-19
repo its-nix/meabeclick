@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -16,7 +17,7 @@ const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'דנה כהן', subject: 'מתמטיקה', level: 'כיתה י',
     phone: '0501234567', email: 'dana@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());
@@ -84,7 +85,7 @@ test('another family gets the same 404 as a missing charge', async () => {
 
     const theirs = await book(baseUrl, {
       name: 'רון אברהם', email: 'ron@example.com',
-      start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T11:30:00+02:00',
+      ...bookableSlot({ day: 2, minutes: 90 }),
     });
     const theirCookie = await familySession(theirs.portal.link);
 

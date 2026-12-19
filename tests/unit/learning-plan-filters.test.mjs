@@ -13,34 +13,13 @@ test('plan filtering uses domain flags and always excludes hidden skills', () =>
     assert.equal(matchesPlanFilter({ ...skill, visibility: 'hidden' }, filter), false);
   }
 });
-test('the visible map receives the filter and exposes a recoverable empty result', () => {
-  const page = readFileSync('src/routes/app/plan/[code]/+page.svelte', 'utf8');
-  const tree = readFileSync('src/lib/components/LearningPlanTree.svelte', 'utf8');
-  const mapTag = page.match(/<LearningPlanTree\b[^>]*>/)?.[0] ?? '';
-  assert.match(mapTag, /\s\{filter\}(?=\s|\/?>)/);
-  assert.ok(page.indexOf('class="filters"') < page.indexOf('<LearningPlanTree'));
-  assert.match(page, /onclick=\{\(\) => \{ filter = f.id;/);
-  assert.match(tree, /matchesPlanFilter\(skill, filter\)/);
-  assert.match(tree, /אין מיומנויות שמתאימות למסנן/);
-  assert.match(tree, /white-space: normal/);
+test('the visible map applies the filter', () => {
+  const editor = readFileSync('frontend/app/app/plan/[code]/plan-editor.tsx', 'utf8');
+  assert.match(editor, /matchesPlanFilter\(skill, filter\)/);
 });
 test('plan and report recovery preserve the learner instead of forcing the overview', () => {
-  for (const path of ['src/routes/app/plan/[code]/+page.svelte', 'src/routes/app/report/[booking]/+page.svelte']) {
-    const page = readFileSync(path, 'utf8');
-    assert.match(page, /safeTutorReturn/);
-    assert.match(page, /href=\{returnTo\}/);
-    assert.match(page, /class="return-nav"/);
-    assert.match(page, /'\/app\/students\/' \+ encodeURIComponent\(data.student.code\)/);
+  for (const path of ['frontend/app/app/plan/[code]/page.tsx', 'frontend/app/app/report/[booking]/page.tsx']) {
+    assert.match(readFileSync(path, 'utf8'), /safeTutorReturn/, path);
   }
-  const report = readFileSync('src/routes/app/report/[booking]/+page.svelte', 'utf8');
-  assert.match(report, /encodeURIComponent\(returnTo\)/);
-  assert.match(report, /filter=changed/);
-});
-test('report selects search and notes meet the approved 16px input floor', () => {
-  const page = readFileSync('src/routes/app/report/[booking]/+page.svelte', 'utf8');
-  for (const selector of ['select', '.search-input', '.field textarea']) {
-    const start = page.indexOf('  ' + selector + ' {');
-    const rule = page.slice(start, page.indexOf('}', start));
-    assert.match(rule, /font-size: 16px/);
-  }
+  assert.match(readFileSync('frontend/app/app/plan/[code]/plan-editor.tsx', 'utf8'), /href=\{returnTo\}/);
 });

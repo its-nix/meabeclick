@@ -7,13 +7,13 @@
  * call exactly: httpOnly, sameSite 'lax', secure only over https, 7 days,
  * path '/'. SvelteKit's `cookies.set` requires an explicit path.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkPassword, makeToken, COOKIE_NAME, COOKIE_MAX_AGE_SEC } from '$server/auth.ts';
 import { allowLoginAttempt, forgiveLoginAttempt, LOGIN_WINDOW_MS } from '$server/login-rate-limit.ts';
 import { ownerTeacher } from '$server/entities.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 // A wrong guess costs this long, so a client that stays under the attempt
 // limit still cannot guess quickly.

@@ -9,7 +9,6 @@ export default defineConfig({
   resolve: { alias: {
     $lib: fromRoot('./src/lib'),
     $server: fromRoot('./src/lib/server'),
-    '@sveltejs/kit': fromRoot('./src/lib/server/runtime-responses.ts'),
   } },
   build: {
     target: 'node22',

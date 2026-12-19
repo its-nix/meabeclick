@@ -15,12 +15,12 @@
  * simply cannot match anything, which importLocalStudentProfiles reports as
  * skipped-no-match rather than a crash.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { canAccessStudent } from '$server/tutor-scope.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { importLocalStudentProfiles, type LocalProfileEntry } from '$server/student-import.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 /** Coerces one untrusted body entry into the shape importLocalStudentProfiles
  *  expects — String(x ?? '') / Number(x), never a method call on a value

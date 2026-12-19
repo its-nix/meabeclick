@@ -50,7 +50,7 @@ test('the FAQ answer agrees with the cards above it', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const html = await landing(baseUrl);
-    const faq = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /יש שלושה אורכים[^<]*/ : /קיימת אפשרות להזמין[^<]*/)?.[0];
+    const faq = html.match(/יש שלושה אורכים[^<]*/)?.[0];
     assert.ok(faq, 'the duration FAQ answer is missing');
     for (const plan of PLANS) {
       assert.ok(faq.includes(plan.name), `${plan.name} missing from the FAQ`);
@@ -60,40 +60,22 @@ test('the FAQ answer agrees with the cards above it', async () => {
 });
 
 test('the pricing cards keep their scoped reveal animation', async () => {
-  // The delays are applied by `.reveal-delay-N.svelte-<hash>`, and the class
-  // is now built dynamically ({i + 1}), which Svelte cannot see when it
-  // decides which scoped selectors to keep. They survive today only because
-  // the showcase cards above still use them statically — remove those and
-  // the pricing animation silently stops. This is the tripwire for that.
+  // The cards reveal on scroll through a scroll-driven animation that only
+  // runs when the visitor has not asked for reduced motion. A stylesheet
+  // change can drop it without breaking anything visible in a test, so this
+  // checks the cards, the one highlighted plan, and the CSS rule itself.
   const { baseUrl, stop } = await startServer();
   try {
     const html = await landing(baseUrl);
-    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-      const cards = [...html.matchAll(/<article class="pricing-card\b[^"]*"[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
-      assert.equal(cards.length, PLANS.length);
-      const featured = cards.filter(card => card.includes(RECOMMENDED_BADGE));
-      assert.equal(featured.length, 1);
-      assert.ok(featured[0].includes(PLANS.find(plan => plan.recommended).duration));
-      const styles = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
-        .map(([tag]) => tag.match(/href="([^"]+)"/)?.[1]).filter(Boolean);
-      const css = (await Promise.all(styles.map(path => fetch(new URL(path, baseUrl)).then(r => r.text())))).join('');
-      assert.match(css, /\.pricing-card\s*\{[^}]*animation-timeline:\s*view\(/);
-      assert.match(css, /prefers-reduced-motion\s*:\s*no-preference/);
-      return;
-    }
-    // Anchored so the inner pricing-card-name / -price / -duration divs do
-    // not count as cards: "pricing-card" must be followed by whitespace or
-    // the closing quote, never a hyphen.
-    const cards = [...html.matchAll(/<div class="(pricing-card(?:\s[^"]*)?)"/g)].map(m => m[1]);
+    const cards = [...html.matchAll(/<article class="pricing-card\b[^"]*"[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
     assert.equal(cards.length, PLANS.length);
-
-    cards.forEach((cls, i) => {
-      assert.match(cls, new RegExp(`reveal-delay-${i + 1}\\b`), `card ${i + 1} lost its delay class`);
-      assert.match(cls, /\bsvelte-[a-z0-9]+\b/, `card ${i + 1} lost its scope class, so the delay CSS cannot match`);
-    });
-
-    // The highlighted plan is named by duration, not grid position.
-    const featured = cards.filter(c => /\bfeatured\b/.test(c));
-    assert.equal(featured.length, 1, 'exactly one plan should be highlighted');
+    const featured = cards.filter(card => card.includes(RECOMMENDED_BADGE));
+    assert.equal(featured.length, 1);
+    assert.ok(featured[0].includes(PLANS.find(plan => plan.recommended).duration));
+    const styles = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
+      .map(([tag]) => tag.match(/href="([^"]+)"/)?.[1]).filter(Boolean);
+    const css = (await Promise.all(styles.map(path => fetch(new URL(path, baseUrl)).then(r => r.text())))).join('');
+    assert.match(css, /\.pricing-card\s*\{[^}]*animation-timeline:\s*view\(/);
+    assert.match(css, /prefers-reduced-motion\s*:\s*no-preference/);
   } finally { await stop(); }
 });

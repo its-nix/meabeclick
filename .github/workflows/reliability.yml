@@ -79,7 +79,7 @@ jobs:
             frontend/package-lock.json
       - run: timeout --verbose --kill-after=15s 3m npm ci
       - run: timeout --verbose --kill-after=15s 3m npm ci --prefix frontend
-      - run: timeout --verbose --kill-after=15s 4m npm run build
+      - run: timeout --verbose --kill-after=15s 1m node scripts/vendor-learning.mjs
       # The ten user journeys run against the Next.js runtime production serves.
       - run: timeout --verbose --kill-after=15s 5m npm run build --prefix frontend
         env:
@@ -112,8 +112,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: timeout --verbose --kill-after=15s 3m npm ci
-      - run: timeout --verbose --kill-after=15s 4m npm run build
+      - run: timeout --verbose --kill-after=15s 3m npm ci --prefix frontend
+      - run: timeout --verbose --kill-after=15s 1m node scripts/vendor-learning.mjs
+      # npm test boots the Next.js runtime production serves.
+      - run: timeout --verbose --kill-after=15s 5m npm run build --prefix frontend
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: timeout --verbose --kill-after=15s 3m npm run build:next-api
       - run: timeout --verbose --kill-after=15s 4m npx --no-install playwright install --with-deps chromium
       - name: Exercise services, workers and integrations in synthetic fixtures
         run: |

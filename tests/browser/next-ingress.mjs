@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from '../characterization/harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 async function openPort() {
   const server = createServer();
@@ -78,8 +79,6 @@ ${routes}
   assert.match(root.headers.get('content-security-policy'), /'nonce-[A-Za-z0-9+/=]+'/);
   assert.doesNotMatch(root.headers.get('content-security-policy'), /script-src[^;]*unsafe-inline/);
   assert.match(await root.text(), /_next\/static/);
-  const legacy = await fetch(`${ingress}/?legacy=1`);
-  assert.match(await legacy.text(), /_app\/immutable/);
   const guard = await fetch(`${ingress}/app/marketing?days=30`, { redirect: 'manual' });
   assert.equal(guard.status, 307);
   assert.equal(guard.headers.get('location'), '/login?next=%2Fapp%2Fmarketing%3Fdays%3D30');
@@ -108,7 +107,7 @@ ${routes}
   assert.deepEqual(await sentFeedback.json(), { ok: true });
 
   const publicJourney = launch(process.execPath, ['tests/browser/next-public.mjs'], {
-    NEXT_PREVIEW_URL: ingress, LEGACY_PUBLIC_URL: backend.baseUrl,
+    NEXT_PREVIEW_URL: ingress,
   });
   const [publicCode] = await once(publicJourney.child, 'exit');
   assert.equal(publicCode, 0, publicJourney.logs.join(''));
@@ -206,7 +205,7 @@ ${routes}
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ingress },
     body: JSON.stringify({
       name: 'משפחה לדוגמה', email: 'next-ingress@example.test', phone: '0501234567', subject: 'מתמטיקה', level: 'כיתה ח',
-      durationMin: 90, mode: 'online', start: '2028-01-10T08:00:00.000Z', end: '2028-01-10T09:30:00.000Z',
+      durationMin: 90, mode: 'online', ...bookableSlot({ hour: 10, minutes: 90 }),
     }),
   });
   assert.equal(created.status, 200);

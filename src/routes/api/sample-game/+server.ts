@@ -1,6 +1,6 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {ensureSampleSession,SAMPLE_VERSION,sampleGameAction,SampleGameError} from '$server/native-learning/public-sample.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 const headers={'Cache-Control':'private, no-store'};
 

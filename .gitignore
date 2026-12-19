@@ -32,7 +32,6 @@ node_modules/
 /codex-home/
 /build/
 /build-next-api/
-/.svelte-kit/
 
 # Obsidian vault UI state (per-session, not shared settings)
 mea-beclick-kb/.obsidian/workspace.json

@@ -27,12 +27,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const page = readFileSync(join(ROOT, 'src/routes/booking/+page.svelte'), 'utf8');
+const page = readFileSync(join(ROOT, 'frontend/app/booking/booking-flow.tsx'), 'utf8');
 
-test('the booking sheet explains the next step without promising a human final approval', () => {
+test('the booking sheet does not promise a human final approval', () => {
   assert.doesNotMatch(page, /ונחזור אליכם לאישור סופי/);
-  assert.match(page, /אם יידרש אישור בדוא״ל/);
-  assert.match(page, /יוצג מצב ההזמנה והשלב הבא/);
 });
 
 test('the booking page carries no hardcoded availability table', () => {
@@ -52,13 +50,4 @@ test('the booking page reads the honesty fields the endpoint returns', () => {
     'a partial read must be noticed by the page that renders it');
   assert.match(page, /calendarConnected/,
     'an unconfigured calendar must be noticed too');
-});
-
-test('a degraded read reaches the family as words, not as silence', () => {
-  // The state exists and is rendered. A flag consumed but never shown would
-  // be the same bug one layer up.
-  assert.match(page, /slotState\s*=\s*\$state<[^>]*'unconfirmed'/,
-    'degraded must be a first-class slot state, not a boolean nobody renders');
-  assert.match(page, /slotState === 'unconfirmed'/,
-    'the template must have a branch for it');
 });

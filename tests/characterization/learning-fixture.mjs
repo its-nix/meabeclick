@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 export async function seedLearning(server, suffix = 'one', { sessionForLink = familySession } = {}) {
-  const start = suffix === 'one' ? '2027-04-15T10:00:00.000Z' : '2027-04-15T12:00:00.000Z';
-  const end = suffix === 'one' ? '2027-04-15T10:45:00.000Z' : '2027-04-15T12:45:00.000Z';
+  const { start, end } = bookableSlot({ day: 1, hour: suffix === 'one' ? 12 : 14, minutes: 45 });
   const response = await fetch(`${server.baseUrl}/api/book`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
     name:`תלמיד בדיקה ${suffix}`, subject:'מתמטיקה', level:'כיתה ט', phone:suffix === 'one' ? '0501234567' : '0509876543',
     email:`learning-${suffix}@example.com`, durationMin:45, start, end,

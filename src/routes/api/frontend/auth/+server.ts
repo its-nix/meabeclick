@@ -1,11 +1,11 @@
-import { error } from '@sveltejs/kit';
+import { error } from '$server/runtime-responses.ts';
 import { frontendPage } from '$server/frontend-page.ts';
 import { analyticsWebsiteId } from '$lib/product-analytics.ts';
-import { load as enter } from '../../../enter/+page.server';
-import { load as login } from '../../../login/+page.server';
-import { load as onboarding } from '../../../onboarding/+page.server';
-import { load as portal } from '../../../portal/+page.server';
-import type { RequestHandler } from './$types';
+import { load as enter } from '$server/page-data/enter.ts';
+import { load as login } from '$server/page-data/login.ts';
+import { load as onboarding } from '$server/page-data/onboarding.ts';
+import { load as portal } from '$server/page-data/portal.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = (event) => {
   const view = event.url.searchParams.get('view');

@@ -1,8 +1,8 @@
-import { isHttpError, isRedirect, json } from '@sveltejs/kit';
+import { isHttpError, isRedirect, json } from '$server/runtime-responses.ts';
 import { frontendPage } from '$server/frontend-page.ts';
-import { load, _connectionActions } from '../../../../app/library/connection/+page.server';
+import { load, connectionActions } from '$server/page-data/library-connection.ts';
 import type { DriveConnectionActionResult, DriveConnectionData } from '$lib/frontend-tutor-contract.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = event =>
   frontendPage<DriveConnectionData>(setHeaders => load({
@@ -16,7 +16,7 @@ export const POST: RequestHandler = async event => {
 
   if (action !== 'connect' && action !== 'verify') return respond({ message: 'invalid action' }, 400);
   try {
-    const failure = await _connectionActions[action](event);
+    const failure = await connectionActions[action](event);
     return respond(failure.data, failure.status);
   } catch (error) {
     if (isRedirect(error)) return respond({ destination: error.location });

@@ -34,7 +34,7 @@
 import { recordEvent, pruneEvents, sanitizePath, VISITOR_ID_RE } from '$server/marketing.ts';
 import { singleton } from '$server/singleton.ts';
 import { withinRateLimit, withinGlobalRateLimit } from '$server/events-rate-limit.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NO_CONTENT = () => new Response(null, { status: 204 });
 
@@ -95,7 +95,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
     const ua = request.headers.get('user-agent') ?? '';
     if (BOT_UA.test(ua)) return NO_CONTENT();
 
-    // hooks.server.ts already computed this from the session cookie via
+    // The API runtime (api-runtime.ts) already computed this from the session cookie via
     // auth.ts's validToken/COOKIE_NAME — reusing it here avoids parsing
     // the cookie a second time.
     if (locals.authenticated) return NO_CONTENT();

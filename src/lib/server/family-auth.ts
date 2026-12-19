@@ -45,7 +45,7 @@
  */
 
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import type { Cookies } from '@sveltejs/kit';
+import type { Cookies } from './runtime-responses.ts';
 import { revokeSessions, sessionVersion } from './session-version.ts';
 
 // process.env rather than `$env/dynamic/private`, matching auth.ts and

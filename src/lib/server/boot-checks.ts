@@ -1,5 +1,5 @@
 /**
- * Fail-fast checks run once at server boot (see src/hooks.server.ts).
+ * Fail-fast checks run once at server boot (see src/lib/server/startup.ts).
  *
  * The theme this module exists to close: this migration has repeatedly been
  * bitten by config that fails silently instead of loudly — a mount() helper
@@ -18,11 +18,12 @@
  * This module never statically imports urls.ts or auth.ts: they warn
  * unconditionally at module load if SESSION_SECRET is unset, and that
  * warning would print immediately before checkEnv() gets a chance to throw
- * over the exact same missing variable. src/hooks.server.ts relies on this:
- * it calls checkEnv() before dynamically importing auth.ts.
+ * over the exact same missing variable. src/lib/server/startup.ts relies on
+ * this: it calls checkEnv() before dynamically importing auth.ts.
  *
- * Dev-mode: these checks are NOT called at all under `vite dev` — see the
- * `if (!dev)` guard in src/hooks.server.ts, not anything in this file. This
+ * Dev-mode: these checks are NOT called at all outside production
+ * (NODE_ENV !== 'production') — see the `if (!dev)` guard in
+ * src/lib/server/startup.ts, not anything in this file. This
  * file has no opinion about dev vs. prod; it only knows how to check and how
  * to report.
  */

@@ -27,8 +27,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tokensCss = readFileSync(join(ROOT, 'src/lib/styles/tokens.css'), 'utf8');
 const logoSvg = readFileSync(join(ROOT, 'static/images/logos/logo-slate.svg'), 'utf8');
 const faviconSvg = readFileSync(join(ROOT, 'static/images/favicon.svg'), 'utf8');
-const brandMark = readFileSync(join(ROOT, 'src/lib/components/BrandMark.svelte'), 'utf8');
-const appHtml = readFileSync(join(ROOT, 'src/app.html'), 'utf8');
+const brandMark = readFileSync(join(ROOT, 'frontend/app/_public/chrome.tsx'), 'utf8');
+const rootLayout = readFileSync(join(ROOT, 'frontend/app/layout.tsx'), 'utf8');
 
 /** The value of a custom property as tokens.css declares it. */
 function token(name) {
@@ -79,7 +79,7 @@ test('logo and favicon use the primary blue rather than the retired green', () =
 
 test('browser-facing logo URLs carry the same cache-busting theme version', () => {
   const logoVersion = /logo-slate\.svg\?v=([a-z0-9-]+)/.exec(BRAND_LOGO_SRC)?.[1];
-  const faviconVersion = /favicon\.svg\?v=([a-z0-9-]+)/.exec(appHtml)?.[1];
+  const faviconVersion = /favicon\.svg\?v=([a-z0-9-]+)/.exec(rootLayout)?.[1];
   assert.ok(logoVersion, 'the shared logo must bust cached pre-restoration assets');
   assert.match(brandMark, /src=\{BRAND_LOGO_SRC\}/);
   assert.equal(faviconVersion, logoVersion, 'logo and favicon cache versions must stay aligned');

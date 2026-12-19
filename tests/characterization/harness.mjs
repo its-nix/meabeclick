@@ -1,13 +1,19 @@
 // tests/characterization/harness.mjs
 //
-// Spawns the production build (`build/index.js`, adapter-node's output) for
-// each test. Through Task 23 this could also spawn `server/app.mjs` — the
-// pre-migration Express app — selected via a TARGET env var, so the same
-// characterization suite could run as a diff detector against both
-// implementations during the migration. Task 24 deleted server/app.mjs (and
-// everything under api/, pages/, games/*.html) once the SvelteKit app was
-// verified and cut over, so there is only one target left to spawn. Run
-// `npm run build` before `npm test` — this harness does not build for you.
+// Spawns the runtime production serves for each test: the Next.js app in
+// frontend/ with the API handlers bundled by vite.api.config.ts
+// (build-next-api/api-runtime.mjs). Build both before `npm test` — this
+// harness does not build for you:
+//
+//   npm run build:next-api && npm run build --prefix frontend
+//
+// Browser tests that load the learning player's assets also need static/
+// copied into Next's public folder, as the image does (`cp -R static/.
+// frontend/public/`, after `node scripts/vendor-learning.mjs`).
+//
+// MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
+// `next start`. MEABECLICK_TEST_RUNTIME must be `next` (the default): the
+// SvelteKit runtime it once also selected has been removed.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
@@ -17,6 +23,12 @@ import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// Tests branch on this variable, so set the default before any test reads it.
+process.env.MEABECLICK_TEST_RUNTIME ??= 'next';
+if (process.env.MEABECLICK_TEST_RUNTIME !== 'next') {
+  throw new Error(`MEABECLICK_TEST_RUNTIME=${process.env.MEABECLICK_TEST_RUNTIME} is not supported: the SvelteKit runtime was removed, and only \`next\` remains.`);
+}
 
 /**
  * Ports are OS-assigned per call (bind to 0, read the assigned port, release
@@ -87,7 +99,6 @@ const FAKE_GOOGLE = fileURLToPath(new URL('./fake-google.mjs', import.meta.url))
  *  fake-google.mjs, which answers Google's sign-in and calendar writes and
  *  records them; `googleRequests()` returns what it recorded. */
 export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false, fakeMail = false } = {}) {
-  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt++) {
     const port    = ports[attempt - 1] ?? await getFreePort();
     const dataDir = await mkdtemp(join(tmpdir(), 'meabeclick-test-'));
@@ -128,7 +139,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       SITE_URL: `http://127.0.0.1:${port}`,
       ORIGIN: `http://127.0.0.1:${port}`,
       // Required by boot-checks.ts (Task 21) — see src/routes/api/login/+server.ts's
-      // comment on the cookie `secure` flag for why adapter-node needs this set.
+      // comment on the cookie `secure` flag for why the runtime needs this set.
       PROTOCOL_HEADER: 'x-forwarded-proto',
       // Nikol's lesson calendar and busy feed: her row takes both over at
       // boot (adoptEnvCalendar). The calendar is never written to:
@@ -155,10 +166,8 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       Object.assign(childEnv, { GOOGLE_SERVICE_ACCOUNT_KEY_FILE: keyFile, FAKE_GOOGLE_LOG: googleLog });
     }
 
-    // The only remaining target since Task 24 deleted server/app.mjs — see
-    // this module's header comment. Requires `npm run build` to have been
-    // run first; a missing build/index.js surfaces as a boot error below
-    // (MODULE_NOT_FOUND in stderr), not a silent hang.
+    // See this module's header comment for what must be built first. A
+    // missing build surfaces as a boot error below, not a silent hang.
     const mailLog = join(dataDir, 'mail.jsonl');
     if (fakeMail) {
       await writeFile(mailLog, '');
@@ -168,11 +177,11 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       });
     }
     const standalone = process.env.MEABECLICK_TEST_NEXT_STANDALONE;
-    const entry = !next ? ['build/index.js'] : standalone ? [standalone] : [
+    const entry = standalone ? [standalone] : [
       fileURLToPath(new URL('../../frontend/node_modules/next/dist/bin/next', import.meta.url)),
       'start', fileURLToPath(new URL('../../frontend', import.meta.url)), '--hostname', '127.0.0.1', '--port', String(port),
     ];
-    if (next) Object.assign(childEnv, {
+    Object.assign(childEnv, {
       MEABECLICK_NEXT_API_ENTRY: fileURLToPath(new URL('../../build-next-api/api-runtime.mjs', import.meta.url)),
       HOSTNAME: '127.0.0.1',
       NEXT_TELEMETRY_DISABLED: '1',
@@ -186,7 +195,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
 
     let stderr = '';
     child.stderr.on('data', c => { stderr += c; });
-    /* adapter-node prints this from listen()'s callback — only once THIS
+    /* Next prints "Ready in" once its server listens — only once THIS
        child owns the port. See the readiness loop below for why an answer
        on the port is not enough. */
     let listening = false;
@@ -194,7 +203,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     child.stdout.on('data', c => {
       if (listening) return;
       stdout += c;
-      listening = (next ? /Ready in/ : /Listening on /).test(stdout);
+      listening = /Ready in/.test(stdout);
     });
 
     const baseUrl = `http://127.0.0.1:${port}`;

@@ -6,23 +6,21 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession } from './harness.mjs';
 import { chromium } from 'playwright-core';
 import { simulatedGoogle, homeworkAccounts } from '../simulated-lesson-review.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 function book(baseUrl) {
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() + 7 + (8 - start.getUTCDay()) % 7);
-  start.setUTCHours(8, 0, 0, 0);
-  const end = new Date(start.getTime() + 90 * 60_000);
+  const { start, end } = bookableSlot({ minutes: 90 });
   return fetch(`${baseUrl}/api/book`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט', phone: '0501234567', email: 'orit@example.com',
-      durationMin: 90, start: start.toISOString(), end: end.toISOString() }),
+      durationMin: 90, start, end }),
   });
 }
 
 test('approved homework and games reach the correct family sessions until withdrawal', async t => {
   const google = await simulatedGoogle(t);
   const { baseUrl, dbPath, dataDir, stop } = await startServer({
-    // The review fixture books next week's Monday and exercises the release flow immediately.
+    // The review fixture books a lesson a few days ahead and exercises the release flow immediately.
     env: { ...google.env, NATIVE_PREP_HORIZON_HOURS: String(14 * 24) },
   });
   const localLink = link => link.replace(google.env.SITE_URL, baseUrl);
@@ -103,8 +101,8 @@ test('approved homework and games reach the correct family sessions until withdr
     for (const path of ['/app/student/games', `/app/student/games/${bookingId}/axis-game`]) {
       for (const cookie of [null, parent]) {
         const r = await get(path, cookie);
-        const nextPage = process.env.MEABECLICK_TEST_RUNTIME === 'next' && path === '/app/student/games';
-        assert.equal(r.status, nextPage ? 307 : 302, `${path} ${cookie ? 'parent' : 'anonymous'}`);
+        const redirectStatus = path === '/app/student/games' ? 307 : 302;
+        assert.equal(r.status, redirectStatus, `${path} ${cookie ? 'parent' : 'anonymous'}`);
       }
     }
     assert.equal((await get(`/app/student/games/${bookingId}/nope`, child)).status, 404);

@@ -22,8 +22,10 @@ try{
   const shot=async name=>{await fits(name);if(shots)await page.screenshot({path:join(shots,`${name}-${width}x${height}.png`)});};
   const round=n=>page.locator(`[data-round="${n}"]`),fb=n=>round(n).locator('[data-task-feedback]');
   const click=(n,sel)=>round(n).locator(sel).click();
-  // public sample
-  await page.goto(server.baseUrl+'/sample-game');await page.evaluate(()=>document.fonts.ready);
+  // public sample, as the renderer draws it. /sample-game itself is a Next page; open its grading session first.
+  await page.request.get(server.baseUrl+'/api/sample-game');
+  await page.route('**/sample-player',r=>r.fulfill({contentType:'text/html',body:renderVisualDeck(sampleBundle(),{view:'game',gameId:SAMPLE_GAME_ID,baseUrl:'/sample-game',actionUrl:'/api/sample-game',version:SAMPLE_VERSION,activitiesOnly:true,publicSample:true})}));
+  await page.goto(server.baseUrl+'/sample-player');await page.evaluate(()=>document.fonts.ready);
   const text=await page.evaluate(()=>document.body.innerText);for(const gone of REMOVED)assert.ok(!text.includes(gone),'removed copy: '+gone);
   for(const [sel,label] of [['[data-round="0"] [data-prev-round]','לשאלה הקודמת'],['[data-round="0"] [data-next-round]','לשאלה הבאה'],['[data-round="0"] [data-task-action="hint"]','רמז'],['[data-round="0"] [data-task-action="solution"]','הצגת הפתרון'],['[data-round="0"] [data-task-action="attempt"]','בדיקת התשובה']])assert.equal(await page.locator(sel).getAttribute('aria-label'),label);
   assert.equal(await page.locator('[data-round="0"] [data-prev-round]').isDisabled(),true,'no previous on the first question');

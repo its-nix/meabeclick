@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { practicePageDeps } from "@/lib/server/practice/default-deps";
 import { homeworkReviewView } from "@/lib/server/practice/review";
 import { currentSession } from "@/lib/server/session";
-import { lessonWhen } from "../../../../../src/lib/dates";
+import { tutorDate } from "@/lib/when";
 import { Filled } from "../../../practice/filled";
 import { TUTOR_PRACTICE_COPY as P } from "../../practice-copy";
 import { HomeworkEditor } from "./homework-editor";
@@ -30,7 +30,7 @@ export default async function HomeworkReviewPage({ params }: { params: Promise<{
           <h1 className="text-3xl leading-tight font-extrabold"><Filled text={P.reviewTitle} values={{ studentName: view.studentName }} /></h1>
           <p className="text-sm text-muted-foreground">
             {view.lessonStart
-              ? <Filled text={P.reviewSubtitle} values={{ version: view.version, date: lessonWhen(view.lessonStart).date }} />
+              ? <Filled text={P.reviewSubtitle} values={{ version: view.version, date: tutorDate(view.lessonStart) }} />
               : <Filled text={P.reviewSubtitle.split(" · ")[0]} values={{ version: view.version }} />}
           </p>
           <p className="text-lg font-semibold"><MathText text={view.title} /></p>

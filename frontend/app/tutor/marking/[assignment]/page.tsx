@@ -5,7 +5,7 @@ import { MathText } from "@/components/math-text";
 import { practicePageDeps } from "@/lib/server/practice/default-deps";
 import { markingView } from "@/lib/server/practice/marking";
 import { currentSession } from "@/lib/server/session";
-import { lessonWhen } from "../../../../../src/lib/dates";
+import { tutorDate } from "@/lib/when";
 import { Filled } from "../../../practice/filled";
 import { TUTOR_PRACTICE_COPY as P } from "../../practice-copy";
 import { MarkingForm } from "./marking-form";
@@ -27,7 +27,7 @@ export default async function MarkingPage({ params }: { params: Promise<{ assign
       {view === "drive" || view === "unreadable" ? <p>{view === "drive" ? P.errorDrive : P.errorUnreadable}</p> : <>
         <header className="space-y-1">
           <h1 className="text-3xl leading-tight font-extrabold"><Filled text={P.markingTitle} values={{ studentName: view.studentName }} /></h1>
-          {view.submittedAt && <p className="text-sm text-muted-foreground"><Filled text={P.markingSubtitle} values={{ date: lessonWhen(view.submittedAt).date }} /></p>}
+          {view.submittedAt && <p className="text-sm text-muted-foreground"><Filled text={P.markingSubtitle} values={{ date: tutorDate(view.submittedAt) }} /></p>}
           <p className="text-lg font-semibold"><MathText text={view.title} /></p>
         </header>
         {view.status === "open" ? <p>{P.errorNotSubmitted}</p> : <MarkingForm view={view} />}

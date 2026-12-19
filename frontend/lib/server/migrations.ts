@@ -37,4 +37,20 @@ CREATE TRIGGER tree_events_no_update BEFORE UPDATE ON tree_events BEGIN SELECT R
 CREATE TRIGGER tree_events_no_delete BEFORE DELETE ON tree_events BEGIN SELECT RAISE(ABORT, 'tree events are append-only'); END;
 `,
   },
+  {
+    version: 3,
+    name: 'auth',
+    sql: `
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('tutor','family')),
+  tutor_id INTEGER REFERENCES tutors(id), email TEXT, student_id INTEGER REFERENCES students(id),
+  persistent INTEGER NOT NULL CHECK (persistent IN (0,1)), created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+  CHECK ((kind = 'tutor' AND tutor_id IS NOT NULL AND email IS NULL AND student_id IS NULL)
+      OR (kind = 'family' AND tutor_id IS NULL AND email IS NOT NULL)));
+CREATE TABLE sign_in_links (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('email','sent')),
+  email TEXT NOT NULL, student_id INTEGER REFERENCES students(id), created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL, used_at TEXT);
+CREATE TABLE rate_events (key TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX rate_events_key ON rate_events(key, at);
+`,
+  },
 ]);

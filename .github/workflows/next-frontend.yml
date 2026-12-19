@@ -42,6 +42,8 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix frontend
       - run: npm run build
+      # The image serves static/ as Next's public/ (Dockerfile next-app).
+      - run: cp -R static/. frontend/public/
       - run: npm run build --prefix frontend
       - run: npm run build:next-api
       - run: npx playwright install --with-deps chromium
@@ -54,20 +56,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y caddy
       # These four put a Next frontend in front of a separate backend started
-      # by the harness, and expect that backend to be the SvelteKit build.
+      # by the harness, the same Next runtime production serves.
       - run: node tests/browser/next-ingress.mjs
         env:
-          MEABECLICK_TEST_RUNTIME: sveltekit
+          MEABECLICK_TEST_RUNTIME: next
       - run: node tests/browser/next-family.mjs
         env:
-          MEABECLICK_TEST_RUNTIME: sveltekit
+          MEABECLICK_TEST_RUNTIME: next
       - run: npm run test:booking:browser
         env:
-          MEABECLICK_TEST_RUNTIME: sveltekit
+          MEABECLICK_TEST_RUNTIME: next
           NEXT_BOOKING: '1'
       - run: npm run test:report:browser
         env:
-          MEABECLICK_TEST_RUNTIME: sveltekit
+          MEABECLICK_TEST_RUNTIME: next
           NEXT_REPORT: '1'
       # U7: withdrawn homework and games leave the Next student and parent boards.
       - name: Verify practice withdrawal on Next

@@ -20,12 +20,11 @@ const sections = [
   { id: "profile", label: "פרופיל" },
 ] as const;
 
-export function StudentRecord({ dashboard, detail, student, tab, showLegacyLink }: {
+export function StudentRecord({ dashboard, detail, student, tab }: {
   dashboard: TutorDashboard;
   detail: TutorStudentProfile;
   student: TutorDashboardStudent;
   tab?: string;
-  showLegacyLink: boolean;
 }) {
   const selected = sections.find(section => section.id === tab)?.id ?? "overview";
   const base = `/app/students/${encodeURIComponent(detail.code)}`;
@@ -69,7 +68,6 @@ export function StudentRecord({ dashboard, detail, student, tab, showLegacyLink 
       {selected === "homework" && <StudentActivity key={`${detail.code}:homework`} code={detail.code} showHomework />}
       {selected === "profile" && <RecordProfile key="profile" detail={detail} tutors={dashboard.tutors} owner={dashboard.role === "owner"} />}
       <PortalAccess detail={detail} />
-      {showLegacyLink && <div><a className={buttonVariants({ variant: "ghost" })} href={`${base}?tab=${selected}&legacy=1`}>תיק התלמיד/ה הקודם</a></div>}
     </main>
   );
 }

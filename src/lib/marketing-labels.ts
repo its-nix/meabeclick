@@ -14,9 +14,9 @@
  * instead of a label. Hoisting to one array closes that gap: every reader
  * derives both its value set and its labels from the same five rows.
  *
- * Plain data, no imports — safe for a $server file (api/book), a Svelte
- * component (booking/+page.svelte) and a page that renders in the browser
- * (app/marketing) to all import identically.
+ * Plain data, no imports — safe for a $server file (api/book) and for the
+ * Next booking form and marketing page (frontend/app/booking,
+ * frontend/app/app/marketing) to all import identically.
  */
 export interface HeardFromOption {
   value: string;

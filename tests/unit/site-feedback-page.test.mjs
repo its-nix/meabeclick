@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Production serves pages from the Next app in frontend/.
+// Production serves pages from the Next app in frontend/; the privacy page is
+// frontend/app/privacy/page.tsx.
 const read = (path) => readFileSync(path, 'utf8');
 const pageFile = () => code(read('frontend/app/feedback/page.tsx'));
 // Comments are explanation, not behaviour: strip them before matching code.
@@ -96,41 +97,37 @@ test('the retired Svelte feedback page and footer link are gone', () => {
   assert.doesNotMatch(read('src/lib/components/Footer.svelte'), /\/feedback/);
 });
 
-for (const [name, privacy] of [['Next', nextPrivacy]]) {
-  test(`the ${name} privacy page discloses that feedback becomes a public GitHub issue`, () => {
-    const src = privacy();
+test('the Next privacy page discloses that feedback becomes a public GitHub issue', () => {
+  const src = nextPrivacy();
 
-    assert.match(src, /<strong>GitHub<\/strong>/);
-    assert.match(src, /<strong>ציבורית<\/strong> במאגר הקוד/);
-    assert.match(src, /מספרי טלפון וכתובות\s+דואר אלקטרוני/);
-    // The database copy is the raw message; only the GitHub payload is redacted.
-    assert.match(src, /ההעתק במסד הנתונים נשמר כפי שנכתב, בלי הסינון, ואינו פומבי/);
-  });
+  assert.match(src, /<strong>GitHub<\/strong>/);
+  assert.match(src, /<strong>ציבורית<\/strong> במאגר הקוד/);
+  assert.match(src, /מספרי טלפון וכתובות\s+דואר אלקטרוני/);
+  // The database copy is the raw message; only the GitHub payload is redacted.
+  assert.match(src, /ההעתק במסד הנתונים נשמר כפי שנכתב, בלי הסינון, ואינו פומבי/);
+});
 
-  test(`the ${name} privacy page lists feedback retention without inventing a period`, () => {
-    const src = privacy();
-    const start = src.indexOf('<h2>כמה זמן המידע נשמר</h2>');
-    const section = src.slice(start, src.indexOf('<h2>הזכויות שלכם</h2>'));
+test('the Next privacy page lists feedback retention without inventing a period', () => {
+  const src = nextPrivacy();
+  const start = src.indexOf('<h2>כמה זמן המידע נשמר</h2>');
+  const section = src.slice(start, src.indexOf('<h2>הזכויות שלכם</h2>'));
 
-    assert.ok(start > 0);
-    assert.match(section, /<strong>הודעות משוב<\/strong>/);
-    assert.match(section, /לא נמחק אוטומטית/);
-    assert.match(section, /עד שתבקשו שנמחק אותו/);
-    assert.match(section, /נשארת פומבית עד שנמחק אותה/);
-    const item = section.slice(section.indexOf('<strong>הודעות משוב'));
-    assert.doesNotMatch(item.slice(0, item.indexOf('</li>')), /\d/);
-  });
-}
+  assert.ok(start > 0);
+  assert.match(section, /<strong>הודעות משוב<\/strong>/);
+  assert.match(section, /לא נמחק אוטומטית/);
+  assert.match(section, /עד שתבקשו שנמחק אותו/);
+  assert.match(section, /נשארת פומבית עד שנמחק אותה/);
+  const item = section.slice(section.indexOf('<strong>הודעות משוב'));
+  assert.doesNotMatch(item.slice(0, item.indexOf('</li>')), /\d/);
+});
 
-for (const [name, privacy] of [['Next', nextPrivacy]]) {
-  test(`the ${name} privacy page lists the feedback form under what we collect and calls it optional`, () => {
-    const src = privacy();
-    const collect = src.slice(src.indexOf('<h2>איזה מידע אנחנו אוספים</h2>'), src.indexOf('<h2>למה אנחנו משתמשים במידע</h2>'));
+test('the Next privacy page lists the feedback form under what we collect and calls it optional', () => {
+  const src = nextPrivacy();
+  const collect = src.slice(src.indexOf('<h2>איזה מידע אנחנו אוספים</h2>'), src.indexOf('<h2>למה אנחנו משתמשים במידע</h2>'));
 
-    assert.match(collect, /<h3>הודעת משוב שאתם בוחרים לשלוח<\/h3>/);
-    assert.match(collect, /לא מבקש שם או פרטי קשר/);
-    assert.match(collect, /לא נשמרים בו כתובת IP/);
-    // The transfers list is introduced as required-for-service plus the optional feedback.
-    assert.match(src, /וכן הודעת משוב\s+שאתם בוחרים לשלוח:/);
-  });
-}
+  assert.match(collect, /<h3>הודעת משוב שאתם בוחרים לשלוח<\/h3>/);
+  assert.match(collect, /לא מבקש שם או פרטי קשר/);
+  assert.match(collect, /לא נשמרים בו כתובת IP/);
+  // The transfers list is introduced as required-for-service plus the optional feedback.
+  assert.match(src, /וכן הודעת משוב\s+שאתם בוחרים לשלוח:/);
+});

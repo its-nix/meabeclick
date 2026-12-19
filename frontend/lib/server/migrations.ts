@@ -192,4 +192,14 @@ CREATE TABLE game_results (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NUL
   passed INTEGER NOT NULL CHECK (passed IN (0,1)), at TEXT NOT NULL, CHECK (correct BETWEEN 0 AND total));
 `,
   },
+  {
+    version: 11,
+    name: 'payments',
+    sql: `
+ALTER TABLE charges ADD COLUMN claimed_at TEXT;
+ALTER TABLE charges ADD COLUMN declined_at TEXT;
+ALTER TABLE charges ADD COLUMN paid_at TEXT;
+ALTER TABLE charges ADD COLUMN settled_by_tutor_id INTEGER REFERENCES tutors(id);
+`,
+  },
 ]);

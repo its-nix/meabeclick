@@ -123,10 +123,11 @@ export function createDriveApi(opts: { accessToken: () => Promise<string>; fetch
 
     async upload(f) {
       const meta = { name: f.name, mimeType: f.mimeType, parents: [f.parentId], appProperties: f.appProperties };
+      // fetch's types want an ArrayBuffer-backed body. These bytes are never on a SharedArrayBuffer, so the casts are type-only.
       let out: Record<string, unknown>;
       if (f.bytes.byteLength <= MULTIPART_LIMIT) {
         const m = multipart(meta, f.bytes, f.mimeType);
-        out = await json(`${UPLOAD}?uploadType=multipart&fields=id,size`, { method: 'POST', headers: { 'content-type': m.contentType }, body: m.body });
+        out = await json(`${UPLOAD}?uploadType=multipart&fields=id,size`, { method: 'POST', headers: { 'content-type': m.contentType }, body: m.body as Uint8Array<ArrayBuffer> });
       } else {
         const started = await call(`${UPLOAD}?uploadType=resumable&fields=id,size`, {
           method: 'POST',
@@ -136,7 +137,7 @@ export function createDriveApi(opts: { accessToken: () => Promise<string>; fetch
         const location = started.headers.get('location');
         if (!location) throw new DriveError('unexpected');
         assertGoogle(location);
-        out = await json(location, { method: 'PUT', headers: { 'content-type': f.mimeType }, body: f.bytes });
+        out = await json(location, { method: 'PUT', headers: { 'content-type': f.mimeType }, body: f.bytes as Uint8Array<ArrayBuffer> });
       }
       const size = Number(out.size);
       if (size !== f.bytes.byteLength) throw new DriveError('unexpected');

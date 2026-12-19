@@ -115,7 +115,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     await link.click();
     await page.waitForURL(new RegExp(`/app/report/${bookingId}$`));
 
-    const retry = page.getByRole('button', { name: 'ניסיון חוזר למסירה' });
+    const retry = page.getByRole('button', { name: 'לנסות שוב', exact: true });
     const material = materialBoxes(page).first();
     await material.uncheck();
     assert.ok(await retry.isDisabled(), 'retry cannot release a material the tutor just unchecked');
@@ -167,8 +167,7 @@ async function failedThenInterruptedDelivery(viewportName, viewport) {
     const attempts = deliveryRow().attempts;
     const [stale] = await Promise.all([
       page.waitForResponse(r => isFiling(r.request())),
-      // page.goto above is a full load, so NEXT_REPORT serves this page from Next.
-      page.getByRole('button', { name: process.env.NEXT_REPORT ? 'לנסות שוב' : 'ניסיון חוזר למסירה', exact: true }).click(),
+      page.getByRole('button', { name: 'לנסות שוב', exact: true }).click(),
     ]);
     assert.equal(stale.status(), 409, 'the old tab cannot retry a different selection');
     assert.equal(deliveryRow().attempts, attempts);

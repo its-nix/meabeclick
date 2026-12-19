@@ -7,7 +7,7 @@ import { PRACTICE_COPY } from '../../../../frontend/app/practice/copy.ts';
 const FRONT = new URL('../../../../frontend/', import.meta.url);
 const read = path => readFileSync(new URL(path, FRONT), 'utf8');
 const PAGES = [
-  'components/math-text.tsx', 'app/practice/practice-list.tsx', 'app/practice/page.tsx', 'app/practice/game/[assignment]/page.tsx',
+  'components/math-text.tsx', 'app/practice/practice-list.tsx', 'app/student/practice/page.tsx', 'app/practice/game/[assignment]/page.tsx',
   'app/practice/game/[assignment]/game-player.tsx', 'app/practice/homework/[assignment]/page.tsx', 'app/practice/homework/[assignment]/homework-answers.tsx',
 ];
 

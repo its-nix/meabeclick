@@ -23,7 +23,7 @@ export default async function HomeworkPage({ params }: { params: Promise<{ assig
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 pt-3 pb-8 sm:px-6 sm:pt-10">
-      <a className="text-sm font-semibold text-primary underline-offset-4 hover:underline" href="/practice">{C.backLink}</a>
+      <a className="text-sm font-semibold text-primary underline-offset-4 hover:underline" href="/student/practice">{C.backLink}</a>
       {view === "drive" || view === "unreadable" ? <p className="mt-4">{C.homeworkUnavailable}</p> : <>
         <header className="mt-2 mb-4 space-y-1 sm:mb-6">
           <h1 className="text-3xl leading-tight font-extrabold sm:text-4xl"><MathText text={view.title} /></h1>

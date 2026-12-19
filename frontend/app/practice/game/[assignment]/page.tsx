@@ -24,7 +24,7 @@ export default async function GamePage({ params }: { params: Promise<{ assignmen
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-3xl px-4 pt-3 pb-8 sm:px-6 sm:pt-10">
-      <a className="text-sm font-semibold text-primary underline-offset-4 hover:underline" href="/practice">{C.backLink}</a>
+      <a className="text-sm font-semibold text-primary underline-offset-4 hover:underline" href="/student/practice">{C.backLink}</a>
       {game === null ? <p className="mt-4">{C.gameUnavailable}</p> : <>
         <header className="mt-2 mb-3 sm:mb-6">
           <h1 className="text-3xl leading-tight font-extrabold sm:text-4xl"><MathText text={game.content.title} /></h1>

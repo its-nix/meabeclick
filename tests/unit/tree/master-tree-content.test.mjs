@@ -136,3 +136,7 @@ test('no title carries an exam-year exclusion', () => {
   assert.deepEqual(titles.filter(s => /מחוץ לחומר/.test(s)), []);
 });
 
+
+test('the master tree is signed off', () => {
+  assert.notEqual(tree.reviewed, null);
+});

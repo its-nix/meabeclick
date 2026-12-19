@@ -10,12 +10,24 @@ export type RequestHandler<Params extends Record<string, string> = Record<string
 
 export const requestOrigin = new AsyncLocalStorage<string>();
 
+// Plain fields, not constructor parameter properties: unit tests load this
+// file with Node's type stripping, which cannot run parameter properties.
 class HttpError {
-  constructor(readonly status: number, readonly body: { status: number; message: string }) {}
+  readonly status: number;
+  readonly body: { status: number; message: string };
+  constructor(status: number, body: { status: number; message: string }) {
+    this.status = status;
+    this.body = body;
+  }
 }
 
 class Redirect {
-  constructor(readonly status: number, readonly location: string) {}
+  readonly status: number;
+  readonly location: string;
+  constructor(status: number, location: string) {
+    this.status = status;
+    this.location = location;
+  }
 }
 
 export function error(status: number, message = `Error: ${status}`): never {

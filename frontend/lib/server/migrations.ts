@@ -22,4 +22,19 @@ CREATE TRIGGER student_emails_at_most_two BEFORE INSERT ON student_emails
   BEGIN SELECT RAISE(ABORT, 'a student has at most two emails'); END;
 `,
   },
+  {
+    version: 2,
+    name: 'tree',
+    sql: `
+CREATE TABLE student_trees (student_id INTEGER PRIMARY KEY REFERENCES students(id),
+  master_version INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE tree_events (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES student_trees(student_id),
+  node_key TEXT NOT NULL, color TEXT NOT NULL CHECK (color IN ('white','yellow','red','green')),
+  source TEXT NOT NULL CHECK (source IN ('report','game','homework','override','import')),
+  actor_tutor_id INTEGER REFERENCES tutors(id), ref TEXT, at TEXT NOT NULL);
+CREATE INDEX tree_events_student ON tree_events(student_id, at, id);
+CREATE TRIGGER tree_events_no_update BEFORE UPDATE ON tree_events BEGIN SELECT RAISE(ABORT, 'tree events are append-only'); END;
+CREATE TRIGGER tree_events_no_delete BEFORE DELETE ON tree_events BEGIN SELECT RAISE(ABORT, 'tree events are append-only'); END;
+`,
+  },
 ]);

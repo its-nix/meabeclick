@@ -5,9 +5,9 @@ import { checkBookingFields, BOOKING_FIELD_LIMITS } from '../../src/lib/server/b
 const valid = () => ({ name: '  דנה כהן ', subject: 'מתמטיקה', phone: '050-123-4567', level: 'כיתה י', request: 'פונקציות' });
 
 test('trims the text fields and accepts a normal booking', () => {
-  const body = valid();
+  const body = { ...valid(), subject: ' מתמטיקה ', phone: ' 0501234567 ', level: ' כיתה י ' };
   assert.equal(checkBookingFields(body), null);
-  assert.equal(body.name, 'דנה כהן');
+  assert.deepEqual([body.name, body.subject, body.phone, body.level], ['דנה כהן', 'מתמטיקה', '0501234567', 'כיתה י']);
 });
 
 test('a field sent as an object or array is incomplete, never "[object Object]"', () => {
@@ -39,7 +39,7 @@ test('over-long values are refused', () => {
   }
 });
 
-test('a valid number padded with spaces to any length is still refused', () => {
+test('a valid number padded inside with spaces to any length is still refused', () => {
   assert.equal(checkBookingFields({ ...valid(), phone: '0501234567' + ' '.repeat(100_000) + '1' }), 'too-long');
 });
 

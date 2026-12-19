@@ -40,7 +40,7 @@ test('over-long values are refused', () => {
 });
 
 test('a valid number padded inside with spaces to any length is still refused', () => {
-  assert.equal(checkBookingFields({ ...valid(), phone: '0501234567' + ' '.repeat(100_000) + '1' }), 'too-long');
+  assert.equal(checkBookingFields({ ...valid(), phone: '05012' + ' '.repeat(100_000) + '34567' }), 'too-long');
 });
 
 test('the phone must be an Israeli number, as the form already requires', () => {

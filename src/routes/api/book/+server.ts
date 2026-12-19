@@ -319,11 +319,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   delete (body as Record<string, unknown>).heldFilesSkipped;
 
   /* Real strings of a sane length, before isComplete() reads them as filled
-     in and before anything is enrolled or any hour claimed. */
+     in and before anything is enrolled or any hour claimed. "Too long" has to
+     answer first, because isComplete() would refuse the same value as missing.
+     The phone format answers only once nothing is missing. */
   const fieldProblem = checkBookingFields(body as Record<string, unknown>);
-  if (fieldProblem === 'phone') {
-    return json({ error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' }, { status: 400 });
-  }
   if (fieldProblem === 'too-long') {
     return json({ error: 'אחד הפרטים בהזמנה ארוך מדי. קצרו אותו ונסו שוב.' }, { status: 400 });
   }
@@ -337,6 +336,9 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
      and a student behind. */
   if (fieldProblem === 'incomplete' || !isComplete(body)) {
     return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
+  }
+  if (fieldProblem === 'phone') {
+    return json({ error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' }, { status: 400 });
   }
 
   /* Reject at the public boundary, before an account lookup, calendar read,

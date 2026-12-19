@@ -360,6 +360,9 @@ test('booking fields must be real text of a sane length, checked before anyone i
     const phone = await post({ phone: 'call me' });
     assert.equal(phone.status, 400);
     assert.deepEqual(await phone.json(), { error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' });
+    const both = await post({ name: null, phone: 'call me' });
+    assert.equal(both.status, 400);
+    assert.match((await both.json()).error, /חסרים כמה פרטים/, 'a missing field is reported before the phone format');
 
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
@@ -369,5 +372,17 @@ test('booking fields must be real text of a sane length, checked before anyone i
 
     const padded = await post({ name: `  ${'א'.repeat(100)}  ` });
     assert.equal(padded.status, 200, 'the cap applies after trimming');
+
+    const noSubject = await post({
+      subject: null, name: 'נועה לוי', email: 'no-subject@example.com', phone: '0527654321',
+      ...bookableSlot({ day: 2, hour: 12, minutes: 45 }),
+    });
+    assert.equal(noSubject.status, 200, 'a null subject falls back to the default subject');
+    const check = new DatabaseSync(dbPath, { readOnly: true });
+    const enrolled = check.prepare(`
+      SELECT e.subject FROM enrollments e JOIN students_v2 s ON s.id = e.student_id
+        JOIN accounts a ON a.id = s.account_id WHERE a.email = ?`).get('no-subject@example.com');
+    check.close();
+    assert.equal(enrolled?.subject, 'מתמטיקה');
   } finally { await stop(); }
 });

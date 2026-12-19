@@ -50,6 +50,7 @@ export function renderReviewPage(tree: MasterTree): string {
   return `<!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>עץ המתמטיקה לבדיקה</title>
+<meta name="claude:search" content="A review page for a school mathematics topic tree, grades 1 to 12, in Hebrew. Each strand is shown as a nested tree of emoji topics with their skills, grades and prerequisite links. A reviewer reads it end to end and notes changes before sign-off. Similar to a curriculum map or skill tree.">
 <style>
 :root{--bg:#faf8f3;--fg:#1d1f23;--muted:#6b6f76;--card:#fff;--line:#e3ded3;--accent:#2f6f4f}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16181b;--fg:#ece9e2;--muted:#a3a7ad;--card:#202328;--line:#34383e;--accent:#7cc39b}}

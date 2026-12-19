@@ -63,4 +63,24 @@ CREATE TABLE google_flows (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NU
   expires_at TEXT NOT NULL, claimed_at TEXT);
 `,
   },
+  {
+    version: 5,
+    name: 'drive',
+    sql: `
+CREATE TABLE drive_connection (id INTEGER PRIMARY KEY CHECK (id = 1), google_email TEXT NOT NULL, sealed_token TEXT NOT NULL,
+  connected_by INTEGER NOT NULL REFERENCES tutors(id), connected_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok','broken')), status_reason TEXT, checked_at TEXT NOT NULL);
+CREATE TABLE drive_flows (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, verifier TEXT NOT NULL,
+  tutor_id INTEGER NOT NULL REFERENCES tutors(id), expires_at TEXT NOT NULL, claimed_at TEXT);
+CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE drive_files (id INTEGER PRIMARY KEY, drive_id TEXT NOT NULL UNIQUE, folder_key TEXT NOT NULL REFERENCES drive_folders(key),
+  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('lesson-notes','family-file','answer-file','homework-version',
+  'solutions-version','game-version','figure','backup')), mime_type TEXT NOT NULL, size INTEGER NOT NULL CHECK (size >= 0),
+  sha256 TEXT NOT NULL, student_id INTEGER REFERENCES students(id), created_at TEXT NOT NULL, trashed_at TEXT);
+CREATE TABLE drive_issues (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES drive_files(id),
+  problem TEXT NOT NULL CHECK (problem IN ('missing','changed')), found_at TEXT NOT NULL, resolved_at TEXT);
+CREATE UNIQUE INDEX drive_issues_open ON drive_issues(file_id) WHERE resolved_at IS NULL;
+CREATE TABLE drive_shares (email TEXT PRIMARY KEY, permission_id TEXT NOT NULL, shared_at TEXT NOT NULL);
+`,
+  },
 ]);

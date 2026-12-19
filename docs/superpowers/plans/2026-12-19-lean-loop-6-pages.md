@@ -1020,6 +1020,51 @@ export function requireFamily(): Promise<{ session: Extract<Session, { kind: 'fa
   5. Stop the server.
 - [ ] **Step 6: Commit** with the message "Tutor payments tab and calendar settings page".
 
+### Task 13: A tutor cancels a lesson
+
+Owner ruling 2026-12-19: only tutors cancel, at any time; families ask on WhatsApp. The spec's "cancelling the lesson cancels its charge" is built here.
+
+**Files:**
+- Create: `frontend/lib/server/booking/cancel.ts`
+- Modify: `frontend/lib/server/pages/handlers.ts`, `frontend/lib/server/pages/default-deps.ts` (Task 8): add `cancelLesson` and a `calendarCancel` dependency
+- Create: `frontend/app/tutor/bookings/[booking]/cancel/route.ts`
+- Modify: the lesson rows on the dashboard and on a tutor's student page (Task 11)
+- Test: `tests/unit/backend/booking/cancel.test.mjs`
+
+**Interfaces:**
+- Consumes: `Tutor` (plan 2); `bookings`, `charges` (plan 3b); `cancelLessonEvent(sa, calendarId, eventId, fetchImpl)` from `booking/calendar-write.ts`; `lesson_reports` (plan 4).
+- Produces:
+
+```ts
+export type CancelResult = 'cancelled' | 'not-found' | 'forbidden' | 'already' | 'reported';
+export async function cancelBooking(
+  deps: { db: DatabaseSync; now: () => Date; calendarCancel: ((calendarId: string, eventId: string) => Promise<unknown>) | null },
+  tutor: Tutor, bookingId: number,
+): Promise<{ result: CancelResult; paidStays: boolean }>;
+```
+
+**Behavior:**
+- Checks, in order: no such booking → `not-found`; not the booking's tutor and not the owner → `forbidden`; already `cancelled` → `already`; a filed report for it → `reported` (a taught lesson is not cancelled).
+- One transaction: `bookings.status = 'cancelled'` guarded by `WHERE status = 'booked'`; its charge becomes `cancelled` unless it is `paid`. A paid charge stays paid and `paidStays` is true; any refund is by hand.
+- After the transaction, when the booking has `calendar_id` and `calendar_event_id`, call `calendarCancel`. A failure is logged and does not undo the cancel.
+- Nothing is emailed: the tutor tells the family on WhatsApp.
+- The freed time is offered again, because `busyFor` counts only `booked` lessons. Check this; do not change it.
+- Route: POST, `postGuard`, a tutor session. Answers 303 to the `back` form field when it is a `/tutor` path, else `/tutor`, with `?cancelled=1`, or `?cancelled=paid` when `paidStays`. Refusals answer 303 with `?error=<result>`.
+- UI: a "ביטול השיעור" button on each future or today's lesson row opens an inline confirm, "לבטל את השיעור? החיוב שלו יבוטל.", with "כן, לבטל" and "לא". After a cancel, the page shows "השיעור בוטל." or "השיעור בוטל. התשלום עליו כבר התקבל, ואת ההחזר עושים ידנית." Copy follows VOICE.md.
+
+- [ ] **Step 1: Write the failing tests** (`loopDb`, `addBooking`, a local `addCharge`):
+  - `the lesson's tutor cancels it and its charge`: the result is `cancelled`, the booking is `cancelled`, the charge is `cancelled`, and `calendarCancel` was called once with the booking's calendar and event ids.
+  - `another tutor cannot cancel; the owner can`: `other` gets `forbidden` and nothing changes; `owner` gets `cancelled`.
+  - `a paid lesson keeps its payment`: the charge stays `paid` and `paidStays` is true.
+  - `a cancelled or reported lesson is refused`: a second cancel gives `already`; a booking with a `lesson_reports` row gives `reported`.
+  - `a calendar failure does not undo the cancel`: `calendarCancel` throws, the result is still `cancelled`, and the booking is `cancelled`.
+  - `the freed time is offered again`: after a cancel, `availableSlots` contains the slot again.
+  - In `tests/unit/backend/pages/handlers.test.mjs`: `cancel answers 303 back to the tutor page`, and a family session answers 403.
+- [ ] **Step 2: Run them to see them fail.** Expected: FAIL.
+- [ ] **Step 3: Implement** `cancel.ts`, the handler and route, and the buttons.
+- [ ] **Step 4: Run** the full test command. Expected: PASS.
+- [ ] **Step 5: Commit** with the message "Booking: a tutor cancels a lesson and its charge".
+
 ## Final checks
 
 Run: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=20000 'tests/unit/backend/**/*.test.mjs' 'tests/unit/tree/**/*.test.mjs' && npm --prefix frontend run check`
@@ -1037,7 +1082,5 @@ Expected: no output.
 ## Left to plan 7
 
 - Deleting the old pages: the parent dashboard `frontend/app/app/parent`, the rest of `frontend/app/app/**` and `(auth)/{enter,portal,login,onboarding}`. Also pointing the old links (`/booking`, `/app/student`, `/app/dashboard`) at `/book`, `/student` and `/tutor`.
-- **Cancelling a lesson.** The spec says "cancelling the lesson cancels its charge", but no plan has a cancel action: no tutor button, no family flow, and no calendar event removal. Plan 7, or a follow-up before launch, needs an owner decision on who may cancel and up to when.
-- **Review-list visibility.** It still uses `students.tutor_id` (plans 4–5), while plan 6's pages use the `teaches` rule. Aligning the two is a one-line change, best made with plan 7's cleanup.
 - Per-tutor WhatsApp numbers (ruling R19), and moving tutor emails (the report reminder) to `DD/MM/YYYY`.
 - The `PRODUCT.md` rewrite, which describes these pages.

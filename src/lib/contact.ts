@@ -1,10 +1,8 @@
 /**
  * The tutor's phone number, in the two forms every surface needs.
  *
- * `TUTOR_PHONE` (international digits, no `+` or separators) was a literal
- * duplicated across `src/routes/booking`, `src/routes/portal` and
- * `src/routes/app/parent`, each typing '972546969891' independently — it is
- * what `wa.me/...` and `tel:+...` links need. `TUTOR_PHONE_DISPLAY` is the
+ * `TUTOR_PHONE` is international digits with no `+` or separators, the form
+ * `wa.me/...` and `tel:+...` links need. `TUTOR_PHONE_DISPLAY` is the
  * local form parents actually read, already hardcoded in
  * `src/lib/components/Header.svelte`'s sidebar.
  *

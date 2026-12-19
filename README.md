@@ -10,7 +10,8 @@
 
 | | |
 |---|---|
-| `src/routes/` | דפים ונקודות API — קובץ `+page.svelte`/`+server.ts` אחד לכל מסלול. `src/routes/app/*` (דשבורד, פורטל) דורש התחברות; `src/routes/booking`, `src/routes/portal`, `src/routes/login` ציבוריים |
+| `frontend/app/` | הדפים (Next.js) — `frontend/app/app/*` (דשבורד, פורטל) דורש התחברות; `booking`, `portal`, `login` ציבוריים |
+| `src/routes/` | נקודות ה-API של השרת — קובץ `+server.ts` אחד לכל מסלול |
 | `src/routes/api/` | נקודות ה-API (הזמנה, זמינות, פורטל, יצירת שיעורים...) |
 | `src/lib/server/` | לוגיקת שרת בלבד — אימות מורה (`auth.ts`), גישת משפחה (`family-auth.ts`, `family.ts`, `join.ts`), SQLite (`db.ts`, `entities.ts`, `migrations/`), תשלומים (`payments.ts`), נתיבי קבצים (`content.ts`, `paths.ts`), נתיבי URL (`urls.ts`), צנרת יצירת שיעורים (`lesson/`) |
 | `src/lib/plans.ts` | סולם השיעורים — משך, שם בעברית ומחיר במקום אחד. טופס ההזמנה, מייל האישור ומסך הסיכום נטענים ממנו |

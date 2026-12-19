@@ -109,7 +109,7 @@ ${routes}
   assert.deepEqual(await sentFeedback.json(), { ok: true });
 
   const publicJourney = launch(process.execPath, ['tests/browser/next-public.mjs'], {
-    NEXT_PREVIEW_URL: ingress, LEGACY_PUBLIC_URL: backend.baseUrl,
+    NEXT_PREVIEW_URL: ingress,
   });
   const [publicCode] = await once(publicJourney.child, 'exit');
   assert.equal(publicCode, 0, publicJourney.logs.join(''));

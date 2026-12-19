@@ -121,8 +121,8 @@ const isComplete = (b: BookBody): b is ConfirmedBookBody =>
   && isOptionalCode(b.code) && planFor(b.durationMin) !== null;
 
 // lesson_requests.text is unbounded TEXT and the booking textarea has no
-// server-enforced limit of its own — see the matching maxlength on both
-// textareas in +page.svelte. Keep this number in sync with those.
+// server-enforced limit of its own — see the matching maxLength on the
+// request textarea in frontend/app/booking/booking-flow.tsx. Keep the two in sync.
 const MAX_REQUEST_LEN = 500;
 
 // Same cap marketing.ts's recordEvent applies to every string it stores —

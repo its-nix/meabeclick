@@ -4,7 +4,7 @@
  *
  * Three call sites used to each carry their own copy of the same five
  * value→label pairs: src/routes/api/book/+server.ts's HEARD_FROM_VALUES
- * (server-side validation), src/routes/booking/+page.svelte's <option>s
+ * (server-side validation), frontend/app/booking/source-question.tsx's <option>s
  * (what a family actually sees), and now src/routes/app/marketing's report
  * (what the tutor sees these answers labelled as). A fourth copy drifting
  * out of sync — a Hebrew label edited in one place but not the others, or a
@@ -14,9 +14,9 @@
  * instead of a label. Hoisting to one array closes that gap: every reader
  * derives both its value set and its labels from the same five rows.
  *
- * Plain data, no imports — safe for a $server file (api/book), a Svelte
- * component (booking/+page.svelte) and a page that renders in the browser
- * (app/marketing) to all import identically.
+ * Plain data, no imports — safe for a $server file (api/book) and for the
+ * Next booking form and marketing page (frontend/app/booking,
+ * frontend/app/app/marketing) to all import identically.
  */
 export interface HeardFromOption {
   value: string;

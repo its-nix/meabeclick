@@ -41,7 +41,7 @@ export function createTutorLoopHandlers(deps: TutorLoopDeps) {
       if (refused) return refused;
       const length = req.headers.get('content-length');
       if (length === null || !/^\d+$/.test(length)) return respond(411);
-      if (Number(length) > MAX_REPORT_BYTES) return respond(413);
+      if (Number(length) > MAX_REPORT_BYTES) return json(413, { kind: 'invalid', errors: ['pdf-size'] });
       const session = sessionOf(req);
       if (!session || session.kind !== 'tutor') return json(403, { kind: 'refused', code: 'forbidden' });
       const id = idOf(bookingId);

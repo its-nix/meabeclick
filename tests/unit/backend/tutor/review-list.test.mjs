@@ -5,7 +5,7 @@ import { canRetryJob, JOB_FAILED_TEXT, reviewList } from '../../../../frontend/l
 import { enqueueJob } from '../../../../frontend/lib/server/jobs/queue.ts';
 import { REPORT_JOB_KINDS } from '../../../../frontend/lib/server/reports/file.ts';
 import { NOW } from '../helpers.mjs';
-import { addStudent, iso, loopDb, now } from './loop-fixture.mjs';
+import { addBooking, addStudent, HOUR, iso, loopDb, now } from './loop-fixture.mjs';
 
 const failed = (db, kind, key, studentId, at = NOW) => {
   const id = enqueueJob(db, { kind, key, studentId, payload: {} }, now);
@@ -98,6 +98,16 @@ test('only the student\'s tutor or the owner can retry', () => {
   const theirs = failed(db, 'report.notes', 'theirs', addStudent(db, master, { tutorId: otherId }));
   assert.equal(canRetryJob(db, other, theirs), true);
   assert.equal(canRetryJob(db, tutor, theirs), false);
+});
+
+test('a failed job shows to, and can be retried by, the tutor who taught the lesson', () => {
+  const { db, other, studentId, otherId } = loopDb();
+  const id = failed(db, 'report.notes', 'report:1:notes', studentId);
+  assert.equal(reviewList(db, other).length, 0);
+  assert.equal(canRetryJob(db, other, id), false);
+  addBooking(db, { studentId, tutorId: otherId, startMs: -HOUR });
+  assert.deepEqual(reviewList(db, other).map(i => i.jobId), [id]);
+  assert.equal(canRetryJob(db, other, id), true);
 });
 
 test('an empty list is empty', () => {

@@ -95,7 +95,9 @@ test('a body that is too big is refused before reading it', async () => {
     method: 'POST', body, duplex: 'half',
     headers: { origin: SITE, cookie: tutorCookie, 'content-length': String(50 * 1024 * 1024), 'content-type': 'multipart/form-data; boundary=x' },
   });
-  assert.equal((await h.submitReport(req, String(bookingId))).status, 413);
+  const big = await h.submitReport(req, String(bookingId));
+  assert.equal(big.status, 413);
+  assert.deepEqual(await big.json(), { kind: 'invalid', errors: ['pdf-size'] }); // the form shows "export it again at lower quality"
   assert.equal(read, false);
   assert.equal(count(db, 'lesson_reports'), 0);
   const noLength = new Request(`${SITE}/tutor/report/${bookingId}/submit`, {
@@ -187,6 +189,13 @@ test('the routes only delegate', () => {
 test('the proxy leaves the report upload stream alone', () => {
   const src = readFileSync(new URL('../../../../frontend/proxy.ts', import.meta.url), 'utf8');
   assert.ok(src.match(/matcher:\s*\[(.*)\]/)[1].includes('tutor/report/[^/]+/submit$'));
+});
+
+test('file responses keep their own sandbox policy: the proxy skips them', () => {
+  const src = readFileSync(new URL('../../../../frontend/proxy.ts', import.meta.url), 'utf8');
+  const matcher = new RegExp(`^${JSON.parse(src.match(/matcher:\s*\[(".*")\]/)[1])}$`);
+  for (const path of ['/files/12', '/tutor/bookings/5/files']) assert.equal(matcher.test(path), false, path);
+  for (const path of ['/tutor', '/tutor/report/5', '/tutor/bookings/5', '/book']) assert.equal(matcher.test(path), true, path);
 });
 
 test('the job runner starts with the app, before the old API runtime', () => {

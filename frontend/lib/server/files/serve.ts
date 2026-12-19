@@ -31,8 +31,10 @@ function error(status: keyof typeof FILE_ERRORS): Response {
 /** RFC 5987: every byte outside attr-char is percent-encoded, including ' ( ) *. */
 const headerName = (name: string) => encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-const studentTutor = (db: DatabaseSync, studentId: number) =>
-  (db.prepare('SELECT tutor_id FROM students WHERE id = ?').get(studentId) as { tutor_id: number } | undefined)?.tutor_id;
+/** The student's own tutor, or a tutor who has a lesson with them (a sibling's tutor, or a stand-in). */
+export const teaches = (db: DatabaseSync, tutorId: number, studentId: number) =>
+  !!db.prepare(`SELECT 1 FROM students WHERE id = ? AND tutor_id = ?
+    UNION ALL SELECT 1 FROM bookings WHERE student_id = ? AND tutor_id = ? LIMIT 1`).get(studentId, tutorId, studentId, tutorId);
 
 export function fileAccess(db: DatabaseSync, session: Session | null, file: StoredFile | null): FileAccess {
   if (!file || file.trashedAt) return 'not-found';
@@ -43,7 +45,7 @@ export function fileAccess(db: DatabaseSync, session: Session | null, file: Stor
   if (file.kind === 'backup') return 'forbidden';
   if (session.tutor.role === 'owner') return 'ok';
   if (file.studentId === null) return 'forbidden';
-  return Number(studentTutor(db, file.studentId)) === session.tutor.id ? 'ok' : 'forbidden';
+  return teaches(db, session.tutor.id, file.studentId) ? 'ok' : 'forbidden';
 }
 
 export async function serveFile(deps: Deps, session: Session | null, fileId: number): Promise<Response> {

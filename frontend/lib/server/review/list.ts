@@ -5,6 +5,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { Tutor } from '../accounts.ts';
+import { teaches } from '../files/serve.ts';
 import { getJob } from '../jobs/queue.ts';
 
 export type ReviewItem =
@@ -29,13 +30,14 @@ export const FILE_ISSUE_TEXT: Readonly<Record<'missing' | 'changed', readonly [s
 
 const name = (first: string | null, last: string | null) => (first === null ? null : `${first} ${last}`);
 
-/** SQL for "this row's student is visible to the tutor", given the student's tutor column. */
-const visible = (tutor: Tutor, studentTutorCol: string) => (tutor.role === 'owner' ? '1 = 1' : `${studentTutorCol} = ?`);
+/** SQL for "this row's student is one the tutor teaches": their own student, or one they have a lesson with. */
+const visible = (tutor: Tutor, studentCol: string) => (tutor.role === 'owner' ? '1 = 1'
+  : `${studentCol} IN (SELECT id FROM students WHERE tutor_id = ?1 UNION SELECT student_id FROM bookings WHERE tutor_id = ?1)`);
 const args = (tutor: Tutor) => (tutor.role === 'owner' ? [] : [tutor.id]);
 
 export function reviewList(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
   const jobs = (db.prepare(`SELECT j.id, j.kind, j.student_id, j.updated_at, s.first_name, s.last_name FROM jobs j
-    LEFT JOIN students s ON s.id = j.student_id WHERE j.state = 'failed' AND ${visible(tutor, 's.tutor_id')}`).all(...args(tutor)) as
+    LEFT JOIN students s ON s.id = j.student_id WHERE j.state = 'failed' AND ${visible(tutor, 'j.student_id')}`).all(...args(tutor)) as
     { id: number; kind: string; student_id: number | null; updated_at: string; first_name: string | null; last_name: string | null }[])
     .map((r): ReviewItem => ({
       kind: 'job-failed', jobId: Number(r.id), jobKind: r.kind, studentId: r.student_id === null ? null : Number(r.student_id),
@@ -43,7 +45,7 @@ export function reviewList(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
     }));
   const files = (db.prepare(`SELECT i.id AS issue_id, i.file_id, i.problem, i.found_at, f.name, s.first_name, s.last_name FROM drive_issues i
     JOIN drive_files f ON f.id = i.file_id LEFT JOIN students s ON s.id = f.student_id
-    WHERE i.resolved_at IS NULL AND ${visible(tutor, 's.tutor_id')}`).all(...args(tutor)) as
+    WHERE i.resolved_at IS NULL AND ${visible(tutor, 'f.student_id')}`).all(...args(tutor)) as
     { issue_id: number; file_id: number; problem: 'missing' | 'changed'; found_at: string; name: string; first_name: string | null; last_name: string | null }[])
     .map((r): ReviewItem => {
       const [before, after] = FILE_ISSUE_TEXT[r.problem];
@@ -55,12 +57,11 @@ export function reviewList(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
   return [...jobs, ...files].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-/** A failed job the tutor may send back to the queue: their student's, or any for the owner. */
+/** A failed job the tutor may send back to the queue: for a student they teach, or any for the owner. */
 export function canRetryJob(db: DatabaseSync, tutor: Tutor, jobId: number): boolean {
   const job = getJob(db, jobId);
   if (!job || job.state !== 'failed') return false;
   if (tutor.role === 'owner') return true;
   if (job.studentId === null) return false;
-  const s = db.prepare('SELECT tutor_id FROM students WHERE id = ?').get(job.studentId) as { tutor_id: number } | undefined;
-  return !!s && Number(s.tutor_id) === tutor.id;
+  return teaches(db, tutor.id, job.studentId);
 }

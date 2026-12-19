@@ -115,7 +115,8 @@ export function ReportForm({ view }: { view: ReportFormView }) {
         router.refresh();
         return;
       }
-      if (result?.kind === "invalid" && result.errors?.length) setErrors(result.errors.filter(c => Object.hasOwn(MESSAGES, c)));
+      if (res.status === 413) setErrors(["pdf-size"]);
+      else if (result?.kind === "invalid" && result.errors?.length) setErrors(result.errors.filter(c => Object.hasOwn(MESSAGES, c)));
       else setMessage(MESSAGES[result?.kind === "refused" && result.code && Object.hasOwn(MESSAGES, result.code) ? result.code : "other"]);
     } catch {
       setMessage(MESSAGES.other);

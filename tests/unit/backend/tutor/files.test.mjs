@@ -111,6 +111,13 @@ test('a tutor sees only their own students\' files', async () => {
   for (const t of [tutor, other, owner]) assert.equal((await serveFile(deps, tutorOf(t), backup.id)).status, 403);
 });
 
+test('a tutor who teaches one of the student\'s lessons sees that student\'s files', async () => {
+  const { deps, other, tutorOf, notesA, db, studentId, otherId } = await setup();
+  assert.equal((await serveFile(deps, tutorOf(other), notesA.id)).status, 403);
+  addBooking(db, { studentId, tutorId: otherId, startMs: HOUR });
+  assert.equal((await serveFile(deps, tutorOf(other), notesA.id)).status, 200);
+});
+
 test('unknown, trashed and Drive-less files', async () => {
   const { db, deps, tutor, tutorOf, notesA } = await setup();
   const missing = await serveFile(deps, tutorOf(tutor), 999);

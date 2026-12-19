@@ -30,7 +30,7 @@
       "key": "g1-2.num.addsub12",
       "title": "חיבור וחיסור",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "➕",
       "needs": [
         "g1-2.num.sense12"
       ],
@@ -39,7 +39,7 @@
           "key": "g1-2.num.addsub12.to20",
           "title": "חיבור וחיסור בתחום ה-20, כולל השלמה לעשרת הקרובה ועשרות שלמות",
           "gloss": "addition and subtraction within 20, bridging tens and whole tens",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -53,7 +53,7 @@
           "key": "g1-2.num.addsub12.to100",
           "title": "חיבור וחיסור בתחום ה-100 (עם ובלי המרה), במאוזן ובמאונך של מספרים דו-ספרתיים",
           "gloss": "addition and subtraction within 100 with and without regrouping, horizontal and vertical with two-digit numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -83,7 +83,7 @@
       "key": "g1-2.num.muldiv12",
       "title": "היכרות עם כפל, חילוק ושברי יסוד",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "✖️",
       "needs": [
         "g1-2.num.addsub12",
         "g1-2.num.sense12"
@@ -93,7 +93,7 @@
           "key": "g1-2.num.muldiv12.facts",
           "title": "היכרות עם כפל וחילוק: משמעות הפעולות, כפולות של 2, 4, 5 ו-10 ושאלות מילוליות",
           "gloss": "introduction to multiplication and division; facts for 2, 4, 5 and 10; word problems",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -123,14 +123,14 @@
       "key": "g1-2.num.sense12",
       "title": "הכרת המספרים והמבנה העשרוני",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🔢",
       "needs": [],
       "skills": [
         {
           "key": "g1-2.num.sense12.to100",
           "title": "הכרת המספרים בתחום ה-100 וה-0: מנייה, ספירה, השוואה, זוגיות וישר המספרים",
           "gloss": "whole numbers 0–100: counting, comparing, even/odd and number line",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -144,7 +144,7 @@
           "key": "g1-2.num.sense12.placevalue",
           "title": "המבנה העשרוני בתחום ה-1,000: יחידות, עשרות ומאות, ערך המקום והאפס כשומר מקום",
           "gloss": "place value up to 1,000: ones, tens, hundreds and zero as placeholder",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -158,7 +158,7 @@
           "key": "g1-2.num.sense12.patterns",
           "title": "סדרות חשבוניות, ספירה בדילוגים וזיהוי חוקיות",
           "gloss": "arithmetic sequences, skip counting and pattern recognition",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -174,7 +174,7 @@
       "key": "g3-4.frac.intro34",
       "title": "שברים יסודיים והשבר הפשוט",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🍰",
       "needs": [
         "g1-2.num.muldiv12",
         "g3-4.num.ops34"
@@ -184,7 +184,7 @@
           "key": "g3-4.frac.intro34.unit",
           "title": "שברים יסודיים (חצי, שליש, רבע, חמישית ועוד): חלק משלם וחלק מכמות",
           "gloss": "unit fractions (1/2, 1/3, 1/4, 1/5, ...): part of a whole and part of a quantity",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -198,7 +198,7 @@
           "key": "g3-4.frac.intro34.terms",
           "title": "השבר הפשוט: מונה, מכנה, מספר מעורב, שמות שונים לשבר והשוואת שברים",
           "gloss": "simple fractions: numerator, denominator, mixed numbers, equivalent names and comparing",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -242,7 +242,7 @@
       "key": "g3-4.num.ops34",
       "title": "ארבע פעולות החשבון, סדר פעולות ותכונות מספרים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🧮",
       "needs": [
         "g1-2.num.addsub12",
         "g3-4.num.place34"
@@ -252,7 +252,7 @@
           "key": "g3-4.num.ops34.addsub",
           "title": "חיבור וחיסור במאונך ובמאוזן בתחום הרבבה ועד מיליון",
           "gloss": "vertical and horizontal addition and subtraction up to 10,000 and one million",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -266,7 +266,7 @@
           "key": "g3-4.num.ops34.tables",
           "title": "שליטה מלאה בלוח הכפל עד 10×10, תכונות ה-0 וה-1 וכפל וחילוק בעל פה",
           "gloss": "mastery of multiplication and division facts up to 10×10; properties of 0 and 1",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -280,7 +280,7 @@
           "key": "g3-4.num.ops34.divrules",
           "title": "סימני התחלקות ב-2, 5 ו-10 (ג) וסדר פעולות עם סוגריים",
           "gloss": "divisibility rules for 2, 5 and 10; order of operations with parentheses",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -338,14 +338,16 @@
       "key": "g3-4.num.place34",
       "title": "המבנה העשרוני ומספרים גדולים",
       "strand": "numbers",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🔟",
+      "needs": [
+        "g1-2.num.sense12"
+      ],
       "skills": [
         {
           "key": "g3-4.num.place34.tenk",
           "title": "מספרים טבעיים בתחום הרבבה (עד 10,000): המבנה העשרוני, ישר המספרים, הגדלה והקטנה פי 10 ופי 100",
           "gloss": "whole numbers up to 10,000: place value, number line, multiplying and dividing by 10 and 100",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -359,7 +361,7 @@
           "key": "g3-4.num.place34.million",
           "title": "מספרים טבעיים עד מיליון: קריאה, כתיבה, עיגול ואומדן",
           "gloss": "whole numbers up to one million: reading, writing, rounding and estimation",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -375,7 +377,7 @@
       "key": "g5-6.frac.addsub",
       "title": "פעולות בשברים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🍕",
       "needs": [
         "g5-6.frac.meaning",
         "g5-6.num.natural"
@@ -385,7 +387,7 @@
           "key": "g5-6.frac.addsub.simple",
           "title": "חיבור וחיסור שברים, כולל מספרים מעורבים ושאלות מילוליות",
           "gloss": "adding and subtracting fractions and mixed numbers (common denominator), with word problems",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -399,7 +401,7 @@
           "key": "g5-6.frac.addsub.decimal",
           "title": "חיבור וחיסור שברים עשרוניים; עיגול ואומדן",
           "gloss": "adding and subtracting decimals; rounding and estimating",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -415,7 +417,7 @@
       "key": "g5-6.frac.line",
       "title": "שברים על ישר המספרים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "📍",
       "needs": [
         "g5-6.frac.meaning"
       ],
@@ -424,7 +426,7 @@
           "key": "g5-6.frac.line.quotient",
           "title": "משמעות השבר כמנה; שברים פשוטים ומספרים עשרוניים על ישר המספרים",
           "gloss": "a fraction as a quotient; placing fractions and decimals on the number line (density)",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -440,7 +442,7 @@
       "key": "g5-6.frac.meaning",
       "title": "שברים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🥧",
       "needs": [
         "g3-4.frac.intro34"
       ],
@@ -463,7 +465,7 @@
           "key": "g5-6.frac.meaning.equiv",
           "title": "צמצום והרחבה, השוואת שברים",
           "gloss": "simplifying and expanding fractions; comparing fractions",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -477,7 +479,7 @@
           "key": "g5-6.frac.meaning.decimal",
           "title": "משמעות השבר העשרוני; מעבר ממספר עשרוני לשבר פשוט ולהיפך",
           "gloss": "decimal place value (tenths, hundredths, thousandths); converting between decimals and fractions; comparing decimals",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -493,7 +495,7 @@
       "key": "g5-6.frac.muldiv",
       "title": "פעולות בשברים ובמספרים עשרוניים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🍫",
       "needs": [
         "g5-6.frac.addsub",
         "g5-6.num.natural"
@@ -503,7 +505,7 @@
           "key": "g5-6.frac.muldiv.mul",
           "title": "כפל שברים פשוטים: כפל שלם בשבר ושבר בשבר, כולל מספרים מעורבים",
           "gloss": "multiplying fractions: a whole number by a fraction and a fraction by a fraction, including mixed numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -517,7 +519,7 @@
           "key": "g5-6.frac.muldiv.div",
           "title": "חילוק שברים פשוטים",
           "gloss": "dividing fractions",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -531,7 +533,7 @@
           "key": "g5-6.frac.muldiv.decmul",
           "title": "כפל שברים עשרוניים, כולל כפל וחילוק ב-10, 100 וכו'",
           "gloss": "multiplying decimals, including multiplying and dividing by 10, 100, ...",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -545,7 +547,7 @@
           "key": "g5-6.frac.muldiv.decdiv",
           "title": "חילוק שברים עשרוניים",
           "gloss": "dividing decimals",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -575,7 +577,7 @@
       "key": "g5-6.frac.percent",
       "title": "אחוזים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "💯",
       "needs": [
         "g5-6.frac.meaning",
         "g5-6.frac.muldiv"
@@ -585,7 +587,7 @@
           "key": "g5-6.frac.percent.meaning",
           "title": "משמעות האחוז: אחוז כשם אחר למאית",
           "gloss": "what a percent is: another name for a hundredth",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -615,7 +617,7 @@
       "key": "g5-6.num.deepen",
       "title": "מספרים ופעולות – הרחבה והעמקה",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🔍",
       "needs": [
         "g5-6.frac.addsub",
         "g5-6.num.natural"
@@ -641,7 +643,7 @@
       "key": "g5-6.num.natural",
       "title": "פעולות החשבון במספרים טבעיים ו-0",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🌱",
       "needs": [
         "g3-4.num.ops34"
       ],
@@ -650,7 +652,7 @@
           "key": "g5-6.num.natural.ops",
           "title": "פעולות החשבון, סדר פעולות וחוקי הפעולות",
           "gloss": "the four operations on large whole numbers; order of operations and the laws of operations",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -664,7 +666,7 @@
           "key": "g5-6.num.natural.estimate",
           "title": "אומדן תוצאות של פעולות ואומדן כמויות",
           "gloss": "estimating results and quantities; a feel for large numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -708,7 +710,7 @@
       "key": "g7.num.powers",
       "title": "חזקות ושורשים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "⚡",
       "needs": [
         "g7.num.signed"
       ],
@@ -717,7 +719,7 @@
           "key": "g7.num.powers.natural",
           "title": "חזקות עם מעריך טבעי",
           "gloss": "powers with natural exponents",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -728,7 +730,7 @@
           "key": "g7.num.powers.sqrt",
           "title": "שורש ריבועי חיובי",
           "gloss": "the positive square root",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -739,7 +741,7 @@
           "key": "g7.num.powers.order",
           "title": "סדר פעולות חשבון עם חזקות ומספרים מכוונים",
           "gloss": "order of operations with powers and signed numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -752,16 +754,17 @@
       "key": "g7.num.signed",
       "title": "מספרים מכוונים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "🌡️",
       "needs": [
-        "g5-6.frac.addsub"
+        "g5-6.frac.addsub",
+        "g5-6.frac.line"
       ],
       "skills": [
         {
           "key": "g7.num.signed.concept",
           "title": "מספרים שליליים וציר המספרים",
           "gloss": "negative numbers and the number line",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -772,7 +775,7 @@
           "key": "g7.num.signed.addsub",
           "title": "חיבור וחיסור מספרים מכוונים",
           "gloss": "adding and subtracting signed numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -783,7 +786,7 @@
           "key": "g7.num.signed.muldiv",
           "title": "כפל וחילוק מספרים מכוונים",
           "gloss": "multiplying and dividing signed numbers",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -796,7 +799,7 @@
       "key": "g8.num.ratio",
       "title": "יחס ואחוזים",
       "strand": "numbers",
-      "emoji": "❔",
+      "emoji": "⚖️",
       "needs": [
         "g5-6.frac.percent"
       ],
@@ -805,7 +808,7 @@
           "key": "g8.num.ratio.prop",
           "title": "יחס ופרופורציה",
           "gloss": "ratio and proportion",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -840,7 +843,7 @@
       "key": "g7.alg.coords",
       "title": "מערכת צירים",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🗺️",
       "needs": [
         "g7.num.signed"
       ],
@@ -849,7 +852,7 @@
           "key": "g7.alg.coords.plane",
           "title": "מערכת צירים: נקודות בארבעת הרביעים",
           "gloss": "the coordinate plane, all four quadrants",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -862,16 +865,17 @@
       "key": "g7.alg.eq",
       "title": "משוואות ממעלה ראשונה",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🔑",
       "needs": [
-        "g7.alg.expr"
+        "g7.alg.expr",
+        "g7.num.signed"
       ],
       "skills": [
         {
           "key": "g7.alg.eq.linear",
           "title": "משוואה ממעלה ראשונה: משמעות הפתרון ופתרון משוואות",
           "gloss": "first-degree linear equations: meaning of a solution and solving linear equations",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -895,7 +899,7 @@
       "key": "g7.alg.expr",
       "title": "ביטויים אלגבריים",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🔤",
       "needs": [
         "g5-6.num.natural",
         "g7.num.powers"
@@ -905,7 +909,7 @@
           "key": "g7.alg.expr.var",
           "title": "המשתנה וביטויים אלגבריים; הצבה בביטוי",
           "gloss": "variables, algebraic expressions, substitution",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -916,7 +920,7 @@
           "key": "g7.alg.expr.like",
           "title": "כינוס איברים דומים ופתיחת סוגריים",
           "gloss": "collecting like terms and expanding brackets",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -940,7 +944,7 @@
       "key": "g8.alg.eq",
       "title": "משוואות ואי שוויונות",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🎯",
       "needs": [
         "g7.alg.expr",
         "g8.alg.func"
@@ -985,7 +989,7 @@
       "key": "g8.alg.func",
       "title": "פונקציות",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "⚙️",
       "needs": [
         "g7.alg.coords"
       ],
@@ -994,7 +998,7 @@
           "key": "g8.alg.func.intro",
           "title": "מבוא לפונקציות: טבלה, גרף וביטוי; עלייה וירידה",
           "gloss": "introduction to functions: table, graph, rule; increasing and decreasing",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -1016,7 +1020,7 @@
           "key": "g8.alg.func.linear",
           "title": "פונקציה לינארית: גרף, שיפוע ונקודות חיתוך",
           "gloss": "the linear function: graph, slope, intercepts",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -1029,7 +1033,7 @@
       "key": "g9.alg.eq",
       "title": "משוואות",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🧩",
       "needs": [
         "g8.alg.eq",
         "g9.alg.expr"
@@ -1050,7 +1054,7 @@
           "key": "g9.alg.eq.quadformula",
           "title": "נוסחת השורשים",
           "gloss": "the quadratic formula",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -1096,7 +1100,7 @@
       "key": "g9.alg.expr",
       "title": "ביטויים ופירוק לגורמים",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🧱",
       "needs": [
         "g7.alg.expr",
         "g7.num.powers"
@@ -1117,7 +1121,7 @@
           "key": "g9.alg.expr.shortmul",
           "title": "נוסחאות הכפל המקוצר",
           "gloss": "special products",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -1139,7 +1143,7 @@
           "key": "g9.alg.expr.powers",
           "title": "חוקי חזקות וחוקי שורשים",
           "gloss": "laws of exponents and of roots",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -1152,8 +1156,10 @@
       "key": "hs.seq.arith",
       "title": "סדרה חשבונית",
       "strand": "algebra",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🪜",
+      "needs": [
+        "g9.alg.eq"
+      ],
       "skills": [
         {
           "key": "hs.seq.arith.term",
@@ -1191,16 +1197,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "title in math-5u: \"סדרה חשבונית וסדרה כללית\""
       ]
     },
     {
       "key": "hs.seq.geom",
       "title": "סדרה הנדסית",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🐇",
       "needs": [
         "hs.seq.arith"
       ],
@@ -1271,7 +1274,7 @@
       "key": "hs.seq.induction",
       "title": "אינדוקציה מתמטית",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🔄",
       "needs": [
         "hs.seq.geom"
       ],
@@ -1306,7 +1309,7 @@
       "key": "hs.complex.algebraic",
       "title": "הצגה אלגברית ומישור גאוס",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🌀",
       "needs": [
         "hs.analytic.line"
       ],
@@ -1341,7 +1344,7 @@
       "key": "hs.complex.polar",
       "title": "הצגה קוטבית ומשפט דה-מואבר",
       "strand": "algebra",
-      "emoji": "❔",
+      "emoji": "🧭",
       "needs": [
         "hs.analytic.more",
         "hs.complex.algebraic",
@@ -1390,7 +1393,7 @@
       "key": "g9.func.quad",
       "title": "הפונקציה הריבועית",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🌈",
       "needs": [
         "g8.alg.func",
         "g9.alg.eq"
@@ -1411,7 +1414,7 @@
           "key": "g9.func.quad.props",
           "title": "תכונות של פונקציה: תחומי עלייה, ירידה, חיוביות ושליליות",
           "gloss": "function properties: increasing, decreasing, positive, negative",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -1435,7 +1438,7 @@
       "key": "hs.calc.extrema",
       "title": "בעיות קיצון",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "⛰️",
       "needs": [
         "hs.calc.investigate",
         "hs.calc.rules"
@@ -1489,16 +1492,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "skill hs.calc.extrema.root title in math-5u: \"בעיות קיצון בפונקציית שורש\""
       ]
     },
     {
       "key": "hs.calc.investigate",
       "title": "חקירת פונקציה",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🕵️",
       "needs": [
         "hs.calc.rules",
         "hs.func.basics",
@@ -1575,10 +1575,8 @@
       "key": "hs.calc.meaning",
       "title": "הנגזרת ומשמעותה",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🏎️",
       "needs": [
-        "hs.calc.investigate",
-        "hs.calc.rules",
         "hs.func.basics"
       ],
       "skills": [
@@ -1636,9 +1634,10 @@
       "key": "hs.calc.rules",
       "title": "כללי גזירה",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "📜",
       "needs": [
         "g9.alg.expr",
+        "hs.calc.meaning",
         "hs.func.rational",
         "hs.func.root"
       ],
@@ -1707,16 +1706,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "needs hs.calc.meaning dropped: it would close a cycle"
       ]
     },
     {
       "key": "hs.func.basics",
       "title": "פונקציה, גרף ותכונות",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "📈",
       "needs": [
         "g8.alg.func",
         "g9.func.quad"
@@ -1824,7 +1820,7 @@
       "key": "hs.func.rational",
       "title": "פונקציה רציונלית",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🎢",
       "needs": [
         "hs.func.basics"
       ],
@@ -1863,7 +1859,7 @@
       "key": "hs.func.root",
       "title": "פונקציית שורש",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🌿",
       "needs": [
         "hs.func.basics"
       ],
@@ -1890,7 +1886,7 @@
       "key": "hs.models.data",
       "title": "אחוזים, יחס וקנה מידה",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🧾",
       "needs": [
         "g8.num.ratio"
       ],
@@ -1925,8 +1921,9 @@
       "key": "hs.models.linear",
       "title": "המודל הלינארי ותכנון לינארי",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "📉",
       "needs": [
+        "hs.analytic.line",
         "hs.models.data"
       ],
       "skills": [
@@ -1966,16 +1963,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "needs hs.analytic.line dropped: it would close a cycle"
       ]
     },
     {
       "key": "hs.calc.second",
       "title": "נגזרת שנייה וקעירות",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🥣",
       "needs": [
         "hs.calc.meaning"
       ],
@@ -1998,7 +1992,7 @@
       "key": "hs.calc.trig",
       "title": "חקירת פונקציות טריגונומטריות",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "〰️",
       "needs": [
         "hs.calc.rules",
         "hs.trig.functions"
@@ -2022,7 +2016,7 @@
       "key": "hs.integral.basics",
       "title": "פונקציה קדומה ואינטגרל",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🏞️",
       "needs": [
         "hs.calc.explog",
         "hs.calc.rules"
@@ -2082,8 +2076,9 @@
       "key": "hs.models.growth",
       "title": "תהליכים מעריכיים — גדילה ודעיכה",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🦠",
       "needs": [
+        "g7.num.powers",
         "hs.models.data"
       ],
       "skills": [
@@ -2117,7 +2112,7 @@
       "key": "hs.calc.explog",
       "title": "גזירת מעריכית ולוגריתמית",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "🚀",
       "needs": [
         "hs.calc.rules",
         "hs.func.explog"
@@ -2177,8 +2172,10 @@
       "key": "hs.func.explog",
       "title": "מעריכית ולוגריתמית",
       "strand": "functions",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "📶",
+      "needs": [
+        "g7.num.powers"
+      ],
       "skills": [
         {
           "key": "hs.func.explog.algebra",
@@ -2202,7 +2199,7 @@
       "key": "hs.models.quad",
       "title": "מודל ריבועי",
       "strand": "functions",
-      "emoji": "❔",
+      "emoji": "⛲",
       "needs": [
         "hs.models.linear"
       ],
@@ -2249,7 +2246,7 @@
       "key": "g1-2.geo.measure12",
       "title": "מדידות",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "📏",
       "needs": [
         "g1-2.geo.shapes12",
         "g1-2.num.addsub12",
@@ -2260,7 +2257,7 @@
           "key": "g1-2.geo.measure12.length",
           "title": "מדידות אורך (ס\"מ ומטר) והשוואת אורכים",
           "gloss": "measuring and comparing lengths in centimetres and metres",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -2302,7 +2299,7 @@
           "key": "g1-2.geo.measure12.time",
           "title": "קריאת שעון וחישוב משך זמן בשעות שלמות, בחצאי שעות וברבעי שעות",
           "gloss": "reading clocks and calculating durations in whole, half and quarter hours",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -2318,14 +2315,14 @@
       "key": "g1-2.geo.shapes12",
       "title": "מצולעים, גופים ותזוזות",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🔷",
       "needs": [],
       "skills": [
         {
           "key": "g1-2.geo.shapes12.polygons",
           "title": "הכרת מצולעים: זיהוי משולש, מרובע, מלבן וריבוע ותכונותיהם",
           "gloss": "identifying polygons: triangle, quadrilateral, rectangle and square",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -2355,14 +2352,16 @@
       "key": "g3-4.geo.angles34",
       "title": "זוויות, ישרים, משולשים ומרובעים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "📐",
+      "needs": [
+        "g1-2.geo.shapes12"
+      ],
       "skills": [
         {
           "key": "g3-4.geo.angles34.lines",
           "title": "זוויות (ישרה, חדה, קהה), ישרים מקבילים ומאונכים",
           "gloss": "right, acute and obtuse angles; parallel and perpendicular lines",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -2392,7 +2391,7 @@
       "key": "g3-4.geo.measure34",
       "title": "מדידות, שטח, היקף ונפח",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🪣",
       "needs": [
         "g3-4.geo.angles34",
         "g3-4.num.ops34"
@@ -2402,7 +2401,7 @@
           "key": "g3-4.geo.measure34.units",
           "title": "מדידות אורך, משקל, נפח וחישובי זמן ולוח שנה",
           "gloss": "measuring length, weight and volume; calendar and time calculations",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -2416,7 +2415,7 @@
           "key": "g3-4.geo.measure34.rectarea",
           "title": "שטח והיקף של מלבן וריבוע (יחידות סמ\"ר ומ\"ר)",
           "gloss": "area and perimeter of rectangles and squares in cm² and m²",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -2446,7 +2445,7 @@
       "key": "g5-6.geo.area",
       "title": "מדידות שטחים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🟩",
       "needs": [
         "g5-6.geo.polygons"
       ],
@@ -2455,7 +2454,7 @@
           "key": "g5-6.geo.area.rect",
           "title": "יחידות שטח; שטח והיקף של מלבן",
           "gloss": "area units (cm², m², dunam); area and perimeter of a rectangle",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -2469,7 +2468,7 @@
           "key": "g5-6.geo.area.polygons",
           "title": "חישובי שטחים של מקביליות ומשולשים",
           "gloss": "areas of parallelograms and triangles, from any side and its altitude",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -2499,7 +2498,7 @@
       "key": "g5-6.geo.measure",
       "title": "מדידות",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "⏱️",
       "needs": [
         "g5-6.frac.muldiv",
         "g5-6.geo.area",
@@ -2510,7 +2509,7 @@
           "key": "g5-6.geo.measure.units",
           "title": "מידות עשרוניות: מעבר בין יחידות אורך, משקל וכסף",
           "gloss": "converting between metric units of length, mass and money",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -2524,7 +2523,7 @@
           "key": "g5-6.geo.measure.circle",
           "title": "מעגל ועיגול: היקף המעגל ושטח העיגול",
           "gloss": "the circle: circumference and area (π)",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -2554,8 +2553,10 @@
       "key": "g5-6.geo.polygons",
       "title": "מצולעים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🛑",
+      "needs": [
+        "g3-4.geo.angles34"
+      ],
       "skills": [
         {
           "key": "g5-6.geo.polygons.quads",
@@ -2591,7 +2592,7 @@
       "key": "g5-6.geo.solids",
       "title": "גופים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🎲",
       "needs": [
         "g5-6.geo.polygons"
       ],
@@ -2616,14 +2617,16 @@
       "key": "g7.geo.angles",
       "title": "זוויות",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🕐",
+      "needs": [
+        "g3-4.geo.angles34"
+      ],
       "skills": [
         {
           "key": "g7.geo.angles.pairs",
           "title": "זוויות צמודות וקודקודיות",
           "gloss": "adjacent and vertical angles",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -2634,7 +2637,7 @@
           "key": "g7.geo.angles.sum",
           "title": "סכום הזוויות במשולש ובמרובע",
           "gloss": "angle sums in triangles and quadrilaterals",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -2647,8 +2650,10 @@
       "key": "g7.geo.shapes",
       "title": "צורות, שטחים וגופים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🏠",
+      "needs": [
+        "g5-6.geo.area"
+      ],
       "skills": [
         {
           "key": "g7.geo.shapes.transform",
@@ -2689,8 +2694,10 @@
       "key": "g8.geo.solids",
       "title": "גופים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🥫",
+      "needs": [
+        "g5-6.geo.solids"
+      ],
       "skills": [
         {
           "key": "g8.geo.solids.cyl",
@@ -2709,8 +2716,9 @@
       "key": "g8.geo.tri",
       "title": "משולשים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🔺",
       "needs": [
+        "g7.geo.angles",
         "g7.num.powers"
       ],
       "skills": [
@@ -2718,7 +2726,7 @@
           "key": "g8.geo.tri.pyth",
           "title": "משפט פיתגורס ושימושיו",
           "gloss": "the Pythagorean theorem and its uses",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -2751,7 +2759,7 @@
           "key": "g8.geo.tri.exterior",
           "title": "זווית חיצונית למשולש",
           "gloss": "the exterior angle of a triangle",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -2786,8 +2794,10 @@
       "key": "g9.geo.quads",
       "title": "מרובעים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🪁",
+      "needs": [
+        "g8.geo.tri"
+      ],
       "skills": [
         {
           "key": "g9.geo.quads.special",
@@ -2806,7 +2816,7 @@
       "key": "g9.geo.tri",
       "title": "משולשים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "⛺",
       "needs": [
         "g8.geo.tri"
       ],
@@ -2826,7 +2836,7 @@
           "key": "g9.geo.tri.306090",
           "title": "משולש 30-60-90 והתיכון ליתר",
           "gloss": "the 30-60-90 triangle and the median to the hypotenuse",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -2850,7 +2860,7 @@
       "key": "hs.analytic.circle",
       "title": "מעגל",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "⭕",
       "needs": [
         "hs.analytic.line",
         "hs.geo.circle"
@@ -2894,11 +2904,11 @@
       "key": "hs.analytic.line",
       "title": "נקודות וישרים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "✏️",
       "needs": [
+        "g8.alg.func",
         "hs.geo.lines",
-        "hs.geo.plane",
-        "hs.models.linear"
+        "hs.geo.plane"
       ],
       "skills": [
         {
@@ -2969,17 +2979,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "skill hs.analytic.line.points title in math-3u: \"נקודות במערכת צירים, אמצע קטע ומרחק בין שתי נקודות\"",
-        "skill hs.analytic.line.equation title in math-3u: \"משוואת קו ישר, שיפוע, נקודות חיתוך עם הצירים, ישרים מקבילים ומאונכים\""
       ]
     },
     {
       "key": "hs.geo.circle",
       "title": "מעגל",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🍩",
       "needs": [
         "hs.geo.lines",
         "hs.geo.similar"
@@ -3061,17 +3067,16 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "skill hs.geo.circle.incircle title in math-5u: \"משולש חוסם מעגל ומרובע חוסם מעגל (מרובע חוסם מעגל מחוץ לחומר לשאלון 35571 בתשפ״ז)\""
       ]
     },
     {
       "key": "hs.geo.lines",
       "title": "קווים מיוחדים ויחסים",
       "strand": "geometry",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "✂️",
+      "needs": [
+        "g9.geo.tri"
+      ],
       "skills": [
         {
           "key": "hs.geo.lines.review",
@@ -3169,16 +3174,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "skill hs.geo.lines.bisector title in math-5u: \"משפט חוצה זווית פנימית במשולש ומשפט הפוך\""
       ]
     },
     {
       "key": "hs.geo.plane",
       "title": "התמצאות במישור: היקפים, שטחים ותכונות צורות",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🗾",
       "needs": [
         "hs.models.data"
       ],
@@ -3249,7 +3251,7 @@
       "key": "hs.geo.proof",
       "title": "מיומנויות הוכחה",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🧠",
       "needs": [
         "hs.geo.lines"
       ],
@@ -3276,8 +3278,9 @@
       "key": "hs.geo.similar",
       "title": "חפיפה ודמיון",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🪞",
       "needs": [
+        "g9.geo.tri",
         "hs.geo.lines"
       ],
       "skills": [
@@ -3331,7 +3334,7 @@
       "key": "hs.trig.functions",
       "title": "פונקציות טריגונומטריות",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🎡",
       "needs": [
         "hs.trig.right"
       ],
@@ -3366,7 +3369,7 @@
       "key": "hs.trig.general",
       "title": "משולש כללי",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🏔️",
       "needs": [
         "hs.trig.right"
       ],
@@ -3405,7 +3408,7 @@
       "key": "hs.trig.right",
       "title": "משולש ישר זווית",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🛝",
       "needs": [
         "g8.geo.tri",
         "hs.geo.plane",
@@ -3473,16 +3476,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "skill hs.trig.right.ratios title in math-3u: \"פונקציות טריגונומטריות של זווית חדה במשולש ישר זווית (sin, cos, tan)\""
       ]
     },
     {
       "key": "hs.geo.sim",
       "title": "דמיון משולשים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "👯",
       "needs": [
         "hs.geo.plane",
         "hs.models.data"
@@ -3518,7 +3518,7 @@
       "key": "hs.analytic.conics",
       "title": "חתכי חרוט: פרבולה, אליפסה והיפרבולה",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🥚",
       "needs": [
         "hs.analytic.circle",
         "hs.analytic.more"
@@ -3566,7 +3566,7 @@
       "key": "hs.analytic.more",
       "title": "מרחקים ומקומות גאומטריים",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🎯",
       "needs": [
         "hs.analytic.circle",
         "hs.analytic.line"
@@ -3602,7 +3602,7 @@
       "key": "hs.geo.solid3d",
       "title": "גופים במרחב וראייה מרחבית",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🧊",
       "needs": [
         "hs.geo.plane",
         "hs.models.data"
@@ -3662,7 +3662,7 @@
       "key": "hs.space.linesplanes",
       "title": "ישר ומישור במרחב",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🛩️",
       "needs": [
         "hs.space.vectors"
       ],
@@ -3709,7 +3709,7 @@
       "key": "hs.space.solids",
       "title": "גופים וטריגונומטריה במרחב",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🏗️",
       "needs": [
         "hs.trig.general",
         "hs.trig.right"
@@ -3757,7 +3757,7 @@
       "key": "hs.space.trig",
       "title": "טריגונומטריה במרחב",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "🛰️",
       "needs": [
         "hs.trig.general",
         "hs.trig.right"
@@ -3781,7 +3781,7 @@
       "key": "hs.space.vectors",
       "title": "וקטורים בגישה גאומטרית ואלגברית",
       "strand": "geometry",
-      "emoji": "❔",
+      "emoji": "➡️",
       "needs": [
         "g7.alg.coords",
         "hs.analytic.line",
@@ -3843,7 +3843,7 @@
       "key": "g1-2.data.basic12",
       "title": "איסוף וארגון מידע",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🗂️",
       "needs": [
         "g1-2.num.addsub12",
         "g1-2.num.sense12"
@@ -3867,7 +3867,7 @@
           "key": "g1-2.data.basic12.read",
           "title": "קריאת נתונים מטבלה ומדיאגרמה והשוואת כמויות",
           "gloss": "reading tables and charts and comparing quantities",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 1
@@ -3883,7 +3883,7 @@
       "key": "g3-4.data.charts34",
       "title": "ייצוג נתונים וניתוחם",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "📊",
       "needs": [
         "g3-4.frac.intro34"
       ],
@@ -3892,7 +3892,7 @@
           "key": "g3-4.data.charts34.bars",
           "title": "איסוף, ארגון וייצוג נתונים בטבלה ובדיאגרמת עמודות",
           "gloss": "collecting, organising and representing data in tables and bar charts",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 3
@@ -3922,7 +3922,7 @@
       "key": "g5-6.data.freq",
       "title": "שכיחות יחסית ושכיח",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🏷️",
       "needs": [
         "g5-6.data.stats",
         "g5-6.frac.meaning"
@@ -3932,7 +3932,7 @@
           "key": "g5-6.data.freq.relative",
           "title": "טבלאות שכיחות, שכיחות יחסית, שכיח",
           "gloss": "relative frequency and the mode, compared with the mean",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -3948,7 +3948,7 @@
       "key": "g5-6.data.stats",
       "title": "חקר נתונים, ממוצע",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "📋",
       "needs": [
         "g5-6.num.natural"
       ],
@@ -3971,7 +3971,7 @@
           "key": "g5-6.data.stats.mean",
           "title": "ממוצע: חישוב ותכונות",
           "gloss": "the mean: computing it and its properties",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 5
@@ -3987,14 +3987,16 @@
       "key": "g7.data.freq",
       "title": "נתונים",
       "strand": "data",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "📑",
+      "needs": [
+        "g5-6.data.freq"
+      ],
       "skills": [
         {
           "key": "g7.data.freq.relative",
           "title": "שכיחות ושכיחות יחסית",
           "gloss": "frequency and relative frequency",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 7
@@ -4007,14 +4009,16 @@
       "key": "g8.data.stats",
       "title": "סטטיסטיקה והסתברות",
       "strand": "data",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "📉",
+      "needs": [
+        "g7.data.freq"
+      ],
       "skills": [
         {
           "key": "g8.data.stats.center",
           "title": "מדדי מרכז: ממוצע, חציון ושכיח",
           "gloss": "measures of centre: mean, median, mode",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 8
@@ -4038,14 +4042,16 @@
       "key": "g9.data.prob",
       "title": "הסתברות",
       "strand": "data",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🎲",
+      "needs": [
+        "g8.data.stats"
+      ],
       "skills": [
         {
           "key": "g9.data.prob.basic",
           "title": "הסתברות: חישוב במרחב מדגם סופי",
           "gloss": "probability in a finite sample space",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 9
@@ -4058,7 +4064,7 @@
       "key": "hs.prob.basics",
       "title": "מרחב מדגם ומאורעות",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🪙",
       "needs": [
         "g9.data.prob",
         "hs.stats.descriptive"
@@ -4162,7 +4168,7 @@
       "key": "hs.prob.conditional",
       "title": "תלות והסתברות מותנית",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🔀",
       "needs": [
         "hs.prob.basics"
       ],
@@ -4253,8 +4259,10 @@
       "key": "hs.stats.descriptive",
       "title": "סטטיסטיקה תיאורית",
       "strand": "data",
-      "emoji": "❔",
-      "needs": [],
+      "emoji": "🗃️",
+      "needs": [
+        "g8.data.stats"
+      ],
       "skills": [
         {
           "key": "hs.stats.descriptive.measures",
@@ -4316,16 +4324,13 @@
             }
           ]
         }
-      ],
-      "notes": [
-        "title in math-3u: \"ייצוג נתונים, מדדי מרכז ופיזור\""
       ]
     },
     {
       "key": "hs.prob.binomial",
       "title": "התפלגות בינומית",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🎯",
       "needs": [
         "hs.prob.conditional"
       ],
@@ -4348,7 +4353,7 @@
       "key": "hs.prob.compound",
       "title": "מאורעות מורכבים",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🃏",
       "needs": [
         "hs.prob.basics"
       ],
@@ -4383,7 +4388,7 @@
       "key": "hs.stats.normal",
       "title": "התפלגות נורמלית וציון תקן",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "🔔",
       "needs": [
         "g5-6.frac.percent",
         "g8.data.stats",
@@ -4449,7 +4454,7 @@
       "key": "hs.stats.regression",
       "title": "רגרסיה לינארית ומתאם",
       "strand": "data",
-      "emoji": "❔",
+      "emoji": "📈",
       "needs": [
         "hs.analytic.line",
         "hs.stats.descriptive"

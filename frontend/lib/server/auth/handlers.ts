@@ -9,6 +9,7 @@ import { issueEmailLink, redeemLink } from './links.ts';
 import { allow } from './rate-limit.ts';
 import { createSession, endSession, selectStudent, type NewSession } from './sessions.ts';
 import { clearCookie, googleFlowCookie, GOOGLE_FLOW_COOKIE, readCookie, sessionCookie, SESSION_COOKIE } from './cookies.ts';
+import { postGuard, respond, seeOther } from '../http.ts';
 
 export interface AuthDeps {
   db: DatabaseSync;
@@ -68,25 +69,10 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
   const site = new URL(deps.siteUrl);
   const secure = site.protocol === 'https:';
 
-  const respond = (status: number, headers: Record<string, string> = {}, cookies: string[] = []) => {
-    const h = new Headers({ 'Cache-Control': 'no-store', ...headers });
-    for (const c of cookies) h.append('Set-Cookie', c);
-    return new Response(null, { status, headers: h });
-  };
-  const to = (path: string, cookies: string[] = []) => respond(303, { Location: new URL(path, site).toString() }, cookies);
+  const to = (path: string, cookies: string[] = []) => seeOther(site, path, cookies);
   const fail = (code: SignInError, cookies: string[] = []) => to(`/signin?error=${code}`, cookies);
 
-  /**
-   * Refuses anything but a same-site POST. A browser always sends Origin on a form POST;
-   * without one, Sec-Fetch-Site (when present) must say same-origin.
-   */
-  const guard = (req: Request): Response | null => {
-    if (req.method !== 'POST') return respond(405, { Allow: 'POST' });
-    const origin = req.headers.get('origin');
-    if (origin !== null) return origin === site.origin ? null : respond(403);
-    const fetchSite = req.headers.get('sec-fetch-site');
-    return fetchSite === null || fetchSite === 'same-origin' ? null : respond(403);
-  };
+  const guard = (req: Request) => postGuard(req, site.origin);
 
   const form = async (req: Request): Promise<FormData> => {
     try {

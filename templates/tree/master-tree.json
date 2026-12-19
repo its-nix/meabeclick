@@ -1,0 +1,4485 @@
+{
+  "format": "meabeclick.master-tree",
+  "formatVersion": 1,
+  "version": 1,
+  "reviewed": null,
+  "strands": [
+    {
+      "key": "numbers",
+      "title": "מספרים ופעולות"
+    },
+    {
+      "key": "algebra",
+      "title": "אלגברה"
+    },
+    {
+      "key": "functions",
+      "title": "פונקציות וחשבון"
+    },
+    {
+      "key": "geometry",
+      "title": "גאומטריה וטריגונומטריה"
+    },
+    {
+      "key": "data",
+      "title": "הסתברות וסטטיסטיקה"
+    }
+  ],
+  "topics": [
+    {
+      "key": "g1-2.num.addsub12",
+      "title": "חיבור וחיסור",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.num.sense12"
+      ],
+      "skills": [
+        {
+          "key": "g1-2.num.addsub12.to20",
+          "title": "חיבור וחיסור בתחום ה-20, כולל השלמה לעשרת הקרובה ועשרות שלמות",
+          "gloss": "addition and subtraction within 20, bridging tens and whole tens",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.num.addsub12.to100",
+          "title": "חיבור וחיסור בתחום ה-100 (עם ובלי המרה), במאוזן ובמאונך של מספרים דו-ספרתיים",
+          "gloss": "addition and subtraction within 100 with and without regrouping, horizontal and vertical with two-digit numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.num.addsub12.word",
+          "title": "שאלות מילוליות בחיבור ובחיסור",
+          "gloss": "addition and subtraction word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g1-2.num.muldiv12",
+      "title": "היכרות עם כפל, חילוק ושברי יסוד",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.num.addsub12",
+        "g1-2.num.sense12"
+      ],
+      "skills": [
+        {
+          "key": "g1-2.num.muldiv12.facts",
+          "title": "היכרות עם כפל וחילוק: משמעות הפעולות, כפולות של 2, 4, 5 ו-10 ושאלות מילוליות",
+          "gloss": "introduction to multiplication and division; facts for 2, 4, 5 and 10; word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.num.muldiv12.halves",
+          "title": "היכרות ראשונית עם חצי ורבע (חלק של שלם וחלק של כמות)",
+          "gloss": "early introduction to halves and quarters of a whole and of a quantity",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g1-2.num.sense12",
+      "title": "הכרת המספרים והמבנה העשרוני",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g1-2.num.sense12.to100",
+          "title": "הכרת המספרים בתחום ה-100 וה-0: מנייה, ספירה, השוואה, זוגיות וישר המספרים",
+          "gloss": "whole numbers 0–100: counting, comparing, even/odd and number line",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.num.sense12.placevalue",
+          "title": "המבנה העשרוני בתחום ה-1,000: יחידות, עשרות ומאות, ערך המקום והאפס כשומר מקום",
+          "gloss": "place value up to 1,000: ones, tens, hundreds and zero as placeholder",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.num.sense12.patterns",
+          "title": "סדרות חשבוניות, ספירה בדילוגים וזיהוי חוקיות",
+          "gloss": "arithmetic sequences, skip counting and pattern recognition",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.frac.intro34",
+      "title": "שברים יסודיים והשבר הפשוט",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.num.muldiv12",
+        "g3-4.num.ops34"
+      ],
+      "skills": [
+        {
+          "key": "g3-4.frac.intro34.unit",
+          "title": "שברים יסודיים (חצי, שליש, רבע, חמישית ועוד): חלק משלם וחלק מכמות",
+          "gloss": "unit fractions (1/2, 1/3, 1/4, 1/5, ...): part of a whole and part of a quantity",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.frac.intro34.terms",
+          "title": "השבר הפשוט: מונה, מכנה, מספר מעורב, שמות שונים לשבר והשוואת שברים",
+          "gloss": "simple fractions: numerator, denominator, mixed numbers, equivalent names and comparing",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.frac.intro34.addsub",
+          "title": "היכרות עם חיבור וחיסור שברים ומספרים מעורבים בעלי מכנים שווים או קרובים (מכנה אחד כפולה של האחר)",
+          "gloss": "introductory addition and subtraction of fractions and mixed numbers with equal or related denominators (one a multiple of the other)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.frac.intro34.wholetimes",
+          "title": "כפל מספר שלם בשבר כחיבור חוזר של אותו שבר, ושאלות מילוליות בשברים",
+          "gloss": "multiplying a whole number by a fraction as repeated addition; fraction word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.num.ops34",
+      "title": "ארבע פעולות החשבון, סדר פעולות ותכונות מספרים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.num.addsub12",
+        "g3-4.num.place34"
+      ],
+      "skills": [
+        {
+          "key": "g3-4.num.ops34.addsub",
+          "title": "חיבור וחיסור במאונך ובמאוזן בתחום הרבבה ועד מיליון",
+          "gloss": "vertical and horizontal addition and subtraction up to 10,000 and one million",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.ops34.tables",
+          "title": "שליטה מלאה בלוח הכפל עד 10×10, תכונות ה-0 וה-1 וכפל וחילוק בעל פה",
+          "gloss": "mastery of multiplication and division facts up to 10×10; properties of 0 and 1",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.ops34.divrules",
+          "title": "סימני התחלקות ב-2, 5 ו-10 (ג) וסדר פעולות עם סוגריים",
+          "gloss": "divisibility rules for 2, 5 and 10; order of operations with parentheses",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.ops34.multidigit",
+          "title": "כפל במאונך בגורם רב-ספרתי וחילוק ארוך (כולל שארית)",
+          "gloss": "multi-digit vertical multiplication and long division with remainders",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.ops34.order",
+          "title": "סדר פעולות חשבון, סוגריים ושאלות מילוליות דו-שלביות ורב-שלביות",
+          "gloss": "order of operations, parentheses and two-step or multi-step word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.ops34.primes",
+          "title": "סימני התחלקות ב-3, 6 ו-9, מספרים ראשוניים ופריקים וחזקות",
+          "gloss": "divisibility rules for 3, 6 and 9; prime and composite numbers; basic powers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.num.place34",
+      "title": "המבנה העשרוני ומספרים גדולים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g3-4.num.place34.tenk",
+          "title": "מספרים טבעיים בתחום הרבבה (עד 10,000): המבנה העשרוני, ישר המספרים, הגדלה והקטנה פי 10 ופי 100",
+          "gloss": "whole numbers up to 10,000: place value, number line, multiplying and dividing by 10 and 100",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.num.place34.million",
+          "title": "מספרים טבעיים עד מיליון: קריאה, כתיבה, עיגול ואומדן",
+          "gloss": "whole numbers up to one million: reading, writing, rounding and estimation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.frac.addsub",
+      "title": "פעולות בשברים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.meaning",
+        "g5-6.num.natural"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.frac.addsub.simple",
+          "title": "חיבור וחיסור שברים, כולל מספרים מעורבים ושאלות מילוליות",
+          "gloss": "adding and subtracting fractions and mixed numbers (common denominator), with word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.addsub.decimal",
+          "title": "חיבור וחיסור שברים עשרוניים; עיגול ואומדן",
+          "gloss": "adding and subtracting decimals; rounding and estimating",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.frac.line",
+      "title": "שברים על ישר המספרים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.meaning"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.frac.line.quotient",
+          "title": "משמעות השבר כמנה; שברים פשוטים ומספרים עשרוניים על ישר המספרים",
+          "gloss": "a fraction as a quotient; placing fractions and decimals on the number line (density)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.frac.meaning",
+      "title": "שברים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g3-4.frac.intro34"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.frac.meaning.simple",
+          "title": "משמעויות השבר הפשוט: חלק של שלם, חלק של כמות, נקודה על ישר המספרים ומנה",
+          "gloss": "meanings of a fraction, including fractions greater than 1 and mixed numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.meaning.equiv",
+          "title": "צמצום והרחבה, השוואת שברים",
+          "gloss": "simplifying and expanding fractions; comparing fractions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.meaning.decimal",
+          "title": "משמעות השבר העשרוני; מעבר ממספר עשרוני לשבר פשוט ולהיפך",
+          "gloss": "decimal place value (tenths, hundredths, thousandths); converting between decimals and fractions; comparing decimals",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.frac.muldiv",
+      "title": "פעולות בשברים ובמספרים עשרוניים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.addsub",
+        "g5-6.num.natural"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.frac.muldiv.mul",
+          "title": "כפל שברים פשוטים: כפל שלם בשבר ושבר בשבר, כולל מספרים מעורבים",
+          "gloss": "multiplying fractions: a whole number by a fraction and a fraction by a fraction, including mixed numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.muldiv.div",
+          "title": "חילוק שברים פשוטים",
+          "gloss": "dividing fractions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.muldiv.decmul",
+          "title": "כפל שברים עשרוניים, כולל כפל וחילוק ב-10, 100 וכו'",
+          "gloss": "multiplying decimals, including multiplying and dividing by 10, 100, ...",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.muldiv.decdiv",
+          "title": "חילוק שברים עשרוניים",
+          "gloss": "dividing decimals",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.muldiv.part",
+          "title": "חלק של כמות: מציאת ערך החלק, מציאת השלם על פי החלק וחישוב החלק",
+          "gloss": "a fraction of a quantity: finding the part, the whole from a part, and what fraction one amount is of another",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.frac.percent",
+      "title": "אחוזים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.meaning",
+        "g5-6.frac.muldiv"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.frac.percent.meaning",
+          "title": "משמעות האחוז: אחוז כשם אחר למאית",
+          "gloss": "what a percent is: another name for a hundredth",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.frac.percent.calc",
+          "title": "חישוב ערך האחוז וחישוב האחוז, כולל שאלות מילוליות",
+          "gloss": "finding a percent of a quantity and what percent one quantity is of another, with word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.num.deepen",
+      "title": "מספרים ופעולות – הרחבה והעמקה",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.addsub",
+        "g5-6.num.natural"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.num.deepen.integrative",
+          "title": "שאלות אינטגרטיביות במספרים טבעיים, בשברים ובמספרים עשרוניים",
+          "gloss": "consolidating the operations across whole numbers, fractions and decimals in multi-step problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.num.natural",
+      "title": "פעולות החשבון במספרים טבעיים ו-0",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g3-4.num.ops34"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.num.natural.ops",
+          "title": "פעולות החשבון, סדר פעולות וחוקי הפעולות",
+          "gloss": "the four operations on large whole numbers; order of operations and the laws of operations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.num.natural.estimate",
+          "title": "אומדן תוצאות של פעולות ואומדן כמויות",
+          "gloss": "estimating results and quantities; a feel for large numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.num.natural.div",
+          "title": "חילוק במספר דו-ספרתי",
+          "gloss": "dividing by a two-digit number",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.num.natural.word",
+          "title": "שאלות כוללות (אינטגרטיביות): שאלות רב-שלביות בארבע הפעולות",
+          "gloss": "multi-step word problems with the four operations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.num.powers",
+      "title": "חזקות ושורשים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g7.num.signed"
+      ],
+      "skills": [
+        {
+          "key": "g7.num.powers.natural",
+          "title": "חזקות עם מעריך טבעי",
+          "gloss": "powers with natural exponents",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.num.powers.sqrt",
+          "title": "שורש ריבועי חיובי",
+          "gloss": "the positive square root",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.num.powers.order",
+          "title": "סדר פעולות חשבון עם חזקות ומספרים מכוונים",
+          "gloss": "order of operations with powers and signed numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.num.signed",
+      "title": "מספרים מכוונים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.addsub"
+      ],
+      "skills": [
+        {
+          "key": "g7.num.signed.concept",
+          "title": "מספרים שליליים וציר המספרים",
+          "gloss": "negative numbers and the number line",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.num.signed.addsub",
+          "title": "חיבור וחיסור מספרים מכוונים",
+          "gloss": "adding and subtracting signed numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.num.signed.muldiv",
+          "title": "כפל וחילוק מספרים מכוונים",
+          "gloss": "multiplying and dividing signed numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.num.ratio",
+      "title": "יחס ואחוזים",
+      "strand": "numbers",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.percent"
+      ],
+      "skills": [
+        {
+          "key": "g8.num.ratio.prop",
+          "title": "יחס ופרופורציה",
+          "gloss": "ratio and proportion",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.num.ratio.scale",
+          "title": "קנה מידה",
+          "gloss": "scale",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.num.ratio.percent",
+          "title": "אחוזים: אחוז מכמות ושינוי באחוזים",
+          "gloss": "percentages: a percent of a quantity, percent change",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.alg.coords",
+      "title": "מערכת צירים",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g7.num.signed"
+      ],
+      "skills": [
+        {
+          "key": "g7.alg.coords.plane",
+          "title": "מערכת צירים: נקודות בארבעת הרביעים",
+          "gloss": "the coordinate plane, all four quadrants",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.alg.eq",
+      "title": "משוואות ממעלה ראשונה",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g7.alg.expr"
+      ],
+      "skills": [
+        {
+          "key": "g7.alg.eq.linear",
+          "title": "משוואה ממעלה ראשונה: משמעות הפתרון ופתרון משוואות",
+          "gloss": "first-degree linear equations: meaning of a solution and solving linear equations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.alg.eq.special",
+          "title": "משוואות מיוחדות ופתרון שאלות פשוטות בהקשר בעזרת משוואה ממעלה ראשונה",
+          "gloss": "special linear equations (identities, no solution) and simple contextual problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.alg.expr",
+      "title": "ביטויים אלגבריים",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.num.natural",
+        "g7.num.powers"
+      ],
+      "skills": [
+        {
+          "key": "g7.alg.expr.var",
+          "title": "המשתנה וביטויים אלגבריים; הצבה בביטוי",
+          "gloss": "variables, algebraic expressions, substitution",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.alg.expr.like",
+          "title": "כינוס איברים דומים ופתיחת סוגריים",
+          "gloss": "collecting like terms and expanding brackets",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.alg.expr.identity",
+          "title": "שוויון בין ביטויים (זהות)",
+          "gloss": "equivalent expressions (identities)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.alg.eq",
+      "title": "משוואות ואי שוויונות",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g7.alg.expr",
+        "g8.alg.func"
+      ],
+      "skills": [
+        {
+          "key": "g8.alg.eq.word",
+          "title": "שאלות מילוליות בעזרת משוואות ממעלה ראשונה",
+          "gloss": "word problems with first-degree equations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.alg.eq.system",
+          "title": "מערכת של שתי משוואות ממעלה ראשונה",
+          "gloss": "a system of two first-degree equations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.alg.eq.ineq",
+          "title": "אי שוויונות ממעלה ראשונה",
+          "gloss": "first-degree inequalities",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.alg.func",
+      "title": "פונקציות",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g7.alg.coords"
+      ],
+      "skills": [
+        {
+          "key": "g8.alg.func.intro",
+          "title": "מבוא לפונקציות: טבלה, גרף וביטוי; עלייה וירידה",
+          "gloss": "introduction to functions: table, graph, rule; increasing and decreasing",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.alg.func.rate",
+          "title": "קצב שינוי ושיפוע של ישר",
+          "gloss": "rate of change and the slope of a line",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.alg.func.linear",
+          "title": "פונקציה לינארית: גרף, שיפוע ונקודות חיתוך",
+          "gloss": "the linear function: graph, slope, intercepts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.alg.eq",
+      "title": "משוואות",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g8.alg.eq",
+        "g9.alg.expr"
+      ],
+      "skills": [
+        {
+          "key": "g9.alg.eq.quadfactor",
+          "title": "משוואה ריבועית בפירוק לגורמים",
+          "gloss": "quadratic equations by factoring",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.eq.quadformula",
+          "title": "נוסחת השורשים",
+          "gloss": "the quadratic formula",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.eq.rational",
+          "title": "שברים אלגבריים ומשוואות עם שברים; תחום הצבה",
+          "gloss": "algebraic fractions and rational equations; the domain",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.eq.system",
+          "title": "מערכת משוואות",
+          "gloss": "systems of equations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.eq.word",
+          "title": "שאלות מילוליות",
+          "gloss": "word problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.alg.expr",
+      "title": "ביטויים ופירוק לגורמים",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "g7.alg.expr",
+        "g7.num.powers"
+      ],
+      "skills": [
+        {
+          "key": "g9.alg.expr.distrib",
+          "title": "חוק הפילוג המורחב",
+          "gloss": "the extended distributive law",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.expr.shortmul",
+          "title": "נוסחאות הכפל המקוצר",
+          "gloss": "special products",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.expr.factor",
+          "title": "פירוק לגורמים: גורם משותף, כפל מקוצר וטרינום",
+          "gloss": "factoring: common factor, special products, trinomials",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.alg.expr.powers",
+          "title": "חוקי חזקות וחוקי שורשים",
+          "gloss": "laws of exponents and of roots",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.seq.arith",
+      "title": "סדרה חשבונית",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "hs.seq.arith.term",
+          "title": "סדרה חשבונית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
+          "gloss": "arithmetic sequence: definition, recurrence relation, general term",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.arith.sum",
+          "title": "סכום סדרה חשבונית, איברים במקומות זוגיים ואי־זוגיים ושאלות מילוליות",
+          "gloss": "sum of an arithmetic sequence and applications",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.arith.general",
+          "title": "סדרה כללית וסדרה חשבונית: כלל נסיגה, איבר כללי וסכום (סדרה חשבונית מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+          "gloss": "general and arithmetic sequences: recurrence relation, general term, sum",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "title in math-5u: \"סדרה חשבונית וסדרה כללית\""
+      ]
+    },
+    {
+      "key": "hs.seq.geom",
+      "title": "סדרה הנדסית",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "hs.seq.arith"
+      ],
+      "skills": [
+        {
+          "key": "hs.seq.geom.term",
+          "title": "סדרה הנדסית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
+          "gloss": "geometric sequence: definition, recurrence relation, general term",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            },
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.geom.sum",
+          "title": "סכום סדרה הנדסית סופית",
+          "gloss": "sum of a finite geometric sequence",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            },
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.geom.infinite",
+          "title": "סכום סדרה הנדסית אינסופית מתכנס כאשר הערך המוחלט של המנה קטן מ־1",
+          "gloss": "convergent infinite geometric series",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            },
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.geom.combined",
+          "title": "פתרון בעיות המשלבות סדרה חשבונית וסדרה הנדסית",
+          "gloss": "problems combining arithmetic and geometric sequences",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.seq.induction",
+      "title": "אינדוקציה מתמטית",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "hs.seq.geom"
+      ],
+      "skills": [
+        {
+          "key": "hs.seq.induction.sums",
+          "title": "אינדוקציה מתמטית: עקרון האינדוקציה, הוכחת סכומי סדרות ושקילות הצגות וזיהוי הוכחות תקינות",
+          "gloss": "mathematical induction: principle, proving series sums and sequence equivalences; evaluating proof validity",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.seq.induction.divisibility",
+          "title": "הוכחת טענות התחלקות פשוטות באינדוקציה (מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+          "gloss": "proving simple divisibility claims by induction",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.complex.algebraic",
+      "title": "הצגה אלגברית ומישור גאוס",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.line"
+      ],
+      "skills": [
+        {
+          "key": "hs.complex.algebraic.ops",
+          "title": "הצגה אלגברית של מספר מרוכב: פעולות חשבון, צמוד, ערך מוחלט ומישור גאוס",
+          "gloss": "algebraic form of complex numbers: operations, conjugate, modulus, Gauss plane",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.complex.algebraic.equations",
+          "title": "הוצאת שורש ריבועי ופתרון משוואות במספרים מרוכבים",
+          "gloss": "square roots and solving polynomial equations in complex numbers",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.complex.polar",
+      "title": "הצגה קוטבית ומשפט דה-מואבר",
+      "strand": "algebra",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.more",
+        "hs.complex.algebraic",
+        "hs.trig.functions"
+      ],
+      "skills": [
+        {
+          "key": "hs.complex.polar.form",
+          "title": "הצגה קוטבית (טריגונומטרית) והמשמעות הגאומטרית של כפל וחילוק",
+          "gloss": "polar (trigonometric) form and geometric meaning of multiplication and division",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.complex.polar.demoivre",
+          "title": "משפט דה-מואבר, שורשים מסדר n ושורשי יחידה",
+          "gloss": "De Moivre's theorem, n-th roots, and roots of unity in the Gauss plane",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.complex.polar.loci",
+          "title": "מקומות גאומטריים ובעיות גאומטריות במישור גאוס",
+          "gloss": "geometric loci and geometric problems in the complex (Gauss) plane",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.func.quad",
+      "title": "הפונקציה הריבועית",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "g8.alg.func",
+        "g9.alg.eq"
+      ],
+      "skills": [
+        {
+          "key": "g9.func.quad.graph",
+          "title": "פונקציה ריבועית: y=ax², הזזות, הצגה קודקודית והצגת מכפלה, סקיצה",
+          "gloss": "the quadratic function: y=ax², shifts, vertex and factored forms, sketching",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.func.quad.props",
+          "title": "תכונות של פונקציה: תחומי עלייה, ירידה, חיוביות ושליליות",
+          "gloss": "function properties: increasing, decreasing, positive, negative",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.func.quad.ineq",
+          "title": "אי שוויונות ריבועיים",
+          "gloss": "quadratic inequalities",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.extrema",
+      "title": "בעיות קיצון",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.investigate",
+        "hs.calc.rules"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.extrema.polynomial",
+          "title": "בעיות קיצון בפונקציית פולינום",
+          "gloss": "optimisation with polynomials",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.extrema.root",
+          "title": "בעיות קיצון בפונקציית שורש (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "gloss": "optimisation with roots",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.extrema.rational",
+          "title": "בעיות קיצון בפונקציה רציונלית",
+          "gloss": "rational optimisation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "skill hs.calc.extrema.root title in math-5u: \"בעיות קיצון בפונקציית שורש\""
+      ]
+    },
+    {
+      "key": "hs.calc.investigate",
+      "title": "חקירת פונקציה",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.rules",
+        "hs.func.basics",
+        "hs.func.rational"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.investigate.polynomial",
+          "title": "חקירת הפונקציה הפולינומיאלית",
+          "gloss": "polynomial investigation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.investigate.parameter",
+          "title": "שימוש בפרמטר בחקירת פונקציה",
+          "gloss": "parameters in investigation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.investigate.asymptotic",
+          "title": "התנהגות הפונקציה בסביבת נקודות אי-הגדרה ובקצוות תחום ההגדרה",
+          "gloss": "end behaviour, deeper rational/root investigation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.investigate.combined",
+          "title": "חקירת פונקציות המשלבות מנה, מכפלה, סכום, הפרש והרכבה",
+          "gloss": "combined-function investigation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.meaning",
+      "title": "הנגזרת ומשמעותה",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.investigate",
+        "hs.calc.rules",
+        "hs.func.basics"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.meaning.rate",
+          "title": "הנגזרת כקצב שינוי; הגדרת הנגזרת בנקודה ומשמעותה הגאומטרית",
+          "gloss": "derivative as rate of change, definition, slope meaning",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.meaning.tangent",
+          "title": "משוואת משיק בנקודה שעל גרף הפונקציה",
+          "gloss": "tangent line at a point on the graph",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.meaning.graphs",
+          "title": "הקשר בין גרף הפונקציה לגרף הנגזרת",
+          "gloss": "graph of f vs graph of f’",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.rules",
+      "title": "כללי גזירה",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "g9.alg.expr",
+        "hs.func.rational",
+        "hs.func.root"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.rules.power",
+          "title": "נגזרת של חזקה, סכום והפרש, וכפל בקבוע",
+          "gloss": "basic differentiation rules",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.rules.product",
+          "title": "נגזרת של מכפלת פונקציות והרכבת פונקציות",
+          "gloss": "product and chain rule",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.rules.root",
+          "title": "נגזרת של פונקציית שורש ויישומיה",
+          "gloss": "derivative of root functions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.rules.quotient",
+          "title": "נגזרת של מנת פונקציות ויישומיה",
+          "gloss": "quotient rule",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "needs hs.calc.meaning dropped: it would close a cycle"
+      ]
+    },
+    {
+      "key": "hs.func.basics",
+      "title": "פונקציה, גרף ותכונות",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "g8.alg.func",
+        "g9.func.quad"
+      ],
+      "skills": [
+        {
+          "key": "hs.func.basics.linquad",
+          "title": "פונקציה לינארית וריבועית – הצגה גרפית ואלגברית",
+          "gloss": "linear and quadratic functions, graphical and algebraic",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.func.basics.graph",
+          "title": "גרף פונקציה: נקודות חיתוך, תחומי חיוביות ושליליות, עלייה וירידה וקיצון",
+          "gloss": "reading function properties without calculus",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.func.basics.domain",
+          "title": "תחום הגדרה",
+          "gloss": "domain",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.func.basics.power",
+          "title": "פונקציית חזקה; פונקציה זוגית ואי-זוגית",
+          "gloss": "power functions, even/odd",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.func.basics.transform",
+          "title": "פעולות על פונקציות: הזזה, מתיחה, כיווץ, שיקוף וערך מוחלט",
+          "gloss": "transformations, absolute value of a function",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.func.basics.polyshape",
+          "title": "חקירה איכותנית של פולינום כמכפלת גורמים; פתרון אי-שוויונות בדרך גרפית",
+          "gloss": "qualitative analysis of a factored polynomial; graphical inequalities",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.func.rational",
+      "title": "פונקציה רציונלית",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.func.basics"
+      ],
+      "skills": [
+        {
+          "key": "hs.func.rational.pre",
+          "title": "קדם אנליזה של פונקציה רציונלית ואסימפטוטות",
+          "gloss": "pre-analysis of rational functions, asymptotes",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.func.rational.removable",
+          "title": "נקודת אי-רציפות סליקה",
+          "gloss": "removable discontinuity",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.func.root",
+      "title": "פונקציית שורש",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.func.basics"
+      ],
+      "skills": [
+        {
+          "key": "hs.func.root.pre",
+          "title": "היכרות עם פונקציית שורש וקדם אנליזה שלה",
+          "gloss": "square-root function, pre-analysis",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.models.data",
+      "title": "אחוזים, יחס וקנה מידה",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "g8.num.ratio"
+      ],
+      "skills": [
+        {
+          "key": "hs.models.data.percent",
+          "title": "אחוזים, שינוי באחוזים ושאלות כלכליות (קנייה, מכירה, רווח, הפסד ושכר)",
+          "gloss": "percentages, percent change, and financial word problems (buying, selling, profit, loss, wages)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.data.ratio",
+          "title": "יחס, פרופורציה, קנה מידה והמרת יחידות",
+          "gloss": "ratio, proportion, scale and unit conversion",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.models.linear",
+      "title": "המודל הלינארי ותכנון לינארי",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.models.data"
+      ],
+      "skills": [
+        {
+          "key": "hs.models.linear.func",
+          "title": "מודל לינארי: הצגה גרפית, אלגברית ומילולית, שיפוע כקצב שינוי וישרים מקבילים",
+          "gloss": "linear model in graphical, algebraic and verbal forms; slope as rate of change; parallel lines",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.linear.compare",
+          "title": "השוואת מודלים לינאריים, נקודת חיתוך והסקת מסקנות לפי שיקולי כדאיות",
+          "gloss": "comparing linear models, intersection points and decision-making in financial contexts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.linear.programming",
+          "title": "תכנון לינארי: מערכת אילוצים, תחום אפשרי, פונקציית מטרה וערכי קיצון",
+          "gloss": "linear programming: constraints, feasible region, objective function and optimal values",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "needs hs.analytic.line dropped: it would close a cycle"
+      ]
+    },
+    {
+      "key": "hs.calc.second",
+      "title": "נגזרת שנייה וקעירות",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.meaning"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.second.inflection",
+          "title": "השתנות קצב השינוי, נגזרת שנייה, קעירות ונקודות פיתול",
+          "gloss": "2nd derivative, concavity, inflection",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.trig",
+      "title": "חקירת פונקציות טריגונומטריות",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.rules",
+        "hs.trig.functions"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.trig.investigate",
+          "title": "חקירת פונקציות טריגונומטריות: קדם אנליזה, נגזרת, משיק ובעיות קיצון",
+          "gloss": "trig calculus",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.integral.basics",
+      "title": "פונקציה קדומה ואינטגרל",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.explog",
+        "hs.calc.rules"
+      ],
+      "skills": [
+        {
+          "key": "hs.integral.basics.antiderivative",
+          "title": "פונקציה קדומה ואינטגרל לא מסוים",
+          "gloss": "antiderivative",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.integral.basics.definite",
+          "title": "אינטגרל מסוים ושטחים בין גרפים",
+          "gloss": "definite integral, areas",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.integral.basics.explog",
+          "title": "אינטגרלים של פונקציות מעריכיות ולוגריתמיות",
+          "gloss": "exp/log integrals",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.models.growth",
+      "title": "תהליכים מעריכיים — גדילה ודעיכה",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.models.data"
+      ],
+      "skills": [
+        {
+          "key": "hs.models.growth.exp",
+          "title": "בעיות גדילה ודעיכה בהקשרים מדעיים ופיננסיים",
+          "gloss": "exponential growth and decay problems in scientific and financial contexts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.growth.halflife",
+          "title": "מציאת מקדם הגדילה או הדעיכה, כמות התחלתית, פרק זמן וזמן מחצית חיים",
+          "gloss": "finding growth/decay factor, initial quantity, elapsed time and half-life",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.explog",
+      "title": "גזירת מעריכית ולוגריתמית",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.calc.rules",
+        "hs.func.explog"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.explog.exponential",
+          "title": "נגזרת הפונקציה המעריכית (בסיס e), משיק וחקירה",
+          "gloss": "exponential calculus",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.explog.logarithmic",
+          "title": "נגזרת הפונקציה הלוגריתמית (בסיס e)",
+          "gloss": "logarithmic calculus",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.explog.growth",
+          "title": "בעיות גדילה ודעיכה",
+          "gloss": "growth and decay",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.func.explog",
+      "title": "מעריכית ולוגריתמית",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "hs.func.explog.algebra",
+          "title": "אלגברה של חזקות ולוגריתמים",
+          "gloss": "exp/log algebra",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.models.quad",
+      "title": "מודל ריבועי",
+      "strand": "functions",
+      "emoji": "❔",
+      "needs": [
+        "hs.models.linear"
+      ],
+      "skills": [
+        {
+          "key": "hs.models.quad.equation",
+          "title": "פתרון משוואה ריבועית (פירוק לגורמים ונוסחת השורשים) בהקשר אורייני",
+          "gloss": "solving quadratic equations by factoring and the quadratic formula in applied contexts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.quad.parabola",
+          "title": "מודל ריבועי: פרבולה, קודקוד, ציר סימטריה, חיתוך עם הצירים, עלייה וירידה, חיוביות ושליליות",
+          "gloss": "quadratic model: parabola vertex, axis of symmetry, intercepts, monotonicity and sign intervals",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.models.quad.word",
+          "title": "יישום מודל ריבועי בבעיות חברה, מדע וכלכלה (מציאת ערך קיצון בעזרת קודקוד הפרבולה)",
+          "gloss": "applying quadratic models to science and financial problems (finding extrema using the vertex)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g1-2.geo.measure12",
+      "title": "מדידות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.geo.shapes12",
+        "g1-2.num.addsub12",
+        "g1-2.num.sense12"
+      ],
+      "skills": [
+        {
+          "key": "g1-2.geo.measure12.length",
+          "title": "מדידות אורך (ס\"מ ומטר) והשוואת אורכים",
+          "gloss": "measuring and comparing lengths in centimetres and metres",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.geo.measure12.perimeter",
+          "title": "היקף מצולעים: מדידה וחישוב היקף כסכום אורכי הצלעות (בס\"מ ובמטרים שלמים)",
+          "gloss": "perimeter of polygons: measuring and computing as the sum of the side lengths in whole cm and m",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.geo.measure12.volume",
+          "title": "השוואת נפחים של גופים (השוואה ישירה ובאמצעות מתווך) ובניית מבנים מקוביות, בלי יחידות נפח",
+          "gloss": "introductory volume comparison of solids (direct and via an intermediary) and building from cubes, without volume units",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.geo.measure12.time",
+          "title": "קריאת שעון וחישוב משך זמן בשעות שלמות, בחצאי שעות וברבעי שעות",
+          "gloss": "reading clocks and calculating durations in whole, half and quarter hours",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g1-2.geo.shapes12",
+      "title": "מצולעים, גופים ותזוזות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g1-2.geo.shapes12.polygons",
+          "title": "הכרת מצולעים: זיהוי משולש, מרובע, מלבן וריבוע ותכונותיהם",
+          "gloss": "identifying polygons: triangle, quadrilateral, rectangle and square",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.geo.shapes12.solids",
+          "title": "היכרות עם גופים (תיבה, קובייה, גליל, כדור) והזזה או שיקוף",
+          "gloss": "basic 3D solids (cuboid, cube, cylinder, sphere) and translation or reflection",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.geo.angles34",
+      "title": "זוויות, ישרים, משולשים ומרובעים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g3-4.geo.angles34.lines",
+          "title": "זוויות (ישרה, חדה, קהה), ישרים מקבילים ומאונכים",
+          "gloss": "right, acute and obtuse angles; parallel and perpendicular lines",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.geo.angles34.triquad",
+          "title": "מיון משולשים לפי צלעות וזוויות, מרובעים, אלכסון וסימטריה",
+          "gloss": "classifying triangles by sides and angles; quadrilaterals, diagonals and symmetry",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.geo.measure34",
+      "title": "מדידות, שטח, היקף ונפח",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g3-4.geo.angles34",
+        "g3-4.num.ops34"
+      ],
+      "skills": [
+        {
+          "key": "g3-4.geo.measure34.units",
+          "title": "מדידות אורך, משקל, נפח וחישובי זמן ולוח שנה",
+          "gloss": "measuring length, weight and volume; calendar and time calculations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.geo.measure34.rectarea",
+          "title": "שטח והיקף של מלבן וריבוע (יחידות סמ\"ר ומ\"ר)",
+          "gloss": "area and perimeter of rectangles and squares in cm² and m²",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.geo.measure34.cuboid",
+          "title": "היכרות עם תיבה וקובייה: נפח ושטח פנים",
+          "gloss": "cuboid and cube: introductory volume and surface area",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.geo.area",
+      "title": "מדידות שטחים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.geo.polygons"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.geo.area.rect",
+          "title": "יחידות שטח; שטח והיקף של מלבן",
+          "gloss": "area units (cm², m², dunam); area and perimeter of a rectangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.geo.area.polygons",
+          "title": "חישובי שטחים של מקביליות ומשולשים",
+          "gloss": "areas of parallelograms and triangles, from any side and its altitude",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.geo.area.composite",
+          "title": "מציאת שטח והיקף של צורות מורכבות",
+          "gloss": "area and perimeter of composite shapes",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.geo.measure",
+      "title": "מדידות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.muldiv",
+        "g5-6.geo.area",
+        "g5-6.geo.solids"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.geo.measure.units",
+          "title": "מידות עשרוניות: מעבר בין יחידות אורך, משקל וכסף",
+          "gloss": "converting between metric units of length, mass and money",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.geo.measure.circle",
+          "title": "מעגל ועיגול: היקף המעגל ושטח העיגול",
+          "gloss": "the circle: circumference and area (π)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.geo.measure.volume",
+          "title": "חישובי נפחים: נפח תיבה ונפח גליל",
+          "gloss": "volume: units, the cuboid and the cylinder",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.geo.polygons",
+      "title": "מצולעים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g5-6.geo.polygons.quads",
+          "title": "מרובעים: ניתוח תכונות, מיון מרובעים, קשרי הכלה",
+          "gloss": "quadrilaterals: properties, classification and which families contain which",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.geo.polygons.heights",
+          "title": "גבהים במקביליות ובמשולשים",
+          "gloss": "altitudes in parallelograms and triangles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.geo.solids",
+      "title": "גופים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.geo.polygons"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.geo.solids.intro",
+          "title": "הכרת גופים: מנסרה ישרה, פירמידה ישרה, גליל וחרוט, כולל פריסות",
+          "gloss": "solids: right prism, right pyramid, cylinder and cone, and their nets",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.geo.angles",
+      "title": "זוויות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g7.geo.angles.pairs",
+          "title": "זוויות צמודות וקודקודיות",
+          "gloss": "adjacent and vertical angles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.geo.angles.sum",
+          "title": "סכום הזוויות במשולש ובמרובע",
+          "gloss": "angle sums in triangles and quadrilaterals",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.geo.shapes",
+      "title": "צורות, שטחים וגופים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g7.geo.shapes.transform",
+          "title": "צורות חופפות וטרנספורמציות: הזזה, שיקוף וסיבוב",
+          "gloss": "congruent shapes and transformations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.geo.shapes.area",
+          "title": "שטחים של מצולעים",
+          "gloss": "areas of polygons",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        },
+        {
+          "key": "g7.geo.shapes.box",
+          "title": "תיבה וקובייה: נפח ושטח פנים",
+          "gloss": "cuboid and cube: volume and surface area",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.geo.solids",
+      "title": "גופים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g8.geo.solids.cyl",
+          "title": "גליל וחרוט: נפח ושטח פנים",
+          "gloss": "cylinder and cone: volume and surface area",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.geo.tri",
+      "title": "משולשים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g7.num.powers"
+      ],
+      "skills": [
+        {
+          "key": "g8.geo.tri.pyth",
+          "title": "משפט פיתגורס ושימושיו",
+          "gloss": "the Pythagorean theorem and its uses",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.geo.tri.congruence",
+          "title": "חפיפת משולשים: משפטי החפיפה",
+          "gloss": "triangle congruence theorems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.geo.tri.median",
+          "title": "תיכון במשולש",
+          "gloss": "the median of a triangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.geo.tri.exterior",
+          "title": "זווית חיצונית למשולש",
+          "gloss": "the exterior angle of a triangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.geo.tri.isosceles",
+          "title": "משולש שווה שוקיים ומשפטים הפוכים",
+          "gloss": "the isosceles triangle and converse theorems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.geo.tri.similarity",
+          "title": "דמיון משולשים (ז.ז)",
+          "gloss": "similar triangles (AA)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.geo.quads",
+      "title": "מרובעים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g9.geo.quads.special",
+          "title": "דלתון, מקבילית, מלבן וטרפז: תכונות והוכחות",
+          "gloss": "kite, parallelogram, rectangle, trapezium: properties and proofs",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.geo.tri",
+      "title": "משולשים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g8.geo.tri"
+      ],
+      "skills": [
+        {
+          "key": "g9.geo.tri.sides",
+          "title": "יחסי צלעות וזוויות במשולש",
+          "gloss": "side–angle relationships in a triangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.geo.tri.306090",
+          "title": "משולש 30-60-90 והתיכון ליתר",
+          "gloss": "the 30-60-90 triangle and the median to the hypotenuse",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        },
+        {
+          "key": "g9.geo.tri.similarity",
+          "title": "דמיון משולשים",
+          "gloss": "similar triangles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.analytic.circle",
+      "title": "מעגל",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.line",
+        "hs.geo.circle"
+      ],
+      "skills": [
+        {
+          "key": "hs.analytic.circle.equation",
+          "title": "משוואה קנונית של מעגל",
+          "gloss": "canonical circle equation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.circle.tangent",
+          "title": "מצב הדדי בין ישר למעגל ומשיק למעגל בנקודה שעליו",
+          "gloss": "line-circle relations, tangent to a circle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.analytic.line",
+      "title": "נקודות וישרים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.lines",
+        "hs.geo.plane",
+        "hs.models.linear"
+      ],
+      "skills": [
+        {
+          "key": "hs.analytic.line.points",
+          "title": "נקודות, קטעים, אמצע קטע ומרחק בין נקודות",
+          "gloss": "points, segments, midpoint, distance",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.line.equation",
+          "title": "ישרים: שיפוע, משוואת ישר, ישרים מקבילים ומאונכים",
+          "gloss": "line slope and equation, parallel/perpendicular",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.line.combined",
+          "title": "שילוב גאומטריה אנליטית וגאומטריה של המישור",
+          "gloss": "combining analytic and Euclidean geometry",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.line.shapes",
+          "title": "חישוב היקפים, שטחים ותכונות של משולשים ומרובעים במערכת צירים",
+          "gloss": "perimeters, areas and properties of triangles and quadrilaterals on the coordinate plane",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "skill hs.analytic.line.points title in math-3u: \"נקודות במערכת צירים, אמצע קטע ומרחק בין שתי נקודות\"",
+        "skill hs.analytic.line.equation title in math-3u: \"משוואת קו ישר, שיפוע, נקודות חיתוך עם הצירים, ישרים מקבילים ומאונכים\""
+      ]
+    },
+    {
+      "key": "hs.geo.circle",
+      "title": "מעגל",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.lines",
+        "hs.geo.similar"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.circle.angles",
+          "title": "מעגל: קשתות, מיתרים וזוויות במעגל",
+          "gloss": "chords, arcs, central/inscribed angles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.circle.tangent",
+          "title": "משיק למעגל",
+          "gloss": "tangent theorems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.circle.cyclic",
+          "title": "משולש חסום במעגל; מרובע חסום במעגל",
+          "gloss": "cyclic triangle/quadrilateral",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.circle.incircle",
+          "title": "משולש חוסם מעגל (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "gloss": "incircle of a triangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.circle.power",
+          "title": "דמיון משולשים במעגל: מיתרים נחתכים, חותך ומשיק",
+          "gloss": "power-of-a-point results",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "skill hs.geo.circle.incircle title in math-5u: \"משולש חוסם מעגל ומרובע חוסם מעגל (מרובע חוסם מעגל מחוץ לחומר לשאלון 35571 בתשפ״ז)\""
+      ]
+    },
+    {
+      "key": "hs.geo.lines",
+      "title": "קווים מיוחדים ויחסים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "hs.geo.lines.review",
+          "title": "חזרה והעמקה בנושאי משולשים ומרובעים",
+          "gloss": "triangle/quadrilateral facts from middle school",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.lines.midseg",
+          "title": "קטע אמצעים במשולש ובטרפז",
+          "gloss": "midsegments",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.lines.loci",
+          "title": "מקומות גאומטריים: מעגל, אנך אמצעי, חוצה זווית וישרים מקבילים",
+          "gloss": "loci",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.lines.concurrency",
+          "title": "קווים מיוחדים במשולש: מפגש התיכונים, חוצי הזוויות, האנכים האמצעיים והגבהים",
+          "gloss": "concurrency points",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.lines.thales",
+          "title": "פרופורציה; משפט תאלס ומשפט הפוך",
+          "gloss": "Thales (intercept theorem)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.lines.bisector",
+          "title": "משפט חוצה זווית פנימית במשולש ומשפט הפוך (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "gloss": "angle-bisector theorem",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "skill hs.geo.lines.bisector title in math-5u: \"משפט חוצה זווית פנימית במשולש ומשפט הפוך\""
+      ]
+    },
+    {
+      "key": "hs.geo.plane",
+      "title": "התמצאות במישור: היקפים, שטחים ותכונות צורות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.models.data"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.plane.perimeter",
+          "title": "היקפים של מצולעים, מעגל וחלקיו, צורות מורכבות ומשפט פיתגורס",
+          "gloss": "perimeters of polygons, circles and arcs, composite figures and Pythagoras",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.plane.routes",
+          "title": "מסלולים: שימוש בנוסחה המקשרת בין מהירות, זמן ודרך ובעיות תנועה בהקשר אורייני",
+          "gloss": "routes: the formula linking speed, time and distance, and motion problems in context",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.plane.area",
+          "title": "שטחים של משולשים, מרובעים, עיגול וצורות מורכבות בהקשר אורייני",
+          "gloss": "areas of triangles, quadrilaterals, circles and composite shapes in applied contexts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.plane.tiling",
+          "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני (כיתה י׳, מחוץ לחומר לשאלון 35371 בתשפ״ז)",
+          "gloss": "tiling: covering a surface with shapes or tiles, area and tile counts in context",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.plane.quads",
+          "title": "תכונות משולשים מיוחדים ומרובעים (מקבילית, מלבן, מעוין, ריבוע, טרפז ודלתון)",
+          "gloss": "properties of special triangles and quadrilaterals (parallelogram, rectangle, rhombus, square, trapezoid, kite)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.geo.proof",
+      "title": "מיומנויות הוכחה",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.lines"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.proof.technique",
+          "title": "מיומנויות הוכחה: משפט ומשפט הפוך, הוכחה בדרך השלילה, תנאי הכרחי ומספיק",
+          "gloss": "proof technique",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.geo.similar",
+      "title": "חפיפה ודמיון",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.lines"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.similar.criteria",
+          "title": "דמיון משולשים: שלושת משפטי הדמיון",
+          "gloss": "similarity criteria",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.similar.ratios",
+          "title": "היחס במשולשים דומים: גבהים, תיכונים, חוצי זוויות, היקפים ושטחים",
+          "gloss": "ratios in similar triangles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.similar.congruence4",
+          "title": "משפט חפיפה רביעי (צ.צ.ז)",
+          "gloss": "4th congruence theorem",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.trig.functions",
+      "title": "פונקציות טריגונומטריות",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.trig.right"
+      ],
+      "skills": [
+        {
+          "key": "hs.trig.functions.unitcircle",
+          "title": "מעגל היחידה: הגדרת הפונקציות, תכונות, גרפים וזהויות בסיסיות",
+          "gloss": "unit circle, trig function properties",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.trig.functions.identities",
+          "title": "זהויות ומשוואות טריגונומטריות ויישומן בבעיות גאומטריות",
+          "gloss": "trig identities and equations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.trig.general",
+      "title": "משולש כללי",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.trig.right"
+      ],
+      "skills": [
+        {
+          "key": "hs.trig.general.area",
+          "title": "שטח משולש לפי sinα; משפט הסינוסים",
+          "gloss": "triangle area formula, sine law",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.trig.general.cosine",
+          "title": "משפט הקוסינוסים",
+          "gloss": "cosine law",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.trig.right",
+      "title": "משולש ישר זווית",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g8.geo.tri",
+        "hs.geo.plane",
+        "hs.geo.sim",
+        "hs.geo.similar"
+      ],
+      "skills": [
+        {
+          "key": "hs.trig.right.ratios",
+          "title": "פונקציות טריגונומטריות של זווית חדה במשולש ישר זווית",
+          "gloss": "trig ratios in a right triangle",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.trig.right.applications",
+          "title": "צורות המתפרקות למשולשים ישרי זווית; חישובי שטחים; שיפוע ישר כטנגנס הזווית",
+          "gloss": "right-triangle applications",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 10,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.trig.right.shapes",
+          "title": "פירוק משולשים ומרובעים למשולשים ישרי זווית; חישוב צלעות, זוויות, היקפים ושטחים",
+          "gloss": "decomposing triangles and quadrilaterals into right triangles to compute sides, angles, perimeters and areas",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.trig.right.elevation",
+          "title": "זווית גובה וזווית עומק ובעיות טריגונומטריה בהקשר אורייני",
+          "gloss": "angles of elevation and depression in applied right-triangle problems",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "skill hs.trig.right.ratios title in math-3u: \"פונקציות טריגונומטריות של זווית חדה במשולש ישר זווית (sin, cos, tan)\""
+      ]
+    },
+    {
+      "key": "hs.geo.sim",
+      "title": "דמיון משולשים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.plane",
+        "hs.models.data"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.sim.aa",
+          "title": "דמיון משולשים (ז.ז.) ומציאת צלעות בעזרת יחס דמיון",
+          "gloss": "triangle similarity (AA) and finding sides using similarity ratio",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.sim.ratios",
+          "title": "יחס היקפים ויחס שטחים במשולשים דומים",
+          "gloss": "perimeter ratio and area ratio in similar triangles",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.analytic.conics",
+      "title": "חתכי חרוט: פרבולה, אליפסה והיפרבולה",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.circle",
+        "hs.analytic.more"
+      ],
+      "skills": [
+        {
+          "key": "hs.analytic.conics.parabola",
+          "title": "פרבולה כמקום גאומטרי: משוואה קנונית, מוקד, מדריך, משיק ומצבים הדדיים",
+          "gloss": "parabola as locus: canonical equation y²=2px, focus, directrix, tangent, intersections",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.conics.ellipse",
+          "title": "אליפסה: הגדרות כמקום גאומטרי, משוואה קנונית, מוקדים ומצבים הדדיים",
+          "gloss": "ellipse: locus definitions, canonical equation, foci, line and circle intersections",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.conics.hyperbola",
+          "title": "היפרבולה: משוואה קנונית, מוקדים, אסימפטוטות ומצבים הדדיים",
+          "gloss": "hyperbola: canonical equation, foci, asymptotes, line and circle intersections",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.analytic.more",
+      "title": "מרחקים ומקומות גאומטריים",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.circle",
+        "hs.analytic.line"
+      ],
+      "skills": [
+        {
+          "key": "hs.analytic.more.distance",
+          "title": "חלוקת קטע ביחס נתון; מרחק נקודה מישר; מרחק בין ישרים מקבילים",
+          "gloss": "segment division, point-line distance, distance between parallels",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.analytic.more.loci",
+          "title": "מקומות גאומטריים: ישר או מעגל",
+          "gloss": "geometric loci (line or circle)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.geo.solid3d",
+      "title": "גופים במרחב וראייה מרחבית",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.geo.plane",
+        "hs.models.data"
+      ],
+      "skills": [
+        {
+          "key": "hs.geo.solid3d.prisms",
+          "title": "נפח, שטח מעטפת ושטח פנים של תיבה, קובייה ומנסרה ישרה",
+          "gloss": "volume, lateral and surface area of cuboid, cube and right prism",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.solid3d.curved",
+          "title": "נפח, שטח מעטפת ושטח פנים של פירמידה ישרה, פירמידה לא ישרה שאחד ממקצועותיה הצדדיים מאונך לבסיס, גליל ישר וחרוט ישר",
+          "gloss": "volume, lateral and surface area of a right pyramid, a non-right pyramid with one lateral edge perpendicular to the base, a right cylinder and a right cone",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.solid3d.sphere",
+          "title": "נפח ושטח פנים של כדור, כולל השוואה בין כדור, גליל וחרוט",
+          "gloss": "volume and surface area of a sphere, including comparison with a cylinder and a cone",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.geo.solid3d.spatial",
+          "title": "ראייה מרחבית, פריסות, גופים מורכבים והמרת יחידות נפח ושטח",
+          "gloss": "spatial vision, nets, composite 3D solids and area/volume unit conversions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.space.linesplanes",
+      "title": "ישר ומישור במרחב",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.space.vectors"
+      ],
+      "skills": [
+        {
+          "key": "hs.space.linesplanes.line",
+          "title": "הצגה פרמטרית של ישר במרחב ומצבים הדדיים בין ישרים",
+          "gloss": "parametric equation of a 3D line and mutual positions (intersecting, parallel, skew)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.space.linesplanes.plane",
+          "title": "משוואת מישור במרחב (פרמטרית וכללית), וקטור נורמל ומצבים הדדיים",
+          "gloss": "3D plane equations (parametric and normal form) and line-plane / plane-plane positions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.space.linesplanes.metrics",
+          "title": "מרחק מנקודה לישר ולמישור, מרחקים בין ישרים מצטלבים ובין ישרים ומישורים מקבילים, וזוויות במרחב",
+          "gloss": "point-to-line, point-to-plane and skew-line distances; distances between parallel lines or planes and between a line and a parallel plane; angles between lines and planes",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.space.solids",
+      "title": "גופים וטריגונומטריה במרחב",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.trig.general",
+        "hs.trig.right"
+      ],
+      "skills": [
+        {
+          "key": "hs.space.solids.figures",
+          "title": "גופים במרחב: תיבה, מנסרה ופירמידה – אורכים, זוויות, שטחי פנים ונפחים",
+          "gloss": "3D solids (cuboid, prism, pyramid): lengths, angles, surface areas, volumes",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.space.solids.plane",
+          "title": "קביעת מישור בעזרת שלוש נקודות שאינן על ישר אחד, ישר ונקודה מחוצה לו, שני ישרים נחתכים או שני ישרים מקבילים",
+          "gloss": "determining a plane from points and lines",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.space.solids.positions",
+          "title": "מצבים הדדיים של ישרים ומישורים במרחב, ישרים מצטלבים והתנאי למאונכות ישר למישור",
+          "gloss": "relative positions of lines and planes, skew lines and the line–plane perpendicularity criterion",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.space.trig",
+      "title": "טריגונומטריה במרחב",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "hs.trig.general",
+        "hs.trig.right"
+      ],
+      "skills": [
+        {
+          "key": "hs.space.trig.solids",
+          "title": "טריגונומטריה במרחב: זווית בין ישר למישור, זווית בין מישורים וחישובים בגופים",
+          "gloss": "space trigonometry: line-plane and dihedral angles, calculations in 3D solids",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.space.vectors",
+      "title": "וקטורים בגישה גאומטרית ואלגברית",
+      "strand": "geometry",
+      "emoji": "❔",
+      "needs": [
+        "g7.alg.coords",
+        "hs.analytic.line",
+        "hs.space.solids",
+        "hs.space.trig"
+      ],
+      "skills": [
+        {
+          "key": "hs.space.vectors.geometric",
+          "title": "וקטורים בגישה גאומטרית: פעולות, צירופים לינאריים, תלות לינארית והבעת וקטורים בגופים במרחב",
+          "gloss": "geometric vector operations, linear combinations and dependence, and representation in solids",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.space.vectors.dot",
+          "title": "מכפלה סקלרית: זווית בין וקטורים, מאונכות וחישוב שטחים ונפחים",
+          "gloss": "scalar (dot) product: angle between vectors, orthogonality, areas and volumes",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.space.vectors.algebraic",
+          "title": "וקטורים במערכת צירים תלת-ממדית: הצגה אלגברית, אורך וקטור ואמצע קטע",
+          "gloss": "algebraic vectors in 3D coordinates: magnitude and midpoint",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g1-2.data.basic12",
+      "title": "איסוף וארגון מידע",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g1-2.num.addsub12",
+        "g1-2.num.sense12"
+      ],
+      "skills": [
+        {
+          "key": "g1-2.data.basic12.tables",
+          "title": "איסוף נתונים, מיון והצגה בטבלה פשוטה ובדיאגרמת עמודות או ציורים",
+          "gloss": "collecting, sorting and presenting data in simple tables and bar/picture charts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        },
+        {
+          "key": "g1-2.data.basic12.read",
+          "title": "קריאת נתונים מטבלה ומדיאגרמה והשוואת כמויות",
+          "gloss": "reading tables and charts and comparing quantities",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 1
+            },
+            {
+              "grade": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g3-4.data.charts34",
+      "title": "ייצוג נתונים וניתוחם",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g3-4.frac.intro34"
+      ],
+      "skills": [
+        {
+          "key": "g3-4.data.charts34.bars",
+          "title": "איסוף, ארגון וייצוג נתונים בטבלה ובדיאגרמת עמודות",
+          "gloss": "collecting, organising and representing data in tables and bar charts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        },
+        {
+          "key": "g3-4.data.charts34.interpret",
+          "title": "קריאה, הסקת מסקנות והשוואה מדיאגרמות וניתוח סיכויים ראשוני",
+          "gloss": "interpreting charts, drawing conclusions and introductory chance analysis",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 3
+            },
+            {
+              "grade": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.data.freq",
+      "title": "שכיחות יחסית ושכיח",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.data.stats",
+        "g5-6.frac.meaning"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.data.freq.relative",
+          "title": "טבלאות שכיחות, שכיחות יחסית, שכיח",
+          "gloss": "relative frequency and the mode, compared with the mean",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g5-6.data.stats",
+      "title": "חקר נתונים, ממוצע",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.num.natural"
+      ],
+      "skills": [
+        {
+          "key": "g5-6.data.stats.present",
+          "title": "איסוף, ארגון וייצוג של נתונים: טבלאות שכיחות ודיאגרמת עמודות כפולה",
+          "gloss": "collecting, organising and showing data: frequency tables, bar and double bar charts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        },
+        {
+          "key": "g5-6.data.stats.mean",
+          "title": "ממוצע: חישוב ותכונות",
+          "gloss": "the mean: computing it and its properties",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 5
+            },
+            {
+              "grade": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g7.data.freq",
+      "title": "נתונים",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g7.data.freq.relative",
+          "title": "שכיחות ושכיחות יחסית",
+          "gloss": "frequency and relative frequency",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g8.data.stats",
+      "title": "סטטיסטיקה והסתברות",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g8.data.stats.center",
+          "title": "מדדי מרכז: ממוצע, חציון ושכיח",
+          "gloss": "measures of centre: mean, median, mode",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        },
+        {
+          "key": "g8.data.stats.prob",
+          "title": "הסתברות: מרחב מדגם ומאורעות",
+          "gloss": "probability: sample space and events",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "g9.data.prob",
+      "title": "הסתברות",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "g9.data.prob.basic",
+          "title": "הסתברות: חישוב במרחב מדגם סופי",
+          "gloss": "probability in a finite sample space",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.prob.basics",
+      "title": "מרחב מדגם ומאורעות",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g9.data.prob",
+        "hs.stats.descriptive"
+      ],
+      "skills": [
+        {
+          "key": "hs.prob.basics.space",
+          "title": "הגדרת הסתברות כשכיחות יחסית; מרחב המדגם; מאורע ומאורע משלים",
+          "gloss": "probability as relative frequency; sample space; event; complement",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            },
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.basics.disjoint",
+          "title": "מאורעות זרים ואיחוד מאורעות זרים",
+          "gloss": "disjoint events, union",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            },
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.basics.twostage",
+          "title": "מאורעות דו-שלביים; מרחב מדגם כזוגות סדורים",
+          "gloss": "two-stage events, sample space as ordered pairs",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            },
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.basics.operations",
+          "title": "פעולות על מאורעות: איחוד, חיתוך ודיאגרמת ון",
+          "gloss": "operations on events, Venn diagrams",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.basics.area",
+          "title": "הסתברות כיחס שטחים (התפלגות אחידה)",
+          "gloss": "probability as area ratio (uniform distribution)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.prob.conditional",
+      "title": "תלות והסתברות מותנית",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "hs.prob.basics"
+      ],
+      "skills": [
+        {
+          "key": "hs.prob.conditional.independence",
+          "title": "חיתוך מאורעות בלתי תלויים ותלויים",
+          "gloss": "intersection of independent and dependent events",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.conditional.given",
+          "title": "הסתברות מותנית P(A/B)",
+          "gloss": "conditional probability",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.conditional.table",
+          "title": "טבלה דו-ממדית",
+          "gloss": "two-way table",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.conditional.tree",
+          "title": "עץ הסתברויות",
+          "gloss": "probability tree",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.conditional.bayes",
+          "title": "נוסחת ההסתברות השלמה ונוסחת בייס",
+          "gloss": "total probability and Bayes formula",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            },
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.stats.descriptive",
+      "title": "סטטיסטיקה תיאורית",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [],
+      "skills": [
+        {
+          "key": "hs.stats.descriptive.measures",
+          "title": "סוגי משתנים, הצגת נתונים, מדדי מרכז ופיזור: ממוצע, חציון, שכיח, רבעונים וסטיית תקן (רבעונים מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "gloss": "variable types, data displays, measures of center and spread (mean, median, mode, quartiles, standard deviation)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.descriptive.tables",
+          "title": "ייצוגים סטטיסטיים: טבלאות שכיחויות, שכיחות יחסית, דיאגרמות עמודות ועיגול",
+          "gloss": "statistical representations: frequency and relative-frequency tables, bar and pie charts",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.descriptive.graphs",
+          "title": "קריאה ופירוש כללי של גרפים וטבלאות ממידע במדע ובחברה והסקת מסקנות",
+          "gloss": "general reading and interpretation of graphs and tables from science and society, and drawing conclusions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.descriptive.center",
+          "title": "מדדי מרכז: שכיח, חציון, ממוצע וממוצע משוקלל",
+          "gloss": "measures of central tendency: mode, median, mean and weighted mean",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.descriptive.sd",
+          "title": "מדד פיזור — סטיית תקן; שילוב מדדי מרכז ופיזור והסקת מסקנות",
+          "gloss": "standard deviation; combining centre and spread to draw conclusions",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "title in math-3u: \"ייצוג נתונים, מדדי מרכז ופיזור\""
+      ]
+    },
+    {
+      "key": "hs.prob.binomial",
+      "title": "התפלגות בינומית",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "hs.prob.conditional"
+      ],
+      "skills": [
+        {
+          "key": "hs.prob.binomial.bernoulli",
+          "title": "מאורעות רב-שלביים ונוסחת ברנולי (התפלגות בינומית)",
+          "gloss": "multi-stage events, Bernoulli formula (binomial distribution)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.prob.compound",
+      "title": "מאורעות מורכבים",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "hs.prob.basics"
+      ],
+      "skills": [
+        {
+          "key": "hs.prob.compound.intersection",
+          "title": "חיתוך של שני מאורעות בלתי תלויים ותלויים",
+          "gloss": "intersection of two independent and dependent events",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.prob.compound.union",
+          "title": "הסתברות של מאורע המורכב מאיחוד וחיתוך של מאורעות",
+          "gloss": "probability of combined unions and intersections of events",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.stats.normal",
+      "title": "התפלגות נורמלית וציון תקן",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "g5-6.frac.percent",
+        "g8.data.stats",
+        "hs.prob.basics",
+        "hs.stats.descriptive"
+      ],
+      "skills": [
+        {
+          "key": "hs.stats.normal.zscore",
+          "title": "חישוב ציון תקן ופירושו כמספר סטיות התקן מעל הממוצע או מתחתיו",
+          "gloss": "calculate a z-score and interpret it as the number of standard deviations above or below the mean",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            },
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.normal.probs",
+          "title": "חישוב הסתברויות ומציאת ממוצע וסטיית תקן בהתפלגות נורמלית",
+          "gloss": "computing probabilities and finding mean/standard deviation in a normal distribution",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.normal.curve",
+          "title": "עקומת ההתפלגות הנורמלית: סימטריה, ממוצע וסטיית תקן, חישוב אחוזים ושכיחויות",
+          "gloss": "normal distribution curve: symmetry, mean, SD, percentages and frequencies",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.normal.compare",
+          "title": "השוואה בין אוכלוסיות בעזרת ציוני תקן ומציאת ערך, ממוצע או סטיית תקן",
+          "gloss": "compare populations using z-scores and solve for a value, mean or standard deviation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 12,
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "hs.stats.regression",
+      "title": "רגרסיה לינארית ומתאם",
+      "strand": "data",
+      "emoji": "❔",
+      "needs": [
+        "hs.analytic.line",
+        "hs.stats.descriptive"
+      ],
+      "skills": [
+        {
+          "key": "hs.stats.regression.correlation",
+          "title": "דיאגרמת פיזור ומקדם מתאם (r)",
+          "gloss": "scatter plot and linear correlation coefficient (r)",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        },
+        {
+          "key": "hs.stats.regression.line",
+          "title": "ישר רגרסיה וניבוי; השפעת שינויים בנתונים על מדדים ועל ישר הרגרסיה",
+          "gloss": "linear regression line, prediction, and effect of data transformations",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

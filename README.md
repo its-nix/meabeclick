@@ -59,7 +59,7 @@
 
 ```bash
 npm install && npm install --prefix frontend
-ADMIN_PASSWORD=... SESSION_SECRET=... npm run dev   # בונה את ה-API ומריץ את Next בפורט 3001
+ADMIN_PASSWORD=... SESSION_SECRET=... npm run dev   # בונה את ה-API ומריץ את Next בפורט 3001; אחרי שינוי ב-API יש להריץ שוב
 ```
 
 משתני סביבה נוספים (יומן גוגל, Gmail) אופציונליים —

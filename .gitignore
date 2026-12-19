@@ -56,3 +56,4 @@ mea-beclick-kb/pricing/
 # these rules keep them out of Git if someone moves them along with it.
 kb/students/
 kb/pricing/
+/.qa-results/

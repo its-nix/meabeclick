@@ -40,5 +40,5 @@ export function proxy(request: NextRequest) {
 // File downloads are skipped too: the proxy's page policy would replace
 // their own `sandbox` policy, and they are not HTML, so need no nonce.
 export const config = {
-  matcher: ["/((?!_next/|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$).*)"],
+  matcher: ["/((?!_next/|healthz$|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$).*)"],
 };

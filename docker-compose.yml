@@ -36,7 +36,7 @@ services:
     image: ghcr.io/its-nix/meabeclick:${APP_TAG:?set APP_TAG to the commit you are deploying, e.g. APP_TAG=$(git rev-parse HEAD) — or APP_TAG=latest to bootstrap a new box}
     restart: unless-stopped
     # Loopback only, never 0.0.0.0: Caddy fronts every public request, and
-    # this mapping exists for one caller — the two systemd --user timers on
+    # this mapping exists for one caller — the systemd --user timers on
     # the host (server/meabeclick-*.service), which curl
     # http://127.0.0.1:3000 so the CRON_KEY never leaves the box.
     #
@@ -51,9 +51,9 @@ services:
       - "127.0.0.1:3000:3000"
     env_file: .env
     environment:
-      # Non-secret config — safe to commit. Secret VALUES (SESSION_SECRET,
-      # ADMIN_PASSWORD, API keys, etc.) come only from .env via env_file
-      # above, never from here.
+      # Non-secret config — safe to commit. Secret VALUES (CRON_KEY, Google
+      # client secrets, the Gmail app password, etc.) come only from .env via
+      # env_file above, never from here.
       #
       # PORT is set HERE, not left to .env, and that is deliberate:
       # `environment:` overrides `env_file:`, so a stale PORT in .env
@@ -65,55 +65,20 @@ services:
       # mismatch into a delayed-action outage.
       - NODE_ENV=production
       - PORT=3000
-      - ORIGIN=https://meabeclick.com
-      # adapter-node's equivalent of Express's app.set('trust proxy', 1).
-      # Must be exactly 'x-forwarded-proto' — boot-checks.ts refuses to
-      # start on any other value (see src/lib/server/boot-checks.ts).
-      - PROTOCOL_HEADER=x-forwarded-proto
-      - HOST_HEADER=x-forwarded-host
-      # adapter-node's equivalent of Express's app.set('trust proxy', 1) for
-      # the CLIENT's real IP, not just the protocol. Left unset,
-      # getClientAddress() (POST /api/events' per-IP rate limit — see
-      # src/lib/server/events-rate-limit.ts) sees Caddy's own container IP
-      # for every request, so the per-IP limit becomes a site-wide one.
-      # XFF_DEPTH=1 trusts exactly the one hop Caddy itself appends: Caddy's
-      # `reverse_proxy` (server/Caddyfile has no `trusted_proxies`) REPLACES
-      # any client-supplied X-Forwarded-For rather than appending to it, so a
-      # client cannot spoof its way past depth 1.
-      - ADDRESS_HEADER=x-forwarded-for
-      - XFF_DEPTH=1
+      # The site's public address, for links in emails and OAuth redirects.
+      - SITE_URL=https://meabeclick.com
+      # The SQLite database (meabeclick.db) and its local backups live under
+      # this mount.
       - DATA_DIR=/app/data
-      # portalDir() (src/lib/server/paths.ts) is DELIBERATELY NOT part of
-      # content.ts/DATA_DIR — see that file's header for why. Left unset,
-      # it defaults to a path computed from paths.ts's own location, which
-      # in the built image resolves under build/ (e.g. /app/build/portal)
-      # — never mounted, never populated, and wiped on every redeploy.
-      # Setting it explicitly here, to a path INSIDE the data volume below,
-      # is what actually gives portal files (real student PII) a
-      # persistent home without changing paths.ts's code default. See
-      # server/README.md's "Portal data" section for the one-time seeding
-      # step this still requires, and boot-checks.ts's checkPortalDir,
-      # which refuses to start rather than silently writing to the wrong
-      # place.
-      - PORTAL_DIR=/app/data/portal
       # Must match the ENV in the Dockerfile and the mount below. Credentials
       # are a FILE that Codex rewrites on refresh, not a token in .env — that
       # is the one real difference from the Claude Code deployment this
       # replaced, and the reason for a mount here at all.
       - CODEX_HOME=/app/.codex
-      # adapter-node's request body cap (its default is 512 KB). Set
-      # explicitly so it cannot drift. The one route that takes a real body is
-      # the booking file upload (BOOKING_FILES.maxBytes = 10 MB in
-      # src/lib/booking-files.ts), so the cap is that plus multipart overhead.
-      - BODY_SIZE_LIMIT=11M
     volumes:
-      # Everything the app generates or writes at runtime — lesson material,
-      # drafts, results.db (SQLite), and (via PORTAL_DIR above)
-      # portal files — lives under one DATA_DIR-backed mount. This replaced
-      # separate app-owned mounts (data/lessons/portal/drafts); keeping it to one directory is what DATA_DIR (see
-      # boot-checks.ts and content.ts) exists to make possible. portal/ is
-      # a subdirectory of this same mount, reached via PORTAL_DIR rather
-      # than DATA_DIR — it is a separate config knob, not a separate mount.
+      # Everything the app writes at runtime — meabeclick.db (SQLite), its
+      # local backups and the old results.db kept read-only as an archive —
+      # lives under this one DATA_DIR-backed mount.
       - ./data:/app/data
       # Codex credentials. Deliberately NOT :ro — `codex login` writes
       # auth.json and the CLI refreshes the token in place, so a read-only
@@ -138,14 +103,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # Ceilings, not reservations: generous for node plus a headless Chromium
-    # (native lesson renders) and a `codex exec` subprocess at the same time,
-    # tight enough that a runaway process or fork bomb cannot take the host.
-    # pids_limit counts threads, and Chromium alone starts dozens.
+    # Ceilings, not reservations: generous for node plus a `codex exec`
+    # subprocess at the same time, tight enough that a runaway process or
+    # fork bomb cannot take the host. pids_limit counts threads.
     mem_limit: 4g
     pids_limit: 1024
     # No read_only: the node user also writes outside the mounted volumes
-    # (Chromium's profile under /tmp, HOME's caches, codex's session files),
+    # (/tmp, HOME's caches, codex's session files),
     # and that has not been proven to fit a tmpfs.
     networks:
       - internal
@@ -180,8 +144,8 @@ services:
         max-file: "3"
 
 # "internal" here is just this network's name, not Compose's `internal: true`
-# flag — the app needs real egress (the lesson engine's API, Google Calendar,
-# Gmail, CallMeBot), so don't add that flag.
+# flag — the app needs real egress (Codex, Google Calendar and Drive, Gmail,
+# CallMeBot), so don't add that flag.
 networks:
   internal:
 

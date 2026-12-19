@@ -1,10 +1,12 @@
 import { currentTutor, type TutorIdentity } from '$server/auth.ts';
-import { json, type Cookies } from '@sveltejs/kit';
+import { json, type Cookies } from '$server/runtime-responses.ts';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
 import { calendarBusyAround, calendarWindowFits, tutorsToAsk, type Assignment } from '$server/tutor-assign.ts';
-import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, type ConfirmationOutcome } from '$server/pending-bookings.ts';
+import { bookableTime } from '$server/tutor-slots.ts';
+import { holdBooking, pendingById, claimPending, confirmLink, confirmedOutcome, saveConfirmationOutcome, openHoldCount, MAX_OPEN_HOLDS_PER_ACCOUNT, type ConfirmationOutcome } from '$server/pending-bookings.ts';
+import { allowBooking, allowBookingConfirmation } from '$server/booking-rate-limit.ts';
 import { recordEvent, sanitizeReferrer, VISITOR_ID_RE } from '$server/marketing.ts';
 import { addPayment, lessonDateInIsrael } from '$server/payments.ts';
 import { EnrollError, enrollFromBooking, type EnrollResult } from '$server/enroll.ts';
@@ -13,11 +15,12 @@ import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
 import { addLessonRequest } from '$server/requests.ts';
 import { readJson } from '$server/http.ts';
-import { checkBookingFields } from '$server/booking-fields.ts';
+import { BOOKING_FIELD_LIMITS, checkBookingFields } from '$server/booking-fields.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
-import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
-import type { RequestHandler } from './$types';
+import { proveAccountInbox } from '$server/session-version.ts';
+import { withBookingSideEffects } from '$server/booking-side-effects.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import { isLessonMode, lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { bookingEvent } from '$server/booking-event.ts';
@@ -90,18 +93,34 @@ type ConfirmedBookBody = BookBody & {
   level: string; start: string; end: string; durationMin: number;
 };
 
+/* The body is anonymous JSON, so a field is a string of a sane length or it is
+   missing: a number where the phone belongs used to get as far as the
+   confirmation email, after the family was already enrolled. The email has
+   its own check (isValidEmailAddress). */
+const { name: MAX_NAME_LEN, subject: MAX_SUBJECT_LEN, phone: MAX_PHONE_LEN, level: MAX_LEVEL_LEN } = BOOKING_FIELD_LIMITS;
+const MAX_TIME_LEN = 40;
+/* The student code becomes a file name and a link: bound it before anything is
+   enrolled. makeCode() cleans what is left. */
+const MAX_CODE_LEN = 40;
+const MAX_HELD_BODY_CHARS = 50_000;
+const isOptionalCode = (value: unknown) =>
+  value === undefined || value === null || (typeof value === 'string' && value.length <= MAX_CODE_LEN);
+const isText = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= max;
+
 /* durationMin is checked through planFor, not for mere presence: it is what
    prices the lesson, and an unpriceable duration used to reserve the hour,
    answer 200 and then only console.error — a free lesson nothing on any
    screen would ever surface. Refusing here puts the rejection BEFORE the
    hour is claimed. */
 const isComplete = (b: BookBody): b is ConfirmedBookBody =>
-  !!(b.name && b.subject && b.phone && b.level && b.start && b.end)
-  && planFor(b.durationMin) !== null;
+  isText(b.name, MAX_NAME_LEN) && isText(b.subject, MAX_SUBJECT_LEN) && isText(b.phone, MAX_PHONE_LEN)
+  && isText(b.level, MAX_LEVEL_LEN) && isText(b.start, MAX_TIME_LEN) && isText(b.end, MAX_TIME_LEN)
+  && isOptionalCode(b.code) && planFor(b.durationMin) !== null;
 
 // lesson_requests.text is unbounded TEXT and the booking textarea has no
-// server-enforced limit of its own — see the matching maxlength on both
-// textareas in +page.svelte. Keep this number in sync with those.
+// server-enforced limit of its own — see the matching maxLength on the
+// request textarea in frontend/app/booking/booking-flow.tsx. Keep the two in sync.
 const MAX_REQUEST_LEN = 500;
 
 // Same cap marketing.ts's recordEvent applies to every string it stores —
@@ -161,19 +180,18 @@ function sanitizeAttribution(raw: unknown): Attribution | null {
  *  fallback for a client that hasn't picked up the rename yet — see the
  *  comment on BookBody.topic.
  *
- *  Wrapped in String() before trimming: BookBody is only a compile-time
- *  shape over an unvalidated JSON body, and isComplete() never inspects
- *  `request`/`topic` — it's optional, so nothing else checks its runtime
- *  type either. A non-string value (e.g. `{"request": 5}`) used to reach
- *  `.trim()` directly and throw mid-booking, after the family was already
- *  enrolled and the hour claimed. String() wraps the RESULT of the `??`
- *  chain, not each operand — so an explicit `request: ''` (nullish-safe,
- *  since `''` isn't nullish) still short-circuits the fallback to a stale
- *  `topic` instead of being coerced away first. See enroll.ts's
- *  `String(x || '').trim()` for the same coercion pattern used elsewhere
- *  in this codebase. */
-const resolveRequest = (b: BookBody): string =>
-  String(b.request ?? b.topic ?? '').trim().slice(0, MAX_REQUEST_LEN);
+ *  BookBody is only a compile-time shape over an unvalidated JSON body, and
+ *  isComplete() never inspects `request`/`topic`. A number or boolean (e.g.
+ *  `{"request": 5}`) is stored as its text, instead of reaching `.trim()` and
+ *  throwing mid-booking, after the family was already enrolled and the hour
+ *  claimed. An array or object is never turned into text: it counts as no note
+ *  at all. The check is on the result of the `??` chain, so an explicit
+ *  `request: ''` still short-circuits the fallback to a stale `topic`. */
+const resolveRequest = (b: BookBody): string => {
+  const raw: unknown = b.request ?? b.topic;
+  const text = typeof raw === 'string' ? raw : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : '';
+  return text.trim().slice(0, MAX_REQUEST_LEN);
+};
 
 type Occurrence = { id: number | null; start: string; end: string };
 type Reservation = {
@@ -202,14 +220,23 @@ function prepareDelivery(
     created: enrolled.created,
     accountCreated: enrolled.accountCreated,
     student: { code: enrolled.student.code, name: enrolled.student.name },
-    portalLink: issueAccountCredential(enrolled.account.id, { type: 'system' }).link,
+    portalLink: issueAccountCredential(enrolled.account.id, { type: 'system' }, { provesInbox: true }).link,
     teacherName: enrolled.teacherName,
   } : null;
   const mayHandOver = enrolled && (enrolled.accountCreated || enrolled.account.id === sessionAccountId);
+  /* The link in the response goes to whoever sent the request, and the copy to
+     the staff mailbox to someone else again; neither has shown they own the
+     address. Each is a link of its own that does not count as proof of the
+     inbox. The family's emailed one does, and stays valid beside them. */
+  const unproven = { provesInbox: false, keepOthers: true };
+  const handoffLink = enrolled && mayHandOver
+    ? issueAccountCredential(enrolled.account.id, { type: 'system' }, unproven).link
+    : null;
+  const staffLink = enrolled ? issueAccountCredential(enrolled.account.id, { type: 'system' }, unproven).link : null;
   const response = {
     place: enrolled ? place : null,
-    portal: forEmail && mayHandOver ? {
-      link: forEmail.portalLink, code: forEmail.student.code,
+    portal: forEmail && handoffLink ? {
+      link: handoffLink, code: forEmail.student.code,
       studentName: forEmail.student.name, isNewFamily: forEmail.accountCreated,
     } : null,
     linkEmailed: !!forEmail && !mayHandOver,
@@ -239,7 +266,7 @@ function prepareDelivery(
     }
 
     const [emailed, familyEmailed] = await Promise.all([
-      sendBookingEmail(booking, inCalendar, forEmail).catch(err => {
+      sendBookingEmail(booking, inCalendar, forEmail && staffLink ? { ...forEmail, portalLink: staffLink } : forEmail).catch(err => {
         flagBookingFailure({ name, start: body.start }, `tutor booking email not sent: ${(err as Error).message}`, tutor.id);
         return false;
       }),
@@ -265,14 +292,21 @@ function flagBookingFailure(booking: { name: string; start: string }, message: s
   }
 }
 
-export const POST: RequestHandler = async ({ request, cookies, locals }) => {
+const tooManyRequests = () => json({ error: 'שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד כמה דקות, או כתבו לנו בוואטסאפ.' }, {
+  status: 429, headers: { 'Retry-After': '3600' },
+});
+
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const parsed = await readJson(request);
   if (parsed instanceof Response) return parsed;
 
   /* The family confirming, from their inbox, a booking held for them —
      see holdForConfirmation below. */
   const confirm = (parsed as { confirm?: unknown } | null)?.confirm;
-  if (typeof confirm === 'string') return confirmHeld(confirm, cookies);
+  if (typeof confirm === 'string') {
+    if (!allowBookingConfirmation(getClientAddress())) return tooManyRequests();
+    return confirmHeld(confirm, cookies);
+  }
 
   /* The form no longer asks for a subject — every lesson is maths — so a
      booking that names none is a maths booking. One that names another
@@ -296,7 +330,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   if (fieldProblem) {
     return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
   }
-  body.subject = body.subject || SUBJECT;
+  /* Only a string is trimmed. An array or object would otherwise be turned
+     into text here and slip past the type check in isComplete(). */
+  if (body.subject === undefined || body.subject === null) body.subject = SUBJECT;
+  else if (typeof body.subject === 'string') body.subject = body.subject.trim() || SUBJECT;
 
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account
@@ -313,6 +350,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     return json({ error: 'צריך כתובת מייל כדי לשלוח את הקישור לדף האישי' }, { status: 400 });
   }
   body.email = normalizeEmail(body.email);
+
+  /* Per address and per family, before anything is looked up, held or sent. A
+     tutor booking for a family is signed in and not the traffic this is for. */
+  if (!locals.tutor && !allowBooking(getClientAddress(), body.email)) return tooManyRequests();
 
   /* Real times, the start before the end, checked before anything reads
      them: an unparseable time used to reach a server error inside the
@@ -337,6 +378,12 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   }
   if (!calendarWindowFits(Date.parse(body.start), Date.parse(body.end))) {
     return json({ error: 'אי אפשר לקבוע שיעור במועד הזה. בחרו שעה מהרשימה.' }, { status: 400 });
+  }
+  /* Only an hour the slot list could offer: not one that has passed, and
+     not one past the window it shows. A direct request used to book any
+     date, and with it a charge, emails and a lesson-preparation job. */
+  if (!bookableTime(Date.parse(body.start), Date.parse(body.end))) {
+    return json({ error: 'המועד הזה כבר לא פנוי להזמנה. רעננו את הדף ובחרו שעה מהרשימה.' }, { status: 400 });
   }
 
 
@@ -367,6 +414,8 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     cookies, sessionAccountId: signedInAs, tutor: locals.tutor, byTutor: !!locals.tutor, attribution, heardFrom, heardFromDetail,
   });
 };
+
+const tooManyHolds = { status: 429, body: { error: 'כבר יש כמה שיעורים שמחכים לאישור במייל. אשרו אותם, ואז אפשר לקבוע עוד.' } };
 
 /** 409 when no candidate is free. A returning family whose own tutor is
  *  busy, while another tutor is free, is told so and handed their tutor's
@@ -444,12 +493,17 @@ async function holdForConfirmation(
       ...withoutFileTokens(body), attribution: extra.attribution,
       heardFrom: extra.heardFrom, heardDetail: extra.heardFromDetail,
     };
+    // A hold keeps the request for up to a day; a body full of extra fields is not one a family sends.
+    if (JSON.stringify(payload).length > MAX_HELD_BODY_CHARS) {
+      return { error: { status: 413, body: { error: 'ההזמנה גדולה מדי. קצרו את הפרטים ונסו שוב.' } } };
+    }
     const claims = heldFiles ? { files: heldFiles.files, skipped: heldFiles.skipped } : null;
     const existing = handle().prepare(`
       SELECT id FROM pending_bookings WHERE account_id = ? AND body = ? AND held_files IS ? AND status = 'pending'
         AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     `).get(account.id, JSON.stringify(payload), claims && JSON.stringify(claims)) as { id: number } | undefined;
     if (existing) return { id: existing.id };
+    if (openHoldCount(account.id) >= MAX_OPEN_HOLDS_PER_ACCOUNT) return { error: tooManyHolds };
     const current = candidatesFor(body);
     const assigned = assignBooking(current, body.start, body.end, calendar, student?.id ?? null);
     if (!assigned.tutor) return { error: slotTaken };
@@ -489,7 +543,7 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
   if (!pending) {
     const saved = confirmedOutcome(id);
     if (saved) {
-      if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId);
+      if (saved.outcome.status === 200) signInConfirmed(cookies, saved.accountId, true);
       return json(saved.outcome.body, { status: saved.outcome.status, headers: { 'X-Booking-Replayed': '1' } });
     }
     const held = pendingById(id);
@@ -512,11 +566,14 @@ async function confirmHeld(token: string, cookies: Cookies): Promise<Response> {
 
   const outcome = await pending;
   const saved = confirmedOutcome(id);
-  if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId);
+  if (outcome.status === 200 && saved) signInConfirmed(cookies, saved.accountId, true);
   return json(outcome.body, { status: outcome.status, headers: joined ? { 'X-Booking-Replayed': '1' } : undefined });
 }
 
-function signInConfirmed(cookies: Cookies, accountId: number) {
+/** `fromInbox`: the request carried a token that was only ever emailed to the
+ *  account. A booking that made the account is signed in without that proof. */
+function signInConfirmed(cookies: Cookies, accountId: number, fromInbox: boolean) {
+  if (fromInbox) proveAccountInbox(accountId);
   setFamilySession(cookies, { kind: 'account', id: accountId }, { persistent: false });
 }
 
@@ -534,8 +591,10 @@ function intakeError(errors: Record<string, string | undefined>) {
 }
 
 class BookingRejected extends Error {
-  constructor(readonly outcome: ConfirmationOutcome) {
+  readonly outcome: ConfirmationOutcome;
+  constructor(outcome: ConfirmationOutcome) {
     super('Booking rejected');
+    this.outcome = outcome;
   }
 }
 
@@ -671,7 +730,7 @@ async function completeBooking(body: ConfirmedBookBody, ctx: CompleteCtx): Promi
   if (hold) {
     saveConfirmationOutcome(hold.id, { status: 200, body: responseBody });
   } else if (reservation.enrolled?.accountCreated) {
-    signInConfirmed(cookies, reservation.enrolled.account.id);
+    signInConfirmed(cookies, reservation.enrolled.account.id, false);
   }
   return json(responseBody);
 }

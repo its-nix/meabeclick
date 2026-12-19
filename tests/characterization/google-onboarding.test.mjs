@@ -8,8 +8,7 @@ export const googleTestServer = () => startServer({ fakeGoogle: true, env: {
   GOOGLE_TUTOR_EMAILS: 'tutor@gmail.com',
 } });
 const cookieOf = (r, prefix) => r.headers.getSetCookie().find(c => c.startsWith(prefix + '='))?.split(';')[0];
-const usesNext = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-const signupPath = usesNext ? '/onboarding/submit' : '/onboarding';
+const signupPath = '/onboarding/submit';
 export async function beginGoogle(server, fields = {}, cookie = '') {
   const response = await fetch(server.baseUrl + '/auth/google/start', { method: 'POST', redirect: 'manual',
     headers: { Origin: server.baseUrl, Cookie: cookie }, body: new URLSearchParams(fields) });
@@ -110,7 +109,7 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
       const session = done.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.startsWith('maab_google_pending')).join('; ');
       const parent = await fetch(s.baseUrl + '/app/parent', { redirect: 'manual', headers: { Cookie: session } });
       if (role === 'learner') {
-        assert.equal(parent.status, usesNext ? 307 : 303);
+        assert.equal(parent.status, 307);
         assert.match(parent.headers.get('location'), /^\/app\/student\?s=/);
         const portal = await fetch(s.baseUrl + '/portal', { redirect: 'manual', headers: { Cookie: session } });
         assert.match(portal.headers.get('location'), /^\/app\/student\?s=/);
@@ -119,9 +118,8 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
       } else {
         assert.equal(parent.status, 200);
       }
-      const booking = await fetch(s.baseUrl + (usesNext ? '/api/frontend/booking' : '/booking'), { headers: { Cookie: session } });
-      if (usesNext) assert.equal((await booking.json()).askSource, true, 'a first-time account with no saved source is asked once');
-      else assert.match(await booking.text(), /askSource:true/, 'a first-time account with no saved source is asked once');
+      const booking = await fetch(s.baseUrl + '/api/frontend/booking', { headers: { Cookie: session } });
+      assert.equal((await booking.json()).askSource, true, 'a first-time account with no saved source is asked once');
     } finally { await s.stop(); }
   }
 });

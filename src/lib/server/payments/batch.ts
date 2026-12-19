@@ -1,4 +1,4 @@
-import { json } from '@sveltejs/kit';
+import { json } from '../runtime-responses.ts';
 
 export function paymentBatchIds(input: unknown): number[] | Response {
   if (!Array.isArray(input) || !input.length) return json({ error: 'no payment ids' }, { status: 400 });

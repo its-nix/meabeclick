@@ -1,9 +1,9 @@
-import { redirect } from '@sveltejs/kit';
+import { redirect } from '$server/runtime-responses.ts';
 import { googleEnabled, startGoogleFlow, GOOGLE_FLOW_COOKIE } from '$server/google-login.ts';
 import { peekLinkCredential } from '$server/access-credentials.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { allowAccessAttempt } from '$server/access-rate-limit.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   if (!googleEnabled()) redirect(303, '/portal?authError=unavailable');

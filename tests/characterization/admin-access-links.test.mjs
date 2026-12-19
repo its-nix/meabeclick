@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, redeemFamilyLink } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -8,7 +9,7 @@ const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'תלמיד בדיקה', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'scope@example.test', durationMin: 90,
-    start: '2027-12-10T10:00:00+02:00', end: '2027-12-10T11:30:00+02:00',
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
   }),
 });
 
@@ -66,9 +67,8 @@ test('each student workspace renders one account action and only that sibling st
     assert.equal((await addStudent(baseUrl, admin, { ...shared, name: 'תלמיד שני' })).status, 200);
 
     const overview = await (await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: admin } })).text();
-    const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-    const familyButton = next ? />הכנת קישור למשפחה<\/button>/g : />כניסה למשפחה<\/button>/g;
-    const studentButton = next ? />הכנת קישור לתלמיד\/ה בלבד<\/button>/g : />כניסה לתלמיד\/ה בלבד<\/button>/g;
+    const familyButton = />הכנת קישור למשפחה<\/button>/g;
+    const studentButton = />הכנת קישור לתלמיד\/ה בלבד<\/button>/g;
     assert.equal((overview.match(familyButton) ?? []).length, 0);
     const { students } = await (await fetch(`${baseUrl}/api/students`, { headers: { Cookie: admin } })).json();
     for (const student of students) {

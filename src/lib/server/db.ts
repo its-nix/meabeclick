@@ -107,9 +107,10 @@ export function bookingInstant(value: unknown): string | null {
 
 // Wrapped in singleton() so Vite HMR re-evaluating this module in dev cannot
 // open a second DatabaseSync handle against the same file.
-// Migrations run inside the singleton factory, not in hooks.server.ts,
-// because unit tests import this module directly and never execute hooks —
-// running them there would leave every test on an unmigrated database.
+// Migrations run inside the singleton factory, not in the server's startup
+// code (startup.ts), because unit tests import this module directly and never
+// run startup — running them there would leave every test on an unmigrated
+// database.
 const db = singleton('db', () => {
   const handle = new DatabaseSync(DB_PATH);
   // Another process reading the file (backup, metrics, the deploy's lesson

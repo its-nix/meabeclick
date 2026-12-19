@@ -1,6 +1,6 @@
-import { json } from '@sveltejs/kit';
-import { bookingPageData } from '../../../booking/booking-data.server.ts';
-import type { RequestHandler } from './$types';
+import { json } from '$server/runtime-responses.ts';
+import { bookingPageData } from '$server/page-data/booking.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = ({ locals }) =>
   json(bookingPageData(locals), { headers: { 'Cache-Control': 'private, no-store' } });

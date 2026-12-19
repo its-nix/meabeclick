@@ -27,6 +27,7 @@
  */
 import { teacherFilter, scopedEnrollments } from './tutor-scope.ts';
 import type { TutorIdentity } from './auth.ts';
+import type { FamilyAccess } from './family.ts';
 import { getStudentByCode, enrollmentsForStudent } from './entities.ts';
 import { planForEnrollment, planData, lastLessonAt, FOUNDATION_TOPIC_KEY } from './plans/store.ts';
 import { buildTree } from './plans/view.ts';
@@ -43,12 +44,15 @@ export type { ProgressFacts } from '../progress-facts.ts';
 const pct = (done: number, total: number): number =>
   total > 0 ? Math.round((done / total) * 100) : 0;
 
-export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submitted:boolean; graded:boolean}>, tutor?: TutorIdentity | null): ProgressFacts {
+export function progressFor(code: string, visibleHomework?: ReadonlyArray<{submitted:boolean; graded:boolean}>, tutor?: TutorIdentity | null, family?: FamilyAccess | null): ProgressFacts {
   const student = getStudentByCode(code);
   if (!student) return { kind: 'none', done: 0, total: 0, percent: 0, note: null, seen: null };
   const teacherId = tutor ? teacherFilter(tutor) : null;
   // This note belongs to the learner as a whole and has no enrollment or author scope.
-  const note = teacherId === null ? student.progress_note?.trim() || null : null;
+  // The tutor writes it for the parents ("הערה שרק ההורים יכולים לקרוא"), so a
+  // child's own session never receives it; an adult learning for themselves does.
+  const childSession = !!family && !family.canSeeParentView && !family.isSelf;
+  const note = teacherId === null && !childSession ? student.progress_note?.trim() || null : null;
   let seen: SkillsSeen | null = null;
 
   /* Skills, when the student has a plan with anything assessed in it.

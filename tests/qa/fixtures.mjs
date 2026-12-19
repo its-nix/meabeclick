@@ -9,6 +9,9 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** The app reads the visitor's address the way production does, behind the proxy below. */
+export const PROXY_ADDRESS_ENV = { ADDRESS_HEADER: 'x-forwarded-for', XFF_DEPTH: '1' };
+
 export { expect };
 const brandLogo = new URL('../../static/images/logos/logo-slate.svg', import.meta.url);
 
@@ -45,25 +48,26 @@ export const test = base.extend({
         return;
       }
       const upstream = httpRequest(server.baseUrl + incoming.url, {
-        method: incoming.method, headers: { ...incoming.headers, 'x-forwarded-proto': 'https' },
+        method: incoming.method,
+        // As Caddy does in production: it replaces any client X-Forwarded-For
+        // with the address it saw, which the app reads via ADDRESS_HEADER.
+        headers: { ...incoming.headers, 'x-forwarded-proto': 'https', 'x-forwarded-for': incoming.socket.remoteAddress },
       }, result => { response.writeHead(result.statusCode, result.headers); result.pipe(response); });
       upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
       incoming.pipe(upstream);
     });
     await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
     const browserUrl = `https://127.0.0.1:${proxy.address().port}`;
-    // adapter-node uses ORIGIN (browserUrl) as event.url.origin for all requests,
+    // The API runtime uses ORIGIN (browserUrl) as the request origin for all requests,
     // including direct HTTP requests to server.baseUrl, so same-origin CSRF checks
     // expect this exact origin on bodyless mutations.
     const serverOrigin = new URL(browserUrl).origin;
     const contexts = [];
     const errors = [];
     try {
-      server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
+      server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin, ...PROXY_ADDRESS_ENV,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
       // The QA gates claim to test the runtime production serves: fail fast if Next.js is not answering.
-      if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-        expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
-      }
+      expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
       // Seed helpers use HTTP on the private backend; browsers use the HTTPS
       // entry point, preserving the app's real production cookie semantics.
       const sessionForLink = link => familySession(link.replace(browserUrl, server.baseUrl));

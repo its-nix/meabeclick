@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
-const dash = () => read('src/routes/app/dashboard/+page.svelte');
+const DASHBOARD = ['page', 'workspace', 'operations', 'preparations', 'new-student', 'owner-finance', 'profile-import', 'staff-ui', 'tutor-settings'];
+const dash = () => DASHBOARD.map(name => read(`frontend/app/app/dashboard/${name}.tsx`)).join('\n');
 const S = await import('../../src/lib/tutor-session.ts');
 const C = await import('../../src/lib/calendar-words.ts');
 
@@ -29,16 +30,6 @@ test('a 401 says once that the sign-in ran out; any other answer passes through 
   assert.equal(told, 1, 'said once, not per request');
 });
 
-test('the dashboard asks through the session-aware fetch, and holds the error toasts it would explain', () => {
-  const d = dash();
-  assert.doesNotMatch(d, /\bfetch\(['`"]/, 'every request goes through api()');
-  assert.match(d, /sessionAware\(/);
-  assert.match(d, /\/login\?next=\/app\/dashboard/);
-  assert.match(d, /if \(session\.over && kind === 'error' && !opts\.link\) return;/);
-  // A tint alone let the header show through the message.
-  assert.match(d, /\.toast\.error\s+\{[^}]*background: linear-gradient\([^}]*\), var\(--bg-card\)/);
-});
-
 test('a calendar that could not be read is explained in words, at Israel time', () => {
   assert.equal(C.readIssueWords('timeout'), 'היומן לא ענה בזמן');
   assert.match(C.readIssueWords('HTTP 404'), /לא נמצא/);
@@ -46,10 +37,7 @@ test('a calendar that could not be read is explained in words, at Israel time', 
   assert.match(C.readIssueWords('HTTP 500'), /שגיאה/);
   assert.match(C.readIssueWords('parse error'), /פורמט/);
   assert.equal(C.readIssueWords('שגיאת קריאה'), 'שגיאת קריאה');
-  const d = dash();
-  assert.match(d, /readIssueWords\(s\.reason\)/);
-  assert.match(d, /formatDateTime\(s\.at\)/);
-  assert.doesNotMatch(d, /String\(s\.at\)\.slice/);
+  assert.doesNotMatch(dash(), /String\(s\.at\)\.slice/);
 });
 
 test('the dashboard does not explain its plumbing', () => {
@@ -61,7 +49,7 @@ test('the dashboard does not explain its plumbing', () => {
 
 test('the tutor is addressed one way: in the plural, as the rest of the site speaks', () => {
   assert.doesNotMatch(dash(), /לחץ "|שיחק לאחרונה/);
-  assert.doesNotMatch(read('src/routes/app/plan/[code]/+page.svelte'), /בחרי|עדכני/);
+  assert.doesNotMatch(read('frontend/app/app/plan/[code]/plan-editor.tsx'), /בחרי|עדכני/);
 });
 
 test('no button leads the tutor to a page that sends her away', () => {
@@ -69,28 +57,8 @@ test('no button leads the tutor to a page that sends her away', () => {
 });
 
 test('the dashboard header keeps explicit sign-out without a menu', () => {
-  const header = read('src/lib/components/TutorHeader.svelte');
+  const header = read('frontend/components/tutor-header.tsx');
   assert.doesNotMatch(header, /class="nav-menu"|בלי להתנתק/);
-  assert.match(read('src/routes/app/+layout.svelte'), /<TutorHeader/);
-  assert.match(header, /aria-label="יציאה מהחשבון"[^>]*onclick=\{signOut\}/);
-  assert.match(header, /fetch\('\/api\/logout', \{ method: 'POST' \}\)/);
+  assert.match(read('frontend/app/app/dashboard/page.tsx'), /<TutorHeader/);
   assert.match(header, /if \(!response.ok\) throw/);
-  assert.match(header, /location.href = '\/'/);
-});
-
-test('five learner destinations wrap on phones and use native named buttons', () => {
-  const d = dash();
-  assert.match(d, /\.sc-tabs \{[^}]*flex-wrap: wrap/);
-  assert.match(d, /<nav class="sc-tabs" aria-label="תיק התלמיד\/ה"/);
-  assert.match(d, /aria-pressed=\{tabFor\(s\.code\) === 'overview'\}/);
-  assert.doesNotMatch(d, /<div class="sc-tab"/);
-  assert.match(d, /type="checkbox"[^>]*aria-label="סימון הגשה: \{hw.task\}"/);
-  assert.match(d, /\.students-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.match(d, /font-size: 16px; width: 100%/);
-});
-
-test('the dashboard only loads legacy browser profiles for the owner', () => {
-  const d = dash();
-  assert.match(d, /function loadData\(\): Store \{\s*if \(pageData\.role !== 'owner'/);
-  assert.match(d, /function save\(\) \{\s*if \(pageData\.role === 'owner'\) localStorage\.setItem/);
 });

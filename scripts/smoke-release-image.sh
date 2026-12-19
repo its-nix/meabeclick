@@ -15,6 +15,7 @@ container=$(docker run --detach --pull never --network none --read-only \
   --env GOOGLE_LOGIN_CLIENT_SECRET=ci-synthetic-secret \
   --env CALENDAR_ID=ci-calendar@example.test \
   --env CALENDAR_ICS_URLS=http://127.0.0.1:3001/empty.ics \
+  --env CALENDAR_ALLOW_PRIVATE_FEEDS=1 \
   --env NATIVE_LESSON_AUTHORING_ENABLED=false \
   --env NATIVE_QUESTIONNAIRE_GRACE_MINUTES=0 \
   "$image")
@@ -55,7 +56,11 @@ async function waitFor(check, label) {
   throw new Error(`Timed out waiting for ${label}`, { cause: lastError });
 }
 
+// The app refuses feeds that are not public https; the isolated container opts
+// out so it can read this loopback one, and the run checks that it did.
+let calendarReads = 0;
 const calendar = createServer((_req, res) => {
+  calendarReads += 1;
   res.writeHead(200, { 'content-type': 'text/calendar' });
   res.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n');
 });
@@ -78,8 +83,10 @@ try {
   const HOUR = 3_600_000;
   // Inside the 72h preparation horizon (the server default): the worker claims it.
   const near = new Date(Math.floor((Date.now() + 24 * HOUR) / HOUR) * HOUR);
-  // Beyond the horizon: its preparation waits and nothing is claimed.
-  const distant = new Date(Date.now() + 10 * 24 * HOUR);
+  // Beyond the horizon: its preparation waits and nothing is claimed. Still
+  // inside the 7-day window the booking page offers (bookableTime), which
+  // POST /api/book enforces.
+  const distant = new Date(Date.now() + 5 * 24 * HOUR);
   const book = (name, email, start) => post('/api/book', {
     name, subject: 'מתמטיקה', level: 'כיתה ט',
     email, phone: '0501234567',
@@ -88,6 +95,7 @@ try {
   const booking = await book('תלמיד בדיקת שחרור', 'release-smoke@example.test', near);
   assert.equal(booking.status, 200, 'the synthetic booking completes');
   const result = await booking.json();
+  assert.ok(calendarReads > 0, 'the booking read the synthetic calendar feed');
   assert.equal(result.familyEmailed, false, 'the smoke sends no email');
   assert.equal(new URL(result.portal.link).origin, origin);
   assert.ok(new URL(result.portal.link).hash, 'booking returned a family handoff');

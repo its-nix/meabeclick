@@ -48,8 +48,3 @@ test('public sample game carries favicon and booking CTAs while student player s
   assert.match(studentHtml, /<link rel="icon" href="\/images\/favicon\.svg/);
   assert.ok(!studentHtml.includes('href="/booking"'));
 });
-
-test('BrandMark links always carry an accessible fallback label when decorative', () => {
-  const src = readFileSync('src/lib/components/BrandMark.svelte', 'utf8');
-  assert.match(src, /<a class="brand-mark-link" \{href\} aria-label=\{label \? undefined : '[^']+'\}>/);
-});

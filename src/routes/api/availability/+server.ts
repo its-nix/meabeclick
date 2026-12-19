@@ -17,7 +17,8 @@
  *   - anyone else: every tutor who takes bookings.
  * Which tutor a slot belongs to is never in the answer.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
+import { allowAvailabilityRead } from '$server/booking-rate-limit.ts';
 import { moveAvailability } from '$server/booking-schedule.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { fetchTutorBusy } from '$server/calendar.ts';
@@ -26,11 +27,11 @@ import { availabilityCandidates } from '$server/tutor-candidates.ts';
 import { toTutorCalendar, tutorDay } from '$server/tutor-day.ts';
 import { busyAddresses } from '$server/tutor-settings.ts';
 import { buildBookingWindow, tutorSlots, unionSlots } from '$server/tutor-slots.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const VALID_DURATIONS = [45, 90, 135];
 
-export const GET: RequestHandler = async ({ url, locals }) => {
+export const GET: RequestHandler = async ({ url, locals, getClientAddress }) => {
   const headers = {
     // Never let a browser reuse an old answer: a slot that was free a
     // minute ago may be booked now, and a stale list is how two parents
@@ -38,12 +39,17 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     'Cache-Control': 'no-store, max-age=0',
   };
 
+  if (!allowAvailabilityRead(getClientAddress())) {
+    return json({ error: 'בדקנו הרבה שעות בזמן קצר. נסו שוב בעוד רגע.' }, { status: 429, headers: { ...headers, 'Retry-After': '60' } });
+  }
+
   try {
     if (url.searchParams.has('bookingId')) {
       const access = locals.family && resolveFamilyAccess(locals.family);
       if (!access) return json({ error: 'unauthorized' }, { status: 401, headers });
       if (!access.canSeeParentView && !access.isSelf) return json({ error: 'forbidden' }, { status: 403, headers });
-      const bookingId = Number(url.searchParams.get('bookingId'));
+      const rawBookingId = url.searchParams.get('bookingId') ?? '';
+      const bookingId = /^\d{1,15}$/.test(rawBookingId) ? Number(rawBookingId) : NaN;
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
         return json({ error: 'invalid bookingId' }, { status: 400, headers });
       }
@@ -53,12 +59,15 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       return json({ error: result.reason }, { status, headers });
     }
 
-    const durationMin = parseInt(url.searchParams.get('duration') ?? '', 10);
+    /* Digits only: parseInt would read "45minutes" as 45. */
+    const rawDuration = url.searchParams.get('duration') ?? '';
+    const durationMin = /^\d{1,3}$/.test(rawDuration) ? Number(rawDuration) : NaN;
     if (!VALID_DURATIONS.includes(durationMin)) {
       return json({ error: 'duration חייב להיות 45, 90 או 135' }, { status: 400, headers });
     }
 
-    const asked = Number(url.searchParams.get('tutor'));
+    const rawTutor = url.searchParams.get('tutor') ?? '';
+    const asked = /^\d{1,15}$/.test(rawTutor) ? Number(rawTutor) : NaN;
     const tutors = availabilityCandidates({
       tutorId: Number.isInteger(asked) && asked > 0 ? asked : null,
       accountId: locals.family?.kind === 'account' ? locals.family.id : null,
@@ -88,7 +97,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       booked: perTutor.reduce((n, p) => n + p.bookings.length, 0),
     }, { headers });
   } catch (err) {
-    console.error(err);
-    return json({ error: (err as Error).message }, { status: 500, headers });
+    // The cause stays in the log: a message from the calendar or the database is not for a visitor.
+    console.error('[availability]', err);
+    return json({ error: 'לא הצלחנו לבדוק את השעות הפנויות. נסו שוב בעוד רגע.' }, { status: 500, headers });
   }
 };

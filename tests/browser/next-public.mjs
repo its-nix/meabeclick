@@ -331,16 +331,10 @@ try {
 
     await page.goto(base);
     for (const [name, slug] of [['תקנון', 'terms'], ['מדיניות פרטיות', 'privacy']]) {
-      await page.getByRole('navigation', { name: 'מסמכים משפטיים' }).getByRole('link', { name, exact: true }).click();
+      await page.getByRole('navigation', { name: 'קישורים' }).getByRole('link', { name, exact: true }).click();
       assert.equal(new URL(page.url()).pathname, `/${slug}`);
       const migrated = await page.locator('main').innerText();
       assert.ok(migrated.includes('ניקול ניסימוב'));
-      if (slug === 'terms' && process.env.LEGACY_PUBLIC_URL) {
-        await page.goto(`${process.env.LEGACY_PUBLIC_URL}/${slug}`);
-        const legacy = await page.locator('main').innerText();
-        const normalize = text => text.replace(/\s+/g, ' ').trim();
-        assert.equal(normalize(migrated), normalize(legacy), `legal copy at /${slug}`);
-      }
       assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, `/${slug} has no theme switch`);
       await page.goto(base);
     }

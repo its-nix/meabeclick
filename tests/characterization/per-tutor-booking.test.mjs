@@ -13,10 +13,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const NIKOL = 1, LIOR = 2;
-const HOUR = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' };
-const LATER = { start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T11:30:00+02:00' };
+const HOUR = bookableSlot({ day: 1, hour: 10, minutes: 90 });
+const LATER = bookableSlot({ day: 2, hour: 10, minutes: 90 });
 const TAKEN = { error: 'השעה הזאת כבר לא פנויה. בחרו שעה אחרת.' };
 
 function run(dbPath, sql, ...params) {

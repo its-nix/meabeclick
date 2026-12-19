@@ -21,12 +21,12 @@
  * it could and the failure is recorded where it can be acted on, which is
  * the distinction #70 drew for the weekly reminder.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { sendLessonReminderEmail, sendCalendarReminderEmail } from '$server/email.ts';
 import { pendingReminders, claimReminder, finishReminder } from '$server/reminders.ts';
 import { lessonPlace } from '$lib/lesson-mode.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async ({ request }) => {
   if (!authorizedCronRequest(request.headers.get('x-cron-key'))) {

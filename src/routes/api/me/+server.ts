@@ -3,8 +3,8 @@
  * Unauthenticated and always 200 — the harness polls this to know the
  * server is up (see tests/characterization/harness.mjs).
  */
-import { json } from '@sveltejs/kit';
-import type { RequestHandler } from './$types';
+import { json } from '$server/runtime-responses.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = ({ locals }) => {
   const headers: Record<string, string> = {};

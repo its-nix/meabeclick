@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedRetired } from '../learning-archive-fixture.mjs';
 import { fixture, assertHidden, now, tutorCookie } from './tutor-scope-fixture.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+
+const SLOT = bookableSlot({ day: 1, hour: 10, minutes: 45 });
 
 test('only the owner can delete a student shared by two tutors', async t => {
   const f = await fixture(t);
@@ -24,7 +27,6 @@ test('only the owner can delete a student shared by two tutors', async t => {
 test('library connection controls follow the role before and after workspace setup', async t => {
   const f = await fixture(t);
   const path = '/app/library/connection';
-  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   const connectionLink = /href="\/app\/library\/connection"/;
   const version = f.db.prepare('PRAGMA data_version');
   for (const ready of [false, true]) {
@@ -38,9 +40,9 @@ test('library connection controls follow the role before and after workspace set
       assert.equal((await f.request(cookie, 'GET', path)).status, isOwner ? 200 : 403);
     }
     for (const action of ['connect', 'verify']) {
-      const actionPath = next ? '/api/frontend/library/connection?action=' + action : path + '?/' + action;
+      const actionPath = '/api/frontend/library/connection?action=' + action;
       const post = cookie => f.request(cookie, 'POST', actionPath, undefined, {
-        headers: { Accept: next ? 'application/json' : 'text/html' },
+        headers: { Accept: 'application/json' },
         init: { body: new URLSearchParams() },
       });
       const before = version.get().data_version;
@@ -52,7 +54,7 @@ test('library connection controls follow the role before and after workspace set
     }
   }
   const stale = await f.request(tutorCookie(1, ''), 'GET', path);
-  assert.equal(stale.status, next ? 307 : 302);
+  assert.equal(stale.status, 307);
   assert.equal(stale.headers.get('location'), '/login?next=' + encodeURIComponent(path));
 });
 
@@ -80,7 +82,7 @@ test('payment batches reject any unassigned or missing charge before changing as
 test('booking for a family checks the student before enrollment, reservations or payment', async t => {
   const f = await fixture(t);
   const body = { name: 'scope-b', email: 'shared@example.test', level: 'כיתה ח', phone: '0501234567',
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:45:00+02:00', durationMin: 45 };
+    ...SLOT, durationMin: 45 };
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, name: 'missing' });
   assert.equal((await f.request(f.owner, 'POST', '/api/book', body)).status, 200);
   await assertHidden(f, 'POST', '/api/book', body, '/api/book', { ...body, email: 'unknown@example.test' });
@@ -155,7 +157,7 @@ for (const demote of [false,true]) test(
     f.db.prepare('SELECT count(*) AS n FROM ' + table).get().n);
   const before = counts();
   const response = await f.request(demote ? f.owner : f.tutor,'POST','/api/book',{name:'scope-a',subject:'מתמטיקה',email:'shared@example.test',
-    level:'כיתה ח',phone:'0501234567',start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
+    level:'כיתה ח',phone:'0501234567',...SLOT,durationMin:45});
   assert.ok(reads > 0);
   assert.equal(response.status,demote ? 401 : 404);
   assert.deepEqual(counts(),before);
@@ -207,7 +209,7 @@ test('a booking cannot switch to a namesake when the requested email moves durin
   const counts = () => ['bookings_v2','payments'].map(table => f.db.prepare('SELECT count(*) AS n FROM '+table).get().n);
   const before = counts();
   const res = await f.request(f.tutor,'POST','/api/book',{name:a.name,email:'shared@example.test',level:'כיתה ח',phone:'0501234567',
-    start:'2027-03-15T10:00:00+02:00',end:'2027-03-15T10:45:00+02:00',durationMin:45});
+    ...SLOT,durationMin:45});
   assert.equal(res.status,404);
   assert.equal(f.db.prepare("SELECT id FROM accounts WHERE email='shared@example.test'").get().id,b.account_id);
   assert.deepEqual(counts(),before);

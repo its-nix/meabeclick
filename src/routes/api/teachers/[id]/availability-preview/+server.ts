@@ -3,7 +3,7 @@
  * ranges over the booking window, with what was ignored. Read only, owner
  * only, and never an address: the answer is times and counts.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { ownerDenied } from '$server/auth.ts';
 import { fetchTutorBusy } from '$server/calendar.ts';
 import { getTeacher, readBookingsFor } from '$server/entities.ts';
@@ -11,7 +11,7 @@ import { previewOf } from '$server/availability-preview.ts';
 import { buildBookingWindow } from '$server/tutor-slots.ts';
 import { toTutorCalendar, tutorDay } from '$server/tutor-day.ts';
 import { busyAddresses } from '$server/tutor-settings.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async (event) => {
   const denied = ownerDenied(event);

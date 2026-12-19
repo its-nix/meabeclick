@@ -87,6 +87,18 @@ export function buildBookingWindow(now: Date = new Date()): { days: Date[]; time
   };
 }
 
+/**
+ * Whether a lesson at [startMs, endMs) is one the booking page could have
+ * offered: it starts after `now` and ends inside the window the slot list
+ * shows. The lower bound is "after now" rather than the window's first day,
+ * so a page opened just before midnight can still book the slot it showed.
+ * The window only grows with time, so a stale page never loses its slot.
+ */
+export function bookableTime(startMs: number, endMs: number, now: Date = new Date()): boolean {
+  const { timeMax } = buildBookingWindow(now);
+  return timeMax !== null && startMs > now.getTime() && endMs <= Date.parse(timeMax);
+}
+
 /** UTC ms of `minutes` past midnight, Israel time, on the date `dayUTC`
  *  (a UTC midnight) names. Probes UTC noon for that day's offset, so a day
  *  the clocks change on still gets its own. */

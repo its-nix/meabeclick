@@ -351,7 +351,7 @@ export function BookingFlow({ data }: { data: BookingPageData }) {
     try {
       const response = await fetch('/api/book', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(request) });
       const reply: BookingResponse = await response.json().catch(() => ({}));
-      if (response.status === 400 && reply.error) {
+      if ((response.status === 400 || response.status === 429) && reply.error) {
         setSubmitError(reply.error);
         if (reply.intakeErrors) {
           setIntakeErrors(reply.intakeErrors);

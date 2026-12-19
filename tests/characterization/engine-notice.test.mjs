@@ -24,7 +24,7 @@ test('the dashboard tells the tutor the engine is down, until when, and what it 
 
     const html = await dashboard();
     assert.match(html, /יצירת שיעורים אוטומטית לא זמינה/);
-    const until = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '12/10/2026 22:26' : '12/10/2026 בשעה 22:26';
+    const until = '12/10/2026 22:26';
     assert.ok(html.includes(until), 'until, in Israel time, with the date and time in order');
     assert.match(html, /תלמיד בדיקה one/);
     assert.match(html, /href="\/app\/library"/, 'and where a lesson can be prepared by hand');

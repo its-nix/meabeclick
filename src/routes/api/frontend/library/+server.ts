@@ -1,7 +1,7 @@
 import { frontendPage } from '$server/frontend-page.ts';
-import { load } from '../../../app/library/+page.server';
+import { load } from '$server/page-data/library.ts';
 import type { TeachingWorkspaceData } from '$lib/frontend-tutor-contract.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = event =>
   frontendPage<TeachingWorkspaceData>(setHeaders => {

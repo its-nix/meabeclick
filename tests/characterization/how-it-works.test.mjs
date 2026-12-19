@@ -9,10 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startServer } from './harness.mjs';
 
-const NEXT = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-const STEPS = NEXT
-  ? ['קובעים שיעור', 'מכירים', 'בונים תכנית', 'לומדים ומתרגלים', 'רואים את ההתקדמות']
-  : ['קובעים שיעור', 'מבינים את הרמה והקושי', 'בונים תכנית אישית', 'מתרגלים ומתקדמים', 'עוקבים אחרי ההתקדמות'];
+const STEPS = ['קובעים שיעור', 'מכירים', 'בונים תכנית', 'לומדים ומתרגלים', 'רואים את ההתקדמות'];
 
 test('the home page explains how it works, in five steps, then answers three questions', async () => {
   const { baseUrl, stop } = await startServer();
@@ -25,24 +22,18 @@ test('the home page explains how it works, in five steps, then answers three que
     const at = STEPS.map(s => ol.indexOf(s));
     assert.ok(at.every(i => i >= 0), `every step, in the list: ${at}`);
     assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
-    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-      assert.doesNotMatch(how, /href="\/booking"/, 'the sticky dock provides booking as readers scroll');
-      const heroActions = html.match(/<div id="hero-actions"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
-      assert.match(heroActions, /href="\/booking"/, 'visitors can book from the hero before scrolling');
-    } else {
-      assert.match(how, /href="\/booking"/, 'it ends where the reader can act on it');
-    }
+    assert.doesNotMatch(how, /href="\/booking"/, 'the sticky dock provides booking as readers scroll');
+    const heroActions = html.match(/<div id="hero-actions"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+    assert.match(heroActions, /href="\/booking"/, 'visitors can book from the hero before scrolling');
 
     const questions = [...html.matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
-    assert.deepEqual(questions.map(q => q.replace(/\s*\+$/, '')), ['מה משך השיעור?', NEXT ? 'איך משלמים?' : 'איך מתבצע התשלום?', 'השיעורים פנים מול פנים או אונליין?']);
+    assert.deepEqual(questions.map(q => q.replace(/\s*\+$/, '')), ['מה משך השיעור?', 'איך משלמים?', 'השיעורים פנים מול פנים או אונליין?']);
     assert.doesNotMatch(html, /שאלות נפוצות/, 'the old section title is gone');
   } finally { await stop(); }
 });
 
-test('the questions open with the keyboard, and the menu points at the new section', () => {
-  const page = readFileSync(join(process.cwd(), 'src/routes/+page.svelte'), 'utf8');
+test('the questions are not click-only divs', () => {
+  const page = readFileSync(join(process.cwd(), 'frontend/app/page.tsx'), 'utf8');
+  assert.match(page, /<details key=\{question\}[^>]*>\s*<summary/, 'each question is a native disclosure');
   assert.doesNotMatch(page, /faq-question/, 'no click-only divs');
-  assert.match(page, /<details class="faq-item"/);
-  const header = readFileSync(join(process.cwd(), 'src/lib/components/Header.svelte'), 'utf8');
-  assert.match(header, /scrollToSection\('how-it-works'\)\}><Icon name="faq" size=\{18\} \/> איך זה עובד<\/button>/);
 });

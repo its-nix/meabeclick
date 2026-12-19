@@ -18,6 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, redeemFamilyLink } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, cookie) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -25,7 +26,7 @@ const book = (baseUrl, over = {}, cookie) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2028-01-10T10:00:00+02:00', end: '2028-01-10T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 });
@@ -61,7 +62,7 @@ test("booking with a KNOWN family's email does not hand over their account", asy
     // Someone else books, using the same email address and nothing else.
     const attacker = await book(baseUrl, {
       name: 'ילד אחר', phone: '0509998888',
-      start: '2028-01-11T10:00:00+02:00', end: '2028-01-11T11:30:00+02:00',
+      ...bookableSlot({ day: 2, minutes: 90 }),
     });
     assert.equal(attacker.status, 200, 'the booking itself is still accepted');
     assert.equal(familyCookie(attacker), undefined,

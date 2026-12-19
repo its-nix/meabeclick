@@ -6,7 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 image=${1:?Pass a release image}
 export COPYFILE_DISABLE=1
 git ls-files -z -- tests/characterization/{student-games.test,harness}.mjs \
-  tests/{simulated-lesson-review,visual-deck-fixture,central-drive-fixture,drive-access-fixture,lesson-provider-preload,lesson-author-fixture,next-lesson-author-fixture,learning-archive-fixture}.mjs |
+  tests/{booking-slot,simulated-lesson-review,visual-deck-fixture,central-drive-fixture,drive-access-fixture,lesson-provider-preload,lesson-author-fixture,next-lesson-author-fixture,learning-archive-fixture}.mjs |
   tar -czf - --null -T - |
   docker run --rm -i --network none --tmpfs /tmp:exec "$image" sh -ec '
     mkdir /tmp/lesson && cd /tmp/lesson

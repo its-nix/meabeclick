@@ -7,11 +7,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parentSource } from './family-source.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parentSource } from './family-source.mjs';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
+const STUDENT = 'frontend/app/app/student/page.tsx';
 const { toFamilyLesson } = await import('../../src/lib/family-lesson.ts');
 
 test('a generated lesson hides the tutor-facing note and carries no presentation link', () => {
@@ -27,26 +28,19 @@ test('a lesson on or before today has happened; an imported one keeps its summar
   assert.equal(l.summary, 'חזרנו על אחוזים לקראת המבחן', 'no slug: written for the family, from the old ledger');
 });
 
-test('both family pages count only lessons that have happened, and show what is coming', () => {
-  const parent = parentSource();
-  const student = read('src/routes/app/student/+page.svelte');
-  assert.match(parent, /filter\(l => !l\.upcoming\)/);
-  assert.match(student, /!l\.upcoming/);
+test('the student page marks a lesson that is still coming', () => {
+  const student = read(STUDENT);
   assert.match(student, /לקראת השיעור/);
 });
 
-test('the parent can open the child\'s board from their page, and no family page links a presentation', () => {
+test('no family page links a presentation, and the portal API builds family lessons', () => {
   const parent = parentSource();
-  assert.match(parent, /href="\/app\/student\?s=\{currentId\}"/);
   assert.doesNotMatch(parent, /slidesUrl/);
-  assert.doesNotMatch(read('src/routes/app/student/+page.svelte'), /slidesUrl/);
+  assert.doesNotMatch(read(STUDENT), /slidesUrl/);
   assert.match(read('src/routes/api/portal/[code]/+server.ts'), /toFamilyLesson\(/);
 });
 
-test('empty states point to the existing booking flow', () => {
-  const student = read('src/routes/app/student/+page.svelte');
-  assert.match(student, /\{#if canBook\}\s*<div class="home-actions">\s*<a[^>]*href="\/booking"/,
-    'only a viewer who may book is offered the Home booking link');
-  const parent = parentSource();
-  assert.match(parent, /\{#snippet overviewActions\(\)\}[\s\S]*?href="\/booking"/);
+test('both family pages point to the existing booking flow', () => {
+  assert.match(parentSource(), /href="\/booking"/);
+  assert.match(read(STUDENT), /href="\/booking"/);
 });

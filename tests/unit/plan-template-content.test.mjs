@@ -2,23 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { GRADE_LEVELS } from '../../src/lib/grade-levels.ts';
 import { loadTemplates, templateById, templateFitsLevel, templatesForSubject, validateTemplate } from '../../src/lib/server/plans/templates.ts';
 
 /**
- * The grade options offered by the booking form's level `<select>`, parsed
- * out of the real route source — not a second hand-typed copy of the list,
- * which would guard nothing against the two drifting apart.
+ * The grade options offered by the booking form's level `<select>`. The Next
+ * form renders `[...GRADE_LEVELS, 'אחר']`; check that it still does, then
+ * read the shared list — not a second hand-typed copy, which would guard
+ * nothing against the two drifting apart.
  */
 function bookingGradeOptions() {
-  const path = fileURLToPath(new URL('../../src/routes/booking/+page.svelte', import.meta.url));
+  const path = fileURLToPath(new URL('../../frontend/app/booking/booking-flow.tsx', import.meta.url));
   const source = readFileSync(path, 'utf8');
-  const selectMatch = source.match(/<select\s[^>]*id="inp-level"[^>]*>([\s\S]*?)<\/select>/);
-  assert.ok(selectMatch, 'could not find the #inp-level <select> in booking/+page.svelte');
-  const options = [...selectMatch[1].matchAll(/<option([^>]*)>([^<]*)<\/option>/g)]
-    .filter(m => !/value=""/.test(m[1])) // drop the "בחרו רמה..." placeholder
-    .map(m => m[2].trim())
-    .filter(Boolean);
-  return options;
+  assert.match(source, /const LEVELS = \[\.\.\.GRADE_LEVELS, 'אחר'\];/, 'the booking form builds its levels from GRADE_LEVELS');
+  assert.match(source, /<select id="inp-level"[^>]*>[\s\S]{0,200}?LEVELS\.map\(level => <option key=\{level\}>\{level\}<\/option>\)/,
+    'the #inp-level <select> renders LEVELS');
+  return [...GRADE_LEVELS, 'אחר'];
 }
 
 const skillsOf = (t) => t.topics.flatMap(topic => topic.branches.flatMap(b => b.skills));

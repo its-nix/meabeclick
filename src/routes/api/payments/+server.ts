@@ -5,14 +5,14 @@
  * their session; this endpoint takes an arbitrary student code and so must
  * never be reachable by a family session.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { inTransaction } from '$server/db.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { addManualPayment, chargesForStudent, balanceForAccount, balanceForStudent, todayInIsrael } from '$server/payments.ts';
 import { manualPaymentDetails } from '$server/payments/confirmation.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = (event) => {
   const denied = apiAuthDenied(event);

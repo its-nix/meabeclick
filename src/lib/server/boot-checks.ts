@@ -1,5 +1,5 @@
 /**
- * Fail-fast checks run once at server boot (see src/hooks.server.ts).
+ * Fail-fast checks run once at server boot (see src/lib/server/startup.ts).
  *
  * The theme this module exists to close: this migration has repeatedly been
  * bitten by config that fails silently instead of loudly — a mount() helper
@@ -18,11 +18,12 @@
  * This module never statically imports urls.ts or auth.ts: they warn
  * unconditionally at module load if SESSION_SECRET is unset, and that
  * warning would print immediately before checkEnv() gets a chance to throw
- * over the exact same missing variable. src/hooks.server.ts relies on this:
- * it calls checkEnv() before dynamically importing auth.ts.
+ * over the exact same missing variable. src/lib/server/startup.ts relies on
+ * this: it calls checkEnv() before dynamically importing auth.ts.
  *
- * Dev-mode: these checks are NOT called at all under `vite dev` — see the
- * `if (!dev)` guard in src/hooks.server.ts, not anything in this file. This
+ * Dev-mode: these checks are NOT called at all outside production
+ * (NODE_ENV !== 'production') — see the `if (!dev)` guard in
+ * src/lib/server/startup.ts, not anything in this file. This
  * file has no opinion about dev vs. prod; it only knows how to check and how
  * to report.
  */
@@ -153,6 +154,24 @@ export function checkEnv(): void {
   throw new Error(
     `refusing to start — missing or invalid required environment variable(s):\n${lines.join('\n')}`,
   );
+}
+
+/** Shorter than this and a password is cheap to guess, even with the login limiter. */
+export const MIN_ADMIN_PASSWORD_LENGTH = 16;
+
+/**
+ * WARNS, does not throw: a weak password must not stop a site that is already
+ * serving families from booting, and it can be changed without a deploy of code.
+ * Never prints the password or its length.
+ */
+export function checkAdminPasswordStrength(): void {
+  const password = process.env.ADMIN_PASSWORD;
+  if (password && password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    console.warn(
+      `WARNING: ADMIN_PASSWORD is shorter than ${MIN_ADMIN_PASSWORD_LENGTH} characters - the tutor ` +
+      'dashboard login is guessable. Set a longer one (a passphrase of several words is enough).',
+    );
+  }
 }
 
 /**

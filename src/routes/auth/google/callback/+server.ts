@@ -1,12 +1,12 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, redirect } from '$server/runtime-responses.ts';
 import { claimGoogleFlow, exchangeGoogleCode, completeGoogleIdentity, familyDestination, tutorGoogleAllowed,
   savePendingProfile, GOOGLE_FLOW_COOKIE, GOOGLE_PENDING_COOKIE, GOOGLE_ERRORS } from '$server/google-login.ts';
 import { setFamilySession } from '$server/family-auth.ts';
 import { teacherByEmail } from '$server/entities.ts';
-import { COOKIE_NAME, makeToken } from '$server/auth.ts';
+import { COOKIE_NAME, COOKIE_MAX_AGE_SEC, makeToken } from '$server/auth.ts';
 import {learningService,LearningGoogleFailure,LEARNING_FLOW_COOKIE,LEARNING_CONNECTION_PATH,LEARNING_GOOGLE_ERRORS} from '$server/learning-google.ts';
 import {queueCentralSync} from '$server/central-drive/sync.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async ({ url, cookies, locals, setHeaders }) => {
   setHeaders({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
@@ -40,7 +40,7 @@ export const GET: RequestHandler = async ({ url, cookies, locals, setHeaders }) 
     if (flow.intent === 'tutor') {
       const teacher = tutorGoogleAllowed(profile) ? teacherByEmail(profile.email) : null;
       if (!teacher?.active) throw new Error('tutor');
-      cookies.set(COOKIE_NAME, makeToken(teacher.id, teacher.role), { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 30 * 86400 });
+      cookies.set(COOKIE_NAME, makeToken(teacher.id, teacher.role), { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: COOKIE_MAX_AGE_SEC });
       destination = flow.next_path.startsWith('/app/') ? flow.next_path : '/app/dashboard';
     } else {
       const identity = completeGoogleIdentity(profile, flow);

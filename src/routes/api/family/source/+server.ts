@@ -1,8 +1,8 @@
 /** "איך שמעתם עלינו?" on the confirmation screen of a family's first booking.
  *  The booking that created the account has just signed this browser in. */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { answerFamilyAcquisitionSource, sanitizeHeardDetail, sanitizeHeardFrom } from '$server/acquisition-source.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
   if (locals.family?.kind !== 'account') return json({ error: 'אין גישה' }, { status: 401 });

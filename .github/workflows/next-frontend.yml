@@ -29,8 +29,10 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -39,7 +41,10 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
-      - run: npm run build
+      # Copies KaTeX and the Heebo font into static/learning-assets.
+      - run: node scripts/vendor-learning.mjs
+      # The image serves static/ as Next's public/ (Dockerfile next-app).
+      - run: cp -R static/. frontend/public/
       - run: npm run build --prefix frontend
       - run: npm run build:next-api
       - run: npx playwright install --with-deps chromium
@@ -51,13 +56,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y caddy
+      # These four put a Next frontend in front of a separate backend started
+      # by the harness, the same Next runtime production serves.
       - run: node tests/browser/next-ingress.mjs
+        env:
+          MEABECLICK_TEST_RUNTIME: next
       - run: node tests/browser/next-family.mjs
+        env:
+          MEABECLICK_TEST_RUNTIME: next
       - run: npm run test:booking:browser
         env:
+          MEABECLICK_TEST_RUNTIME: next
           NEXT_BOOKING: '1'
       - run: npm run test:report:browser
         env:
+          MEABECLICK_TEST_RUNTIME: next
           NEXT_REPORT: '1'
       # U7: withdrawn homework and games leave the Next student and parent boards.
       - name: Verify practice withdrawal on Next
@@ -120,7 +133,7 @@ jobs:
           node scripts/check-next-parity.mjs next-characterization.json "$status"
       - name: Retain the full Next characterization report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: next-characterization
           path: |

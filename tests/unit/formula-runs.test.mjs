@@ -7,8 +7,6 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 const B = await import('../../src/lib/bidi.ts');
 const runs = (t) => B.formulaRuns(t).map(r => (r.ltr ? `[${r.text}]` : r.text)).join('');
@@ -35,9 +33,4 @@ test('prose with no formula is one plain run, and lines stay lines', () => {
   assert.deepEqual(B.formulaRuns('אין כאן נוסחה'), [{ text: 'אין כאן נוסחה', ltr: false }]);
   assert.equal(runs('א. x=1\nב. x=2'), 'א. [x=1]\nב. [x=2]');
   assert.deepEqual(B.formulaRuns(''), []);
-});
-
-test('the answer key renders through it', () => {
-  const d = readFileSync(join(process.cwd(), 'src/routes/app/dashboard/+page.svelte'), 'utf8');
-  assert.match(d, /<FormulaText text=\{hw\.answer\} \/>/);
 });

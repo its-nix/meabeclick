@@ -38,6 +38,7 @@ import { resolve as resolvePath } from 'node:path';
 import {constants} from 'node:os';
 import { LessonGenerationError, classifyOutput, codexHome } from './engine.ts';
 import { noteEngineFailure, noteEngineSuccess } from './engine-health.ts';
+import { scrubAgentEnv } from './agent-env.ts';
 
 /** How much of each stream is kept. The TAIL, not the head: a CLI's fatal
  *  message is its last word, and Codex's stdout is a whole transcript whose
@@ -58,6 +59,11 @@ export interface SpawnOptions {
   /** Resolve with the whole of stdout, for an agent whose answer IS its
    *  stdout (Claude Code, opencode) rather than a file it writes (Codex). */
   collectStdout?: boolean;
+  /** The child's whole environment. Omitted, the child inherits this
+   *  process's environment WITHOUT the app's secrets (scrubAgentEnv): the
+   *  agent never needs SESSION_SECRET, ADMIN_PASSWORD, mail credentials and
+   *  the like, and it runs on text people typed. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /** The most stdout kept for an answer: a lesson plan is tens of kilobytes. */
@@ -78,7 +84,7 @@ function runAgent(
   args: string[],
   prompt: string,
   cwd: string,
-  { label, timeoutMs, collectStdout = false, onLifecycle, signal: abortSignal }: SpawnOptions,
+  { label, timeoutMs, collectStdout = false, onLifecycle, signal: abortSignal, env }: SpawnOptions,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     if (abortSignal?.aborted) {
@@ -94,7 +100,7 @@ function runAgent(
         }
       }
     }
-    const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, { cwd, env: env ?? scrubAgentEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'] });
 
     let out = '';
     let err = '';

@@ -1,11 +1,8 @@
-FROM node:22-slim AS legacy-builder
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM node:22-slim AS next-builder
+# Base image pinned by digest (resolved 2026-12-17 from node:22-slim) so a
+# rebuild cannot silently pull a different image. To take security updates,
+# re-resolve with `docker buildx imagetools inspect node:22-slim` and bump the
+# digest in every FROM line of this file and frontend/Dockerfile.
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS next-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -15,7 +12,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN node scripts/vendor-learning.mjs && npm run build:next-api && npm --prefix frontend run build
 
-FROM node:22-slim AS runtime
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -97,7 +94,3 @@ RUN ln -s /app/templates /app/next/frontend/templates \
 USER node
 ENV NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 MEABECLICK_NEXT_API_ENTRY=/app/build-next-api/api-runtime.mjs
 CMD ["node", "next/frontend/server.js"]
-
-FROM runtime AS legacy-app
-COPY --from=legacy-builder --chown=node:node /app/build ./build
-CMD ["node", "build/index.js"]

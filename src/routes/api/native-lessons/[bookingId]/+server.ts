@@ -1,4 +1,4 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import {apiAuthDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
@@ -6,7 +6,7 @@ import {getNativeLessonJob} from '$server/native-learning/jobs.ts';
 import {bindNativePreparation,retryNativePreparation} from '$server/native-learning/context.ts';
 import {queueNativeLessonWork} from '$server/native-learning/worker.ts';
 import {tutorAlignment} from '$server/native-learning/review-alignment.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 export const GET:RequestHandler=event=>{
  const denied=apiAuthDenied(event);if(denied)return denied;
  const id=Number(event.params.bookingId),job=getNativeLessonJob(id,teacherFilter(event.locals.tutor!));

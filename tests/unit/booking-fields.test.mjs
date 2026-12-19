@@ -47,4 +47,5 @@ test('the phone must be an Israeli number, as the form already requires', () => 
 
 test('missing fields are left for the completeness check', () => {
   assert.equal(checkBookingFields({ name: 'דנה' }), null);
+  assert.equal(checkBookingFields({ ...valid(), subject: null }), null, 'a null subject falls back to the default subject');
 });

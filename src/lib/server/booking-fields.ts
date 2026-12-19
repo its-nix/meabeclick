@@ -9,10 +9,11 @@
  */
 import { isIsraeliPhone } from '../contact.ts';
 
-/** Longest value each field may hold, after trimming. The Next form slices level to 60
- *  and phone to 30 too. The phone needs its own cap: isIsraeliPhone ignores
+/** Longest value each field may hold, after trimming. The booking route's
+ *  completeness check uses the same numbers, and the Next form slices name to 100,
+ *  level to 60 and phone to 30. The phone needs its own cap: isIsraeliPhone ignores
  *  spaces and dashes, so padding alone would otherwise pass it at any length. */
-export const BOOKING_FIELD_LIMITS = { name: 80, subject: 40, level: 60, phone: 30 } as const;
+export const BOOKING_FIELD_LIMITS = { name: 100, subject: 60, level: 60, phone: 30 } as const;
 
 const TEXT_FIELDS = ['name', 'subject', 'phone', 'level'] as const;
 const OPTIONAL_TEXT = ['request', 'topic'] as const;
@@ -33,7 +34,7 @@ export function checkBookingFields(body: Record<string, unknown>): BookingFieldP
   }
   for (const key of TEXT_FIELDS) {
     const value = body[key];
-    if (value === undefined) continue;
+    if (value === undefined || value === null) continue;
     if (typeof value !== 'string') return 'incomplete';
     body[key] = value.trim();
   }

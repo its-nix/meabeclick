@@ -8,6 +8,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
+
+// A real, bookable hour, so each case below is refused for its times alone.
+const HOUR = bookableSlot({ day: 1, hour: 10, minutes: 90 });
 
 const book = (baseUrl, times) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -19,10 +23,10 @@ test('a lesson time that is not a time, or ends before it starts, is refused and
   const { baseUrl, dbPath, stop } = await startServer();
   try {
     for (const times of [
-      { start: 'tomorrow', end: '2027-03-15T11:30:00+02:00' },
-      { start: '2027-03-15T10:00:00+02:00', end: 'later' },
-      { start: '2027-03-15T11:30:00+02:00', end: '2027-03-15T10:00:00+02:00' },
-      { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T10:00:00+02:00' },
+      { start: 'tomorrow', end: HOUR.end },
+      { start: HOUR.start, end: 'later' },
+      { start: HOUR.end, end: HOUR.start },
+      { start: HOUR.start, end: HOUR.start },
     ]) {
       const r = await book(baseUrl, times);
       assert.equal(r.status, 400, JSON.stringify(times));

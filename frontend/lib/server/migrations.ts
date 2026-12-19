@@ -53,4 +53,13 @@ CREATE TABLE rate_events (key TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX rate_events_key ON rate_events(key, at);
 `,
   },
+  {
+    version: 4,
+    name: 'google',
+    sql: `
+CREATE TABLE google_flows (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, nonce TEXT NOT NULL,
+  verifier TEXT NOT NULL, intent TEXT NOT NULL CHECK (intent IN ('family','tutor')), next_path TEXT NOT NULL,
+  expires_at TEXT NOT NULL, claimed_at TEXT);
+`,
+  },
 ]);

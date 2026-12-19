@@ -31,3 +31,8 @@ export function practiceJobHandlers(): Record<'report.games' | 'report.homework'
   };
   return { 'report.games': reportGamesHandler(deps), 'report.homework': reportHomeworkHandler(deps), 'practice.game': practiceGameHandler(deps) };
 }
+
+/** What the family pages read with: the real database, Drive, HEIC converter and clock. */
+export function practicePageDeps() {
+  return { db: database(), master: masterTree(), drive, convertHeic: heicToJpeg, now: () => new Date() };
+}

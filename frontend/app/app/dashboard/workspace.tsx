@@ -42,7 +42,7 @@ export function ReportList({ title, action, items }: { title: string; action: st
   );
 }
 
-export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: TutorDashboard; showLegacyLink: boolean }) {
+export function DashboardWorkspace({ dashboard }: { dashboard: TutorDashboard }) {
   const [search, setSearch] = useState("");
   const students = dashboard.students.filter(student => [student.name, student.subjects, ...student.tutorNames]
     .join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -201,7 +201,6 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         {dashboard.role === "owner" && <ProfileImport roster={dashboard.students} />}
         <TutorSettings tutors={dashboard.tutors} owner={dashboard.role === "owner"} googleReady={dashboard.googleReady} />
       </section>
-      {showLegacyLink && <a className={link} href="/app/dashboard?legacy=1">לוח הבקרה הקודם</a>}
     </main>
   );
 }

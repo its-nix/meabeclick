@@ -79,8 +79,6 @@ ${routes}
   assert.match(root.headers.get('content-security-policy'), /'nonce-[A-Za-z0-9+/=]+'/);
   assert.doesNotMatch(root.headers.get('content-security-policy'), /script-src[^;]*unsafe-inline/);
   assert.match(await root.text(), /_next\/static/);
-  const legacy = await fetch(`${ingress}/?legacy=1`);
-  assert.match(await legacy.text(), /_app\/immutable/);
   const guard = await fetch(`${ingress}/app/marketing?days=30`, { redirect: 'manual' });
   assert.equal(guard.status, 307);
   assert.equal(guard.headers.get('location'), '/login?next=%2Fapp%2Fmarketing%3Fdays%3D30');

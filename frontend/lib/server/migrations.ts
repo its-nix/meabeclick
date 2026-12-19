@@ -126,4 +126,17 @@ CREATE TABLE jobs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL
 CREATE INDEX jobs_due ON jobs(state, run_after);
 `,
   },
+  {
+    version: 8,
+    name: 'reports',
+    sql: `
+CREATE TABLE lesson_reports (id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
+  student_id INTEGER NOT NULL REFERENCES students(id), tutor_id INTEGER NOT NULL REFERENCES tutors(id),
+  note TEXT NOT NULL DEFAULT '', pdf_size INTEGER NOT NULL CHECK (pdf_size > 0), pdf_sha256 TEXT NOT NULL,
+  notes_file_id INTEGER REFERENCES drive_files(id), created_at TEXT NOT NULL);
+CREATE INDEX lesson_reports_student ON lesson_reports(student_id);
+CREATE TABLE report_uploads (report_id INTEGER PRIMARY KEY REFERENCES lesson_reports(id), bytes BLOB NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE report_prompts (booking_id INTEGER PRIMARY KEY REFERENCES bookings(id), sent_at TEXT NOT NULL);
+`,
+  },
 ]);

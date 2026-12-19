@@ -65,6 +65,7 @@ JS
 
 docker exec "$container" sh -c 'mkdir -p "$CODEX_HOME" && codex --version' >/dev/null
 docker exec "$container" node -e "process.exit(process.features.typescript ? 0 : 1)"
+docker exec "$container" node scripts/backend/import-old-db.mjs --help >/dev/null
 last=$(docker exec "$container" node scripts/backend/backup-db.mjs 2>/dev/null | tail -n 1)
 [[ "$last" == "local only" ]] || { echo "backup-db.mjs ended with: $last" >&2; exit 1; }
 echo "Release image smoke passed: health, /book, /signin, /booking redirect, codex, type stripping, backup"

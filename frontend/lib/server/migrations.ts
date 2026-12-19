@@ -83,4 +83,35 @@ CREATE UNIQUE INDEX drive_issues_open ON drive_issues(file_id) WHERE resolved_at
 CREATE TABLE drive_shares (email TEXT PRIMARY KEY, permission_id TEXT NOT NULL, shared_at TEXT NOT NULL);
 `,
   },
+  {
+    version: 6,
+    name: 'booking',
+    sql: `
+ALTER TABLE tutors ADD COLUMN calendar_id TEXT;
+ALTER TABLE tutors ADD COLUMN busy_ics TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE tutors ADD COLUMN teaching_hours TEXT;
+ALTER TABLE tutors ADD COLUMN availability_source TEXT NOT NULL DEFAULT 'hours' CHECK (availability_source IN ('hours','calendar'));
+ALTER TABLE tutors ADD COLUMN meet_url TEXT;
+ALTER TABLE students ADD COLUMN phone TEXT;
+CREATE TABLE bookings (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id),
+  tutor_id INTEGER NOT NULL REFERENCES tutors(id), start TEXT NOT NULL, "end" TEXT NOT NULL,
+  minutes INTEGER NOT NULL CHECK (minutes IN (45,90,135)), mode TEXT NOT NULL CHECK (mode IN ('online','in_person')),
+  topic_key TEXT, topic_other TEXT, note TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL, contact_email TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','cancelled')),
+  calendar_id TEXT, calendar_event_id TEXT, calendar_failed_at TEXT, calendar_error TEXT, created_at TEXT NOT NULL,
+  CHECK ("end" > start));
+CREATE INDEX bookings_tutor_time ON bookings(tutor_id, start);
+CREATE TABLE booking_holds (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, email TEXT NOT NULL,
+  tutor_id INTEGER NOT NULL REFERENCES tutors(id), start TEXT NOT NULL, "end" TEXT NOT NULL, request TEXT NOT NULL,
+  file_ids TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','expired')),
+  booking_id INTEGER REFERENCES bookings(id),
+  CHECK ("end" > start));
+CREATE INDEX booking_holds_tutor_time ON booking_holds(tutor_id, start);
+CREATE TABLE charges (id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
+  student_id INTEGER NOT NULL REFERENCES students(id), amount_agorot INTEGER NOT NULL CHECK (amount_agorot > 0),
+  status TEXT NOT NULL DEFAULT 'owed' CHECK (status IN ('owed','claimed','paid','cancelled')),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+`,
+  },
 ]);

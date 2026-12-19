@@ -22,9 +22,8 @@ export const isIsraeliPhone = (phone: string) =>
 export const waNumber = (phone: string) => phone.replace(/\D/g, '').replace(/^(?:9720|0)/, '972');
 
 /** Where a family pays: the business's PayBox box (set up 2026-09-28). An
- *  app link — on a phone it opens PayBox. Said on the parent board, in the
- *  booking confirmation and in the after-lesson email; typed nowhere else
- *  (tests/unit/paybox.test.mjs). */
+ *  app link — on a phone it opens PayBox. Shown on the student page's
+ *  תשלומים tab; typed nowhere else. */
 export const PAYBOX_LINK = 'https://links.payboxapp.com/k247i3oUN6b';
 
 /** Where every in-person lesson happens, and only there: never at the

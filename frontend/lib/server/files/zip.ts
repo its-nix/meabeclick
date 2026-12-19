@@ -25,7 +25,7 @@ function dosTime(d: Date): { time: number; date: number } {
   };
 }
 
-export function zipStored(entries: { name: string; bytes: Uint8Array }[], date: Date): Uint8Array {
+export function zipStored(entries: { name: string; bytes: Uint8Array }[], date: Date): Uint8Array<ArrayBuffer> {
   const { time, date: day } = dosTime(date);
   const names = uniqueNames(entries.map(e => e.name));
   const locals: Buffer[] = [], centrals: Buffer[] = [];

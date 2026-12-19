@@ -129,7 +129,7 @@ export function reportGamesHandler(deps: PracticeJobDeps): JobHandler {
   };
 }
 
-export function publish(db: DatabaseSync, versionId: number, a: { studentId: number; reportId: number }, now: Date, by: Parameters<typeof approveVersion>[2]): void {
+export function publish(db: DatabaseSync, versionId: number, a: { studentId: number; reportId: number | null }, now: Date, by: Parameters<typeof approveVersion>[2]): void {
   inTransaction(db, () => {
     approveVersion(db, versionId, by, now);
     assign(db, { studentId: a.studentId, versionId, reportId: a.reportId }, now);

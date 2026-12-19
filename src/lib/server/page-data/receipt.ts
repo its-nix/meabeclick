@@ -8,12 +8,12 @@
  * page never confirms that a charge exists for anyone else.
  */
 import type { ReceiptPageData } from '$lib/frontend-tutor-contract.ts';
-import { error } from '@sveltejs/kit';
+import { error } from '$server/runtime-responses.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { paymentById } from '$server/payments.ts';
 import { PLANS } from '$lib/plans.ts';
 import { KIND_LABEL, confirmationNumber } from '$lib/family-format.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 const NOT_FOUND = 'לא נמצא';
 

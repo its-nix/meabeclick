@@ -14,7 +14,7 @@
  * A student added here has no password, because nothing has a password any
  * more. What the tutor hands the family is a link (see ./[code]/link).
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { canAccessAccount, scopedRoster } from '$server/tutor-scope.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
@@ -25,7 +25,7 @@ import {
 } from '$server/entities.ts';
 import { makeCode, writePortalFile } from '$server/enroll.ts';
 import { isValidEmailAddress } from '$server/email-address.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);

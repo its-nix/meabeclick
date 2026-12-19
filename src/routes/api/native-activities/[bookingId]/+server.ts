@@ -1,9 +1,9 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import { canAccessBooking } from '$server/tutor-scope.ts';
 import {apiAuthDenied,ownerDenied} from '$server/auth.ts';
 import {previewAction} from '$server/visual-pilot.ts';
 import {staffActivity} from '$server/native-learning/activity-source.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 export const POST:RequestHandler=async event=>{
  const denied=apiAuthDenied(event);if(denied)return denied;
  const headers={'Cache-Control':'private, no-store'};

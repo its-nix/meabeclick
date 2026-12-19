@@ -10,7 +10,7 @@
  */
 import { getPaymentProvider } from '$server/payments/provider.ts';
 import { handlePaymentWebhook } from '$server/payments/webhook.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async ({ request }) => {
   const provider = getPaymentProvider();

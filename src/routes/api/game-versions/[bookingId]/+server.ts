@@ -1,10 +1,10 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { deliverLesson, lessonDelivery, studentDeliveryEnabled } from '$server/native-learning/delivery.ts';
 import { nativeApprovalContext, runNativeGameApprovals } from '$server/native-learning/approval-google.ts';
 import { approveGameEdit } from '$server/native-learning/game-library.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const STATUS: Record<string, number> = { game_not_found: 404, game_version_changed: 409, game_version_invalid: 409, drive_unavailable: 503 };

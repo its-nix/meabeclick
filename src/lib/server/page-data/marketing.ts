@@ -11,7 +11,7 @@ import type { MarketingPageData } from '$lib/frontend-tutor-contract.ts';
 import { marketingTrends } from '$server/marketing-trends.ts';
 import { requireOwner } from '$server/auth.ts';
 import { funnel, funnelCompletionTotals, heardFromCounts, distinctVisitors, type FunnelRow } from '$server/marketing.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 /** The spec's own toggle: 7 / 30 / 90 days, defaulting to 7. Anything else
  *  in `?days=` — missing, non-numeric, or a value not in this set — falls

@@ -1,8 +1,8 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {authorizedCronRequest} from '$server/cron-auth.ts';
 import {queueCentralSync,centralLearningSync,SYNC_ERRORS} from '$server/central-drive/sync.ts';
 import {runNativeGameApprovals} from '$server/native-learning/approval-google.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 export const GET:RequestHandler=({request})=>{
  if(!authorizedCronRequest(request.headers.get('x-cron-key')))return json({error:'unauthorized'},{status:401});
  // Work continues in the single app process; the timer never owns a long HTTP request.

@@ -1,5 +1,5 @@
 import type { OnboardingPageData } from '$lib/frontend-auth-contract.ts';
-import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
+import { fail, redirect, type RequestEvent } from '$server/runtime-responses.ts';
 import { pendingGoogleProfile, finishPendingProfile, linkGoogleIdentity, linkedGoogleIdentity,
   familyDestination, GOOGLE_PENDING_COOKIE } from '$server/google-login.ts';
 import { findAccountByEmail } from '$server/entities.ts';

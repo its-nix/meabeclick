@@ -4,7 +4,7 @@
  * a `+server.ts` cannot be imported by `node --test`.
  */
 import { handleFeedbackPost } from '$server/feedback-handler.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = ({ request, getClientAddress }) =>
   handleFeedbackPost(request, getClientAddress);

@@ -17,7 +17,7 @@
  *   - anyone else: every tutor who takes bookings.
  * Which tutor a slot belongs to is never in the answer.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { allowAvailabilityRead } from '$server/booking-rate-limit.ts';
 import { moveAvailability } from '$server/booking-schedule.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
@@ -27,7 +27,7 @@ import { availabilityCandidates } from '$server/tutor-candidates.ts';
 import { toTutorCalendar, tutorDay } from '$server/tutor-day.ts';
 import { busyAddresses } from '$server/tutor-settings.ts';
 import { buildBookingWindow, tutorSlots, unionSlots } from '$server/tutor-slots.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const VALID_DURATIONS = [45, 90, 135];
 

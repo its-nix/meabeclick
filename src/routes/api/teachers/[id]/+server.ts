@@ -6,7 +6,7 @@
  * The answer is the card's view of the tutor, with the addresses as a COUNT.
  * No response from this route, or any other, carries a busy_ics value.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { ownerDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { isValidEmailAddress } from '$server/email-address.ts';
@@ -14,7 +14,7 @@ import { getTeacher, normalizeEmail, teacherByEmail } from '$server/entities.ts'
 import { assertPublicFeed, clearSourceIssues } from '$server/calendar.ts';
 import { parseAvailabilitySource, parseBusyAddresses, tutorCardView, updateTutorSettings, type TutorSettingsPatch } from '$server/tutor-settings.ts';
 import { parseTeachingHours } from '$lib/teaching-hours.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 /** A Google calendar id: `…@group.calendar.google.com`, or an account's address. */
 const CALENDAR_ID = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -1,4 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { RuntimeCookies, RuntimeEvent } from './runtime-http.ts';
+
+/* The request types every API route and server helper uses. They describe
+   the event the API runtime builds (createRuntimeEvent in runtime-http.ts). */
+export type Cookies = RuntimeCookies;
+export type RequestEvent<Params extends Record<string, string> = Record<string, string>> = RuntimeEvent<App.Locals, Params>;
+export type RequestHandler<Params extends Record<string, string> = Record<string, string>> =
+  (event: RequestEvent<Params>) => Response | Promise<Response>;
 
 export const requestOrigin = new AsyncLocalStorage<string>();
 

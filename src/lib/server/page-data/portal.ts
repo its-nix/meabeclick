@@ -13,10 +13,10 @@
  * wipes between sessions.
  */
 import type { PortalPageData } from '$lib/frontend-auth-contract.ts';
-import { redirect } from '@sveltejs/kit';
+import { redirect } from '$server/runtime-responses.ts';
 import { resolveFamilyAccess, defaultStudent } from '$server/family.ts';
 import { googleEnabled, GOOGLE_ERRORS } from '$server/google-login.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ locals, url }: Pick<RequestEvent, 'locals' | 'url'>): PortalPageData => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;

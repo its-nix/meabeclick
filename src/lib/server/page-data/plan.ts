@@ -6,7 +6,7 @@
  * page can show is decided here, including which templates could start a plan
  * for a subject that has none.
  */
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, type RequestEvent } from '$server/runtime-responses.ts';
 import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { requireAuth } from '$server/auth.ts';
 import { templatesForSubject, templateById, templateFitsLevel } from '$server/plans/templates.ts';

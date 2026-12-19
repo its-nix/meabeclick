@@ -20,7 +20,7 @@ import { deliveriesAwaitingRetry } from './native-learning/delivery.ts';
 import { lessonsAwaitingReport } from '$server/reports/store.ts';
 import { planForEnrollment, planData, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, type RequestEvent } from '$server/runtime-responses.ts';
 import { engineAlert } from '$server/lesson/engine-health.ts';
 import {centralLearningSync} from '$server/central-drive/sync.ts';
 import {nativeWorkspace} from '$server/learning-archive.ts';

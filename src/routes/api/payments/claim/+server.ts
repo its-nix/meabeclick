@@ -7,7 +7,7 @@
  * own session when the account is self-paying (accounts.is_self). A child
  * inside a family account is refused, and so is a charge of another family.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
@@ -16,7 +16,7 @@ import { resolveFamilyAccess } from '$server/family.ts';
 import { inTransaction } from '$server/db.ts';
 import { paymentById, paymentsExist } from '$server/payments.ts';
 import { claimPayment, clearClaims, allowClaimAttempt } from '$server/payments/claim.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 

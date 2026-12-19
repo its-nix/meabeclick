@@ -2,7 +2,7 @@
 import type { TutorSetupResult } from '$lib/frontend-tutor-contract.ts';
 import { getTeacher } from '$server/entities.ts';
 import { readSetupCookie, SETUP_COOKIE } from '$server/tutor-setup.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ cookies }: Pick<RequestEvent, 'cookies'>): TutorSetupResult => {
   const c = readSetupCookie(cookies.get(SETUP_COOKIE));

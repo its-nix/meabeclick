@@ -15,10 +15,10 @@
  * roster itself is a tutor-only view, so it is behind the tutor session
  * like every other dashboard feed.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { scopedRoster } from '$server/tutor-scope.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = (event) => {
   const denied = apiAuthDenied(event);

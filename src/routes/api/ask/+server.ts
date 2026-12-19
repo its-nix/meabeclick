@@ -17,7 +17,7 @@
  * a stronger check anyway — it cannot be replayed out of a screenshot or a
  * browser history entry.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { portalDir } from '$server/paths.ts';
@@ -28,7 +28,7 @@ import { studentAssistantEnabled } from '$server/student-assistant.ts';
 import { firstName } from '$lib/names.ts';
 import { LessonGenerationError, engineHasCredentials } from '$server/lesson/engine.ts';
 import { singleton } from '$server/singleton.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const MAX_QUESTION_CHARS = 500;
 const MAX_HISTORY_TURNS = 6;

@@ -16,7 +16,7 @@
  * /api/students/[code]/activity, and keeping the two on separate routes with
  * separate guards is what stops a family session ever reaching a judgement.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { inTransaction } from '$server/db.ts';
 import { readJson } from '$server/http.ts';
@@ -27,7 +27,7 @@ import { accessibleHomework } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
 import { noticeHomeworkSubmitted } from '$server/notices.ts';
 import { sendWhatsApp } from '$server/whatsapp.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const CODE_FORMAT = /^[a-z0-9-]+$/;
 

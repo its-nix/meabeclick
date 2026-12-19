@@ -1,5 +1,5 @@
 import type { StudentGames } from '$lib/family-frontend.ts';
-import {redirect, type RequestEvent} from '@sveltejs/kit';
+import {redirect, type RequestEvent} from '$server/runtime-responses.ts';
 import {resolveFamilyAccess} from '$server/family.ts';
 import {sessionStudent} from '$server/native-learning/student-session.ts';
 import {approvedGameLessonsForStudent} from '$server/native-learning/games.ts';

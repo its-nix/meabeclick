@@ -1,9 +1,9 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { BOOKING_FILE_MESSAGES, BOOKING_FILES, type BookingFileRefusal } from '$lib/booking-files.ts';
 import { allowUploadAttempt, clientHasUploadsToday, countAcceptedUpload } from '$server/booking-files/rate-limit.ts';
 import { safeFileName, sniffBookingFile } from '$server/booking-files/sniff.ts';
 import { holdUpload, uploadsAvailable } from '$server/booking-files/store.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const refuse = (status: number, code: BookingFileRefusal) =>
   json({ error: BOOKING_FILE_MESSAGES[code], code }, { status, headers: { 'Cache-Control': 'no-store' } });

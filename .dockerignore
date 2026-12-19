@@ -13,7 +13,6 @@ scripts/*
 !scripts/vendor-learning.mjs
 !scripts/check-native-browser.mjs
 node_modules
-.svelte-kit
 build
 build-next-api
 learning-video
@@ -31,6 +30,9 @@ portal
 tests
 .vercel
 .env
+.env.*
+!.env.example
+.cron-key.env
 service-account.json
 *.md
 /frontend/.next

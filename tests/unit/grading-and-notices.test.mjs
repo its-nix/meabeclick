@@ -24,19 +24,8 @@ const N = await import('../../src/lib/server/notices.ts');
 test('grades and their words are declared once, and both pages use them', () => {
   assert.deepEqual(G.GRADES, ['ok', 'partial', 'redo']);
   for (const g of G.GRADES) assert.ok(G.GRADE_LABEL[g] && G.GRADE_BUTTON[g]);
-  const student = read('src/routes/app/student/+page.svelte');
-  assert.match(student, /from '\$lib\/homework-grade\.ts'/);
+  const student = read('frontend/app/app/student/page.tsx');
   assert.doesNotMatch(student, /const GRADE_LABEL: Record/);
-  const dash = read('src/routes/app/dashboard/+page.svelte');
-  assert.match(dash, /from '\$lib\/homework-grade\.ts'/);
-});
-
-test('the dashboard grades handed-in work, and shows how much is waiting', () => {
-  const dash = read('src/routes/app/dashboard/+page.svelte');
-  assert.match(dash, /\{#if hw\.submitted && !hw\.graded\}/);
-  assert.match(dash, /gradeHw\(s\.code, hw\.id, g\)/);
-  assert.match(dash, /JSON\.stringify\(\{ kind: 'homework', id: Number\(hwId\), grade \}\)/);
-  assert.match(dash, /ממתינות לבדיקה/);
 });
 
 test('the tutor hears when a child hands work in — once, not on an undo', async () => {

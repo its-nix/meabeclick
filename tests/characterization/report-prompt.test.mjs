@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const CRON_KEY = 'test-cron-key';
 
@@ -12,7 +13,7 @@ const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה יא',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
   }),
 }).then(r => r.json());
 
@@ -79,7 +80,7 @@ test('an unsent prompt (no mail transport in this harness) is retried next run, 
 test('a lesson that has not finished is never considered', async () => {
   const { baseUrl, stop } = await startServer({ env: { CRON_KEY } });
   try {
-    await book(baseUrl); // 2027, untouched
+    await book(baseUrl); // in the future, untouched
     assert.equal((await (await prompt(baseUrl, CRON_KEY)).json()).considered, 0);
   } finally { await stop(); }
 });

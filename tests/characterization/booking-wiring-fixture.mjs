@@ -1,8 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { startServer } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
-const first = { start: '2099-03-22T10:00:00+02:00', end: '2099-03-22T11:30:00+02:00' };
-export const second = { start: '2099-03-29T10:00:00+03:00', end: '2099-03-29T11:30:00+03:00' };
+// Hours POST /api/book accepts: after now and inside the 7-day slot window.
+const first = bookableSlot({ day: 1, hour: 10, minutes: 90 });
+export const second = bookableSlot({ day: 2, hour: 10, minutes: 90 });
 
 export async function fixture(t, fakeGoogle = false, env = {}) {
   const server = await startServer({ fakeGoogle, fakeMail: fakeGoogle, env });

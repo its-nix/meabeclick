@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, cookie = null) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -14,14 +15,14 @@ const book = (baseUrl, over = {}, cookie = null) => fetch(`${baseUrl}/api/book`,
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());
 
 const sibling = {
   name: 'נועה כהן', subject: 'פיזיקה', level: 'כיתה ז', durationMin: 45,
-  start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T10:45:00+02:00',
+  ...bookableSlot({ day: 2, hour: 10, minutes: 45 }),
 };
 
 const parentPage = (baseUrl, cookie, query = '') =>
@@ -86,7 +87,7 @@ test("the overview never carries another family's child", async () => {
     const siblingBooking = await book(baseUrl, sibling, await familySession(mine.portal.link));
     const theirs = await book(baseUrl, {
       name: 'ילד של משפחה אחרת', email: 'other@example.com',
-      start: '2027-04-01T10:00:00+02:00', end: '2027-04-01T11:30:00+02:00',
+      ...bookableSlot({ day: 3, hour: 10, minutes: 90 }),
     });
 
     const cookie = await familySession(siblingBooking.portal.link);
@@ -122,7 +123,7 @@ test('a student session is sent to its own board, never the overview', async () 
     // The overview carries balances and every sibling — the same reason a
     // child cannot reach ?kind=parent for their own record.
     const res = await parentPage(baseUrl, childCookie);
-    assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
+    assert.equal(res.status, 307);
     assert.equal(res.headers.get('location'), `/app/student?s=${first.portal.code}`);
   } finally { await stop(); }
 });
@@ -131,7 +132,7 @@ test('no session at all is sent to the door', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const res = await fetch(`${baseUrl}/app/parent`, { redirect: 'manual' });
-    assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
+    assert.equal(res.status, 307);
     assert.equal(res.headers.get('location'), '/portal');
   } finally { await stop(); }
 });

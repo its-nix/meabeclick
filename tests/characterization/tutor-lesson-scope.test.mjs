@@ -6,9 +6,7 @@ async function renderedDashboard(f, cookie) {
   const page = await f.request(cookie, 'GET', '/app/dashboard');
   assert.equal(page.status, 200);
   const html = await page.text();
-  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-    assert.match(html, /<script\b[^>]*\bsrc="\/_next\/static\//, 'Next serves the dashboard document');
-  }
+  assert.match(html, /<script\b[^>]*\bsrc="\/_next\/static\//, 'Next serves the dashboard document');
   return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 }
 
@@ -373,17 +371,10 @@ test('workspace marks a skill changed since the viewing tutor’s last lesson', 
   f.db.prepare("INSERT INTO plan_events(plan_id,node_id,type,status,at) VALUES (?,?,'status','guided',?)")
     .run(plan.id, id, daysAgo(2));
   for (const [cookie, changed] of [[f.tutor,true],[f.owner,false]]) {
-    const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-    const res = await f.request(cookie, 'GET', next
-      ? `/api/frontend/dashboard?student=${student.code}` : '/app/dashboard/__data.json');
+    const res = await f.request(cookie, 'GET', `/api/frontend/dashboard?student=${student.code}`);
     assert.equal(res.status, 200);
     const data = await res.json();
-    let preview = data.detail?.plan;
-    if (!next) {
-      const { unflatten } = await import('devalue');
-      const nodes = data.nodes.filter(node => node?.data).map(node => unflatten(node.data));
-      preview = nodes.find(node => node.learningPlans).learningPlans[student.code];
-    }
+    const preview = data.detail?.plan;
     assert.ok(preview);
     const skill = preview.topics.flatMap(t => t.branches.flatMap(b => b.skills)).find(s => s.id === id);
     assert.equal(skill.changed, changed);

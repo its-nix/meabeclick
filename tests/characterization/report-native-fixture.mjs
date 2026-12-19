@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 // The fixture shares this SQLite file with the running app.
 export function openReportDatabase(dbPath) {
@@ -20,7 +21,7 @@ export const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה יא',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());

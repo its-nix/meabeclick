@@ -17,17 +17,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
 
-// SvelteKit always serializes the full page-load payload into a trailing
-// hydration <script> for the client to pick up — that JSON blob carries
-// `pageData.roster` verbatim regardless of whether the component actually
-// renders any of it. Matching against the whole document would let these
+// The page ships its data to the client in <script> payloads, which carry
+// the roster verbatim regardless of whether the component actually renders
+// any of it. Matching against the whole document would let these
 // tests pass even if the card ignored the roster entirely, since the
 // values would still show up in that data island. Stripping it keeps the
 // assertions honest: only the genuine server-rendered markup is checked.
 function renderedMarkup(html) {
   return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 }
-const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
+const profile = '?tab=profile';
 
 test('the dashboard serves a new student\'s server-side profile values in its HTML', async () => {
   const { baseUrl, stop } = await startServer();
@@ -48,7 +47,7 @@ test('the dashboard serves a new student\'s server-side profile values in its HT
       .then(r => r.text()));
 
     // name, subjects and the account's phone/name all come from the
-    // roster row seeded by +page.server.ts — never from a browser store
+    // roster row seeded by the server page loader — never from a browser store
     // that this plain-fetch client has no access to at all.
     assert.match(html, /תלמיד-שמירה/, 'the student name must be server-rendered');
     assert.match(html, /מתמטיקה/, 'the enrolled subject must be server-rendered');

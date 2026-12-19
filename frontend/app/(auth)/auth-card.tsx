@@ -1,6 +1,5 @@
 import { BRAND_LOGO_SRC } from "../../../src/lib/brand";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { ThemeToggle } from "@/components/theme-toggle";
 
 export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -10,7 +9,6 @@ export function AuthCard({ title, children }: { title: string; children: React.R
           <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
           מאה בקליק
         </a>
-        <ThemeToggle />
       </div>
       <Card className="gap-5 border-t-2 border-t-primary py-6 sm:py-8">
         <CardHeader className="sm:px-8">

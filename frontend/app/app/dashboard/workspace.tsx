@@ -14,6 +14,7 @@ import { ProfileImport } from "./profile-import";
 import { OwnerFinance } from "./owner-finance";
 import { StaffPageHeading, staffContent, staffPanel } from "./staff-ui";
 import { TutorSettings } from "./tutor-settings";
+import { safeHttpsUrl } from "@/lib/safe-url";
 
 const link = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline";
 
@@ -41,7 +42,7 @@ export function ReportList({ title, action, items }: { title: string; action: st
   );
 }
 
-export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: TutorDashboard; showLegacyLink: boolean }) {
+export function DashboardWorkspace({ dashboard }: { dashboard: TutorDashboard }) {
   const [search, setSearch] = useState("");
   const students = dashboard.students.filter(student => [student.name, student.subjects, ...student.tutorNames]
     .join(" ").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -169,8 +170,8 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
                           {material.map(lesson => <div key={lesson.bookingId} className="mb-2">
                             <bdi className="block text-muted-foreground">{formatDateTime(lesson.start)}</bdi>
                             <div className="flex flex-wrap gap-x-2">
-                              {lesson.links?.slides && <a className={link} href={lesson.links.slides.url} target="_blank" rel="noopener noreferrer">מצגת</a>}
-                              {lesson.links?.homework && <a className={link} href={lesson.links.homework.url} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
+                              {lesson.links?.slides && <a className={link} href={safeHttpsUrl(lesson.links.slides.url)} target="_blank" rel="noopener noreferrer">מצגת</a>}
+                              {lesson.links?.homework && <a className={link} href={safeHttpsUrl(lesson.links.homework.url)} target="_blank" rel="noopener noreferrer">שיעורי בית</a>}
                             </div>
                           </div>)}
                         </details>
@@ -200,7 +201,6 @@ export function DashboardWorkspace({ dashboard, showLegacyLink }: { dashboard: T
         {dashboard.role === "owner" && <ProfileImport roster={dashboard.students} />}
         <TutorSettings tutors={dashboard.tutors} owner={dashboard.role === "owner"} googleReady={dashboard.googleReady} />
       </section>
-      {showLegacyLink && <a className={link} href="/app/dashboard?legacy=1">לוח הבקרה הקודם</a>}
     </main>
   );
 }

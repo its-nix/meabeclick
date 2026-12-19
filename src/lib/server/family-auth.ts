@@ -34,10 +34,19 @@
  * six-month persistent session; an email link, a booking or a child's code
  * gets a browser-session cookie whose token also expires within 12 hours,
  * because it may have been opened on a stranger's computer (Lior, 2026-11-16).
+ *
+ * ## Ending sessions early
+ *
+ * A token also carries the session version of the account or student it
+ * names, checked against the database on every request (session-version.ts).
+ * Signing out, or issuing a student a new link, raises the version and ends
+ * every session for that subject at once. A token without the field was
+ * minted before versions existed and counts as version 0.
  */
 
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import type { Cookies } from '@sveltejs/kit';
+import type { Cookies } from './runtime-responses.ts';
+import { revokeSessions, sessionVersion } from './session-version.ts';
 
 // process.env rather than `$env/dynamic/private`, matching auth.ts and
 // urls.ts: that import is a Vite virtual module and would make this file
@@ -76,7 +85,7 @@ const sign = (payload: string): string =>
   createHmac('sha256', SECRET).update(payload).digest('base64url');
 
 function mintSession(kind: FamilyKind, id: number, ttlMs: number): string {
-  const payload = `u.${KIND_CODE[kind]}.${id}.${Date.now() + ttlMs}`;
+  const payload = `u.${KIND_CODE[kind]}.${id}.${Date.now() + ttlMs}.${sessionVersion(kind, id) ?? 0}`;
   return `${payload}.${sign(payload)}`;
 }
 
@@ -86,6 +95,8 @@ function mintSession(kind: FamilyKind, id: number, ttlMs: number): string {
  *
  * Signature first, expiry second, and both before the id is trusted: an
  * expiry check on an unverified payload reads an attacker-supplied number.
+ * Last, the session version is compared with the database's, which is what
+ * makes a revoked session stop working.
  */
 export function verifyFamilyToken(token: string | null | undefined): FamilyIdentity | null {
   if (typeof token !== 'string') return null;
@@ -100,12 +111,13 @@ export function verifyFamilyToken(token: string | null | undefined): FamilyIdent
   // rather than returning false.
   if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
 
-  const [audience, kindCode, rawId, rawExp] = payload.split('.');
+  const [audience, kindCode, rawId, rawExp, rawVersion = '0'] = payload.split('.');
   const kind = KIND_OF[kindCode];
   const id = Number(rawId);
   const exp = Number(rawExp);
+  const version = Number(rawVersion);
   if (audience !== 'u' || !kind || !Number.isInteger(id) || id <= 0 || !Number.isFinite(exp)) return null;
-  if (exp <= Date.now()) return null;
+  if (exp <= Date.now() || !Number.isInteger(version) || sessionVersion(kind, id) !== version) return null;
 
   return { kind, id };
 }
@@ -166,7 +178,9 @@ export function setFamilySession(
   });
 }
 
-export function clearFamilySession(cookies: Cookies): void {
+/** Signs the family or student out of this device, and of every other one. */
+export function clearFamilySession(cookies: Cookies, identity?: FamilyIdentity | null): void {
+  if (identity) revokeSessions(identity.kind, identity.id);
   cookies.delete(FAMILY_COOKIE, { path: '/' });
 }
 

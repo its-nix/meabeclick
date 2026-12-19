@@ -1,3 +1,8 @@
+// Ambient types for the API handlers and server code. vite/client gives
+// import.meta.glob, which api-runtime.ts and the icon registry use and the
+// API build (vite.api.config.ts) resolves. App.Locals is the per-request
+// state the API runtime builds (api-runtime.ts readLocals).
+/// <reference types="vite/client" />
 import type { FamilyIdentity } from '$server/family-auth.ts';
 
 import type { TutorIdentity } from '$server/auth.ts';

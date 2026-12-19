@@ -1,7 +1,7 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {ownerDenied} from '$server/auth.ts';
 import {getPilot,previewAction} from '$server/visual-pilot.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 export const POST:RequestHandler=async event=>{
  const denied=ownerDenied(event);if(denied)return denied;
  const headers={'Cache-Control':'private, no-store'};

@@ -1,7 +1,7 @@
-import { isRedirect, json } from '@sveltejs/kit';
+import { isRedirect, json } from '$server/runtime-responses.ts';
 import type { OnboardingSubmission } from '$lib/frontend-auth-contract.ts';
-import { _submitOnboarding } from '../+page.server';
-import type { RequestHandler } from './$types';
+import { submitOnboarding } from '$server/page-data/onboarding.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async (event) => {
   const headers = { 'Cache-Control': 'no-store' };
@@ -10,7 +10,7 @@ export const POST: RequestHandler = async (event) => {
     return json({ error: 'הבקשה לא תקפה' }, { status: 403, headers });
   }
   try {
-    const failure = await _submitOnboarding(event);
+    const failure = await submitOnboarding(event);
     if (html) {
       const issue = failure.status === 409 ? 'conflict' : 'details';
       return new Response(null, { status: 303, headers: { ...headers, Location: `/onboarding?issue=${issue}` } });

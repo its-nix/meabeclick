@@ -19,7 +19,7 @@
  * `CREATE TABLE IF NOT EXISTS students`. On an existing deployment the
  * table is already there from a previous boot and the CREATE below is a
  * no-op; on a fresh database it does not exist yet, and `INSERT ... SELECT
- * FROM students` would fail with "no such table" — which hooks.server.ts
+ * FROM students` would fail with "no such table" — which server startup
  * deliberately turns into a refusal to boot. Creating it here with the
  * full shape (phone and password included — db.ts adds those by ALTER on
  * older databases, so they are always present by the time this runs on a

@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
-const privacy = () => read('src/routes/privacy/+page.svelte');
+const privacy = () => read('frontend/app/privacy/page.tsx');
 
 test('the question box sends the AI a first name, as the privacy page promises', () => {
   const ask = read('src/routes/api/ask/+server.ts');
@@ -21,12 +21,11 @@ test('the question box sends the AI a first name, as the privacy page promises',
 });
 
 test('the question box says it is an automatic helper, not the tutor', () => {
-  const s = read('src/lib/components/student/StudentChatPopup.svelte');
-  assert.doesNotMatch(s, /אני אנסה לעזור/);
-  const chat = read('src/lib/components/student/AssistantChat.tsx');
+  const chat = read('frontend/lib/family-chat.tsx');
   assert.match(chat, /עוזר למידה אוטומטי/);
   assert.match(chat, /aria-label="השאלה שלכם לעוזר"/, 'the input is labelled');
-  assert.doesNotMatch(s, /המורה יכולה/, 'no gender assumed for the tutor');
+  assert.doesNotMatch(chat, /אני אנסה לעזור/);
+  assert.doesNotMatch(chat, /המורה יכולה/, 'no gender assumed for the tutor');
 });
 
 test('the privacy page tells the truth about measurement', () => {

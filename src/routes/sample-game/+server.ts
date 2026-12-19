@@ -1,7 +1,7 @@
 import {documentHeaders} from '$server/document-policy.ts';
 import {renderVisualDeck} from '$server/visual-deck-render.ts';
 import {sampleBundle,ensureSampleSession,SAMPLE_GAME_ID,SAMPLE_VERSION} from '$server/native-learning/public-sample.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 /** Public sample quiz for the landing page: seeded content only, no login, no student data. */
 export const GET:RequestHandler=({cookies,url})=>{

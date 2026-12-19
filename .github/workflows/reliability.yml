@@ -31,8 +31,10 @@ jobs:
     if: github.event_name != 'schedule' || vars.RELIABILITY_SCHEDULE_ACTIVE == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -45,9 +47,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         timeout-minutes: 1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         timeout-minutes: 1
         with:
           node-version: 22
@@ -61,9 +65,11 @@ jobs:
     # Step limits sum to 38 minutes; leave room for checkout, setup and evidence upload.
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         timeout-minutes: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         timeout-minutes: 2
         with:
           node-version: 22
@@ -73,7 +79,7 @@ jobs:
             frontend/package-lock.json
       - run: timeout --verbose --kill-after=15s 3m npm ci
       - run: timeout --verbose --kill-after=15s 3m npm ci --prefix frontend
-      - run: timeout --verbose --kill-after=15s 4m npm run build
+      - run: timeout --verbose --kill-after=15s 1m node scripts/vendor-learning.mjs
       # The ten user journeys run against the Next.js runtime production serves.
       - run: timeout --verbose --kill-after=15s 5m npm run build --prefix frontend
         env:
@@ -84,7 +90,7 @@ jobs:
         env:
           MEABECLICK_TEST_RUNTIME: next
           PR_QA_DIR: ${{ runner.temp }}/isolated-browser-evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         timeout-minutes: 2
         with:
@@ -97,21 +103,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         timeout-minutes: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         timeout-minutes: 2
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: timeout --verbose --kill-after=15s 3m npm ci
-      - run: timeout --verbose --kill-after=15s 4m npm run build
+      - run: timeout --verbose --kill-after=15s 3m npm ci --prefix frontend
+      - run: timeout --verbose --kill-after=15s 1m node scripts/vendor-learning.mjs
+      # npm test boots the Next.js runtime production serves.
+      - run: timeout --verbose --kill-after=15s 5m npm run build --prefix frontend
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: timeout --verbose --kill-after=15s 3m npm run build:next-api
       - run: timeout --verbose --kill-after=15s 4m npx --no-install playwright install --with-deps chromium
       - name: Exercise services, workers and integrations in synthetic fixtures
         run: |
           set -o pipefail
           timeout --verbose --kill-after=15s 12m npm test 2>&1 | tee "$RUNNER_TEMP/backend-results.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         timeout-minutes: 2
         with:
@@ -129,8 +146,10 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # Outcomes come from this run attempt's GitHub job records, not needs.*.result, which also

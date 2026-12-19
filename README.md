@@ -10,15 +10,15 @@
 
 | | |
 |---|---|
-| `src/routes/` | דפים ונקודות API — קובץ `+page.svelte`/`+server.ts` אחד לכל מסלול. `src/routes/app/*` (דשבורד, פורטל) דורש התחברות; `src/routes/booking`, `src/routes/portal`, `src/routes/login` ציבוריים |
+| `frontend/app/` | הדפים (Next.js) — `frontend/app/app/*` (דשבורד, פורטל) דורש התחברות; `booking`, `portal`, `login` ציבוריים |
+| `src/routes/` | נקודות ה-API של השרת — קובץ `+server.ts` אחד לכל מסלול |
 | `src/routes/api/` | נקודות ה-API (הזמנה, זמינות, פורטל, יצירת שיעורים...) |
 | `src/lib/server/` | לוגיקת שרת בלבד — אימות מורה (`auth.ts`), גישת משפחה (`family-auth.ts`, `family.ts`, `join.ts`), SQLite (`db.ts`, `entities.ts`, `migrations/`), תשלומים (`payments.ts`), נתיבי קבצים (`content.ts`, `paths.ts`), נתיבי URL (`urls.ts`), צנרת יצירת שיעורים (`lesson/`) |
 | `src/lib/plans.ts` | סולם השיעורים — משך, שם בעברית ומחיר במקום אחד. טופס ההזמנה, מייל האישור ומסך הסיכום נטענים ממנו |
-| `src/lib/components/` | פריסה ורכיבים משותפים |
-| `static/` | נכסים סטטיים (תמונות וכו') שמועתקים לתוך ה-build |
+| `static/` | נכסים סטטיים (תמונות וכו') שמוגשים כתיקיית `public/` של Next |
 | `server/` | תצורת פריסה עצמית: Dockerfile-adjacent scripts, Caddyfile, גיבוי, ותיעוד ה-VPS המלא — [`server/README.md`](server/README.md) |
 | `scripts/` | כלי שורת פקודה למפתחת (למשל `vision-metrics.mjs`) |
-| `tests/` | `tests/unit` — מבחני יחידה; `tests/characterization` — מריץ את ה-build המלא (`build/index.js`) ומאמת מול ההתנהגות המתועדת |
+| `tests/` | `tests/unit` — מבחני יחידה; `tests/characterization` — מריץ את סביבת הייצור (אפליקציית Next עם ה-API הבנוי) ומאמת מול ההתנהגות המתועדת |
 | `kb/` | בסיס הידע של המיזם — מתחילים ב-[`kb/README.md`](kb/README.md). מסמך הדרישות והחזון הוא `PRODUCT.md` בשורש הריפו |
 | `mea-beclick-kb/` | הכספת הקודמת: נשארו בה שלושה מסמכים שמכונת התוכן אורזת לפי הנתיב הזה, ותיקיות `students/` ו-`pricing/` המקומיות, שאינן במעקב git |
 
@@ -58,8 +58,8 @@
 ו־[`docs/quality/visual-math-calibration.md`](docs/quality/visual-math-calibration.md).
 
 ```bash
-npm install
-ADMIN_PASSWORD=... SESSION_SECRET=... npm run dev
+npm install && npm install --prefix frontend
+ADMIN_PASSWORD=... SESSION_SECRET=... npm run dev   # בונה את ה-API ומריץ את Next בפורט 3001; אחרי שינוי ב-API יש להריץ שוב
 ```
 
 משתני סביבה נוספים (יומן גוגל, Gmail) אופציונליים —
@@ -72,9 +72,9 @@ ADMIN_PASSWORD=... SESSION_SECRET=... npm run dev
 ההתקנה בשרת נמצאים ב-`server/README.md`.
 
 ```bash
-npm run build   # vite build — פלט ל-build/, מריץ עם adapter-node
-npm run check   # svelte-check — בדיקת טיפוסים
-npm test        # node --test על tests/**/*.test.mjs — כולל מבחני האפיון שמריצים build/index.js, אז יש להריץ build קודם
+npm run build:next-api && npm run build --prefix frontend   # בניית ה-API ואפליקציית Next, כמו בתמונת הייצור
+npm run check   # tsc — בדיקת טיפוסים ל-API, לקוד השרת ולמבחנים
+npm test        # node --test על tests/**/*.test.mjs — מבחני האפיון מריצים את סביבת הייצור, אז יש לבנות קודם
 ```
 
 להרצה בענן: [`server/README.md`](server/README.md) (Docker Compose + Caddy).

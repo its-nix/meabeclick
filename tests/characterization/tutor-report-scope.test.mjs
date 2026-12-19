@@ -12,18 +12,13 @@ test('a tutor reports on a lesson booked with them even when the enrollment has 
   const skill = created.tree[0].branches[0].skills[0];
   const page = await f.request(f.tutor, 'GET', `/app/report/${bookingId}`);
   assert.equal(page.status, 200);
-  const html = await page.text();
-  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-    const response = await f.request(f.tutor, 'GET', `/api/frontend/report/${bookingId}`);
-    assert.equal(response.status, 200);
-    const data = await response.json();
-    assert.equal(data.planId, created.plan.id);
-    assert.equal(data.canOpenEnrollmentPlan, false);
-    assert.ok([...data.suggested, ...data.rest].some(item => item.id === skill.id));
-  } else {
-    assert.match(html, new RegExp(`planId:${created.plan.id},canOpenEnrollmentPlan:false`));
-    assert.match(html, new RegExp(`id:${skill.id},`));
-  }
+  await page.text();
+  const response = await f.request(f.tutor, 'GET', `/api/frontend/report/${bookingId}`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.planId, created.plan.id);
+  assert.equal(data.canOpenEnrollmentPlan, false);
+  assert.ok([...data.suggested, ...data.rest].some(item => item.id === skill.id));
   await assertHidden(f, 'GET', `/app/plan/${student.code}`);
   await assertHidden(f, 'POST', `/api/plans/${created.plan.id}/events`, { type: 'goal', goal: 'outside report' });
   const filed = await f.request(f.tutor, 'POST', '/api/reports', { bookingId, entries: [{ nodeId: skill.id, status: 'guided' }] });
@@ -49,14 +44,10 @@ test('a substitute can save a report without opening the enrollment teacher’s 
   const form = await f.request(substitute, 'GET', `/app/report/${f.bBooking}`);
   assert.equal(form.status, 200);
   const formHtml = await form.text();
-  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-    const response = await f.request(substitute, 'GET', `/api/frontend/report/${f.bBooking}`);
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).planId, null);
-    assert.ok(!formHtml.includes('private-skill-marker'));
-  } else {
-    assert.match(formHtml, /planId:null/);
-  }
+  const response = await f.request(substitute, 'GET', `/api/frontend/report/${f.bBooking}`);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).planId, null);
+  assert.ok(!formHtml.includes('private-skill-marker'));
   assert.doesNotMatch(formHtml, /יצירת תכנית/);
   const report = { bookingId: f.bBooking, note: 'Private lesson', entries: [] };
   const attempt = await f.request(substitute, 'POST', '/api/reports', { ...report, entries: [{ nodeId: skillId, status: 'needs_review' }] });

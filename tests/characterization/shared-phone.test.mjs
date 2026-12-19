@@ -7,14 +7,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession, redeemFamilyLink } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
-async function family(baseUrl, email, name = 'נוגה', day = '01') {
+async function family(baseUrl, email, name = 'נוגה', day = 1) {
   const booked = await (await fetch(`${baseUrl}/api/book`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name, subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567', email, durationMin: 90,
-      start: `2027-12-${day}T10:00:00+02:00`, end: `2027-12-${day}T11:30:00+02:00`,
+      ...bookableSlot({ day, hour: 10, minutes: 90 }),
     }),
   })).json();
   const parent = await familySession(booked.portal.link);
@@ -27,7 +28,7 @@ async function family(baseUrl, email, name = 'נוגה', day = '01') {
 }
 
 const familyCookie = (res) => res.headers.getSetCookie().find(c => c.startsWith('maab_family='));
-const parentRedirect = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303;
+const parentRedirect = 307;
 
 test("a student link replaces a parent's session and removes parent, sibling, and payment scope", async () => {
   const { baseUrl, stop } = await startServer();
@@ -39,7 +40,7 @@ test("a student link replaces a parent's session and removes parent, sibling, an
       body: JSON.stringify({
         name: 'אחות', subject: 'מתמטיקה', level: 'כיתה ז', phone: '0501234567',
         email: 'shared@example.com', durationMin: 45,
-        start: '2027-12-03T10:00:00+02:00', end: '2027-12-03T10:45:00+02:00',
+        ...bookableSlot({ day: 3, hour: 10, minutes: 45 }),
       }),
     })).json();
     const res = await redeemFamilyLink(f.childLink, f.parent);
@@ -74,7 +75,7 @@ test("another family's session on the device does not swallow the link", async (
   const { baseUrl, stop } = await startServer();
   try {
     const f = await family(baseUrl, 'first@example.com');
-    const other = await family(baseUrl, 'second@example.com', 'אלון', '02');
+    const other = await family(baseUrl, 'second@example.com', 'אלון', 2);
     const res = await redeemFamilyLink(f.childLink, other.parent);
     assert.ok(familyCookie(res), "the link's own session replaces a session that does not reach this child");
     assert.equal((await res.json()).destination, `/app/student?s=${f.code}`);

@@ -5,14 +5,14 @@
  * to a physics enrollment would give the tutor a plan she cannot teach from,
  * and nothing downstream would notice.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter, scopedEnrollments, scopedStudent } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { templateById } from '$server/plans/templates.ts';
 import { createPlan, planData, planForEnrollment, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);

@@ -3,7 +3,8 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:f
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {test as base, expect} from './fixtures.mjs';
+import {test as base, expect, PROXY_ADDRESS_ENV} from './fixtures.mjs';
+import {bookableSlot} from '../booking-slot.mjs';
 import {startServer} from '../characterization/harness.mjs';
 import {poolFixture, treeFixture} from '../unit/quiz-fixtures.mjs';
 
@@ -76,10 +77,10 @@ async function approve(qa, id) {
   return hash;
 }
 
-async function book(qa, day = 20) {
+async function book(qa, day = 1) {
   const booked = await qa.request('/api/book', {method:'POST', cookie:qa.cookies.parent, json:{
     name:'תלמיד בדיקה qa', email:'learning-qa@example.com', phone:'0509876543', subject:'מתמטיקה',
-    level:'כיתה יא', durationMin:90, mode:'online', start:`2028-12-${day}T10:00:00Z`, end:`2028-12-${day}T11:30:00Z`,
+    level:'כיתה יא', durationMin:90, mode:'online', ...bookableSlot({day, hour:12, minutes:90}),
     request:'חשבון דיפרנציאלי', intake:{grade:'כיתה יא', bagrutUnits:5},
   }});
   expect(booked.status, await booked.clone().text()).toBe(200);
@@ -173,7 +174,7 @@ test.describe('quiz game enabled', () => {
     await approve(qa, 'derivatives');
     const first = await book(qa);
     await completeViaApi(qa, first.api);
-    const second = await book(qa, 21);
+    const second = await book(qa, 2);
     const page = await pageFor(qa, 'parent');
     await page.goto(second.url);
     await expect(page.getByRole('heading', {name:'משחק קצר לפני השיעור: 3 שאלות'})).toBeVisible();
@@ -479,7 +480,7 @@ test('public-booking: a legacy form already open switches to the game after the 
   await expect(page.getByRole('heading', {name:'דקה להכנת השיעור שלכם'})).toBeVisible();
   expect(qa.row('SELECT 1 FROM booking_questionnaires WHERE booking_id=?', id)).toBeUndefined();
   const enabled = await startServer({cwd:serverWorkingDirectory, env:{
-    DB_PATH:qa.dbPath, ORIGIN:qa.browserUrl, SITE_URL:qa.browserUrl, QUIZ_QUESTIONNAIRE_ENABLED:'true',
+    DB_PATH:qa.dbPath, ORIGIN:qa.browserUrl, SITE_URL:qa.browserUrl, QUIZ_QUESTIONNAIRE_ENABLED:'true', ...PROXY_ADDRESS_ENV,
   }});
   try {
     await page.route(`**${api}`, async route => {

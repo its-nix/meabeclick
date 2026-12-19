@@ -1,5 +1,5 @@
 import { analyticsPreferenceCookie, replayEventsStayOnHomepage, sanitizedPayload, validErrorOccurrence } from '$lib/product-analytics';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const maxBody = 512_000;
 const limit = { minute: -1, requests: 0, replayBytes: 0, clients: new Map<string, number>() };

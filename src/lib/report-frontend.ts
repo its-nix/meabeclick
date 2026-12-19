@@ -1,6 +1,6 @@
 import type { SkillStatus } from './plan-status.ts';
 import type { Suggestion } from './skill-suggestion.ts';
-import type { Topic } from '../routes/app/report/[booking]/coverage-skills.ts';
+import type { Topic } from './report/coverage-skills.ts';
 import type { Outcome, Player, SignalCounts } from './server/quiz/types.ts';
 
 export interface ReportSkill {

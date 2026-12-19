@@ -73,7 +73,7 @@ function normalizeGradeForCheck(grade: string): string {
 }
 
 /**
- * The booking form's grade options (src/routes/booking/+page.svelte), minus the
+ * The booking form's grade options (LEVELS in frontend/app/booking/booking-flow.tsx), minus the
  * free-form "אחר". The only grade values that count as a structured fact.
  */
 export const BOOKING_GRADE_LEVELS = GRADE_LEVELS;

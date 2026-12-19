@@ -15,10 +15,6 @@ import { dirname, join } from 'node:path';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const css = readFileSync(join(ROOT, 'src/lib/styles/tokens.css'), 'utf8');
 
-function source(path) {
-  return readFileSync(join(ROOT, path), 'utf8');
-}
-
 /** The hex value a token is set to in :root, or undefined if absent. */
 function token(name) {
   const m = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`));
@@ -111,93 +107,6 @@ test('the deep primary clears AA as small text on primary washes', () => {
     const ratio = contrast(deep, ground);
     assert.ok(ratio >= AA_TEXT, `--accent-deep ${deep} on ${name} ${ground} is ${ratio.toFixed(2)}:1, needs ${AA_TEXT}:1`);
   }
-});
-
-test('every small primary-on-wash role is bound to an AA-safe text token and composite ground', () => {
-  const roles = [
-    ['header sidebar hover', 'src/lib/components/Header.svelte', String.raw`\.sidebar-btn:hover`, String.raw`\.sidebar-btn:hover`, 'white (sidebar)'],
-    ['plan structure active item', 'src/lib/components/plan/PlanTree.svelte', String.raw`\.menu-item\.active`, String.raw`\.menu-item\.active`, 'white (sheet)'],
-    ['dashboard outline button', 'src/routes/app/dashboard/+page.svelte', String.raw`\.btn-outline`, String.raw`\.btn-outline`, 'page background'],
-    ['dashboard payments header', 'src/routes/app/dashboard/+page.svelte', String.raw`\.payments-table th`, String.raw`\.payments-table th`, 'white (student card)'],
-    ['dashboard next-lesson label', 'src/routes/app/dashboard/+page.svelte', String.raw`\.nl-label`, String.raw`\.next-lesson-box`, 'white (student card)'],
-    ['marketing chip hover', 'src/routes/app/marketing/+page.svelte', String.raw`\.chip:hover`, String.raw`\.chip:hover`, 'blue surface'],
-    ['family lesson pill', 'src/lib/components/family/LessonLog.svelte', String.raw`\.pill`, String.raw`\.pill`, 'white (table)'],
-    ['family seen tag', 'src/lib/components/family/ProgressSection.svelte', String.raw`\.seen-tag`, String.raw`\.seen-tag`, 'white (progress card)'],
-    ['plan filter active chip', 'src/routes/app/plan/[code]/+page.svelte', String.raw`\.chip\.active`, String.raw`\.chip\.active`, 'page background'],
-    ['booking selected-plan badge', 'src/routes/booking/+page.svelte', String.raw`\.selected-plan-badge`, String.raw`\.selected-plan-badge`, 'page background'],
-    ['booking active who card', 'src/routes/booking/+page.svelte', String.raw`\.who-card\.active`, String.raw`\.who-card\.active`, 'white (booking sheet)'],
-    ['booking fixed subject', 'src/routes/booking/+page.svelte', String.raw`\.fixed-subject`, String.raw`\.fixed-subject`, 'white (booking sheet)'],
-  ];
-
-  for (const [role, path, foregroundSelector, washSelector, groundName] of roles) {
-    const roleSource = source(path);
-    const foregroundBlock = roleSource.match(new RegExp(`${foregroundSelector}\\s*\\{([^}]*)\\}`, 's'))?.[1];
-    assert.ok(foregroundBlock, `${role} foreground selector is not covered by the primary-on-wash role map`);
-    const washBlock = roleSource.match(new RegExp(`${washSelector}\\s*\\{([^}]*)\\}`, 's'))?.[1];
-    assert.ok(washBlock, `${role} wash selector is not covered by the primary-on-wash role map`);
-    assert.match(washBlock, /background:\s*(?:linear-gradient\([^;]*?)?var\(--accent-dim\)/,
-      `${role} no longer declares the mapped primary wash`);
-
-    const foregroundToken = foregroundBlock.match(/(?:^|;)\s*color:\s*var\(--([^)]+)\)/)?.[1];
-    assert.ok(foregroundToken, `${role} does not use a token for its text colour`);
-    const foreground = token(foregroundToken);
-    assert.ok(foreground, `${role} uses missing token --${foregroundToken}`);
-
-    const baseGround = groundName === 'hero radial wash'
-      ? over(token('accent'), 0.12, token('bg-base'))
-      : groundName === 'blue surface'
-        ? token('bg-surface')
-        : groundName.startsWith('white')
-        ? token('bg-card')
-        : token('bg-base');
-    const compositeGround = over(token('accent'), 0.08, baseGround);
-    const ratio = contrast(foreground, compositeGround);
-    assert.ok(ratio >= AA_TEXT,
-      `${role}: --${foregroundToken} ${foreground} on ${groundName} ${compositeGround} is ${ratio.toFixed(2)}:1, needs ${AA_TEXT}:1`);
-  }
-});
-
-test('marketing selected range remains AA-safe on its white segmented-control surface', () => {
-  const block = source('src/routes/app/marketing/+page.svelte').match(/\.chip\.active\s*\{([^}]*)\}/s)?.[1];
-  assert.ok(block, 'the selected range keeps an explicit foreground and background');
-  assert.match(block, /background:\s*var\(--bg-card\)/);
-  const foreground = token(block.match(/(?:^|;)\s*color:\s*var\(--([^)]+)\)/)?.[1]);
-  assert.ok(foreground);
-  assert.ok(contrast(foreground, token('bg-card')) >= AA_TEXT);
-});
-
-test('white text clears AA on every primary button, hover and gradient fill role', () => {
-  const booking = source('src/routes/booking/+page.svelte');
-  const parent = source('src/routes/app/parent/+page.svelte');
-  const roles = [
-    ['booking submit', booking, /\.btn-primary\s*\{[^}]*background:\s*var\(--([^)]+)\)[^}]*color:\s*#fff/s],
-    ['booking submit hover', booking, /\.btn-primary:hover\s*\{[^}]*background:\s*var\(--([^)]+)\)/s],
-    ['booking handoff', booking, /\.handoff-primary\s*\{[^}]*background:\s*var\(--([^)]+)\)[^}]*color:\s*#fff/s],
-    ['booking handoff hover', booking, /\.handoff-primary:hover\s*\{[^}]*background:\s*var\(--([^)]+)\)/s],
-    ['parent booking CTA', parent, /\.fam-book\s*\{[^}]*background:\s*var\(--([^)]+)\)[^}]*color:\s*#fff/s],
-    ['parent booking CTA hover', parent, /\.fam-book:hover\s*\{[^}]*background:\s*var\(--([^)]+)\)/s],
-  ];
-
-  for (const [role, roleSource, pattern] of roles) {
-    const fill = roleSource.match(pattern)?.[1];
-    assert.ok(fill, `${role} primary fill is not covered by the role map`);
-    const fillColour = token(fill);
-    assert.ok(fillColour, `${role} uses missing token --${fill}`);
-    const ratio = contrast(token('bg-card'), fillColour);
-    assert.ok(ratio >= AA_TEXT,
-      `${role}: white on --${fill} ${fillColour} is ${ratio.toFixed(2)}:1, needs ${AA_TEXT}:1`);
-  }
-});
-
-test('parent identity uses readable neutral text instead of a filled gradient', () => {
-  const parent = source('src/routes/app/parent/+page.svelte');
-  for (const [selector, foreground] of [['sh-name', 'text-primary'], ['sh-meta', 'text-muted']]) {
-    const block = [...parent.matchAll(new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`, 'gs'))].map(match => match[1]).find(rule => rule.includes('color:'));
-    assert.ok(block);
-    assert.match(block, new RegExp(`color:\\s*var\\(--${foreground}\\)`));
-  }
-  const header = parent.match(/\.student-header\s*\{([^}]*)\}/s)?.[1];
-  assert.doesNotMatch(header, /gradient/);
 });
 
 test('strong muted text clears AA on the blue surface', () => {

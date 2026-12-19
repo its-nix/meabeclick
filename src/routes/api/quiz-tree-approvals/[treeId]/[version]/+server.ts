@@ -1,4 +1,4 @@
-import {json, type RequestHandler} from '@sveltejs/kit';
+import {json, type RequestHandler} from '$server/runtime-responses.ts';
 import {apiAuthDenied, ownerDenied} from '$server/auth.ts';
 import {readJson} from '$server/http.ts';
 import {approveQuiz, quizReviewForOwner, revokeQuiz} from '$server/quiz/approvals.ts';

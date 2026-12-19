@@ -33,7 +33,7 @@
  * `{ error: string }` body, which every other handler in this codebase
  * already uses.
  */
-import { json } from '@sveltejs/kit';
+import { json } from './runtime-responses.ts';
 
 export async function readJson(request: Request): Promise<unknown> {
   // express.json() only parses when Content-Type is (essentially)

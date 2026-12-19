@@ -17,11 +17,11 @@
  * — but a key that only Nicole's phone can obtain is not a reason for the
  * reminder never to arrive.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { sendCalendarReminderEmail } from '$server/email.ts';
 import { TUTOR_PHONE } from '$lib/contact.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const DEFAULT_PHONE = TUTOR_PHONE;
 const MESSAGE = '🗓️ תזכורת: עדכני את לוח השנה שלך לשבוע הבא! בשעה 20:00 ייפתחו חלונות ההזמנה לשיעורים.';

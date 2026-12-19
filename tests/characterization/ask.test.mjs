@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -17,7 +18,7 @@ const book = (baseUrl, over = {}) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-09-14T10:00:00+03:00', end: '2027-09-14T11:30:00+03:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 }).then(r => r.json());
@@ -49,7 +50,7 @@ test('asking requires a session that already reaches that student', async () => 
     const mine = await book(baseUrl);
     const theirs = await book(baseUrl, {
       name: 'ילד אחר', email: 'other@example.com', phone: '0507776666',
-      start: '2027-09-15T10:00:00+03:00', end: '2027-09-15T11:30:00+03:00',
+      ...bookableSlot({ day: 2, minutes: 90 }),
     });
 
     const anon = await ask(baseUrl, { slug: mine.portal.code, question: 'שאלה' });

@@ -7,12 +7,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, login, familySession } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const NIKOL = 1, LIOR = 2;
-const HOUR = { start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00' };
-const LATER = { start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T11:30:00+02:00' };
+const HOUR = bookableSlot({ minutes: 90 });
+const LATER = bookableSlot({ day: 2, minutes: 90 });
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 
 function sql(dbPath, query, ...params) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
@@ -46,12 +46,10 @@ test('moving a student: the card shows the new tutor, the booked lesson keeps it
 
     const { students } = await (await fetch(`${baseUrl}/api/students`, { headers: { cookie } })).json();
     assert.deepEqual(students[0].enrollments, [{ id, subject: 'מתמטיקה', teacherId: LIOR }]);
-    const detail = await fetch(`${baseUrl}/app/students/${first.portal.code}${next ? '?tab=profile' : ''}`, { headers: { cookie } });
+    const detail = await fetch(`${baseUrl}/app/students/${first.portal.code}?tab=profile`, { headers: { cookie } });
     assert.equal(detail.status, 200);
     const rendered = markup(await detail.text());
-    assert.match(rendered, next
-      ? /<option\b(?=[^>]*\bvalue="2")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>ליאור<\/option>/
-      : /מתמטיקה · ליאור/);
+    assert.match(rendered, /<option\b(?=[^>]*\bvalue="2")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>ליאור<\/option>/);
 
     const activity = await (await fetch(`${baseUrl}/api/students/${first.portal.code}/activity`, { headers: { cookie } })).json();
     assert.equal(activity.nextLesson.tutor, 'ניקול', 'the lesson already booked is still Nikol\'s');

@@ -9,7 +9,7 @@ import {startServer,login} from './harness.mjs';
 const workspace={version:1,ownerEmail:'owner@example.com',projectFolderId:'project12345',learningFolderId:'learning12345',spreadsheetId:'spreadsheet12345',templatesFolderId:'templates12345',libraryFolderId:'library12345',studentsFolderId:'students12345',reviewFolderId:'review12345',studentProfileTemplateId:'profile12345',lessonBriefTemplateId:'brief12345'};
 const path='/app/library/connection';
 const apiPath='/api/frontend/library/connection';
-const pageRedirect=process.env.MEABECLICK_TEST_RUNTIME==='next'?307:302;
+const pageRedirect=307;
 test('personal connection page is owner-only, unconfigured setup is explicit and errors reveal no credentials',async()=>{
  const s=await startServer();try{
   const publicPage=await fetch(s.baseUrl+path,{redirect:'manual'});assert.equal(publicPage.status,pageRedirect);assert.match(publicPage.headers.get('location'),/^\/login\?next=/);
@@ -79,7 +79,7 @@ test('a complete personal callback persists a server-only connection and can ver
   const complete=await fetch(s.baseUrl+'/auth/google/callback?'+new URLSearchParams({state:provider.searchParams.get('state'),code:'learning.synthetic-code',picked_file_ids:workspace.learningFolderId}),{redirect:'manual',headers:{Cookie:cookie+'; '+browser}});
   assert.equal(complete.status,303);assert.equal(complete.headers.get('location'),path);
   const page=await fetch(s.baseUrl+path,{headers:{Cookie:cookie}}),html=await page.text();
-  assert.match(html,process.env.MEABECLICK_TEST_RUNTIME==='next'?/מרחב ההוראה עבר בדיקה/:/מרחב הלמידה עבר בדיקה/);assert.ok(!html.includes('fake-learning-refresh'));assert.ok(!html.includes('fake-learning-access'));
+  assert.match(html,/מרחב ההוראה עבר בדיקה/);assert.ok(!html.includes('fake-learning-refresh'));assert.ok(!html.includes('fake-learning-access'));
   const status=await fetch(s.baseUrl+'/api/central-drive',{headers:{Cookie:cookie}});assert.equal(status.status,200);assert.equal((await status.json()).enabled,true);
   let synced;for(let i=0;i<500;i++){synced=await(await fetch(s.baseUrl+'/api/central-drive',{headers:{Cookie:cookie}})).json();if(synced.phase!=='running')break;await new Promise(r=>setTimeout(r,20));}
   assert.equal(synced.phase,'complete',JSON.stringify(synced));assert.ok(synced.total>0);assert.equal(synced.done,synced.total);assert.match(synced.indexUrl,/docs.google.com\/spreadsheets/);

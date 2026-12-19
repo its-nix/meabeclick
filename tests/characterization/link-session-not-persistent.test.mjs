@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, redeemFamilyLink } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -10,7 +11,7 @@ const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-10-11T10:00:00+03:00', end: '2027-10-11T11:30:00+03:00',
+    ...bookableSlot({ day: 1, hour: 10, minutes: 90 }),
   }),
 });
 const familyCookie = (response) => response.headers.getSetCookie().find(c => c.startsWith('maab_family='));

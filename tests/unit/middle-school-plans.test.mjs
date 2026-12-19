@@ -6,11 +6,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 const T = await import('../../src/lib/server/plans/templates.ts');
-const booking = readFileSync(join(process.cwd(), 'src/routes/booking/+page.svelte'), 'utf8');
+const { GRADE_LEVELS } = await import('../../src/lib/grade-levels.ts');
 
 for (const [grade, id] of [['כיתה ז', 'math-7'], ['כיתה ח', 'math-8'], ['כיתה ט', 'math-9']]) {
   test(`${grade} is offered a plan`, () => {
@@ -18,7 +16,7 @@ for (const [grade, id] of [['כיתה ז', 'math-7'], ['כיתה ח', 'math-8'],
     assert.ok(t, `${id} exists`);
     assert.deepEqual(T.validateTemplate(t), []);
     assert.equal(T.templateFitsLevel(t, grade), true);
-    assert.ok(booking.includes(`<option>${grade}</option>`), 'the grade is spelled as booking spells it');
+    assert.ok(GRADE_LEVELS.includes(grade), 'the grade is spelled as booking spells it');
     assert.equal(t.reviewed, null, 'not reviewed until the tutor has read it end to end');
     const skills = t.topics.flatMap(x => x.branches).flatMap(b => b.skills);
     assert.ok(skills.length >= 12, `${skills.length} skills`);

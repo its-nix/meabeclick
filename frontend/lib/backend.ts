@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { apiAddress, apiOrigin, getApiRuntime } from "@/lib/api-runtime";
+import { isSafeBackendPath } from "@/lib/backend-path";
+import { forwardVisitorHeaders } from "@/lib/forward-headers";
 
 export function localDestination(location: string | null): string | null {
   if (!location?.startsWith("/") || location.startsWith("//") || /[\\\u0000-\u0020]/.test(location)) {
@@ -10,19 +12,14 @@ export function localDestination(location: string | null): string | null {
 }
 
 export async function backendFetch(path: string, options: RequestInit = {}): Promise<Response> {
-  if (!localDestination(path)) throw new Error("Invalid backend path");
+  if (!isSafeBackendPath(path)) throw new Error("Invalid backend path");
   const upstream = new URL(process.env.MEABECLICK_BACKEND_URL ?? "http://127.0.0.1:3000");
   const requestHeaders = new Headers(options.headers);
   requestHeaders.set("accept", "application/json");
-  const incoming = await headers();
-  const cookie = incoming.get("cookie");
-  if (cookie) requestHeaders.set("cookie", cookie);
+  forwardVisitorHeaders(await headers(), requestHeaders);
   const api = getApiRuntime();
   if (api) {
     const request = new Request(new URL(path, upstream), { ...options, headers: requestHeaders });
-    const header = process.env.ADDRESS_HEADER;
-    const forwarded = header && incoming.get(header);
-    if (header && forwarded) request.headers.set(header, forwarded);
     const signal = options.signal;
     signal?.throwIfAborted();
     const response = api.handleApiRequest(request, apiAddress(request), apiOrigin(request));

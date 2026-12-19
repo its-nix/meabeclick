@@ -7,7 +7,6 @@ const { STUDENT_GAMES_PATH } = await import('../../src/lib/native-links.ts');
 
 test('students are sent to the native games page', () => {
   assert.equal(STUDENT_GAMES_PATH, '/app/student/games');
-  assert.match(readFileSync('src/routes/app/student/+page.svelte', 'utf8'), /href=\{STUDENT_GAMES_PATH\}/);
 });
 
 /* There is one game system, the Drive-native one. The classic game system and

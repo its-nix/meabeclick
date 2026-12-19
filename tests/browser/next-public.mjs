@@ -327,21 +327,27 @@ try {
     await firstQuestion.locator('[data-task-action="attempt"]').click();
     await firstQuestion.locator('[data-task-feedback][data-result="correct"]').waitFor();
     if (evidence) await page.screenshot({ path: join(evidence, `sample-${viewport.width}.png`) });
+    assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, 'the sample game has no theme switch');
 
     await page.goto(base);
     for (const [name, slug] of [['תקנון', 'terms'], ['מדיניות פרטיות', 'privacy']]) {
-      await page.getByRole('navigation', { name: 'מסמכים משפטיים' }).getByRole('link', { name, exact: true }).click();
+      await page.getByRole('navigation', { name: 'קישורים' }).getByRole('link', { name, exact: true }).click();
       assert.equal(new URL(page.url()).pathname, `/${slug}`);
       const migrated = await page.locator('main').innerText();
       assert.ok(migrated.includes('ניקול ניסימוב'));
-      if (slug === 'terms' && process.env.LEGACY_PUBLIC_URL) {
-        await page.goto(`${process.env.LEGACY_PUBLIC_URL}/${slug}`);
-        const legacy = await page.locator('main').innerText();
-        const normalize = text => text.replace(/\s+/g, ' ').trim();
-        assert.equal(normalize(migrated), normalize(legacy), `legal copy at /${slug}`);
-      }
+      assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, `/${slug} has no theme switch`);
       await page.goto(base);
     }
+    // Pages without the switch still follow a saved dark choice.
+    await context.addCookies([{ name: 'mbc_theme', value: 'dark', url: base }]);
+    for (const path of ['/terms', '/privacy', '/booking', '/sample-game']) {
+      await page.goto(base + path);
+      await page.locator('h1').first().waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark', `${path} follows the saved theme`);
+      assert.equal(await page.getByRole('switch', { name: 'מצב כהה' }).count(), 0, `${path} has no theme switch`);
+    }
+    await context.clearCookies();
+    await page.goto(base);
 
     if (mobile) {
       await page.setViewportSize({ width: 320, height: 568 });

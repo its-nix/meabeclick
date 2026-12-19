@@ -1,11 +1,11 @@
-import {json} from '@sveltejs/kit';
+import {json} from '$server/runtime-responses.ts';
 import {resolveFamilyAccess} from '$server/family.ts';
 import {getLearnerIntake} from '$server/booking-intake.ts';
 import {handle} from '$server/db.ts';
 import {savedQuestionnaire,questionnaireForBooking,answerQuestionnaire} from '$server/booking-questionnaire.ts';
 import {openBookingQuiz,saveQuizAction} from '$server/quiz/booking.ts';
 import type {QuestionnaireResponse} from '$lib/booking-frontend.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 export const GET:RequestHandler=({locals,params})=>{
  const access=locals.family?resolveFamilyAccess(locals.family):null;

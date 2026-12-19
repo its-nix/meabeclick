@@ -1,6 +1,6 @@
 import { frontendPage } from '$server/frontend-page.ts';
-import { load } from '../../../../app/tutor-setup/[code]/+page.server';
-import type { RequestHandler } from './$types';
+import { load } from '$server/page-data/tutor-setup.ts';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
-export const GET: RequestHandler = event =>
+export const GET: RequestHandler<{ code: string }> = event =>
   frontendPage(() => load(event));

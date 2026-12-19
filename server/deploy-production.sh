@@ -152,6 +152,22 @@ if [[ "$effective_image" != "$digest_ref" ]]; then
   exit 1
 fi
 
+# `up` runs with --pull never, so every other image the stack names (Caddy is
+# pinned by digest) has to be on the box first, or the whole update fails.
+other_images=$(bounded 15s "${compose[@]}" config --format json | node --input-type=module -e '
+  import fs from "node:fs";
+  const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
+  for (const [name, service] of Object.entries(cfg?.services ?? {})) {
+    if (name !== "app" && service?.image) console.log(service.image);
+  }
+')
+while IFS= read -r image; do
+  [[ -n "$image" ]] || continue
+  if ! bounded 5s docker image inspect "$image" >/dev/null 2>&1; then
+    bounded 90s docker pull "$image"
+  fi
+done <<<"$other_images"
+
 bounded 45s "${compose[@]}" up -d --no-build --pull never
 
 container=$(bounded 5s "${compose[@]}" ps --quiet app)

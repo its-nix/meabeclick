@@ -1,10 +1,10 @@
-import{error}from'@sveltejs/kit';
+import{error}from '$server/runtime-responses.ts';
 import{requireAuth,requireOwner}from'$server/auth.ts';
 import{documentHeaders}from'$server/document-policy.ts';
 import{ensurePreviewSession}from'$server/visual-pilot.ts';
 import{renderVisualDeck}from'$server/visual-deck-render.ts';
 import{staffActivity}from'$server/native-learning/activity-source.ts';
-import type{RequestHandler}from'./$types';
+import type{RequestHandler}from '$server/runtime-responses.ts';
 import { canAccessBooking } from '$server/tutor-scope.ts';
 export const GET:RequestHandler=event=>{
  const tutor=requireAuth(event),id=event.params.bookingId,activity=staffActivity(id);

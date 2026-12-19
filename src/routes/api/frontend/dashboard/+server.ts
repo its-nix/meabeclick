@@ -10,7 +10,7 @@ import { bookingsWithGameAnswers } from '$server/booking-questionnaire.ts';
 import { filedFiles } from '$server/booking-files/claims.ts';
 import { dueAgorot } from '$lib/payments-selection.ts';
 import type { TutorDashboard } from '$lib/tutor-dashboard-frontend.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const dateFormatter = new Intl.DateTimeFormat('he-IL', {
   timeZone: 'Asia/Jerusalem',

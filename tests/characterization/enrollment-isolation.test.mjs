@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, redeemFamilyLink, login } from './harness.mjs';
+import { bookableSlot } from '../booking-slot.mjs';
 
 const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, {
   method: 'POST',
@@ -20,19 +21,19 @@ const book = (baseUrl, over = {}, headers = {}) => fetch(`${baseUrl}/api/book`, 
   body: JSON.stringify({
     name: 'יובל כהן', subject: 'מתמטיקה', level: 'כיתה ט',
     phone: '0501234567', email: 'orit@example.com', durationMin: 90,
-    start: '2027-03-15T10:00:00+02:00', end: '2027-03-15T11:30:00+02:00',
+    ...bookableSlot({ minutes: 90 }),
     ...over,
   }),
 });
 
 const SIBLING = {
   name: 'נועה כהן', subject: 'פיזיקה', level: 'כיתה ז', durationMin: 45,
-  start: '2027-03-16T10:00:00+02:00', end: '2027-03-16T10:45:00+02:00',
+  ...bookableSlot({ day: 2, minutes: 45 }),
 };
 
 const OTHER_FAMILY = {
   name: 'דנה לוי', email: 'dana@example.com', phone: '0529876543',
-  start: '2027-03-17T10:00:00+02:00', end: '2027-03-17T11:30:00+02:00',
+  ...bookableSlot({ day: 3, minutes: 90 }),
 };
 
 /** Row counts of every entity table, in one shot. */
@@ -113,7 +114,7 @@ test('the same first name in two families is two students with two codes, each i
   try {
     const a = await (await book(baseUrl, { name: 'יובל כהן', email: 'orit@example.com' })).json();
     const b = await (await book(baseUrl, { name: 'יובל לוי', email: 'dana@example.com',
-      start: '2027-03-17T10:00:00+02:00', end: '2027-03-17T11:30:00+02:00' })).json();
+      ...bookableSlot({ day: 3, minutes: 90 }) })).json();
 
     assert.deepEqual(counts(dbPath), { accounts: 2, students: 2, enrollments: 2, bookings: 2, payments: 2 });
     assert.notEqual(a.portal.code, b.portal.code, 'a shared first name must not share a code');
@@ -201,7 +202,7 @@ test('a retry for a different hour reuses the account and student and adds one b
     // The family's own retry, signed in: signed out, a known email waits for
     // the family's confirmation instead (confirm-known-email.test.mjs).
     const cookie = await familySession(portal.link);
-    const again = await book(baseUrl, { start: '2027-03-22T10:00:00+02:00', end: '2027-03-22T11:30:00+02:00' }, { Cookie: cookie });
+    const again = await book(baseUrl, bookableSlot({ day: 2, hour: 14, minutes: 90 }), { Cookie: cookie });
     assert.equal(again.status, 200);
     assert.deepEqual(counts(dbPath), { accounts: 1, students: 1, enrollments: 1, bookings: 2, payments: 2 });
   } finally { await stop(); }

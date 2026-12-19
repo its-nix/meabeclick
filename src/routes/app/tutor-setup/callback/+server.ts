@@ -3,11 +3,11 @@
  * than rendering, so a phone that reloads the tab lands on the done page
  * instead of replaying Google's one-time code. See tutor-setup-flow.ts.
  */
-import { redirect } from '@sveltejs/kit';
+import { redirect } from '$server/runtime-responses.ts';
 import { finishSetup } from '$server/tutor-setup-flow.ts';
 import { SETUP_COOKIE, setupCookieOptions } from '$server/tutor-setup.ts';
 import { webClientFromEnv } from '$server/google-meet-setup.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async ({ url, cookies }) => {
   const q = url.searchParams;

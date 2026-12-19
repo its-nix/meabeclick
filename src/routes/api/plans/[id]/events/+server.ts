@@ -6,7 +6,7 @@
  * Tutor-only. A node from another plan answers 404 with the same body as a
  * missing plan — the caller has no business learning which one it was.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter, scopedEnrollments } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
@@ -16,7 +16,7 @@ import {
   setVisibility, moveNode, updateGoal, lastLessonAt, attachFoundationSkills, foundationContext,
 } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 

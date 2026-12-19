@@ -6,7 +6,7 @@ import {exportGamesFile} from '../../src/lib/server/native-learning/games-file.t
 import {familySession} from '../characterization/harness.mjs';
 import {STUDENT_GAMES_PATH} from '../../src/lib/native-links.ts';
 import {REMOVED_ROUTES} from '../../scripts/pr-qa/removed-routes.mjs';
-import {BRAND_LOGO_SRC} from '../../src/lib/brand.ts';
+import {BRAND_LOGO_SRC} from '../../frontend/lib/shared/brand.ts';
 import {bookableSlot} from '../booking-slot.mjs';
 
 test.use({ studentAssistant: true });

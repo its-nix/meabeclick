@@ -23,12 +23,12 @@
  */
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
-import { RADIUS_PILL } from '../brand.ts';
-import { PAYBOX_LINK, TUTOR_PHONE, waNumber } from '../contact.ts';
-import { planLabel } from '../plans.ts';
-import { contactTutor } from '../tutors.ts';
+import { RADIUS_PILL } from '../../../frontend/lib/shared/brand.ts';
+import { PAYBOX_LINK, TUTOR_PHONE, waNumber } from '../../../frontend/lib/shared/contact.ts';
+import { planLabel } from '../../../frontend/lib/shared/plans.ts';
+import { contactTutor } from '../../../frontend/lib/shared/tutors.ts';
 import { autopilotCovers } from '../subjects.ts';
-import { MODE_LABEL, placeLine, type LessonPlace } from '../lesson-mode.ts';
+import { MODE_LABEL, placeLine, type LessonPlace } from '../../../frontend/lib/shared/lesson-mode.ts';
 
 const TZ = 'Asia/Jerusalem';
 

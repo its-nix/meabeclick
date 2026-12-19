@@ -4,7 +4,7 @@
  * telling the same person two different things.
  */
 import type { ProgressFacts } from './progress-facts.ts';
-import { israelDay } from './dates.ts';
+import { israelDay } from '../../frontend/lib/shared/dates.ts';
 
 export type Audience = 'parent' | 'learner';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { PLANS, formatPrice } from '../../src/lib/plans.ts';
+import { PLANS, formatPrice } from '../../frontend/lib/shared/plans.ts';
 
 const base = process.env.NEXT_PREVIEW_URL ?? 'http://localhost:3001';
 const evidence = process.env.NEXT_PUBLIC_EVIDENCE_DIR;

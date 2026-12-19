@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './harness.mjs';
-import { PLANS, formatPrice, RECOMMENDED_BADGE } from '../../src/lib/plans.ts';
+import { PLANS, formatPrice, RECOMMENDED_BADGE } from '../../frontend/lib/shared/plans.ts';
 
 const landing = async (baseUrl) => (await fetch(`${baseUrl}/`)).text();
 

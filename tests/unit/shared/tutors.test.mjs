@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TUTORS, contactTutor, tutorNames } from '../../src/lib/tutors.ts';
+import { TUTORS, contactTutor, tutorNames } from '../../../frontend/lib/shared/tutors.ts';
 
 test('exactly one tutor is the contact tutor', () => {
   const contacts = TUTORS.filter(t => t.contact);

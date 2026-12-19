@@ -7,7 +7,7 @@ import { reportFormView } from "@/lib/server/reports/view";
 import { sendToFamilyUrl } from "@/lib/server/reports/whatsapp";
 import { currentSession } from "@/lib/server/session";
 import { tutorWhen } from "@/lib/when";
-import { planLabel } from "../../../../../src/lib/plans";
+import { planLabel } from "../../../../lib/shared/plans";
 import { AuthCard } from "../../../(auth)/auth-card";
 import { ReportForm } from "./report-form";
 

@@ -5,7 +5,7 @@ import { scopeLabel } from '../../tree/scope-label.ts';
 import type { Tutor } from '../accounts.ts';
 import { teaches } from '../files/serve.ts';
 import { recordTreeEvents } from '../tree-store.ts';
-import { israelDay } from '../../../../src/lib/dates.ts';
+import { israelDay } from '../../shared/dates.ts';
 
 /** The owner sees everyone; a tutor sees the students they teach or have a lesson with. */
 export function canSeeStudent(db: DatabaseSync, tutor: Tutor, studentId: number): boolean {

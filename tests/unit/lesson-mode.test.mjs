@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'mode-')), 'results.db');
-const { isLessonMode, lessonPlace, meetUrl, MODE_LABEL } = await import('../../src/lib/lesson-mode.ts');
-const { OFFICE_ADDRESS, OFFICE_NAV_LINK } = await import('../../src/lib/contact.ts');
+const { isLessonMode, lessonPlace, meetUrl, MODE_LABEL } = await import('../../frontend/lib/shared/lesson-mode.ts');
+const { OFFICE_ADDRESS, OFFICE_NAV_LINK } = await import('../../frontend/lib/shared/contact.ts');
 const { bookingEvent } = await import('../../src/lib/server/booking-event.ts');
 const E = await import('../../src/lib/server/entities.ts');
 const R = await import('../../src/lib/server/reminders.ts');

@@ -21,7 +21,7 @@
  * Threads are found by marker on every sync, so no thread table is kept. No Google
  * scopes beyond the workspace's.
  */
-import {israelDay} from '../../dates.ts';
+import {israelDay} from '../../../../frontend/lib/shared/dates.ts';
 import {handle} from '../db.ts';
 import {listFeedbackComments,appendReplyOnce,type FeedbackGoogleApi,type FeedbackGoogleComment} from '../learning-feedback/google.ts';
 import {listStudentMemory,memoryGroups,getMemoryItem,confirmMemoryItem,rejectMemoryItem,SOURCE_LABEL,type MemoryItem} from './store.ts';

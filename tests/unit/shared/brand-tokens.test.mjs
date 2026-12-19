@@ -21,9 +21,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DECK_PALETTE, DECK_TOKEN_SOURCE, DECK_FONT, deckRootCss, BRAND_LOGO_SRC } from '../../src/lib/brand.ts';
+import { DECK_PALETTE, DECK_TOKEN_SOURCE, DECK_FONT, deckRootCss, BRAND_LOGO_SRC } from '../../../frontend/lib/shared/brand.ts';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const tokensCss = readFileSync(join(ROOT, 'src/lib/styles/tokens.css'), 'utf8');
 const logoSvg = readFileSync(join(ROOT, 'static/images/logos/logo-slate.svg'), 'utf8');
 const faviconSvg = readFileSync(join(ROOT, 'static/images/favicon.svg'), 'utf8');

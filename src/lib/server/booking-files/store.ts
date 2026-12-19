@@ -15,7 +15,7 @@
 import { handle } from '../db.ts';
 import { learningService } from '../learning-google.ts';
 import { centralDriveApi, CentralDriveError } from '../central-drive/api.ts';
-import { BOOKING_FILES } from '../../booking-files.ts';
+import { BOOKING_FILES } from '../../../../frontend/lib/shared/booking-files.ts';
 import type { SniffedFile } from './sniff.ts';
 import { signFileToken } from './token.ts';
 import { filesInLiveHolds } from './claims.ts';

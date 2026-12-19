@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {startServer} from './harness.mjs';import {DatabaseSync} from 'node:sqlite';
-import sample from '../../src/lib/server/native-learning/public-sample.json' with {type:'json'};
+import sample from '../../frontend/lib/shared/sample-game.json' with {type:'json'};
 
 const counts=path=>{const db=new DatabaseSync(path);try{return ['native_results','native_games'].map(t=>{try{return db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n;}catch{return -1;}});}finally{db.close();}};
 const post=(base,cookie,body)=>fetch(base+'/api/sample-game',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(body)});

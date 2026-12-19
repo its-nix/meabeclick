@@ -12,7 +12,7 @@ import {
   ConnectGoogle, FamilyError, FamilyHeader, FamilyMain, FamilyNav, FamilyTitle,
   NextLessonCard, PaymentsLink, Progress, Section, boardHref, familyLink, familyPanel, familyViews, muted,
 } from "@/lib/family-ui"
-import { TUTOR_PHONE } from "../../../../src/lib/contact"
+import { TUTOR_PHONE } from "../../../lib/shared/contact"
 import { formatDateHe, progressWords } from "../../../../src/lib/family-format"
 import type { FamilyPortal, StudentBoard } from "../../../../src/lib/family-frontend"
 

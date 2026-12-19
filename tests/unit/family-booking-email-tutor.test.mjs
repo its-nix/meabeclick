@@ -42,7 +42,7 @@ process.env.GMAIL_USER = 'tutor@example.com';
 process.env.GMAIL_APP_PASSWORD = 'test-password';
 
 const { sendFamilyBookingEmail } = await import('../../src/lib/server/email.ts');
-const { contactTutor } = await import('../../src/lib/tutors.ts');
+const { contactTutor } = await import('../../frontend/lib/shared/tutors.ts');
 
 const booking = {
   name: 'דנה',

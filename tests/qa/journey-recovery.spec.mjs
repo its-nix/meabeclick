@@ -4,7 +4,7 @@
 // script never loads (U7).
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
-import { formatDateTime } from '../../src/lib/dates.ts';
+import { formatDateTime } from '../../frontend/lib/shared/dates.ts';
 
 const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 

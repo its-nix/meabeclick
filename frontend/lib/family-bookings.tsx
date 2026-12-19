@@ -7,10 +7,10 @@ import { Dialog } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Section, Location, muted } from "./family-ui"
 import { jsonRequest } from "./family-client"
-import { lessonWhen } from "../../src/lib/dates"
+import { lessonWhen } from "./shared/dates"
 import type { FamilyUpcomingBookings } from "../../src/lib/family-frontend"
 import { formatDateHe } from "../../src/lib/family-format"
-import { lessonPlace } from "../../src/lib/lesson-mode"
+import { lessonPlace } from "./shared/lesson-mode"
 import type { CancelOutcome, MoveOutcome, UpcomingBooking } from "../../src/lib/server/booking-contracts"
 
 const movableMinutes = [45, 90, 135]

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession, login } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
-import { israelDay } from '../../src/lib/dates.ts';
+import { israelDay } from '../../frontend/lib/shared/dates.ts';
 
 // An hour POST /api/book accepts, and the Israel date it falls on.
 const SLOT = bookableSlot({ minutes: 90 });

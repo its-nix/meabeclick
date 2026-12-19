@@ -1,5 +1,5 @@
-import { meetUrl, type LessonMode } from '../lesson-mode.ts';
-import { planFor } from '../plans.ts';
+import { meetUrl, type LessonMode } from '../../../frontend/lib/shared/lesson-mode.ts';
+import { planFor } from '../../../frontend/lib/shared/plans.ts';
 import { SUBJECT } from '../subjects.ts';
 import type { AssignmentPreview, CancelOutcome, MoveOutcome, UpcomingBooking } from './booking-contracts.ts';
 import { bookingInstant, bookingInterval, bookingIso, handle, inTransaction } from './db.ts';

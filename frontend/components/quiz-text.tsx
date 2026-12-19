@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { quizDirectionParts } from '../../src/lib/quiz-direction';
+import { quizDirectionParts } from '../lib/shared/quiz-direction';
 
 // Formulas up to this length fit one line of a 360 px screen, so a sentence never splits them.
 const ONE_LINE_FORMULA = 20;

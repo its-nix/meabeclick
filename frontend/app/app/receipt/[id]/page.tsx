@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { backendPage } from "@/lib/backend";
-import { formatAgorot } from "../../../../../src/lib/plans";
+import { formatAgorot } from "../../../../lib/shared/plans";
 import { BUSINESS_NAME, formatDateHe, paidDateHe } from "../../../../../src/lib/family-format";
 import type { ReceiptPageData } from "../../../../../src/lib/frontend-tutor-contract";
 import { PrintReceipt } from "./print-receipt";

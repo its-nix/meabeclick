@@ -2,8 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { israelToday } from "../../../../../src/lib/dates";
-import { formatAgorot, PLANS } from "../../../../../src/lib/plans";
+import { israelToday } from "../../../../lib/shared/dates";
+import { formatAgorot, PLANS } from "../../../../lib/shared/plans";
 import type { TutorStudentLedger } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest, DashboardRequestError } from "../../dashboard/dashboard-api";
 import { textInput } from "../../dashboard/new-student";

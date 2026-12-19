@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
 import { familySession } from '../characterization/harness.mjs';
 import { tutorCookie } from '../characterization/tutor-scope-fixture.mjs';
-import { formatDateTime } from '../../src/lib/dates.ts';
+import { formatDateTime } from '../../frontend/lib/shared/dates.ts';
 
 const phoneOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 async function rtlAndFits(page) {

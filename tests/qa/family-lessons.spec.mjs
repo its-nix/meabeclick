@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
 import { familySession } from '../characterization/harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
-import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
+import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../frontend/lib/shared/contact.ts';
 
 test.use({ studentAssistant: true });
 

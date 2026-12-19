@@ -1,7 +1,7 @@
 import type { Balance, Charge } from './family-format.ts';
 import type { FamilyHomework } from './family-homework.ts';
 import type { FamilyLesson } from './family-lesson.ts';
-import type { LessonPlace } from './lesson-mode.ts';
+import type { LessonPlace } from '../../frontend/lib/shared/lesson-mode.ts';
 import type { ProgressFacts } from './progress-facts.ts';
 import type { UpcomingBooking } from './server/booking-contracts.ts';
 

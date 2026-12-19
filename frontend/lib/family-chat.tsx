@@ -7,7 +7,7 @@ import { MessageCircle, Send, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { jsonRequest } from "./family-client"
 import { FormulaText, familyLink, muted, navItem } from "./family-ui"
-import { TUTOR_PHONE } from "../../src/lib/contact"
+import { TUTOR_PHONE } from "./shared/contact"
 
 type ChatMessage = { id: string; role: "user" | "assistant" | "system"; content: string; handoff?: string; retry?: boolean }
 type ChatTurn = { role: "user" | "assistant"; content: string }

@@ -8,7 +8,7 @@ process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'pay-')), 'results.db');
 const E = await import('../../src/lib/server/entities.ts');
 const P = await import('../../src/lib/server/payments.ts');
 const DB = await import('../../src/lib/server/db.ts');
-import { PLANS } from '../../src/lib/plans.ts';
+import { PLANS } from '../../frontend/lib/shared/plans.ts';
 
 const acct = E.createAccount({ name: 'משפחת לוי', credential: 'fam' });
 const dana = E.createStudent({ code: 'dana',  name: 'דנה',  accountId: acct.id, credential: 'a' });

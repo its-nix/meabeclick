@@ -1,4 +1,4 @@
-import {deckRootCss,BRAND_LOGO_SRC} from '../brand.ts';
+import {deckRootCss,BRAND_LOGO_SRC} from '../../../frontend/lib/shared/brand.ts';
 import {mathText,mathFormula,escapeHtml as esc} from '../learning/math.ts';
 import {partitionVisual} from '../learning/deck/partition.ts';
 import {normalVisual} from '../learning/deck/normal.ts';

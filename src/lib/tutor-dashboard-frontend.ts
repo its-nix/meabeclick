@@ -1,6 +1,6 @@
 import type { TopicView } from './plan-contracts.ts';
 import type { TutorHomework } from './tutor-homework.ts';
-import type { TeachingHours } from './teaching-hours.ts';
+import type { TeachingHours } from '../../frontend/lib/shared/teaching-hours.ts';
 import type { FinanceSummary } from './server/payments.ts';
 import type { NativeAuthoringDiagnostics } from './native-authoring-diagnostics.ts';
 

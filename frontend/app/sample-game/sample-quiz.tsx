@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, Flag, Lightbulb, RotateCcw, Star } f
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { mathText } from "../../../src/lib/learning/math";
+import { mathText } from "@/lib/math-text";
 import styles from "./sample-quiz.module.css";
 
 type Round = { id: string; title: string; prompt: string; givens: string; kind: string; options: string[] };

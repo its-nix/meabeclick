@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import type { BookingResponse, ConfirmationPageData } from '../../../src/lib/booking-frontend';
-import { formatPrice } from '../../../src/lib/plans';
+import { formatPrice } from '../../lib/shared/plans';
 import { cardClass } from '../booking/booking-shell';
 
 export function ConfirmBooking({ data }: { data: ConfirmationPageData }) {

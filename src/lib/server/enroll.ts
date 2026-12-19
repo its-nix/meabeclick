@@ -33,8 +33,8 @@
  * the wrong existing student's record.
  */
 import { randomBytes } from 'node:crypto';
-import { lessonWhen } from '../dates.ts';
-import { TUTOR_PHONE } from '../contact.ts';
+import { lessonWhen } from '../../../frontend/lib/shared/dates.ts';
+import { TUTOR_PHONE } from '../../../frontend/lib/shared/contact.ts';
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {

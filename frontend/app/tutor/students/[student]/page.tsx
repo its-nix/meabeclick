@@ -17,7 +17,7 @@ import { authLink, fieldClass } from "../../../(auth)/auth-card";
 import { Filled } from "../../../practice/filled";
 import { EMAIL_ERRORS, STUDENT_COPY } from "../../../student/copy";
 import { TUTOR_PAGES_COPY as P } from "../../pages-copy";
-import { planLabel } from "../../../../../src/lib/plans";
+import { planLabel } from "../../../../lib/shared/plans";
 import { CancelLesson, CancelResult } from "../../cancel-lesson";
 import { requireTutor } from "../../tutor";
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { startServer, familySession } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
-import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../src/lib/contact.ts';
+import { OFFICE_ADDRESS, OFFICE_NAV_LINK } from '../../frontend/lib/shared/contact.ts';
 
 const slot = (day) => bookableSlot({ day, hour: 10, minutes: 45 });
 const body = (over) => JSON.stringify({

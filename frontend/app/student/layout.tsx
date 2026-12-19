@@ -8,7 +8,7 @@ import { whatsappUrl } from "@/lib/server/reports/whatsapp";
 import { familyLessons } from "@/lib/server/views/lessons";
 import { scopeLabel } from "@/lib/tree/scope-label";
 import { familyWhen } from "@/lib/when";
-import { TUTOR_PHONE } from "../../../src/lib/contact";
+import { TUTOR_PHONE } from "../../lib/shared/contact";
 import { authLink } from "../(auth)/auth-card";
 import { Filled } from "../practice/filled";
 import { STUDENT_COPY as C, fill } from "./copy";

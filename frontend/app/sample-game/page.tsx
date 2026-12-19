@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import "katex/dist/katex.min.css";
 import { Button } from "@/components/ui/button";
 import { PublicBrand } from "../_public/chrome";
-import seed from "../../../src/lib/server/native-learning/public-sample.json";
+import seed from "@/lib/shared/sample-game.json";
 import { SampleQuiz } from "./sample-quiz";
 
 const game = seed.games[0];

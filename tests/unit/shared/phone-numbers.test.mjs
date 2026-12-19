@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isIsraeliPhone, waNumber } from '../../src/lib/contact.ts';
+import { isIsraeliPhone, waNumber } from '../../../frontend/lib/shared/contact.ts';
 
 test('booking accepts the ways a family writes or autofills an Israeli number', () => {
   for (const phone of ['0541234567', '054-123 4567', '054.123.4567', '(054) 1234567', '+972541234567', '+972 54-123-4567', '+972-054-1234567', '086812345']) {

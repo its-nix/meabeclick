@@ -15,7 +15,7 @@ import { bookableSlot } from '../booking-slot.mjs';
 
 process.env.SESSION_SECRET = 'test-secret-not-a-real-one'; // the harness server's secret
 const { signFileToken, verifyFileToken } = await import('../../src/lib/server/booking-files/token.ts');
-const { BOOKING_FILES, BOOKING_FILE_MESSAGES } = await import('../../src/lib/booking-files.ts');
+const { BOOKING_FILES, BOOKING_FILE_MESSAGES } = await import('../../frontend/lib/shared/booking-files.ts');
 
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF');
 const upload = (baseUrl, bytes, name = 'a.pdf', type = 'application/pdf') => {

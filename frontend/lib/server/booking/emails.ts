@@ -5,9 +5,9 @@
  */
 import type { MailMessage } from '../mail.ts';
 import { esc } from '../mail.ts';
-import { lessonWhen } from '../../../../src/lib/dates.ts';
-import { placeLine, type LessonPlace } from '../../../../src/lib/lesson-mode.ts';
-import { planLabel } from '../../../../src/lib/plans.ts';
+import { lessonWhen } from '../../shared/dates.ts';
+import { placeLine, type LessonPlace } from '../../shared/lesson-mode.ts';
+import { planLabel } from '../../shared/plans.ts';
 
 export interface LessonFacts { studentName: string; tutorName: string; start: string; minutes: number; place: LessonPlace; topic: string }
 

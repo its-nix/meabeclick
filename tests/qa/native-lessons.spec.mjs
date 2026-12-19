@@ -1,7 +1,7 @@
 import {test,expect} from './fixtures.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {seedRetired} from '../learning-archive-fixture.mjs';
-import {formatDateTime} from '../../src/lib/dates.ts';
+import {formatDateTime} from '../../frontend/lib/shared/dates.ts';
 import {bookableSlot} from '../booking-slot.mjs';
 const PREPARATION={request:'להבין שטחים בעקומה',priorKnowledge:'מבין ממוצע ומתקשה באחוזים'};
 // The server's preparation horizon is 72h (NATIVE_PREP_HORIZON_HOURS is unset here). Near is claimed by the worker; distant is never claimed.

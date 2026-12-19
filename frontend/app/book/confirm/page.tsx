@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
 import { viewHold } from "@/lib/server/booking/confirm";
-import { planLabel } from "../../../../src/lib/plans";
+import { planLabel } from "../../../lib/shared/plans";
 import { AuthCard, authLink } from "../../(auth)/auth-card";
 
 export const metadata: Metadata = { title: "לאשר את השיעור?", robots: { index: false, follow: false }, referrer: "no-referrer" };

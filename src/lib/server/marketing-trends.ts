@@ -1,5 +1,5 @@
 import { handle } from './db.ts';
-import { israelDay } from '../dates.ts';
+import { israelDay } from '../../../frontend/lib/shared/dates.ts';
 
 const dayFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit',

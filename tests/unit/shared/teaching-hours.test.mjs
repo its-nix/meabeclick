@@ -1,7 +1,7 @@
 // tests/unit/teaching-hours.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTeachingHours, DEFAULT_HOURS, minutesOf } from '../../src/lib/teaching-hours.ts';
+import { parseTeachingHours, DEFAULT_HOURS, minutesOf } from '../../../frontend/lib/shared/teaching-hours.ts';
 
 test("the default week is today's window", () => {
   assert.deepEqual(DEFAULT_HOURS[0], ['08:00', '21:00']);

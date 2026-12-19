@@ -3,7 +3,7 @@ import { backendPage } from "@/lib/backend";
 import { TutorHeader } from "@/components/tutor-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatAgorot } from "../../../../src/lib/plans";
+import { formatAgorot } from "../../../lib/shared/plans";
 import { HEARD_FROM_LABELS } from "../../../../src/lib/marketing-labels";
 import type { MarketingPageData, MarketingRow } from "../../../../src/lib/frontend-tutor-contract";
 import { StaffPageHeading, staffContent, staffPanel } from "../dashboard/staff-ui";

@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { lockScroll } = await import('../../src/lib/scroll-lock.ts');
+const { lockScroll } = await import('../../../frontend/lib/shared/scroll-lock.ts');
 const page = (overflow = '') => ({ style: { overflow } });
 
 test('a lock stops the page scrolling, and its release gives back what was there', () => {

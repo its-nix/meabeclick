@@ -1,5 +1,5 @@
-import { formatFileSize } from "../../../../../src/lib/booking-files";
-import { formatDateTime } from "../../../../../src/lib/dates";
+import { formatFileSize } from "../../../../lib/shared/booking-files";
+import { formatDateTime } from "../../../../lib/shared/dates";
 import type { TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { staffPanel } from "../../dashboard/staff-ui";
 import { safeHttpsUrl } from "@/lib/safe-url";

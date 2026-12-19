@@ -1,9 +1,9 @@
 import { normalizeEmail } from '../accounts.ts';
 import type { Level, MasterTree } from '../../tree/master.ts';
 import { bookingTopics } from '../../tree/topics.ts';
-import { planFor } from '../../../../src/lib/plans.ts';
-import { isIsraeliPhone } from '../../../../src/lib/contact.ts';
-import { isLessonMode } from '../../../../src/lib/lesson-mode.ts';
+import { planFor } from '../../shared/plans.ts';
+import { isIsraeliPhone } from '../../shared/contact.ts';
+import { isLessonMode } from '../../shared/lesson-mode.ts';
 
 /** Set by the owner, 2026-12-19: no 3-file cap. Up to 20 files of 25 MB each, 100 MB per booking in all. */
 export const BOOKING_UPLOAD = { maxFiles: 20, maxBytes: 25 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 } as const;

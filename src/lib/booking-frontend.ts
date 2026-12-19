@@ -1,6 +1,6 @@
 import type { AssignmentPreview, LearnerIntake } from './server/booking-contracts.ts';
-import type { LessonMode, LessonPlace } from './lesson-mode.ts';
-import type { Attribution } from './marketing.ts';
+import type { LessonMode, LessonPlace } from '../../frontend/lib/shared/lesson-mode.ts';
+import type { Attribution } from '../../frontend/lib/shared/marketing.ts';
 
 export interface BookingPageData {
   googleEnabled: boolean;

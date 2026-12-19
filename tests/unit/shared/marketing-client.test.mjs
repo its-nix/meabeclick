@@ -15,7 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { initMarketing, track, attribution } = await import('../../src/lib/marketing.ts');
+const { initMarketing, track, attribution } = await import('../../../frontend/lib/shared/marketing.ts');
 
 /** An in-memory StorageLike. `throwing: true` makes every call throw, to
  *  prove the module swallows storage failures rather than propagating

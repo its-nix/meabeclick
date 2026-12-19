@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { parentSource } from './family-source.mjs';
 
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
-const D = await import('../../src/lib/dates.ts');
+const D = await import('../../frontend/lib/shared/dates.ts');
 const N = await import('../../src/lib/names.ts');
 
 function sources(dir = 'src') {

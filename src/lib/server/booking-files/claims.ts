@@ -11,7 +11,7 @@
  * screens can read it without pulling the central Drive in.
  */
 import { handle } from '../db.ts';
-import { BOOKING_FILES } from '../../booking-files.ts';
+import { BOOKING_FILES } from '../../../../frontend/lib/shared/booking-files.ts';
 import { FILE_ID, verifyFileToken, type FileClaims } from './token.ts';
 
 export const FILE_URL = (id: string) => `https://drive.google.com/file/d/${id}/view`;

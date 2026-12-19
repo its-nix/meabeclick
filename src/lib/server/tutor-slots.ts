@@ -25,7 +25,7 @@
  */
 import type { BusyInterval } from './calendar.ts';
 import { mergeWindows, windowsOnDay } from './availability-windows.ts';
-import { minutesOf, type TeachingHours, type Weekday } from '../teaching-hours.ts';
+import { minutesOf, type TeachingHours, type Weekday } from '../../../frontend/lib/shared/teaching-hours.ts';
 
 export const BUFFER_MIN = 30; // after a calendar commitment
 export const LESSON_BREAK_MIN = 15; // after a lesson someone booked here

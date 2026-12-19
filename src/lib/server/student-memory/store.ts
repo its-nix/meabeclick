@@ -25,7 +25,7 @@
  */
 import {createHash} from 'node:crypto';
 import {handle} from '../db.ts';
-import {israelDay} from '../../dates.ts';
+import {israelDay} from '../../../../frontend/lib/shared/dates.ts';
 import {BOOKING_GRADE_LEVELS,bookingGradeLevel} from '../booking-intake.ts';
 
 export type MemoryTier='confirmed'|'measured'|'family'|'inferred';

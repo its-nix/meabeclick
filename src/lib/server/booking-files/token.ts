@@ -5,7 +5,7 @@
  * a token from one feature can never verify as another's.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { BOOKING_FILES } from '../../booking-files.ts';
+import { BOOKING_FILES } from '../../../../frontend/lib/shared/booking-files.ts';
 
 const SECRET = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
 const PREFIX = 'v1';

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { backendPage } from "@/lib/backend";
 import type { PortalPageData } from "../../../../src/lib/frontend-auth-contract";
-import { TUTOR_PHONE } from "../../../../src/lib/contact";
-import { contactTutor } from "../../../../src/lib/tutors";
+import { TUTOR_PHONE } from "../../../lib/shared/contact";
+import { contactTutor } from "../../../lib/shared/tutors";
 import { AuthCard, authLink } from "../auth-card";
 import { GoogleSignIn } from "../google-sign-in";
 

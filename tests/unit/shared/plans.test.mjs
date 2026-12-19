@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLANS, kindFor, formatAgorot, agorot } from '../../src/lib/plans.ts';
+import { PLANS, kindFor, formatAgorot, agorot } from '../../../frontend/lib/shared/plans.ts';
 
 test('every plan carries the kind the payments table expects', () => {
   assert.deepEqual(PLANS.map(p => p.kind), ['single', 'double', 'triple']);
@@ -43,7 +43,7 @@ test('exactly one plan is recommended, and it is the 90-minute כפול', async 
   // The vision's revenue target (PRODUCT.md, "Ninety minutes by default")
   // rests on steering families to כפול. The flag lives here so the landing
   // page and the booking page cannot recommend different lessons.
-  const { RECOMMENDED_BADGE } = await import('../../src/lib/plans.ts');
+  const { RECOMMENDED_BADGE } = await import('../../../frontend/lib/shared/plans.ts');
   const recommended = PLANS.filter(p => p.recommended);
   assert.equal(recommended.length, 1);
   assert.equal(recommended[0].minutes, 90);

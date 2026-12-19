@@ -15,9 +15,9 @@ export type { FamilyOverview, OverviewChild } from '../family-frontend.ts';
 import { nextBookingForStudent } from './entities.ts';
 import { accessibleHomework } from './native-learning/homework-share.ts';
 import { homeworkForStudent } from './lessons.ts';
-import { lessonWhen } from '../dates.ts';
+import { lessonWhen } from '../../../frontend/lib/shared/dates.ts';
 import { homeworkState } from '../family-homework.ts';
-import { lessonPlace, type LessonPlace } from '../lesson-mode.ts';
+import { lessonPlace, type LessonPlace } from '../../../frontend/lib/shared/lesson-mode.ts';
 
 /** The next booked lesson, at its Israel date and time, and where it is held. */
 function nextLessonFor(studentId: number): { date: string; time: string; place: LessonPlace } | null {

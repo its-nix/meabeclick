@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toTutorCalendar, tutorDay } from '../../../../frontend/lib/server/booking/tutor-day.ts';
-import { DEFAULT_HOURS } from '../../../../src/lib/teaching-hours.ts';
+import { DEFAULT_HOURS } from '../../../../frontend/lib/shared/teaching-hours.ts';
 
 const settings = (over = {}) => ({
   availabilitySource: 'hours', teachingHours: DEFAULT_HOURS, calendarId: 'cal@example.com',

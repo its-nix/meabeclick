@@ -15,7 +15,7 @@ const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
 const parent = parentSource();
 const student = read('frontend/app/app/student/page.tsx');
 const { homeworkState } = await import('../../src/lib/family-homework.ts');
-const { lessonWhen } = await import('../../src/lib/dates.ts');
+const { lessonWhen } = await import('../../frontend/lib/shared/dates.ts');
 
 test('homework has three honest states, from the two stages the server sends', () => {
   assert.equal(homeworkState({ submitted: false, graded: false }), 'open');

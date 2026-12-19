@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import {
   BOOKING_FILE_ACCEPT, BOOKING_FILE_MESSAGES, BOOKING_FILES, formatFileSize,
   type BookingFileRefusal,
-} from '../../../src/lib/booking-files';
+} from '../../lib/shared/booking-files';
 
 type Attached =
   | { key: number; name: string; size: number; state: 'uploading' }

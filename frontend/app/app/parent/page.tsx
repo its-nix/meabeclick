@@ -11,11 +11,11 @@ import {
   FamilyTitle, FormulaText, HomeworkBadge, LessonLog, Location, NextLessonCard,
   Progress, Section, boardHref, familyLink, familyPanel, muted,
 } from "@/lib/family-ui"
-import { TUTOR_PHONE } from "../../../../src/lib/contact"
+import { TUTOR_PHONE } from "../../../lib/shared/contact"
 import { formatDateHe } from "../../../../src/lib/family-format"
 import { homeworkState } from "../../../../src/lib/family-homework"
 import type { FamilyPortal, ParentBoard } from "../../../../src/lib/family-frontend"
-import { formatAgorot } from "../../../../src/lib/plans"
+import { formatAgorot } from "../../../lib/shared/plans"
 
 export const metadata: Metadata = { title: "דף ההורים", robots: { index: false, follow: false } }
 

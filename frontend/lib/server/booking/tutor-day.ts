@@ -13,7 +13,7 @@
  * whose feed could not be read, or whose calendar was not read at all, has NO
  * windows: closed, never guessed at.
  */
-import type { TeachingHours } from '../../../../src/lib/teaching-hours.ts';
+import type { TeachingHours } from '../../shared/teaching-hours.ts';
 import type { BusyInterval, TutorDay } from './slots.ts';
 
 export interface TutorCalendarSettings {

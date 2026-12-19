@@ -17,7 +17,7 @@ after(async () => {
   await rm(suite, { recursive: true, force: true });
 });
 
-const { BOOKING_FILES, BOOKING_FILE_MESSAGES } = await import('../../src/lib/booking-files.ts');
+const { BOOKING_FILES, BOOKING_FILE_MESSAGES } = await import('../../frontend/lib/shared/booking-files.ts');
 const { sniffBookingFile, safeFileName } = await import('../../src/lib/server/booking-files/sniff.ts');
 const { signFileToken, verifyFileToken } = await import('../../src/lib/server/booking-files/token.ts');
 const limits = await import('../../src/lib/server/booking-files/rate-limit.ts');

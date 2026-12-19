@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useHydrated } from "@/lib/use-hydrated";
 import { HydrationNotice } from "@/components/hydration-notice";
 import { Button } from "@/components/ui/button";
-import { formatDateTime } from "../../../../src/lib/dates";
+import { formatDateTime } from "../../../lib/shared/dates";
 import type { TutorDashboardPreparation } from "../../../../src/lib/tutor-dashboard-frontend";
 import { DashboardRequestError, dashboardRequest } from "./dashboard-api";
 import { textInput } from "./new-student";

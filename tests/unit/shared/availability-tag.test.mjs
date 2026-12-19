@@ -3,7 +3,7 @@
 // Which calendar event titles mark a bookable window. Pure.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AVAILABILITY_TAG, isAvailabilityTitle, isNearMissTitle } from '../../src/lib/availability-tag.ts';
+import { AVAILABILITY_TAG, isAvailabilityTitle, isNearMissTitle } from '../../../frontend/lib/shared/availability-tag.ts';
 
 test('the tag is the Hebrew phrase', () => {
   assert.equal(AVAILABILITY_TAG, 'זמין להוראה');

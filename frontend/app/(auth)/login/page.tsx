@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { backendPage } from "@/lib/backend";
 import type { GoogleAuthConfig } from "../../../../src/lib/frontend-auth-contract";
-import { tutorNames } from "../../../../src/lib/tutors";
+import { tutorNames } from "../../../lib/shared/tutors";
 import { AuthCard, authLink } from "../auth-card";
 import { GoogleSignIn } from "../google-sign-in";
 import { PasswordForm } from "./password-form";

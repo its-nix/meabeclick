@@ -4,7 +4,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import type PptxGenJS from 'pptxgenjs';
-import {DECK_PALETTE} from '../../brand.ts';
+import {DECK_PALETTE} from '../../../../frontend/lib/shared/brand.ts';
 import type {ReviewImage} from './validation.ts';
 
 interface Draw {kind:'text'|'image';value:string;options:Record<string,any>}

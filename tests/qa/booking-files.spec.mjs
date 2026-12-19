@@ -3,7 +3,7 @@
 // can show where a file went and that no one was ever given access to it.
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from './fixtures.mjs';
-import { BOOKING_FILE_MESSAGES, BOOKING_FILES } from '../../src/lib/booking-files.ts';
+import { BOOKING_FILE_MESSAGES, BOOKING_FILES } from '../../frontend/lib/shared/booking-files.ts';
 
 const pdf = (label = '') => Buffer.from(`%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF ${label}`);
 

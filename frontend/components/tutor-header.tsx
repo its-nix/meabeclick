@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LayoutDashboard, Library, TrendingUp, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { BRAND_LOGO_SRC } from "../../src/lib/brand";
+import { BRAND_LOGO_SRC } from "../lib/shared/brand";
 import styles from "./tutor-header.module.css";
 
 const routes = [

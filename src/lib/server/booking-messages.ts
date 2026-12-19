@@ -6,8 +6,8 @@
  * has one the tutor's copy goes to BOOKING_EMAIL_TO, exactly where the
  * booking confirmation's tutor copy goes.
  */
-import { planLabel } from '../plans.ts';
-import { type LessonPlace } from '../lesson-mode.ts';
+import { planLabel } from '../../../frontend/lib/shared/plans.ts';
+import { type LessonPlace } from '../../../frontend/lib/shared/lesson-mode.ts';
 import {
   esc, shell, rowsTable, placeText, placeBlock, whenLabel, sendMessage,
 } from './email.ts';

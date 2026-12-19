@@ -12,7 +12,7 @@ import { BOOKING_ASSIGNED_TEACHER } from './booking-scope.ts';
  * parent reads must be exact.
  */
 import { handle, inTransaction } from './db.ts';
-import { israelDay, israelToday } from '../dates.ts';
+import { israelDay, israelToday } from '../../../frontend/lib/shared/dates.ts';
 import { confirmPayment, type ConfirmInput, type PaymentMethod } from './payments/confirmation.ts';
 
 export type PaymentRow = {

@@ -10,7 +10,7 @@
  * Errors carry the step and the HTTP status, never Google's body. It can
  * echo request details, as drive/api.ts notes.
  */
-import { meetUrl } from '../lesson-mode.ts';
+import { meetUrl } from '../../../frontend/lib/shared/lesson-mode.ts';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';

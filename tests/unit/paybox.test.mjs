@@ -32,7 +32,7 @@ process.env.GMAIL_USER = 'tutor@example.com';
 process.env.GMAIL_APP_PASSWORD = 'test-password';
 
 const LINK = 'https://links.payboxapp.com/k247i3oUN6b';
-const { PAYBOX_LINK } = await import('../../src/lib/contact.ts');
+const { PAYBOX_LINK } = await import('../../frontend/lib/shared/contact.ts');
 const { sendFamilyBookingEmail, sendLessonReportedEmail } = await import('../../src/lib/server/email.ts');
 const read = (f) => readFileSync(join(process.cwd(), f), 'utf8');
 function sources(dir = 'src') {

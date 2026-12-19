@@ -18,7 +18,7 @@
  * the caller's transaction, the error propagates immediately.
  */
 import {afterCommit,handle} from '../db.ts';
-import {israelDay} from '../../dates.ts';
+import {israelDay} from '../../../../frontend/lib/shared/dates.ts';
 import {STATUS_LABEL,EVIDENCE_LABEL,type SkillStatus,type Evidence} from '../../plan-status.ts';
 import {getLearnerIntake} from '../booking-intake.ts';
 import {boundMemoryText,decodeMemoryRow,getMemoryItem,intakeGradeText,intakeUnitsText,memoryItemText,SOURCE_WITHDRAWN,

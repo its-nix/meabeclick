@@ -48,7 +48,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { connect } from 'node:tls';
 import { handle } from './db.ts';
-import { israelDay } from '../dates.ts';
+import { israelDay } from '../../../frontend/lib/shared/dates.ts';
 import { emailConfigured, verifyEmailTransport } from './email.ts';
 import { serviceAccount, getAccessToken, type ServiceAccount } from './lesson-calendar.ts';
 import { readConfig, accessToken, findFolder, listBackups } from '../../../server/drive/client.mjs';

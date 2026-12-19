@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useHydrated } from "@/lib/use-hydrated";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatDateTime } from "../../../../../src/lib/dates";
+import { formatDateTime } from "../../../../lib/shared/dates";
 import { STATUSES, STATUS_LABEL, type SkillStatus } from "../../../../../src/lib/plan-status";
 import type { TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "../../dashboard/dashboard-api";

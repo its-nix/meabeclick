@@ -1,5 +1,5 @@
 import {activeTutorEmails} from './findings.ts';
-import {israelDay} from '../../dates.ts';
+import {israelDay} from '../../../../frontend/lib/shared/dates.ts';
 /**
  * The teaching guidelines Doc, generated one way from approved rules. A comment on a rule line
  * becomes a read-only feedback source for that rule, handled by the ordinary proposal flow.

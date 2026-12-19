@@ -12,7 +12,7 @@ import {SVG} from 'mathjax-full/js/output/svg.js';
 import {liteAdaptor} from 'mathjax-full/js/adaptors/liteAdaptor.js';
 import {RegisterHTMLHandler} from 'mathjax-full/js/handlers/html.js';
 import {AllPackages} from 'mathjax-full/js/input/tex/AllPackages.js';
-import {DECK_PALETTE,BRAND_LOGO_SRC} from '../../brand.ts';
+import {DECK_PALETTE,BRAND_LOGO_SRC} from '../../../../frontend/lib/shared/brand.ts';
 import {captureNativeSlide,writeNativeEvidence,type NativeCapture} from './review-evidence.ts';
 import {nativeReviewNames} from './names.ts';
 import {nativeMotionPlan,renderNativeMotion,type NativeMotionPlan} from './motion.ts';

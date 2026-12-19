@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatDateTime } from "../../../../src/lib/dates";
+import { formatDateTime } from "../../../lib/shared/dates";
 import { readIssueWords, sourceIssueConsequence } from "../../../../src/lib/calendar-words";
 import type { TutorCalendarStatus, TutorDashboard, TutorDriveStatus } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";

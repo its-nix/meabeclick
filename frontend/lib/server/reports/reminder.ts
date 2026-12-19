@@ -4,7 +4,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { esc, type Mailer, type MailMessage } from '../mail.ts';
-import { lessonWhen } from '../../../../src/lib/dates.ts';
+import { lessonWhen } from '../../shared/dates.ts';
 
 export const SETTLE_MS = 30 * 60_000, CHASE_MS = 3 * 86_400_000;
 

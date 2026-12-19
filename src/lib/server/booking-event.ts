@@ -7,8 +7,8 @@
  * location holds the Meet room or the office address, which Calendar turns
  * into a link to tap.
  */
-import { planLabel } from '../plans.ts';
-import { MODE_LABEL, placeLine, type LessonPlace } from '../lesson-mode.ts';
+import { planLabel } from '../../../frontend/lib/shared/plans.ts';
+import { MODE_LABEL, placeLine, type LessonPlace } from '../../../frontend/lib/shared/lesson-mode.ts';
 
 const TZ = 'Asia/Jerusalem';
 

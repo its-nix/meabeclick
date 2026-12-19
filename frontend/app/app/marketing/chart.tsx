@@ -1,7 +1,7 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { formatAgorot } from "../../../../src/lib/plans";
+import { formatAgorot } from "../../../lib/shared/plans";
 import type { MarketingDay } from "../../../../src/lib/frontend-tutor-contract";
 
 export const shortDate = (date: string) => `${Number(date.slice(8))}.${Number(date.slice(5, 7))}`;

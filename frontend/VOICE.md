@@ -84,8 +84,8 @@ These are the copywriting/humanizer skills' AI tells, as they show up in Hebrew:
 
 ## Facts
 
-- Prices come only from `src/lib/plans.ts` (`formatPrice`). Never type a price into copy.
-- Tutor names come from `src/lib/tutors.ts`. Testimonials are quoted verbatim, with their names.
+- Prices come only from `frontend/lib/shared/plans.ts` (`formatPrice`). Never type a price into copy.
+- Tutor names come from `frontend/lib/shared/tutors.ts`. Testimonials are quoted verbatim, with their names.
 - No invented numbers, ratings, counts or results (PRODUCT.md → Brand Commitments).
 - Describe only what ships now. The standalone student AI assistant, AI student-memory and marketing optimization are deferred; do not advertise them. Do not promise automatic payment collection.
 - Terms and privacy pages carry legal meaning. Change them only with an explicit legal decision.

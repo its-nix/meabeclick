@@ -1,4 +1,4 @@
-import { quizDirectionParts } from './quiz-direction.ts';
+import { quizDirectionParts } from '../../frontend/lib/shared/quiz-direction.ts';
 
 /** Four short labels fit a 2x2 grid on a 360 px screen. Words can wrap there, a formula must fit one line. */
 export function compactQuizTiles(labels: readonly string[]): boolean {

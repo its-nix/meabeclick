@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { formatDateTime } from "../../../../../src/lib/dates";
+import { formatDateTime } from "../../../../lib/shared/dates";
 import type { TutorDashboard, TutorDashboardStudent, TutorStudentProfile } from "../../../../../src/lib/tutor-dashboard-frontend";
 import { Preparations } from "../../dashboard/preparations";
 import { ReportList } from "../../dashboard/workspace";

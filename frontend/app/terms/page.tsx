@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "../_public/legal";
-import { OFFICE_ADDRESS } from "../../../src/lib/contact";
+import { OFFICE_ADDRESS } from "../../lib/shared/contact";
 
 const title = "תקנון ותנאי שימוש";
 export const metadata: Metadata = { title: { absolute: `${title} — מאה בקליק` } };

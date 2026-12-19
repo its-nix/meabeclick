@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { RADIUS_PILL } from '../../src/lib/brand.ts';
+import { RADIUS_PILL } from '../../frontend/lib/shared/brand.ts';
 
 const root = join(import.meta.dirname, '../../src');
 const files = [];

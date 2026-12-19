@@ -1,4 +1,4 @@
-import { DECK_PALETTE } from '../../brand.ts';
+import { DECK_PALETTE } from '../../../../frontend/lib/shared/brand.ts';
 import type { PartitionModel } from './model.ts';
 
 /** Keep the whole the same width across diagrams, including unequal-part counterexamples. */

@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { expect } from '@playwright/test';
 import { familySession, login, startServer } from '../characterization/harness.mjs';
 import { tutorCookie } from '../characterization/tutor-scope-fixture.mjs';
-import { israelDay } from '../../src/lib/dates.ts';
+import { israelDay } from '../../frontend/lib/shared/dates.ts';
 import { bookableSlot } from '../booking-slot.mjs';
 
 assert.equal(process.env.MEABECLICK_TEST_RUNTIME, 'next');

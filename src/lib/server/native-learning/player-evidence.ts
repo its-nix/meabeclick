@@ -9,7 +9,7 @@ import {chromium,type Browser,type BrowserContext,type Locator,type Page} from '
 import {renderVisualDeck} from '../visual-deck-render.ts';
 import {isolatedPreviewGrader} from '../visual-pilot.ts';
 import {type DeckTask,type VisualLesson} from '../../learning/deck/model.ts';
-import {BRAND_LOGO_SRC} from '../../brand.ts';
+import {BRAND_LOGO_SRC} from '../../../../frontend/lib/shared/brand.ts';
 import type {ReviewImage} from './validation.ts';
 
 const ORIGIN='https://render.invalid',PLAYER='/app/preview',ACTION='/api/preview-action';

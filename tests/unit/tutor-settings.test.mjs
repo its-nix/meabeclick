@@ -11,7 +11,7 @@ import { join } from 'node:path';
 process.env.DB_PATH = join(await mkdtemp(join(tmpdir(), 'tutor-settings-')), 'results.db');
 const E = await import('../../src/lib/server/entities.ts');
 const S = await import('../../src/lib/server/tutor-settings.ts');
-const { DEFAULT_HOURS } = await import('../../src/lib/teaching-hours.ts');
+const { DEFAULT_HOURS } = await import('../../frontend/lib/shared/teaching-hours.ts');
 const { handle } = await import('../../src/lib/server/db.ts');
 
 const LIOR = E.listTeachers()[1].id;

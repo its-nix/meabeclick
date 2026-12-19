@@ -9,7 +9,7 @@
  */
 import { handle } from './db.ts';
 import { defaultTeacher, getTeacher, type TeacherRow } from './entities.ts';
-import { DEFAULT_HOURS, parseTeachingHours, type TeachingHours } from '../teaching-hours.ts';
+import { DEFAULT_HOURS, parseTeachingHours, type TeachingHours } from '../../../frontend/lib/shared/teaching-hours.ts';
 
 /** One address per line; commas and spaces split too, as CALENDAR_ICS_URLS always did. */
 export function splitAddresses(raw?: string | null): string[] {

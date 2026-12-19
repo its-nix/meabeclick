@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as dates from '../../src/lib/dates.ts';
+import * as dates from '../../../frontend/lib/shared/dates.ts';
 
 test('booking day chips show only the weekday, including across month boundaries', () => {
   assert.equal(typeof dates.bookingDayLabel, 'function');

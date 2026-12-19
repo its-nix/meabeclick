@@ -29,7 +29,7 @@
  */
 import { handle } from './db.ts';
 import { lessonTeacher } from './entities.ts';
-import type { LessonMode } from '../lesson-mode.ts';
+import type { LessonMode } from '../../../frontend/lib/shared/lesson-mode.ts';
 
 /** 'after-report' is the family's "lesson reported" email (notices.ts). */
 export type ReminderKind = 'before-lesson' | 'after-report';

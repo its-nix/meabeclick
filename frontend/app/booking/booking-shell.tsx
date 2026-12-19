@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { BRAND_LOGO_SRC } from '../../../src/lib/brand';
+import { BRAND_LOGO_SRC } from '../../lib/shared/brand';
 import quizStyles from './booking-quiz.module.css';
 
 export function BookingShell({ children }: { children: ReactNode }) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {quizDirectionParts} from '../../src/lib/quiz-direction.ts';
+import {quizDirectionParts} from '../../../frontend/lib/shared/quiz-direction.ts';
 
 // Each line has one prompt and its four choices. Pipes mark the expected LTR runs.
 const derivatives = [

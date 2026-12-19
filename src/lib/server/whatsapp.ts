@@ -2,7 +2,7 @@
  * WhatsApp through CallMeBot — the tutor's notification channel and, for
  * ops alerts, any other recipient channel (ops-alert.ts).
  */
-import { TUTOR_PHONE } from '../contact.ts';
+import { TUTOR_PHONE } from '../../../frontend/lib/shared/contact.ts';
 
 /** Where a CallMeBot WhatsApp goes. CallMeBot issues one API key per
  *  recipient phone, so a phone and its key always travel together. */

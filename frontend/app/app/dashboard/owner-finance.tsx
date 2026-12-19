@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { formatAgorot } from "../../../../src/lib/plans";
+import { formatAgorot } from "../../../lib/shared/plans";
 import type { TutorDashboard } from "../../../../src/lib/tutor-dashboard-frontend";
 
 const monthName = new Intl.DateTimeFormat("he-IL", { month: "long", year: "numeric", timeZone: "UTC" });

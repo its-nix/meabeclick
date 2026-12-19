@@ -13,7 +13,7 @@
 import ical from 'node-ical';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
-import { isAvailabilityTitle, isNearMissTitle } from '../availability-tag.ts';
+import { isAvailabilityTitle, isNearMissTitle } from '../../../frontend/lib/shared/availability-tag.ts';
 import { mergeWindows } from './availability-windows.ts';
 
 const MS_DAY = 86400000;

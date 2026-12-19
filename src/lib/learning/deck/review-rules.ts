@@ -1,4 +1,4 @@
-import {BRAND_LOGO_SRC,DECK_FONT,DECK_PALETTE} from '../../brand.ts';
+import {BRAND_LOGO_SRC,DECK_FONT,DECK_PALETTE} from '../../../../frontend/lib/shared/brand.ts';
 
 /** Review of a generated lesson before it is taught. Coverage is recorded only after the lesson. */
 export const PRE_LESSON_REVIEW_STAGE='pre-lesson-draft';

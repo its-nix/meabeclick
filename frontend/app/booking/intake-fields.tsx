@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { BookingIntakeFields } from '../../../src/lib/booking-frontend';
 import type { LearnerIntake } from '../../../src/lib/server/booking-contracts';
-import { BOOKING_FILES } from '../../../src/lib/booking-files';
+import { BOOKING_FILES } from '../../lib/shared/booking-files';
 import { fieldClass } from './booking-shell';
 import { FileAttach, type Attachments } from './file-attach';
 

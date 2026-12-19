@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login, familySession } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
-import { israelDay } from '../../src/lib/dates.ts';
+import { israelDay } from '../../frontend/lib/shared/dates.ts';
 
 // A lesson at 17:00 in Israel, sent as the booking page sends it: an ISO
 // string in UTC (14:00Z or 15:00Z, depending on daylight saving).

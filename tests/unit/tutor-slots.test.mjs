@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tutorSlots, unionSlots, offers, pickTutor, ilMinutesToUTC, withinHours, freeRanges } from '../../src/lib/server/tutor-slots.ts';
-import { DEFAULT_HOURS } from '../../src/lib/teaching-hours.ts';
+import { DEFAULT_HOURS } from '../../frontend/lib/shared/teaching-hours.ts';
 
 const SUN = new Date('2027-03-14T00:00:00.000Z');
 const MON = new Date('2027-03-15T00:00:00.000Z');

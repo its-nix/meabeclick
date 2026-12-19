@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, login } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
-import { israelDay } from '../../src/lib/dates.ts';
+import { israelDay } from '../../frontend/lib/shared/dates.ts';
 
 const SLOT_A = bookableSlot({ day: 1, hour: 10, minutes: 90 });
 const SLOT_B = bookableSlot({ day: 2, hour: 9, minutes: 45 });

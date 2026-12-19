@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatDateTime, israelDay, israelTime } from '../../src/lib/dates.ts';
+import { formatDateTime, israelDay, israelTime } from '../../frontend/lib/shared/dates.ts';
 import { HEARD_FROM_LABELS, HEARD_FROM_OPTIONS } from '../../src/lib/marketing-labels.ts';
 import { renderVisualDeck } from '../../src/lib/server/visual-deck-render.ts';
 import { visualDeckFixture } from '../visual-deck-fixture.mjs';

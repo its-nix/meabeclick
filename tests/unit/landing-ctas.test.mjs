@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from '../../src/lib/contact.ts';
+import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from '../../frontend/lib/shared/contact.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const landing = readFileSync(join(ROOT, 'frontend/app/page.tsx'), 'utf8');

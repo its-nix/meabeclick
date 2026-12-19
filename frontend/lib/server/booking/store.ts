@@ -9,7 +9,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '../db.ts';
 import { hashToken, newToken, TOKEN_PATTERN } from '../auth/tokens.ts';
-import { planFor } from '../../../../src/lib/plans.ts';
+import { planFor } from '../../shared/plans.ts';
 
 export interface NewBooking {
   studentId: number; tutorId: number; start: string; end: string; minutes: 45 | 90 | 135; mode: 'online' | 'in_person';

@@ -214,7 +214,7 @@ test('older and empty schemas show unavailable native automation stages', (t) =>
 });
 
 test('the plan ladder the metric names is the one plans.ts sells', async () => {
-  const { PLANS } = await import('../../src/lib/plans.ts');
+  const { PLANS } = await import('../../frontend/lib/shared/plans.ts');
   assert.deepEqual(PLAN_LADDER, PLANS.map((p) => ({ minutes: p.minutes, kind: p.kind, name: p.name })));
 });
 
@@ -252,7 +252,7 @@ test('plan mix counts bookings created in the last 30 days by the stored duratio
 
 test('the 30-day funnel counts each step, which plan, and where the visit came from', async () => {
   const { PLAN_KINDS } = await import('../../scripts/vision-metrics.mjs');
-  const { PLANS } = await import('../../src/lib/plans.ts');
+  const { PLANS } = await import('../../frontend/lib/shared/plans.ts');
   assert.deepEqual(PLAN_KINDS, PLANS.map((p) => [p.kind, p.name]));
 
   const w = new DatabaseSync(process.env.DB_PATH);

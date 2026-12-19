@@ -1,4 +1,4 @@
-import { BOOKING_FILE_MESSAGES, BOOKING_FILES } from './lib/booking-files.ts';
+import { BOOKING_FILE_MESSAGES, BOOKING_FILES } from '../frontend/lib/shared/booking-files.ts';
 import { allowUploadAttempt } from './lib/server/booking-files/rate-limit.ts';
 import { PERMISSIONS_POLICY } from './lib/server/document-policy.ts';
 import { createRuntimeEvent, rejectCrossSiteForm, type RuntimeEvent } from './lib/server/runtime-http.ts';

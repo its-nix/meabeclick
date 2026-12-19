@@ -40,8 +40,8 @@ process.env.BOOKING_EMAIL_TO = 'office@example.com';
 
 const { bookingCancelledEmails, bookingMovedEmails, sendBookingMessages } =
   await import('../../src/lib/server/booking-messages.ts');
-const { lessonPlace } = await import('../../src/lib/lesson-mode.ts');
-const { OFFICE_ADDRESS } = await import('../../src/lib/contact.ts');
+const { lessonPlace } = await import('../../frontend/lib/shared/lesson-mode.ts');
+const { OFFICE_ADDRESS } = await import('../../frontend/lib/shared/contact.ts');
 
 const ROOM = 'https://meet.google.com/abc-defg-hij';
 // 2026-10-01 10:00Z is 13:00 in Jerusalem (summer time); 2026-12-03 10:00Z is 12:00 (winter).

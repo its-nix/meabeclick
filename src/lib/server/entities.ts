@@ -8,7 +8,7 @@ import { BOOKING_TEACHER_SCOPE } from './booking-scope.ts';
  * accessors are being retired.
  */
 import { handle } from './db.ts';
-import type { LessonMode } from '../lesson-mode.ts';
+import type { LessonMode } from '../../../frontend/lib/shared/lesson-mode.ts';
 import { normalizeEmail } from './email-address.ts';
 
 export { normalizeEmail } from './email-address.ts';

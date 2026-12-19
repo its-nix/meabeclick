@@ -9,7 +9,7 @@ import { reportsWaiting, upcomingLessons } from "@/lib/server/prep/lessons";
 import { reviewList } from "@/lib/server/review/list";
 import { tutorStudents } from "@/lib/server/views/students";
 import { tutorDate, tutorWhen } from "@/lib/when";
-import { planLabel } from "../../../src/lib/plans";
+import { planLabel } from "../../lib/shared/plans";
 import { authLink, fieldClass } from "../(auth)/auth-card";
 import { Filled } from "../practice/filled";
 import { CancelLesson, CancelResult } from "./cancel-lesson";

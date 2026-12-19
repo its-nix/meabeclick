@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { InvitationPreview, InvitationRedemption } from "../../../../src/lib/frontend-auth-contract";
 import { AuthCard, authLink, fieldClass } from "../auth-card";
 import { GoogleSignIn } from "../google-sign-in";
-import { TUTOR_PHONE } from "../../../../src/lib/contact";
+import { TUTOR_PHONE } from "../../../lib/shared/contact";
 
 const expired = "הקישור כבר לא תקף. כתבו לנו ונשלח לכם קישור חדש.";
 

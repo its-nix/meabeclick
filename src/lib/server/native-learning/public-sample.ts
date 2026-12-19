@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import sample from './public-sample.json' with {type:'json'};
+import sample from '../../../../frontend/lib/shared/sample-game.json' with {type:'json'};
 import {visualGamesProblems,type VisualLesson} from '../../learning/deck/model.ts';
 import {actionInStore,type PreviewStore} from '../visual-pilot.ts';
 

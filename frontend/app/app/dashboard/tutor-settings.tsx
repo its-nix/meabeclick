@@ -3,9 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { AVAILABILITY_TAG } from "../../../../src/lib/availability-tag";
-import { waNumber } from "../../../../src/lib/contact";
-import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../../../../src/lib/teaching-hours";
+import { AVAILABILITY_TAG } from "../../../lib/shared/availability-tag";
+import { waNumber } from "../../../lib/shared/contact";
+import { WEEKDAYS, WEEKDAY_NAMES, type TeachingHours, type Weekday } from "../../../lib/shared/teaching-hours";
 import type { AvailabilityPreview } from "../../../../src/lib/server/availability-preview";
 import type { TutorBookingSettings } from "../../../../src/lib/tutor-dashboard-frontend";
 import { dashboardRequest } from "./dashboard-api";

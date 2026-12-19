@@ -1,4 +1,4 @@
-import {israelToday} from '../../dates.ts';
+import {israelToday} from '../../../../frontend/lib/shared/dates.ts';
 import {indexHeadings,writeCentralIndex,type IndexViews} from './index.ts';
 import {centralFileUrl,DOC,SHEET,type centralDriveApi} from './api.ts';
 import type {ArchiveJob,NativeWorkspace} from '../learning-archive.ts';

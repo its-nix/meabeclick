@@ -37,8 +37,8 @@ process.env.GMAIL_USER = 'tutor@example.com';
 process.env.GMAIL_APP_PASSWORD = 'test-password';
 
 const { sendFamilyBookingEmail, sendBookingEmail, sendLessonReminderEmail } = await import('../../src/lib/server/email.ts');
-const { lessonPlace } = await import('../../src/lib/lesson-mode.ts');
-const { OFFICE_ADDRESS, OFFICE_NAV_LINK } = await import('../../src/lib/contact.ts');
+const { lessonPlace } = await import('../../frontend/lib/shared/lesson-mode.ts');
+const { OFFICE_ADDRESS, OFFICE_NAV_LINK } = await import('../../frontend/lib/shared/contact.ts');
 
 const ROOM = 'https://meet.google.com/abc-defg-hij';
 const booking = {

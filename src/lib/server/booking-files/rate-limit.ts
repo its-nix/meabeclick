@@ -1,4 +1,4 @@
-import { BOOKING_FILES } from '../../booking-files.ts';
+import { BOOKING_FILES } from '../../../../frontend/lib/shared/booking-files.ts';
 
 type Bucket = { started: number; count: number };
 

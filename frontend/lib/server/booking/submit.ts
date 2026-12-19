@@ -18,7 +18,7 @@ import { holdConfirmEmail } from './emails.ts';
 import { BOOKING_UPLOAD, type BookingRequest } from './request.ts';
 import { safeFileName, sniffBookingFile } from './sniff.ts';
 import { cancelHold, createHold, expireHolds, insertBooking, slotTaken } from './store.ts';
-import { lessonPlace } from '../../../../src/lib/lesson-mode.ts';
+import { lessonPlace } from '../../shared/lesson-mode.ts';
 import { readTutorCalendar } from './tutor-calendar.ts';
 import { topicTitle } from './request.ts';
 

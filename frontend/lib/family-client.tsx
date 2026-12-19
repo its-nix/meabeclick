@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation"
 import { ArrowUpLeft, BookOpen, Link2, LogOut, Wallet } from "lucide-react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { BalanceFigures, HomeworkBadge, FormulaText, Section, familyLink, familyPanel, muted, boardHref } from "./family-ui"
-import { PAYBOX_LINK } from "../../src/lib/contact"
+import { PAYBOX_LINK } from "./shared/contact"
 import { formatDateHe, KIND_LABEL, paidLabelHe, STATUS_LABEL, type Audience, type Balance, type Charge } from "../../src/lib/family-format"
 import type { FamilyHomework } from "../../src/lib/family-homework"
 import type { FamilyPortal, HomeworkSubmission, ParentBoard, StudentBoard } from "../../src/lib/family-frontend"
 import { homeworkProblems } from "../../src/lib/homework-display"
-import { formatAgorot } from "../../src/lib/plans"
+import { formatAgorot } from "./shared/plans"
 
 export function jsonRequest(method: string, data: object): RequestInit {
   return {

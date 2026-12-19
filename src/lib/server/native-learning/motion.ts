@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import {normalVisual} from '../../learning/deck/normal.ts';
-import {DECK_PALETTE} from '../../brand.ts';
+import {DECK_PALETTE} from '../../../../frontend/lib/shared/brand.ts';
 import type {DeckSlide,NormalModel,NormalState} from '../../learning/deck/model.ts';
 
 export interface NativeMotionPlan {

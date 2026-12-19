@@ -5,6 +5,7 @@ import { driveConfig } from '../drive/connection.ts';
 import { startJobRunner } from '../jobs/runner.ts';
 import { gmailMailer } from '../mail.ts';
 import { masterTree } from '../master.ts';
+import { practiceJobHandlers } from '../practice/default-deps.ts';
 import { notesUploadHandler } from '../reports/notes-job.ts';
 import { createTutorLoopHandlers, type TutorLoopHandlers } from './handlers.ts';
 
@@ -35,11 +36,17 @@ export function tutorLoopHandlers(): TutorLoopHandlers {
   return handlers;
 }
 
-/** Once per process. Kinds without a handler (games, homework: plan 5) stay queued. */
+/**
+ * Once per process: two runners on the same database. Lesson PDFs go to Drive in one; the model jobs (games,
+ * homework) run in the other, so a slow model never holds up an upload. A kick kicks both.
+ */
 export function startDefaultJobRunner(): void {
   if (runner()) return;
-  (globalThis as { [RUNNER]?: Runner })[RUNNER] = startJobRunner({
-    db: database(), now: () => new Date(), log: line => console.error(line),
-    handlers: { 'report.notes': notesUploadHandler({ drive }) },
-  });
+  const db = database(), now = () => new Date(), log = (line: string) => console.error(line);
+  const uploads = startJobRunner({ db, now, log, handlers: { 'report.notes': notesUploadHandler({ drive }) } });
+  const practice = startJobRunner({ db, now, log, handlers: practiceJobHandlers() });
+  (globalThis as { [RUNNER]?: Runner })[RUNNER] = {
+    kick() { uploads.kick(); practice.kick(); },
+    async stop() { await Promise.all([uploads.stop(), practice.stop()]); },
+  };
 }

@@ -39,8 +39,9 @@ export function proxy(request: NextRequest) {
 
 // Leave API request bodies streaming to the HTTP runtime. Next's proxy
 // clones and may truncate streams before the route can return a 413.
+// Answer uploads (practice/homework/<id>/files) stream the same way.
 // File downloads are skipped too: the proxy's page policy would replace
 // their own `sandbox` policy, and they are not HTML, so need no nonce.
 export const config = {
-  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
+  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
 };

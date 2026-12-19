@@ -139,4 +139,57 @@ CREATE TABLE report_uploads (report_id INTEGER PRIMARY KEY REFERENCES lesson_rep
 CREATE TABLE report_prompts (booking_id INTEGER PRIMARY KEY REFERENCES bookings(id), sent_at TEXT NOT NULL);
 `,
   },
+  {
+    version: 9,
+    name: 'library',
+    sql: `
+CREATE TABLE library_items (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('homework','game')),
+  slot TEXT NOT NULL UNIQUE, made_for_student_id INTEGER REFERENCES students(id),
+  made_for_booking_id INTEGER REFERENCES bookings(id), made_for_report_id INTEGER REFERENCES lesson_reports(id),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','dismissed','dropped')), created_at TEXT NOT NULL);
+CREATE TABLE library_versions (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES library_items(id),
+  version INTEGER NOT NULL CHECK (version >= 1), file_id INTEGER NOT NULL UNIQUE REFERENCES drive_files(id),
+  sha256 TEXT NOT NULL, title TEXT NOT NULL, tags TEXT NOT NULL, question_count INTEGER, solutions_file_id INTEGER REFERENCES drive_files(id),
+  saved_by_tutor_id INTEGER REFERENCES tutors(id), approved_by_tutor_id INTEGER REFERENCES tutors(id),
+  approved_by_system INTEGER NOT NULL DEFAULT 0 CHECK (approved_by_system IN (0,1)), approved_at TEXT, created_at TEXT NOT NULL,
+  UNIQUE (item_id, version),
+  CHECK ((approved_at IS NULL AND approved_by_tutor_id IS NULL AND approved_by_system = 0)
+      OR (approved_at IS NOT NULL AND (approved_by_tutor_id IS NULL) = (approved_by_system = 1))));
+CREATE TRIGGER library_versions_immutable BEFORE UPDATE ON library_versions
+  WHEN NEW.item_id IS NOT OLD.item_id OR NEW.version IS NOT OLD.version OR NEW.file_id IS NOT OLD.file_id
+    OR NEW.sha256 IS NOT OLD.sha256 OR NEW.title IS NOT OLD.title OR NEW.tags IS NOT OLD.tags
+    OR NEW.question_count IS NOT OLD.question_count OR OLD.approved_at IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'library versions are immutable'); END;
+CREATE TRIGGER library_versions_no_delete BEFORE DELETE ON library_versions
+  BEGIN SELECT RAISE(ABORT, 'library versions are immutable'); END;
+CREATE TABLE game_copies (sha256 TEXT PRIMARY KEY, content TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE practice_notices (id INTEGER PRIMARY KEY, slot TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('game-dropped','homework-dropped')), student_id INTEGER NOT NULL REFERENCES students(id),
+  report_id INTEGER REFERENCES lesson_reports(id), node_key TEXT, created_at TEXT NOT NULL,
+  dismissed_at TEXT, dismissed_by INTEGER REFERENCES tutors(id));
+`,
+  },
+  {
+    version: 10,
+    name: 'practice',
+    sql: `
+CREATE TABLE assignments (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL REFERENCES students(id),
+  version_id INTEGER NOT NULL REFERENCES library_versions(id), report_id INTEGER REFERENCES lesson_reports(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','submitted','marked','passed')),
+  assigned_at TEXT NOT NULL, submitted_at TEXT, marked_at TEXT, UNIQUE (student_id, version_id));
+CREATE INDEX assignments_student ON assignments(student_id, assigned_at);
+CREATE TABLE answer_files (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  question_id TEXT NOT NULL, seq INTEGER NOT NULL CHECK (seq >= 1), file_id INTEGER NOT NULL UNIQUE REFERENCES drive_files(id),
+  added_at TEXT NOT NULL, removed_at TEXT, UNIQUE (assignment_id, question_id, seq));
+CREATE TABLE homework_marks (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  question_id TEXT NOT NULL, mark TEXT NOT NULL CHECK (mark IN ('correct','partly','wrong')), comment TEXT NOT NULL DEFAULT '',
+  tutor_id INTEGER NOT NULL REFERENCES tutors(id), at TEXT NOT NULL);
+CREATE INDEX homework_marks_assignment ON homework_marks(assignment_id, question_id, id);
+CREATE TABLE game_plays (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE game_results (id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  play_id INTEGER NOT NULL UNIQUE REFERENCES game_plays(id), correct INTEGER NOT NULL, total INTEGER NOT NULL CHECK (total > 0),
+  passed INTEGER NOT NULL CHECK (passed IN (0,1)), at TEXT NOT NULL, CHECK (correct BETWEEN 0 AND total));
+`,
+  },
 ]);

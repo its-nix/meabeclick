@@ -42,3 +42,15 @@ export function lessonFolders(studentId: number, bookingId: number, lessonDate: 
 export function libraryItemId(kind: 'homework' | 'game', n: number): string {
   return `${kind === 'homework' ? 'hw' : 'game'}-${String(n).padStart(6, '0')}`;
 }
+
+/** A library item's own folder: library/homework/hw-000123 or library/games/game-000456. */
+export function libraryItemFolder(kind: 'homework' | 'game', code: string): FolderSpec {
+  const parent = kind === 'homework' ? 'library/homework' : 'library/games';
+  return { key: `${parent}/${code}`, name: code, parent };
+}
+
+/** The student's folders, then their answers folder for one homework item. */
+export function answerFolders(s: { id: number; firstName: string; lastName: string }, code: string): FolderSpec[] {
+  const parent = `students/s${s.id}/homework-answers`;
+  return [...studentFolders(s), { key: `${parent}/${code}`, name: code, parent }];
+}

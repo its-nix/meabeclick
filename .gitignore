@@ -1,6 +1,5 @@
 .vercel
 node_modules/
-/static/learning-assets/
 /learning-video/
 .DS_Store
 /drafts/
@@ -30,8 +29,6 @@ node_modules/
 # Live Codex credentials, mounted into the container as $CODEX_HOME
 # (see docker-compose.yml). auth.json holds refreshable OAuth tokens.
 /codex-home/
-/build/
-/build-next-api/
 
 # Obsidian vault UI state (per-session, not shared settings)
 mea-beclick-kb/.obsidian/workspace.json
@@ -59,4 +56,3 @@ mea-beclick-kb/pricing/
 # these rules keep them out of Git if someone moves them along with it.
 kb/students/
 kb/pricing/
-/.qa-results/

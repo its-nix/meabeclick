@@ -27,7 +27,7 @@ export default function SampleGamePage() {
       <nav className="mx-auto flex min-h-16 w-full max-w-5xl items-center justify-between gap-2 px-4 py-2 sm:px-6" aria-label="ניווט חידון">
         <PublicBrand />
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <Button asChild variant="outline"><a href="/booking">הזמנת שיעור</a></Button>
+          <Button asChild variant="outline"><a href="/book">הזמנת שיעור</a></Button>
         </div>
       </nav>
     </header>

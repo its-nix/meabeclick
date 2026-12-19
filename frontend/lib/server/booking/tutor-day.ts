@@ -3,7 +3,7 @@
  * built, so the availability page, the tutor choice at submit and a move
  * can never disagree about whose hours come from where.
  *
- * Adapted from src/lib/server/tutor-day.ts: the logic is unchanged, but it
+ * Adapted from the old backend's tutor-day module: the logic is unchanged, but it
  * reads availabilitySource and teachingHours from the tutor's calendar
  * settings object instead of a `teachers` row.
  *

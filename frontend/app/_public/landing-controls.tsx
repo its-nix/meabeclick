@@ -36,7 +36,7 @@ export function TrackedLink({
 
 export function BookingLink({ children = "בדקו מועד לשיעור", trackRageClick }: { children?: ReactNode; trackRageClick?: boolean }) {
   return (
-    <TrackedLink targetName="booking" href="/booking" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
+    <TrackedLink targetName="booking" href="/book" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
       {children}
       <ArrowLeft aria-hidden="true" />
     </TrackedLink>

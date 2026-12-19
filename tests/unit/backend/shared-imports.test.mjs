@@ -11,8 +11,6 @@ const NEW_CODE = [
   'frontend/app/cron', 'frontend/app/files', 'frontend/app/practice',
   'frontend/components', 'scripts/backend',
 ];
-// Retired with the old pages that import it; Task 3 deletes it and this entry.
-const RETIRED = new Set(['frontend/components/quiz-signals.tsx']);
 const CODE = /\.(ts|tsx|mjs|js)$/;
 const SPECIFIER = /(?:from\s+|import\s*\(\s*|import\s+)(['"])([^'"\n]+)\1/g;
 
@@ -33,7 +31,6 @@ test('new code imports nothing from src/', () => {
   const offenders = [];
   for (const dir of NEW_CODE) {
     for (const file of codeFiles(dir)) {
-      if (RETIRED.has(file)) continue;
       for (const spec of specifiers(file)) if (spec.includes('src/lib')) offenders.push(`${file} → ${spec}`);
     }
   }

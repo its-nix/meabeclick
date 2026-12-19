@@ -17,10 +17,6 @@ const config: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
         ],
       },
-      { source: "/enter", headers: [{ key: "Referrer-Policy", value: "same-origin" }] },
-      { source: "/app/tutor-setup/:code", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
-      { source: "/onboarding", headers: [{ key: "Referrer-Policy", value: "same-origin" }] },
-      { source: "/confirm-booking", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
     ];
   },
 };

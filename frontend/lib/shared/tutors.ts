@@ -8,9 +8,9 @@
  * for a third tutor" pillar names exactly that: no tutor name hardcoded, a
  * third tutor addable as data.
  *
- * Modeled on `src/lib/plans.ts` — a public array plus small helpers,
+ * Modeled on `plans.ts` — a public array plus small helpers,
  * imported by both server and UI code. The phone number stays in
- * `src/lib/contact.ts`, imported directly by the surfaces that need it
+ * `contact.ts`, imported directly by the surfaces that need it
  * (Header, booking, portal) rather than through this file.
  */
 

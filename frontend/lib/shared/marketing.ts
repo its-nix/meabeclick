@@ -178,9 +178,12 @@ export function attribution(storage: StorageLike | null = defaultStorage()): Att
 }
 
 /**
- * Sends one event to `POST /api/events`. The stored first-touch
+ * Sends one event to `POST /api/events`. The old backend that collected
+ * these left at the lean-loop cutover, so the beacons go nowhere until the
+ * owner decides whether product analytics comes back (cutover runbook D4).
+ * The stored first-touch
  * attribution (utm + visitorId) is attached to EVERY event, not only
- * `landing_visit` — `funnel()` (src/lib/server/marketing.ts) groups each
+ * `landing_visit` — the old funnel report grouped each
  * event row by that row's own UTM columns, so a `cta_click` fired later in
  * the same session must carry the same attribution the landing visit did,
  * or it falls into the "direct / untagged" bucket by mistake.

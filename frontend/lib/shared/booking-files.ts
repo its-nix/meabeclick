@@ -1,7 +1,7 @@
 /**
  * Files a family attaches in the booking form: every limit and every Hebrew
  * refusal in one place. Client-safe (no server imports); the server in
- * src/lib/server/booking-files/ enforces exactly these numbers, and the form
+ * frontend/lib/server/booking/ enforces exactly these numbers, and the form
  * uses them only to refuse early. The server is the authority.
  *
  * Files go to the tutors' Google Drive and nowhere else; see

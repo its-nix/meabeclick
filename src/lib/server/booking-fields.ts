@@ -2,10 +2,11 @@
  * The booking form's own fields, checked at the public boundary.
  *
  * A request body is unvalidated JSON, not the BookBody shape it is typed as.
- * Before this check an object or array passed the "is it filled in" test and
- * was later turned into text such as "[object Object]" inside the student
- * record, the calendar event and the email subject, and a value could be as
- * long as the whole request body.
+ * The route's isComplete() already refuses a field that is not a string or is
+ * too long, with one "details missing" message. This check runs first and adds
+ * what that one lacks: trimmed values, a clear "too long" answer, the same
+ * Israeli phone rule the booking form uses, and optional notes that are never
+ * turned into "[object Object]".
  */
 import { isIsraeliPhone } from '../contact.ts';
 

@@ -338,7 +338,9 @@ test('booking fields must be real text of a sane length, checked before anyone i
     });
     assert.equal((await post({ name: { first: 'דנה' } })).status, 400, 'an object name is not a name');
     assert.equal((await post({ level: ['כיתה י'] })).status, 400, 'an array level is not a level');
-    assert.equal((await post({ name: 'א'.repeat(101) })).status, 400, 'a name past 100 characters is refused');
+    const long = await post({ name: 'א'.repeat(101) });
+    assert.equal(long.status, 400, 'a name past 100 characters is refused');
+    assert.match((await long.json()).error, /ארוך מדי/, 'with the too-long message, not the missing-details one');
     const phone = await post({ phone: 'call me' });
     assert.equal(phone.status, 400);
     assert.deepEqual(await phone.json(), { error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' });
@@ -348,5 +350,8 @@ test('booking fields must be real text of a sane length, checked before anyone i
     const students = db.prepare(`SELECT COUNT(*) AS n FROM students_v2`).get().n;
     db.close();
     assert.equal(students, 0, 'a refused booking must not leave a student behind');
+
+    const padded = await post({ name: `  ${'א'.repeat(100)}  ` });
+    assert.equal(padded.status, 200, 'the cap applies after trimming');
   } finally { await stop(); }
 });

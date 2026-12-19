@@ -26,6 +26,9 @@ test('a note sent as an object is dropped rather than stringified; a number keep
   const numeric = { ...valid(), request: 5 };
   assert.equal(checkBookingFields(numeric), null);
   assert.equal(numeric.request, '5');
+  const flag = { ...valid(), topic: false };
+  assert.equal(checkBookingFields(flag), null);
+  assert.equal(flag.topic, 'false', 'a boolean note keeps its text');
 });
 
 test('over-long values are refused', () => {

@@ -71,6 +71,23 @@ export const TUTOR_PAGES_COPY = Object.freeze({
   save: 'שמירה',
   saved: 'ההגדרות נשמרו.',
   driveHeading: 'Drive',
+  // Task 13: a tutor cancels a lesson.
+  cancelButton: 'ביטול השיעור',
+  cancelConfirm: 'לבטל את השיעור? החיוב שלו יבוטל.',
+  cancelYes: 'כן, לבטל',
+  cancelNo: 'לא',
+  cancelled: 'השיעור בוטל.',
+  cancelledPaid: 'השיעור בוטל. התשלום עליו כבר התקבל, ואת ההחזר עושים ידנית.',
+  upcomingHeading: 'שיעורים קרובים',
+  noUpcoming: 'אין שיעורים קרובים.',
+});
+
+/** A refused cancel's ?error=<result> lines, one per refusal of cancelBooking. */
+export const CANCEL_ERRORS = Object.freeze({
+  already: 'השיעור הזה כבר בוטל.',
+  reported: 'על השיעור הזה כבר נשלח דיווח, אז אי אפשר לבטל אותו.',
+  forbidden: 'אפשר לבטל רק שיעורים שלך.',
+  'not-found': 'לא מצאנו את השיעור. רעננו את הדף.',
 });
 
 /** The calendar settings form's ?error=<field> lines, one per CalendarField. */

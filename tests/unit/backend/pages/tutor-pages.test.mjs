@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CALENDAR_ERRORS, TUTOR_PAGES_COPY } from '../../../../frontend/app/tutor/pages-copy.ts';
+import { CALENDAR_ERRORS, CANCEL_ERRORS, TUTOR_PAGES_COPY } from '../../../../frontend/app/tutor/pages-copy.ts';
 
 const TUTOR = fileURLToPath(new URL('../../../../frontend/app/tutor/', import.meta.url));
 const read = path => readFileSync(join(TUTOR, path), 'utf8');
@@ -17,7 +17,7 @@ function filesUnder(dir) {
   }
   return out;
 }
-const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx', 'payments/page.tsx', 'calendar/page.tsx'];
+const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx', 'payments/page.tsx', 'calendar/page.tsx', 'cancel-lesson.tsx'];
 
 const COPY = [
   'ניווט', 'לוח הבקרה', 'תשלומים', 'הגדרות יומן', 'שולם לפי המשפחה', 'שיעורים שלא נכנסו ליומן', 'הוסיפו את השיעור ליומן ידנית, או נסו שוב.',
@@ -34,6 +34,9 @@ const COPY = [
   '{day} עד שעה', 'יומן השיעורים (מזהה היומן ב־Google)', '{n} כתובות יומן פרטיות שמורות', 'כתובות חדשות במקום השמורות (iCal)',
   'כתובת אחת בכל שורה. שדה ריק משאיר את השמורות. אחרי השמירה הן לא מוצגות שוב.', 'מחיקת כל הכתובות השמורות', 'חדר ה־Meet הקבוע',
   'אפשר להשאיר ריק אם אין.', 'שמירה', 'ההגדרות נשמרו.', 'Drive',
+  // Task 13
+  'ביטול השיעור', 'לבטל את השיעור? החיוב שלו יבוטל.', 'כן, לבטל', 'לא', 'השיעור בוטל.',
+  'השיעור בוטל. התשלום עליו כבר התקבל, ואת ההחזר עושים ידנית.', 'שיעורים קרובים', 'אין שיעורים קרובים.',
 ];
 const CALENDAR_ERROR_COPY = {
   availabilitySource: 'בחרו מאיפה מגיעות השעות.',
@@ -147,4 +150,31 @@ test('the Drive link is the owner\'s, on the calendar page', () => {
   assert.ok(guard > 0);
   assert.ok(src.indexOf('חיבור ל־Drive') > guard);
   assert.ok(src.indexOf('href="/tutor/drive"') > guard);
+});
+
+test('a lesson row cancels with an inline confirm', () => {
+  const src = read('cancel-lesson.tsx');
+  assert.match(src, /^"use client";/);
+  assert.match(src, /method="post" action=\{`\/tutor\/bookings\/\$\{bookingId\}\/cancel`\}/);
+  assert.match(src, /name="back" value=\{back\}/);
+  for (const key of ['cancelButton', 'cancelConfirm', 'cancelYes', 'cancelNo']) assert.ok(src.includes(`P.${key}`), key);
+  assert.ok(src.indexOf('P.cancelConfirm') < src.indexOf('P.cancelYes'), 'the confirm asks before the button');
+  assert.doesNotMatch(src, /fetch\(/, 'a plain form post');
+  assert.match(read('prep-card.tsx'), /<CancelLesson bookingId=\{card\.bookingId\} back="\/tutor" \/>/);
+  const home = read('page.tsx');
+  assert.match(home, /isToday\(row\.start\) && <CancelLesson bookingId=\{row\.bookingId\} back="\/tutor" \/>/);
+  assert.match(home, /<CancelResult q=\{q\} \/>/);
+  const page = read('students/[student]/page.tsx');
+  assert.ok(page.indexOf('canSeeStudent(') < page.indexOf('cancellableLessons('), 'access before the lessons');
+  assert.match(page, /<CancelLesson bookingId=\{l\.bookingId\} back=\{`\/tutor\/students\/\$\{student\.id\}`\} \/>/);
+  assert.match(page, /<CancelResult q=\{q\} \/>/);
+  assert.equal(page.match(/<section/g).length, 2, 'upcoming lessons and history');
+});
+
+test('every cancel refusal has a line', () => {
+  assert.deepEqual(Object.keys(CANCEL_ERRORS).sort(), ['already', 'forbidden', 'not-found', 'reported']);
+  for (const line of Object.values(CANCEL_ERRORS)) assert.ok(line.length > 0);
+  const result = read('cancel-lesson.tsx');
+  assert.match(result, /Object\.hasOwn\(CANCEL_ERRORS, q\.error\)/);
+  assert.match(result, /q\.cancelled === "paid" \? P\.cancelledPaid : P\.cancelled/);
 });

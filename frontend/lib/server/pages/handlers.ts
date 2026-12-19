@@ -1,6 +1,7 @@
 /**
  * The people-facing pages' POST routes on web Request/Response: a family claims a payment or adds an email; a
- * tutor settles a charge, overrides a color, adds an email, saves calendar settings or retries a calendar write.
+ * tutor settles a charge, overrides a color, adds an email, saves calendar settings, retries a calendar write or
+ * cancels a lesson.
  * Plain forms answer 303; only the tree's color buttons post JSON. Every handler is behind postGuard.
  */
 import type { DatabaseSync } from 'node:sqlite';
@@ -9,6 +10,7 @@ import { AccountError, activeTutorById, addStudentEmail, type Tutor } from '../a
 import { readCookie, SESSION_COOKIE } from '../auth/cookies.ts';
 import { readSession, type Session } from '../auth/sessions.ts';
 import { parseCalendarForm, retryCalendarEvent } from '../booking/calendar-admin.ts';
+import { cancelBooking } from '../booking/cancel.ts';
 import { setTutorCalendar } from '../booking/tutor-calendar.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
 import { claimCharge, settleCharge } from '../payments.ts';
@@ -17,6 +19,8 @@ import { canSeeStudent, overrideNode } from '../views/students.ts';
 export interface PageDeps {
   db: DatabaseSync; master: MasterTree; now: () => Date; siteUrl: string;
   calendar: { insert: (calendarId: string, event: object) => Promise<string> } | null;
+  /** Removes a cancelled lesson's calendar event; throws when it could not. null when there is no calendar. */
+  calendarCancel: ((calendarId: string, eventId: string) => Promise<unknown>) | null;
 }
 
 /** A form is a few fields; the calendar form's ten iCal addresses fit well inside this. */
@@ -27,6 +31,8 @@ const JSON_MAX = 4 * 1024;
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const idOf = (raw: unknown): number | null => (typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null);
+/** Where a cancel goes back to: a /tutor page of this site, with no query, else the dashboard. */
+const tutorBack = (raw: string): string => (/^\/tutor(\/[A-Za-z0-9_-]+)*$/.test(raw) ? raw : '/tutor');
 const field = (form: FormData, name: string) => {
   const v = form.get(name);
   return typeof v === 'string' ? v : '';
@@ -207,6 +213,21 @@ export function createPageHandlers(deps: PageDeps) {
       if (result === 'forbidden') return respond(403);
       if (result === 'not-found') return respond(404);
       return seeOther(site, `/tutor?calendar=${result}`);
+    },
+
+    async cancelLesson(req: Request, bookingId: string): Promise<Response> {
+      const refused = postGuard(req, site.origin);
+      if (refused) return refused;
+      const tutor = tutorOf(req);
+      if (!tutor) return respond(403);
+      const id = idOf(bookingId);
+      if (id === null) return respond(404);
+      const form = await formOf(req);
+      if (form instanceof Response) return form;
+      const back = tutorBack(field(form, 'back'));
+      const { result, paidStays } = await cancelBooking({ db: deps.db, now: deps.now, calendarCancel: deps.calendarCancel ?? null }, tutor, id);
+      if (result !== 'cancelled') return seeOther(site, `${back}?error=${result}`);
+      return seeOther(site, `${back}?cancelled=${paidStays ? 'paid' : '1'}`);
     },
   };
 }

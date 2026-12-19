@@ -1,7 +1,7 @@
 // Which students a tutor sees, the dashboard's student search, and a tutor's manual color override.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canSeeStudent, overrideNode, tutorStudents } from '../../../../frontend/lib/server/views/students.ts';
+import { canSeeStudent, cancellableLessons, overrideNode, tutorStudents } from '../../../../frontend/lib/server/views/students.ts';
 import { activeTutorById, addTutor } from '../../../../frontend/lib/server/accounts.ts';
 import { addBooking, addStudent, count, DAY, HOUR, iso, loopDb, now } from '../tutor/loop-fixture.mjs';
 import { NOW } from '../helpers.mjs';
@@ -74,4 +74,22 @@ test('gray and unknown nodes are refused', () => {
   }
   assert.equal(count(s.db, 'tree_events'), 0);
   assert.equal(overrideNode(s.db, s.master, s.tutor, { studentId: 9999, node: 'alg.mid', color: 'green' }, now), 'not-found');
+});
+
+test('the lessons a tutor may cancel are today\'s and later, not taught', () => {
+  // NOW is 12:00 in Israel: a lesson that started an hour ago is still today's.
+  const s = loopDb();
+  const earlier = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: -HOUR });
+  const later = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: DAY });
+  addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: -DAY });
+  addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: 2 * DAY, status: 'cancelled' });
+  const reported = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: -2 * HOUR });
+  s.db.prepare("INSERT INTO lesson_reports (booking_id, student_id, tutor_id, pdf_size, pdf_sha256, created_at) VALUES (?, ?, ?, 10, 'x', ?)")
+    .run(reported, s.studentId, s.tutorId, iso(0));
+  const others = addBooking(s.db, { studentId: s.studentId, tutorId: s.otherId, startMs: 3 * DAY });
+  assert.deepEqual(cancellableLessons(s.db, s.tutor, s.studentId, now).map(l => l.bookingId), [earlier, later]);
+  assert.deepEqual(cancellableLessons(s.db, s.other, s.studentId, now).map(l => l.bookingId), [others]);
+  assert.deepEqual(cancellableLessons(s.db, s.owner, s.studentId, now).map(l => l.bookingId), [earlier, later, others]);
+  const row = cancellableLessons(s.db, s.tutor, s.studentId, now)[1];
+  assert.deepEqual(row, { bookingId: later, start: iso(DAY), minutes: 90 });
 });

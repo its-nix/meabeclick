@@ -20,11 +20,13 @@ function setup() {
     .run(bookingId, s.studentId, iso(0), iso(0)).lastInsertRowid);
   const calls = [];
   const calendar = { insert: async (calendarId, event) => { calls.push({ calendarId, event }); return `ev${calls.length}`; } };
-  const h = createPageHandlers({ db: s.db, master: s.master, now: () => now, siteUrl: SITE, calendar });
+  const cancels = [];
+  const calendarCancel = async (calendarId, eventId) => { cancels.push([calendarId, eventId]); };
+  const h = createPageHandlers({ db: s.db, master: s.master, now: () => now, siteUrl: SITE, calendar, calendarCancel });
   const cookie = session => `${SESSION_COOKIE}=${createSession(s.db, session, session.kind === 'tutor', now).token}`;
   const payer = s.db.prepare('SELECT email FROM student_emails WHERE student_id = ? AND is_payer = 1').get(s.studentId).email;
   return {
-    ...s, h, bookingId, chargeId, calls,
+    ...s, h, bookingId, chargeId, calls, cancels,
     tutorCookie: cookie({ kind: 'tutor', tutorId: s.tutorId }),
     otherCookie: cookie({ kind: 'tutor', tutorId: s.otherId }),
     ownerCookie: cookie({ kind: 'tutor', tutorId: s.ownerId }),
@@ -162,6 +164,32 @@ test('a calendar retry goes back to the dashboard', async () => {
   assert.equal(where(await retry(s.tutorCookie)), `${SITE}/tutor?calendar=failed`);
 });
 
+test('cancel answers 303 back to the tutor page', async () => {
+  const s = setup();
+  const future = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: DAY });
+  markCalendar(s.db, future, { calendarId: 'cal@example.com', eventId: 'ev-9' }, now);
+  const cancel = (id, fields, cookie) => s.h.cancelLesson(form(`/tutor/bookings/${id}/cancel`, fields, { cookie }), String(id));
+  assert.equal((await cancel(future, {}, s.payerCookie)).status, 403);
+  assert.equal((await cancel(future, {}, s.kidCookie)).status, 403);
+  assert.equal(where(await cancel(future, { back: `/tutor/students/${s.studentId}` }, s.otherCookie)),
+    `${SITE}/tutor/students/${s.studentId}?error=forbidden`);
+  assert.equal(s.db.prepare('SELECT status FROM bookings WHERE id = ?').get(future).status, 'booked');
+  const res = await cancel(future, { back: `/tutor/students/${s.studentId}` }, s.tutorCookie);
+  assert.equal(res.status, 303);
+  assert.equal(where(res), `${SITE}/tutor/students/${s.studentId}?cancelled=1`);
+  assert.deepEqual(s.cancels, [['cal@example.com', 'ev-9']]);
+  assert.equal(where(await cancel(future, { back: '/tutor' }, s.tutorCookie)), `${SITE}/tutor?error=already`);
+  // back must be a /tutor path on this site; anything else goes to the dashboard.
+  s.db.prepare("UPDATE charges SET status = 'paid' WHERE id = ?").run(s.chargeId);
+  assert.equal(where(await cancel(s.bookingId, { back: 'https://evil.example/tutor' }, s.tutorCookie)), `${SITE}/tutor?cancelled=paid`);
+  for (const back of ['//evil.example/tutor', '/tutorx', '/student', '/tutor/../student', '/tutor?x=1']) {
+    const id = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: 3 * DAY });
+    assert.equal(where(await cancel(id, { back }, s.tutorCookie)), `${SITE}/tutor?cancelled=1`, back);
+  }
+  assert.equal(where(await cancel(9999, {}, s.tutorCookie)), `${SITE}/tutor?error=not-found`);
+  assert.equal((await cancel('x', {}, s.tutorCookie)).status, 404);
+});
+
 test('a cross-site post is refused', async () => {
   const s = setup();
   const evil = { origin: 'https://evil.example', cookie: s.ownerCookie };
@@ -173,8 +201,10 @@ test('a cross-site post is refused', async () => {
     s.h.addTutorEmail(form(`/tutor/students/${s.studentId}/emails`, { email: 'x@example.com' }, evil), String(s.studentId)),
     s.h.saveCalendar(form('/tutor/calendar/save', { availabilitySource: 'hours' }, evil)),
     s.h.retryCalendar(form('/tutor/calendar/retry', { booking: String(s.bookingId) }, evil)),
+    s.h.cancelLesson(form(`/tutor/bookings/${s.bookingId}/cancel`, {}, evil), String(s.bookingId)),
   ]);
-  assert.deepEqual(responses.map(r => r.status), [403, 403, 403, 403, 403, 403, 403]);
+  assert.deepEqual(responses.map(r => r.status), [403, 403, 403, 403, 403, 403, 403, 403]);
+  assert.equal(s.db.prepare('SELECT status FROM bookings WHERE id = ?').get(s.bookingId).status, 'booked');
   assert.equal(charge(s).status, 'owed');
   assert.equal(count(s.db, 'tree_events'), 0);
 });
@@ -183,7 +213,7 @@ const APP = new URL('../../../../frontend/app/', import.meta.url);
 const ROUTES = [
   'student/payments/claim/route.ts', 'student/emails/add/route.ts', 'tutor/payments/settle/route.ts',
   'tutor/students/[student]/tree/route.ts', 'tutor/students/[student]/emails/route.ts',
-  'tutor/calendar/save/route.ts', 'tutor/calendar/retry/route.ts',
+  'tutor/calendar/save/route.ts', 'tutor/calendar/retry/route.ts', 'tutor/bookings/[booking]/cancel/route.ts',
 ];
 
 test('the page routes only delegate', () => {

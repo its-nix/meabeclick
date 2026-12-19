@@ -5,6 +5,7 @@ import { scopeLabel } from '../../tree/scope-label.ts';
 import type { Tutor } from '../accounts.ts';
 import { teaches } from '../files/serve.ts';
 import { recordTreeEvents } from '../tree-store.ts';
+import { israelDay } from '../../../../src/lib/dates.ts';
 
 /** The owner sees everyone; a tutor sees the students they teach or have a lesson with. */
 export function canSeeStudent(db: DatabaseSync, tutor: Tutor, studentId: number): boolean {
@@ -34,6 +35,25 @@ export function tutorStudents(db: DatabaseSync, tutor: Tutor, query: string, now
     .map(({ r, name }) => ({
       id: Number(r.id), name, scope: scopeLabel({ grade: Number(r.grade), levels: JSON.parse(r.levels) as Level[] }), nextLesson: r.next_lesson,
     }));
+}
+
+export interface CancellableLesson { bookingId: number; start: string; minutes: number }
+
+/**
+ * A student's lessons the tutor may cancel: booked, not taught (no report), today in Israel or later. A tutor sees
+ * their own lessons; the owner sees every tutor's. Oldest first.
+ */
+export function cancellableLessons(db: DatabaseSync, tutor: Tutor, studentId: number, now: Date): CancellableLesson[] {
+  const today = israelDay(now.toISOString());
+  // Israel is at most 3 hours ahead of UTC, so a day back covers every lesson that starts today there.
+  const since = new Date(now.getTime() - 86_400_000).toISOString();
+  const rows = db.prepare(`SELECT b.id, b.start, b.minutes, b.tutor_id FROM bookings b
+    WHERE b.student_id = ? AND b.status = 'booked' AND b.start >= ?
+      AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id)
+    ORDER BY b.start, b.id`).all(studentId, since) as { id: number; start: string; minutes: number; tutor_id: number }[];
+  return rows
+    .filter(r => (tutor.role === 'owner' || Number(r.tutor_id) === tutor.id) && israelDay(r.start) >= today)
+    .map(r => ({ bookingId: Number(r.id), start: r.start, minutes: Number(r.minutes) }));
 }
 
 export type OverrideResult = 'saved' | 'forbidden' | 'not-found' | 'invalid';

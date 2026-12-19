@@ -8,10 +8,11 @@ import { claimsWaiting } from "@/lib/server/payments";
 import { reportsWaiting, upcomingLessons } from "@/lib/server/prep/lessons";
 import { reviewList } from "@/lib/server/review/list";
 import { tutorStudents } from "@/lib/server/views/students";
-import { tutorWhen } from "@/lib/when";
+import { tutorDate, tutorWhen } from "@/lib/when";
 import { planLabel } from "../../../src/lib/plans";
 import { authLink, fieldClass } from "../(auth)/auth-card";
 import { Filled } from "../practice/filled";
+import { CancelLesson, CancelResult } from "./cancel-lesson";
 import { TUTOR_PAGES_COPY as P } from "./pages-copy";
 import { PrepCard } from "./prep-card";
 import { ReviewList } from "./review-list";
@@ -35,11 +36,15 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
   const review = reviewList(db, tutor);
   const students = tutorStudents(db, tutor, query, now);
   const claims = claimsWaiting(db, [...upcoming, ...waiting].map(l => l.bookingId));
+  // Today's lessons can still be cancelled after they end, until they are reported (owner ruling 2026-12-19).
+  const today = tutorDate(now.toISOString());
+  const isToday = (iso: string) => tutorDate(iso) === today;
 
   return (
     <main id="main-content" className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
       <h1 className="text-3xl leading-tight font-extrabold">{`שלום ${tutor.name}`}</h1>
 
+      <CancelResult q={q} />
       {q.calendar === "ok" && <p role="status" className="font-semibold">{P.alertOk}</p>}
       {q.calendar === "failed" && <p role="status" className="font-semibold text-destructive">{P.alertFailed}</p>}
       {alerts.length > 0 && (
@@ -85,7 +90,10 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
                       <span className="text-muted-foreground"> · {tutorWhen(row.start)}</span>
                       {claims.has(row.bookingId) && <ClaimLabel />}
                     </p>
-                    <a className={authLink} href={`/tutor/report/${row.bookingId}`}>דיווח שיעור</a>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a className={authLink} href={`/tutor/report/${row.bookingId}`}>דיווח שיעור</a>
+                      {isToday(row.start) && <CancelLesson bookingId={row.bookingId} back="/tutor" />}
+                    </div>
                   </div>
                 ))}
               </CardContent>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import type { PrepCard as PrepCardData } from "@/lib/server/prep/lessons";
 import { authLink } from "../(auth)/auth-card";
+import { CancelLesson } from "./cancel-lesson";
 import { TUTOR_PAGES_COPY as P } from "./pages-copy";
 
 const COPIED = "הועתק.";
@@ -32,6 +33,7 @@ export function PrepCard({ card, when, plan, claimed = false }: { card: PrepCard
           {claimed && <span className="ms-2 inline-block rounded-full border border-border bg-secondary px-2 text-xs font-bold">{P.claimLabel}</span>}
         </p>
         <p className="text-sm text-muted-foreground">{plan}{card.topic ? <> · <bdi>{card.topic}</bdi></> : null}</p>
+        <div className="pt-1"><CancelLesson bookingId={card.bookingId} back="/tutor" /></div>
       </CardHeader>
       <CardContent className="space-y-4">
         <h3 className="text-lg font-bold">הכנה ב־ChatGPT</h3>

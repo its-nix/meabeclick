@@ -1,5 +1,5 @@
 /** The page handlers wired to the real database, master tree, clock and the lesson calendar. Built on first use. */
-import { createLessonEvent, serviceAccount } from '../booking/calendar-write.ts';
+import { cancelLessonEvent, createLessonEvent, serviceAccount } from '../booking/calendar-write.ts';
 import { database } from '../db.ts';
 import { masterTree } from '../master.ts';
 import { createPageHandlers, type PageHandlers } from './handlers.ts';
@@ -16,6 +16,12 @@ export function pageHandlers(): PageHandlers {
   handlers = createPageHandlers({
     db: database(), master: masterTree(), now: () => new Date(), siteUrl,
     calendar: sa ? { insert: (calendarId, event) => createLessonEvent(sa, calendarId, event, calendarFetch) } : null,
+    calendarCancel: sa
+      ? async (calendarId, eventId) => {
+        const r = await cancelLessonEvent(sa, calendarId, eventId, calendarFetch);
+        if (!r.ok) throw new Error(r.reason === 'failed' ? r.detail : r.reason);
+      }
+      : null,
   });
   return handlers;
 }

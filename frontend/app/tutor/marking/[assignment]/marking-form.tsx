@@ -5,6 +5,7 @@ import { FileText, Save } from "lucide-react";
 import { MathText } from "@/components/math-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ON_CLASS } from "@/lib/tree/color-classes";
 import type { MarkingView } from "@/lib/server/practice/marking";
 import { cn } from "@/lib/utils";
 import { fill } from "../../../practice/copy";
@@ -28,9 +29,9 @@ const ERRORS: Readonly<Record<string, TutorPracticeCopyKey>> = {
 
 /** The tree's colors, as on the report form: correct → green, partly → yellow, wrong → red. */
 const MARKS: { mark: Mark; label: TutorPracticeCopyKey; on: string }[] = [
-  { mark: "correct", label: "markCorrect", on: "border-green-700 bg-green-700 text-white" },
-  { mark: "partly", label: "markPartly", on: "border-yellow-500 bg-yellow-300 text-black" },
-  { mark: "wrong", label: "markWrong", on: "border-red-700 bg-red-700 text-white" },
+  { mark: "correct", label: "markCorrect", on: ON_CLASS.green },
+  { mark: "partly", label: "markPartly", on: ON_CLASS.yellow },
+  { mark: "wrong", label: "markWrong", on: ON_CLASS.red },
 ];
 const textarea = "min-h-20 w-full rounded-lg border border-input bg-card px-3 py-2 text-base";
 

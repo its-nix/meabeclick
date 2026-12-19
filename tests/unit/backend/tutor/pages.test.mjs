@@ -81,10 +81,13 @@ test('the report form has its fields and toggles', () => {
   assert.match(src, /aria-pressed/);
   assert.match(src, /router\.refresh\(\)/);
   for (const text of ['הדף מ־Notability (PDF)', 'עד 40 MB', 'מה עשינו בשיעור', 'סמנו רק את הנושאים שעבדתם עליהם.', 'נלמד', 'קשה', 'הובן',
-    'ניקוי', 'יכולות', 'אפור', 'לבן', 'צהוב', 'אדום', 'ירוק', 'הערה קצרה (לא חובה)',
+    'ניקוי', 'יכולות', 'הערה קצרה (לא חובה)',
     'המשפחה תראה אותה בדף האישי, והיא תיכנס לפרומפט של השיעור הבא.', 'שמירת הדיווח', 'שומרים את הדיווח…']) {
     assert.ok(src.includes(text), text);
   }
+  // The color names (אפור, לבן, צהוב, אדום, ירוק) come from the tree's shared module.
+  assert.match(src, /import \{[^}]*COLOR_NAME[^}]*\} from "@\/lib\/tree\/color-classes"/);
+  assert.match(src, /COLOR_NAME\[color\]/);
 });
 
 test('the copy has no banned words', () => {

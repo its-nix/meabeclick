@@ -21,6 +21,22 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  /* The tree's five colors: fill, ink on the fill, and the edge that keeps a pale fill visible on the page. */
+  --color-tree-gray: var(--tree-gray);
+  --color-tree-gray-ink: var(--tree-gray-ink);
+  --color-tree-gray-edge: var(--tree-gray-edge);
+  --color-tree-white: var(--tree-white);
+  --color-tree-white-ink: var(--tree-white-ink);
+  --color-tree-white-edge: var(--tree-white-edge);
+  --color-tree-yellow: var(--tree-yellow);
+  --color-tree-yellow-ink: var(--tree-yellow-ink);
+  --color-tree-yellow-edge: var(--tree-yellow-edge);
+  --color-tree-red: var(--tree-red);
+  --color-tree-red-ink: var(--tree-red-ink);
+  --color-tree-red-edge: var(--tree-red-edge);
+  --color-tree-green: var(--tree-green);
+  --color-tree-green-ink: var(--tree-green-ink);
+  --color-tree-green-edge: var(--tree-green-edge);
   /* Boxes are square: every rounded-* size except rounded-full is 0. Anything clickable uses rounded-full, except the multi-line game cards on /app/student/games and form fields (inputs, selects), which stay square. */
   --radius-xs: 0;
   --radius-sm: 0;
@@ -54,6 +70,21 @@
   --notebook-major-rule: #48679538;
   --notebook-ripple: #416ce0;
   --notebook-shadow: 0 1px 2px #19294010, 0 8px 24px -18px #19294040;
+  --tree-gray: #d4d4d4;
+  --tree-gray-ink: #222222;
+  --tree-gray-edge: #767676;
+  --tree-white: #ffffff;
+  --tree-white-ink: #222222;
+  --tree-white-edge: #767676;
+  --tree-yellow: #f6d34a;
+  --tree-yellow-ink: #222222;
+  --tree-yellow-edge: #8a6d00;
+  --tree-red: #b12436;
+  --tree-red-ink: #ffffff;
+  --tree-red-edge: #b12436;
+  --tree-green: #287563;
+  --tree-green-ink: #ffffff;
+  --tree-green-edge: #287563;
 }
 
 :root[data-theme="dark"] {
@@ -76,6 +107,21 @@
     --notebook-major-rule: #cccccc2a;
     --notebook-ripple: #9bb5ff;
     --notebook-shadow: 0 1px 2px #00000040, 0 12px 26px -18px #000000a0;
+    --tree-gray: #3a3a3a;
+    --tree-gray-ink: #f3f3f3;
+    --tree-gray-edge: #8a8a8a;
+    --tree-white: #f3f3f3;
+    --tree-white-ink: #191919;
+    --tree-white-edge: #f3f3f3;
+    --tree-yellow: #e8c33a;
+    --tree-yellow-ink: #191919;
+    --tree-yellow-edge: #e8c33a;
+    --tree-red: #ff8f87;
+    --tree-red-ink: #191919;
+    --tree-red-edge: #ff8f87;
+    --tree-green: #65d6a8;
+    --tree-green-ink: #191919;
+    --tree-green-edge: #65d6a8;
 }
 
 @utility shadow-paper {

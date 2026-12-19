@@ -6,8 +6,12 @@ export type Color = 'gray' | 'white' | 'yellow' | 'red' | 'green';
 export type MarkColor = 'white' | 'yellow' | 'red' | 'green';
 /** levels is [] for grades 1–9. */
 export interface StudentScope { grade: number; levels: Level[] }
-/** at is Date#toISOString(). */
-export interface TreeEvent { id: number; nodeKey: string; color: MarkColor; at: string }
+/**
+ * at is Date#toISOString(). scope is the student's grade and levels when the event was recorded;
+ * without it, the current scope is used. A mark reaches only what was in scope when it was made,
+ * so a later grade change never stretches an old mark over skills nobody assessed.
+ */
+export interface TreeEvent { id: number; nodeKey: string; color: MarkColor; at: string; scope?: StudentScope }
 export type Cause =
   | { kind: 'grade' }
   | { kind: 'event'; eventId: number }
@@ -57,7 +61,8 @@ export function computeTree(master: MasterTree, scope: StudentScope, events: Tre
   const grayForStudent = (t: MasterTopic) => !t.skills.some(s => inScopeKeys.has(s.key));
   const colorOf = (t: MasterTopic) => topicColor(t.skills.map(s => skills[s.key].color));
 
-  const spread = (from: MasterTopic, eventId: number) => {
+  /** Green spread from a topic, through topics that were in scope when the event was made, onto skills that were. */
+  const spread = (from: MasterTopic, eventId: number, eventScope: StudentScope) => {
     const seen = new Set<string>([from.key]);
     const queue = [...from.needs];
     while (queue.length) {
@@ -65,8 +70,10 @@ export function computeTree(master: MasterTree, scope: StudentScope, events: Tre
       if (seen.has(key)) continue;
       seen.add(key);
       const t = topics.get(key);
-      if (!t || grayForStudent(t)) continue;
-      for (const s of t.skills) {
+      if (!t) continue;
+      const reached = t.skills.filter(s => inScope(s, eventScope));
+      if (!reached.length) continue;
+      for (const s of reached) {
         const c = skills[s.key].color;
         if (c === 'white' || c === 'yellow') skills[s.key] = { color: 'green', cause: { kind: 'spread', eventId, fromTopic: from.key } };
       }
@@ -79,10 +86,11 @@ export function computeTree(master: MasterTree, scope: StudentScope, events: Tre
     const topic = topics.get(e.nodeKey);
     const owner = topic ?? topicOf.get(e.nodeKey);
     if (!owner) { unknownEvents.push(e.id); continue; }
+    const eventScope = e.scope ?? scope;
     const before = colorOf(owner);
-    const targets = topic ? topic.skills.filter(s => inScopeKeys.has(s.key)).map(s => s.key) : [e.nodeKey];
+    const targets = topic ? topic.skills.filter(s => inScope(s, eventScope)).map(s => s.key) : [e.nodeKey];
     for (const k of targets) skills[k] = { color: e.color, cause: { kind: 'event', eventId: e.id } };
-    if (before !== 'green' && colorOf(owner) === 'green') spread(owner, e.id);
+    if (before !== 'green' && colorOf(owner) === 'green') spread(owner, e.id, eventScope);
   }
 
   const topicColors: Record<string, Color> = {};

@@ -95,6 +95,22 @@ test('a mark on one gray skill applies', () => {
   assert.equal(skill(c(S(8), [ev(1, 'alg.top.a', 'green', 1)]), 'alg.top.a'), 'green');
 });
 
+test('a topic mark keeps to the skills in scope when it was made', () => {
+  const t = c(S(11, [5]), [{ ...ev(1, 'hs.four', 'red', 1), scope: S(10, [5]) }]);
+  assert.equal(skill(t, 'hs.four.a'), 'red');
+  assert.deepEqual(t.skills['hs.four.b'], { color: 'white', cause: { kind: 'grade' } });
+});
+
+test('green spread keeps to the scope when it was made', () => {
+  const t = c(S(10, [4, 5]), [{ ...ev(1, 'hs.four', 'green', 1), scope: S(10, [4]) }]);
+  assert.equal(skill(t, 'hs.four.a'), 'green');
+  assert.equal(skill(t, 'hs.five.a'), 'white');
+  assert.equal(skill(t, 'alg.top.a'), 'green');
+  const later = c(S(9), [{ ...ev(1, 'alg.mid', 'green', 1), scope: S(8) }]);
+  assert.equal(skill(later, 'alg.base.a'), 'green');
+  assert.equal(skill(later, 'alg.top.a'), 'white');
+});
+
 test('events for unknown keys are listed and not applied', () => {
   assert.deepEqual(c(S(8), [ev(7, 'gone.key', 'green', 1)]).unknownEvents, [7]);
 });

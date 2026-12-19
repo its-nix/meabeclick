@@ -99,6 +99,17 @@ test('a grade change keeps evidence and recomputes gray and white', () => {
   assert.equal(tree.computed.skills['alg.base.a'].color, 'red');
 });
 
+test('a grade change does not stretch an old topic mark', () => {
+  const { db, student } = setup();
+  const id = student({ grade: 10, levels: [5] });
+  recordTreeEvents(db, id, fixture(), [{ nodeKey: 'hs.four', color: 'red', source: 'report', actorTutorId: null, ref: null, at: NOW }]);
+  setStudentGrade(db, id, 11, [5]);
+  const tree = readStudentTree(db, id, fixture());
+  assert.equal(tree.computed.skills['hs.four.a'].color, 'red');
+  assert.equal(tree.computed.skills['hs.four.b'].color, 'white');
+  assert.deepEqual(tree.events[0].scope, { grade: 10, levels: [5] });
+});
+
 test('only active tutors are found', () => {
   const { db, tutorId, student } = setup();
   assert.equal(activeTutorByEmail(db, 'TUTOR@example.com').id, tutorId);

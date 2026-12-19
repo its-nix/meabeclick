@@ -5,7 +5,8 @@ import { inTransaction } from './db.ts';
 
 export type EventSource = 'report' | 'game' | 'homework' | 'override' | 'import';
 export interface NewTreeEvent { nodeKey: string; color: MarkColor; source: EventSource; actorTutorId: number | null; ref: string | null; at: string }
-export interface StoredTreeEvent extends TreeEvent { source: EventSource; actorTutorId: number | null; ref: string | null }
+/** scope is the student's grade and levels when the event was recorded. */
+export interface StoredTreeEvent extends TreeEvent { source: EventSource; actorTutorId: number | null; ref: string | null; scope: StudentScope }
 export interface StudentTree { studentId: number; masterVersion: number; scope: StudentScope; computed: ComputedTree; events: StoredTreeEvent[] }
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
@@ -25,7 +26,10 @@ function nodeKeys(master: MasterTree): Set<string> {
   return keys;
 }
 
-/** Appends events after checking every one of them; all are written or none. Returns their ids in order. */
+/**
+ * Appends events after checking every one of them; all are written or none. Returns their ids in order.
+ * Each event keeps the student's grade and levels of this moment, so a later grade change cannot stretch it.
+ */
 export function recordTreeEvents(db: DatabaseSync, studentId: number, master: MasterTree, events: NewTreeEvent[]): number[] {
   const keys = nodeKeys(master);
   for (const e of events) {
@@ -34,9 +38,13 @@ export function recordTreeEvents(db: DatabaseSync, studentId: number, master: Ma
     if (typeof e.at !== 'string' || !ISO_TIME.test(e.at) || Number.isNaN(Date.parse(e.at))) throw new Error(`bad time ${e.at}`);
   }
   return inTransaction(db, () => {
-    if (!db.prepare('SELECT 1 FROM student_trees WHERE student_id = ?').get(studentId)) throw new Error(`no tree for student ${studentId}`);
-    const insert = db.prepare('INSERT INTO tree_events (student_id, node_key, color, source, actor_tutor_id, ref, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    return events.map(e => Number(insert.run(studentId, e.nodeKey, e.color, e.source, e.actorTutorId, e.ref, e.at).lastInsertRowid));
+    const student = db.prepare('SELECT s.grade, s.levels FROM student_trees t JOIN students s ON s.id = t.student_id WHERE t.student_id = ?')
+      .get(studentId) as { grade: number; levels: string } | undefined;
+    if (!student) throw new Error(`no tree for student ${studentId}`);
+    const insert = db.prepare(
+      'INSERT INTO tree_events (student_id, node_key, color, source, actor_tutor_id, ref, at, scope_grade, scope_levels) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    return events.map(e => Number(insert.run(studentId, e.nodeKey, e.color, e.source, e.actorTutorId, e.ref, e.at, student.grade, student.levels).lastInsertRowid));
   });
 }
 
@@ -47,9 +55,15 @@ export function readStudentTree(db: DatabaseSync, studentId: number, master: Mas
   ).get(studentId) as { master_version: number; grade: number; levels: string } | undefined;
   if (!row) throw new Error(`no tree for student ${studentId}`);
   const scope: StudentScope = { grade: Number(row.grade), levels: JSON.parse(row.levels) as Level[] };
-  const events = (db.prepare(
-    'SELECT id, node_key, color, source, actor_tutor_id, ref, at FROM tree_events WHERE student_id = ? ORDER BY at, id',
-  ).all(studentId) as { id: number; node_key: string; color: MarkColor; source: EventSource; actor_tutor_id: number | null; ref: string | null; at: string }[])
-    .map(r => ({ id: Number(r.id), nodeKey: r.node_key, color: r.color, at: r.at, source: r.source, actorTutorId: r.actor_tutor_id === null ? null : Number(r.actor_tutor_id), ref: r.ref }));
+  const events: StoredTreeEvent[] = (db.prepare(
+    'SELECT id, node_key, color, source, actor_tutor_id, ref, at, scope_grade, scope_levels FROM tree_events WHERE student_id = ? ORDER BY at, id',
+  ).all(studentId) as {
+    id: number; node_key: string; color: MarkColor; source: EventSource; actor_tutor_id: number | null; ref: string | null; at: string;
+    scope_grade: number; scope_levels: string;
+  }[]).map(r => ({
+    id: Number(r.id), nodeKey: r.node_key, color: r.color, at: r.at, source: r.source,
+    actorTutorId: r.actor_tutor_id === null ? null : Number(r.actor_tutor_id), ref: r.ref,
+    scope: { grade: Number(r.scope_grade), levels: JSON.parse(r.scope_levels) as Level[] },
+  }));
   return { studentId, masterVersion: Number(row.master_version), scope, computed: computeTree(master, scope, events), events };
 }

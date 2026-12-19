@@ -28,7 +28,7 @@ const iso = (x: string | Date): string => new Date(x).toISOString();
 export function busyFor(db: DatabaseSync, tutorId: number, fromIso: string, toIso: string, now: Date): { start: string; end: string }[] {
   const from = iso(fromIso), to = iso(toIso), n = iso(now);
   const rows = db.prepare(`
-    SELECT start, "end" FROM bookings WHERE tutor_id = ? AND status = 'booked' AND start < ? AND ? < "end"
+    SELECT start, "end" FROM bookings WHERE tutor_id = ? AND status = 'booked' AND history_only = 0 AND start < ? AND ? < "end"
     UNION ALL
     SELECT start, "end" FROM booking_holds WHERE tutor_id = ? AND status = 'pending' AND expires_at > ? AND start < ? AND ? < "end"
     ORDER BY start, "end"`).all(tutorId, to, from, tutorId, n, to, from) as { start: string; end: string }[];
@@ -37,7 +37,7 @@ export function busyFor(db: DatabaseSync, tutorId: number, fromIso: string, toIs
 
 export function slotTaken(db: DatabaseSync, tutorId: number, start: string, end: string, now: Date, exceptHoldId?: number): boolean {
   const s = iso(start), e = iso(end), n = iso(now);
-  const booked = db.prepare(`SELECT 1 FROM bookings WHERE tutor_id = ? AND status = 'booked' AND start < ? AND ? < "end" LIMIT 1`).get(tutorId, e, s);
+  const booked = db.prepare(`SELECT 1 FROM bookings WHERE tutor_id = ? AND status = 'booked' AND history_only = 0 AND start < ? AND ? < "end" LIMIT 1`).get(tutorId, e, s);
   if (booked) return true;
   const held = db.prepare(`SELECT 1 FROM booking_holds WHERE tutor_id = ? AND status = 'pending' AND expires_at > ?
     AND start < ? AND ? < "end" AND id != ? LIMIT 1`).get(tutorId, n, e, s, exceptHoldId ?? -1);

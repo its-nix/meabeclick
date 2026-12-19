@@ -12,7 +12,7 @@ export function reminderCandidates(db: DatabaseSync, now: Date): { bookingId: nu
   const from = new Date(now.getTime() - CHASE_MS).toISOString(), to = new Date(now.getTime() - SETTLE_MS).toISOString();
   return (db.prepare(`SELECT b.id, b.start, t.email, t.name, s.first_name, s.last_name FROM bookings b
     JOIN tutors t ON t.id = b.tutor_id JOIN students s ON s.id = b.student_id
-    WHERE b.status = 'booked' AND b."end" >= ? AND b."end" <= ?
+    WHERE b.status = 'booked' AND b.history_only = 0 AND b."end" >= ? AND b."end" <= ?
       AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id)
       AND NOT EXISTS (SELECT 1 FROM report_prompts p WHERE p.booking_id = b.id)
     ORDER BY b."end", b.id`).all(from, to) as { id: number; start: string; email: string; name: string; first_name: string; last_name: string }[])

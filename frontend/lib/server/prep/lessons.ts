@@ -29,7 +29,7 @@ export function familyFiles(db: DatabaseSync, booking: Booking): { id: number; n
 
 /** The tutor's own booked lessons that have not ended, soonest first, each with its prep card. */
 export function upcomingLessons(db: DatabaseSync, master: MasterTree, tutorId: number, now: Date): PrepCard[] {
-  return bookingsFor(db, `SELECT id FROM bookings WHERE tutor_id = ? AND status = 'booked' AND "end" > ? ORDER BY start, id`, tutorId, now.toISOString())
+  return bookingsFor(db, `SELECT id FROM bookings WHERE tutor_id = ? AND status = 'booked' AND history_only = 0 AND "end" > ? ORDER BY start, id`, tutorId, now.toISOString())
     .map(b => {
       const row = lessonRow(db, master, b);
       return { ...row, projectName: row.studentName, prompt: prepPrompt(db, master, b.id), files: familyFiles(db, b) };
@@ -39,7 +39,7 @@ export function upcomingLessons(db: DatabaseSync, master: MasterTree, tutorId: n
 /** The tutor's own booked lessons that ended in the last 30 days and have no report, oldest first. */
 export function reportsWaiting(db: DatabaseSync, master: MasterTree, tutorId: number, now: Date): LessonRow[] {
   const since = new Date(now.getTime() - WAITING_DAYS * 86_400_000).toISOString();
-  return bookingsFor(db, `SELECT b.id FROM bookings b WHERE b.tutor_id = ? AND b.status = 'booked' AND b."end" <= ? AND b."end" >= ?
+  return bookingsFor(db, `SELECT b.id FROM bookings b WHERE b.tutor_id = ? AND b.status = 'booked' AND b.history_only = 0 AND b."end" <= ? AND b."end" >= ?
     AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id) ORDER BY b.start, b.id`, tutorId, now.toISOString(), since)
     .map(b => lessonRow(db, master, b));
 }

@@ -211,4 +211,12 @@ CREATE TABLE reminders (id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFE
   detail TEXT, at TEXT NOT NULL, UNIQUE (booking_id, kind));
 `,
   },
+  {
+    // A past lesson the import brings in only so its unpaid charge keeps its date: history, never reported or reminded.
+    version: 13,
+    name: 'history-only',
+    sql: `
+ALTER TABLE bookings ADD COLUMN history_only INTEGER NOT NULL DEFAULT 0 CHECK (history_only IN (0,1));
+`,
+  },
 ]);

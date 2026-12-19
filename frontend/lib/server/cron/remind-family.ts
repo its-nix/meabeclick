@@ -17,7 +17,7 @@ export const NEAR_MS = 2 * 3_600_000, FAR_MS = 24 * 3_600_000;
 /** Booked lessons starting in [now + 2 h, now + 24 h] with no reminder yet, earliest first. */
 export function familyReminderCandidates(db: DatabaseSync, now: Date): number[] {
   const from = new Date(now.getTime() + NEAR_MS).toISOString(), to = new Date(now.getTime() + FAR_MS).toISOString();
-  const rows = db.prepare(`SELECT b.id FROM bookings b WHERE b.status = 'booked' AND b.start >= ? AND b.start <= ?
+  const rows = db.prepare(`SELECT b.id FROM bookings b WHERE b.status = 'booked' AND b.history_only = 0 AND b.start >= ? AND b.start <= ?
     AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.booking_id = b.id AND r.kind = 'before-lesson')
     ORDER BY b.start, b.id`).all(from, to) as { id: number }[];
   return rows.map(r => Number(r.id));

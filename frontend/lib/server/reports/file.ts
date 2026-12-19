@@ -45,10 +45,10 @@ export function parseMarks(raw: unknown): ReportMark[] | null {
   return out;
 }
 
-/** The booking a tutor may report on: its own tutor or the owner. */
+/** The booking a tutor may report on: its own tutor or the owner. A lesson kept only for its charge has no report. */
 export function reportableBooking(db: DatabaseSync, tutor: Tutor, bookingId: number): Booking | 'not-found' | 'forbidden' {
   const b = getBooking(db, bookingId);
-  if (!b) return 'not-found';
+  if (!b || db.prepare('SELECT 1 FROM bookings WHERE id = ? AND history_only = 1').get(bookingId)) return 'not-found';
   if (b.tutorId !== tutor.id && tutor.role !== 'owner') return 'forbidden';
   return b;
 }

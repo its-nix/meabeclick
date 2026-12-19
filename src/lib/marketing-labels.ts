@@ -4,7 +4,7 @@
  *
  * Three call sites used to each carry their own copy of the same five
  * value→label pairs: src/routes/api/book/+server.ts's HEARD_FROM_VALUES
- * (server-side validation), src/routes/booking/+page.svelte's <option>s
+ * (server-side validation), frontend/app/booking/source-question.tsx's <option>s
  * (what a family actually sees), and now src/routes/app/marketing's report
  * (what the tutor sees these answers labelled as). A fourth copy drifting
  * out of sync — a Hebrew label edited in one place but not the others, or a

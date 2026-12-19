@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Production serves pages from the Next app in frontend/. The Svelte privacy
-// page is kept in step with the Next one (the two copies must not drift).
+// Production serves pages from the Next app in frontend/.
 const read = (path) => readFileSync(path, 'utf8');
 const pageFile = () => code(read('frontend/app/feedback/page.tsx'));
 // Comments are explanation, not behaviour: strip them before matching code.
@@ -11,7 +10,6 @@ const code = (src) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\
 const formFile = () => code(read('frontend/app/feedback/feedback-form.tsx'));
 const both = () => `${pageFile()}\n${formFile()}`;
 const nextPrivacy = () => read('frontend/app/privacy/page.tsx');
-const sveltePrivacy = () => read('src/routes/privacy/+page.svelte');
 
 test('the feedback page caps the message and warns against personal details', () => {
   const src = both();
@@ -98,7 +96,7 @@ test('the retired Svelte feedback page and footer link are gone', () => {
   assert.doesNotMatch(read('src/lib/components/Footer.svelte'), /\/feedback/);
 });
 
-for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]) {
+for (const [name, privacy] of [['Next', nextPrivacy]]) {
   test(`the ${name} privacy page discloses that feedback becomes a public GitHub issue`, () => {
     const src = privacy();
 
@@ -124,7 +122,7 @@ for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]
   });
 }
 
-for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]) {
+for (const [name, privacy] of [['Next', nextPrivacy]]) {
   test(`the ${name} privacy page lists the feedback form under what we collect and calls it optional`, () => {
     const src = privacy();
     const collect = src.slice(src.indexOf('<h2>איזה מידע אנחנו אוספים</h2>'), src.indexOf('<h2>למה אנחנו משתמשים במידע</h2>'));
@@ -136,25 +134,3 @@ for (const [name, privacy] of [['Next', nextPrivacy], ['Svelte', sveltePrivacy]]
     assert.match(src, /וכן הודעת משוב\s+שאתם בוחרים לשלוח:/);
   });
 }
-
-test('the Svelte and Next privacy pages carry the same feedback wording', () => {
-  const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\{" "\}/g, ' ').replace(/\s+/g, ' ').trim();
-  // The piece of `src` that starts at `from` and ends at the first `to` after it.
-  const piece = (src, from, to) => {
-    const start = src.indexOf(from);
-    assert.ok(start >= 0, `missing ${from}`);
-    return text(src.slice(start, src.indexOf(to, start)));
-  };
-  for (const [from, to] of [
-    ['<strong>GitHub</strong>', '</li>'],
-    ['<strong>הודעות משוב</strong>', '</li>'],
-    ['<h3>הודעת משוב שאתם בוחרים לשלוח</h3>', '</p>'],
-    ['<strong>עודכן לאחרונה:</strong>', '</p>'],
-  ]) {
-    assert.equal(piece(nextPrivacy(), from, to), piece(sveltePrivacy(), from, to), from);
-  }
-});
-
-test('the privacy copy still names the endpoint the Svelte side mirrors', () => {
-  assert.match(sveltePrivacy(), /api\/feedback/);
-});

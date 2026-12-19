@@ -54,12 +54,24 @@ function isHttps(u: unknown, max: number): u is string {
   } catch { return false; }
 }
 
+export type TutorCalendarPatch =
+  Partial<{ availabilitySource: 'hours' | 'calendar'; teachingHours: unknown; calendarId: string | null; busyIcs: string[]; meetUrl: string | null }>;
+
+/** Throws Error('bad <field>') for the first invalid field, in the order setTutorCalendar checks them. Writes nothing. */
+export function checkTutorCalendar(patch: TutorCalendarPatch): void {
+  calendarSets(patch);
+}
+
 /** Writes only what the patch names. Throws Error('bad <field>') on an invalid
  *  value, before anything is written. */
-export function setTutorCalendar(
-  db: DatabaseSync, tutorId: number,
-  patch: Partial<{ availabilitySource: 'hours' | 'calendar'; teachingHours: unknown; calendarId: string | null; busyIcs: string[]; meetUrl: string | null }>,
-): void {
+export function setTutorCalendar(db: DatabaseSync, tutorId: number, patch: TutorCalendarPatch): void {
+  const { sets, params } = calendarSets(patch);
+  if (!sets.length) return;
+  const r = db.prepare(`UPDATE tutors SET ${sets.join(', ')} WHERE id = ?`).run(...params, tutorId);
+  if (Number(r.changes) !== 1) throw new Error('no such tutor');
+}
+
+function calendarSets(patch: TutorCalendarPatch): { sets: string[]; params: (string | null)[] } {
   const sets: string[] = [];
   const params: (string | null)[] = [];
   if (patch.availabilitySource !== undefined) {
@@ -89,9 +101,7 @@ export function setTutorCalendar(
     if (patch.meetUrl !== null && (!url || !isHttps(url, MAX_ADDRESS_LEN))) throw new Error('bad meetUrl');
     sets.push('meet_url = ?'); params.push(url);
   }
-  if (!sets.length) return;
-  const r = db.prepare(`UPDATE tutors SET ${sets.join(', ')} WHERE id = ?`).run(...params, tutorId);
-  if (Number(r.changes) !== 1) throw new Error('no such tutor');
+  return { sets, params };
 }
 
 /** Active tutors with a lesson calendar and at least one busy address, by id. */

@@ -16,12 +16,12 @@ export function ReviewList({ items }: { items: ReviewItem[] }) {
             <Button size="sm" variant="outline" type="submit">לנסות שוב</Button>
           </form>
         </li>
-      ) : (
+      ) : item.kind === "file-issue" ? (
         <li key={`file-${item.fileId}`} className="py-3">
           {item.studentName && <p className="font-semibold"><bdi>{item.studentName}</bdi></p>}
           <p>{FILE_ISSUE_TEXT[item.problem][0]}<bdi>{item.fileName}</bdi>{FILE_ISSUE_TEXT[item.problem][1]}</p>
         </li>
-      ))}
+      ) : null)}
     </ul>
   );
 }

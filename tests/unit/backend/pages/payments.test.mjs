@@ -161,3 +161,19 @@ test('migration 11 adds the columns', () => {
   const names = s.db.prepare('PRAGMA table_info(charges)').all().map(c => c.name);
   for (const c of ['claimed_at', 'declined_at', 'paid_at', 'settled_by_tutor_id']) assert.ok(names.includes(c), c);
 });
+
+test('a wrong "paid" is undone: back to claimed or owed, once, by its tutor or the owner', () => {
+  const s = loopDb();
+  const { chargeId: owed } = addCharge(s.db, { studentId: s.studentId, tutorId: s.tutorId });
+  assert.equal(settleCharge(s.db, s.tutor, owed, 'paid', now), 'paid');
+  assert.equal(settleCharge(s.db, s.other, owed, 'reopen', now), 'forbidden');
+  assert.equal(settleCharge(s.db, s.tutor, owed, 'reopen', now), 'reopened');
+  const r = row(s.db, owed);
+  assert.deepEqual([r.status, r.paid_at, r.settled_by_tutor_id], ['owed', null, null]);
+  assert.equal(settleCharge(s.db, s.tutor, owed, 'reopen', now), 'not-paid');
+  const { chargeId: claimed } = addCharge(s.db, { studentId: s.studentId, tutorId: s.tutorId });
+  assert.equal(claimCharge(s.db, family(s), claimed, now), 'claimed');
+  assert.equal(settleCharge(s.db, s.tutor, claimed, 'paid', now), 'paid');
+  assert.equal(settleCharge(s.db, s.owner, claimed, 'reopen', now), 'reopened');
+  assert.equal(row(s.db, claimed).status, 'claimed');
+});

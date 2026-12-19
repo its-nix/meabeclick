@@ -10,19 +10,31 @@ import { requireTutor } from "../tutor";
 
 export const metadata: Metadata = { title: P.paymentsTitle, robots: { index: false, follow: false } };
 
-const DONE: Record<string, string> = { paid: P.donePaid, "not-received": P.doneNotReceived };
+const DONE: Record<string, string> = { paid: P.donePaid, "not-received": P.doneNotReceived, reopened: P.doneReopened };
 
 /** The payments tab: claims to confirm, unpaid lessons (cash, Bit), and each student's balance. No receipts. */
 export default async function TutorPaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tutor } = await requireTutor();
   const { claimed, unpaid, balances } = tutorPayments(database(), tutor, new Date());
   const q = await searchParams;
-  const done = typeof q.done === "string" ? DONE[q.done] : undefined;
+  const done = typeof q.done === "string" && Object.hasOwn(DONE, q.done) ? DONE[q.done] : undefined;
+  const charge = typeof q.charge === "string" && /^[1-9][0-9]{0,9}$/.test(q.charge) ? q.charge : null;
 
   return (
     <main id="main-content" className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
       <h1 className="text-3xl leading-tight font-extrabold">{P.paymentsTitle}</h1>
-      {done && <p role="status" className="font-semibold">{done}</p>}
+      {done && (
+        <div role="status" className="flex flex-wrap items-center gap-3">
+          <p className="font-semibold">{done}</p>
+          {q.done === "paid" && charge !== null && (
+            <form method="post" action="/tutor/payments/settle">
+              <input type="hidden" name="charge" value={charge} />
+              <input type="hidden" name="outcome" value="reopen" />
+              <Button size="sm" variant="outline" type="submit">{P.undoPaid}</Button>
+            </form>
+          )}
+        </div>
+      )}
       {q.error === "handled" && <p role="status" className="font-semibold text-destructive">{P.errorHandled}</p>}
 
       <section aria-labelledby="claimed" className="space-y-3">

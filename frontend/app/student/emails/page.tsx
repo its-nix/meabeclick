@@ -13,7 +13,7 @@ export default async function StudentEmails({ searchParams }: { searchParams: Pr
   const { session, student } = await requireFamily();
   if (!session.isPayer) redirect("/student");
   const q = await searchParams;
-  const error = typeof q.error === "string" ? EMAIL_ERRORS[q.error] : undefined;
+  const error = typeof q.error === "string" && Object.hasOwn(EMAIL_ERRORS, q.error) ? EMAIL_ERRORS[q.error as keyof typeof EMAIL_ERRORS] : undefined;
 
   return (
     <section aria-labelledby="emails-heading" className="max-w-xl space-y-4">

@@ -45,10 +45,11 @@ export function claimCharge(db: DatabaseSync, family: { studentId: number; email
   return Number(done.changes) === 1 ? 'claimed' : 'not-owed';
 }
 
-export type SettleResult = 'paid' | 'not-received' | 'not-found' | 'forbidden' | 'not-claimed' | 'not-owed';
+export type SettleResult = 'paid' | 'not-received' | 'reopened' | 'not-found' | 'forbidden' | 'not-claimed' | 'not-owed' | 'not-paid';
 
 /** The booking's tutor or the owner (ruling R11). 'paid' from a claim, or from an owed, started lesson (cash, Bit). */
-export function settleCharge(db: DatabaseSync, tutor: Tutor, chargeId: number, outcome: 'paid' | 'not-received', now: Date): SettleResult {
+/** 'reopen' undoes a wrong "paid": back to claimed if the family had claimed it, else owed. */
+export function settleCharge(db: DatabaseSync, tutor: Tutor, chargeId: number, outcome: 'paid' | 'not-received' | 'reopen', now: Date): SettleResult {
   const r = db.prepare(`${CHARGE} WHERE c.id = ?`).get(chargeId) as ChargeRow | undefined;
   if (!r) return 'not-found';
   if (tutor.role !== 'owner' && Number(r.tutor_id) !== tutor.id) return 'forbidden';
@@ -59,6 +60,12 @@ export function settleCharge(db: DatabaseSync, tutor: Tutor, chargeId: number, o
     const done = db.prepare("UPDATE charges SET status = 'paid', paid_at = ?, settled_by_tutor_id = ?, updated_at = ? WHERE id = ? AND status = ?")
       .run(at, tutor.id, at, chargeId, from);
     return Number(done.changes) === 1 ? 'paid' : 'not-owed';
+  }
+  if (outcome === 'reopen') {
+    if (r.status !== 'paid') return 'not-paid';
+    const done = db.prepare(`UPDATE charges SET status = CASE WHEN claimed_at IS NOT NULL THEN 'claimed' ELSE 'owed' END,
+      paid_at = NULL, settled_by_tutor_id = NULL, updated_at = ? WHERE id = ? AND status = 'paid'`).run(at, chargeId);
+    return Number(done.changes) === 1 ? 'reopened' : 'not-paid';
   }
   if (r.status !== 'claimed') return 'not-claimed';
   const done = db.prepare("UPDATE charges SET status = 'owed', claimed_at = NULL, declined_at = ?, updated_at = ? WHERE id = ? AND status = 'claimed'")

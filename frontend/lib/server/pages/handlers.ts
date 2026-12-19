@@ -103,6 +103,9 @@ export function createPageHandlers(deps: PageDeps) {
       const result = claimCharge(deps.db, { studentId: family.studentId, email: family.email }, id, deps.now());
       if (result === 'claimed') return seeOther(site, '/student/payments?claimed=1');
       if (result === 'not-payer') return respond(403);
+      // A second tap, or an old tab: the charge is already marked or paid, which is what the family wanted.
+      const now = deps.db.prepare('SELECT c.status FROM charges c WHERE c.id = ? AND c.student_id = ?').get(id, family.studentId) as { status: string } | undefined;
+      if (now?.status === 'claimed' || now?.status === 'paid') return seeOther(site, '/student/payments?claimed=1');
       return seeOther(site, '/student/payments?error=claim');
     },
 
@@ -134,10 +137,12 @@ export function createPageHandlers(deps: PageDeps) {
       const id = idOf(field(form, 'charge'));
       if (id === null) return respond(404);
       const outcome = field(form, 'outcome');
-      if (outcome !== 'paid' && outcome !== 'not-received') return respond(400);
+      if (outcome !== 'paid' && outcome !== 'not-received' && outcome !== 'reopen') return respond(400);
       const result = settleCharge(deps.db, tutor, id, outcome, deps.now());
       if (result === 'forbidden') return respond(403);
-      if (result === 'paid' || result === 'not-received') return seeOther(site, `/tutor/payments?done=${result}`);
+      // After "paid", the page offers an undo for that charge.
+      if (result === 'paid') return seeOther(site, `/tutor/payments?done=paid&charge=${id}`);
+      if (result === 'not-received' || result === 'reopened') return seeOther(site, `/tutor/payments?done=${result}`);
       return seeOther(site, '/tutor/payments?error=handled');
     },
 
@@ -225,9 +230,9 @@ export function createPageHandlers(deps: PageDeps) {
       const form = await formOf(req);
       if (form instanceof Response) return form;
       const back = tutorBack(field(form, 'back'));
-      const { result, paidStays } = await cancelBooking({ db: deps.db, now: deps.now, calendarCancel: deps.calendarCancel ?? null }, tutor, id);
+      const { result, kept, calendarFailed } = await cancelBooking({ db: deps.db, now: deps.now, calendarCancel: deps.calendarCancel ?? null }, tutor, id);
       if (result !== 'cancelled') return seeOther(site, `${back}?error=${result}`);
-      return seeOther(site, `${back}?cancelled=${paidStays ? 'paid' : '1'}`);
+      return seeOther(site, `${back}?cancelled=${kept ?? '1'}${calendarFailed ? '&calendar=failed' : ''}`);
     },
   };
 }

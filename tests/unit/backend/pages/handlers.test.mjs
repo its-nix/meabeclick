@@ -53,7 +53,8 @@ test('a payer claims through the route', async () => {
   assert.equal(where(res), `${SITE}/student/payments?claimed=1`);
   assert.equal(charge(s).status, 'claimed');
   const again = await s.h.claim(form('/student/payments/claim', { charge: String(s.chargeId) }, { cookie: s.payerCookie }));
-  assert.equal(where(again), `${SITE}/student/payments?error=claim`);
+  // A second tap (or an old tab) on a charge already claimed says it is marked, not that it failed.
+  assert.equal(where(again), `${SITE}/student/payments?claimed=1`);
   assert.equal((await s.h.claim(form('/student/payments/claim', { charge: 'x' }, { cookie: s.payerCookie }))).status, 404);
 });
 
@@ -92,7 +93,7 @@ test('the tutor settles through the route', async () => {
   assert.equal(where(await settle(s.tutorCookie, 'not-received')), `${SITE}/tutor/payments?error=handled`);
   const res = await settle(s.tutorCookie);
   assert.equal(res.status, 303);
-  assert.equal(where(res), `${SITE}/tutor/payments?done=paid`);
+  assert.equal(where(res), `${SITE}/tutor/payments?done=paid&charge=${s.chargeId}`);
   assert.equal(charge(s).status, 'paid');
   assert.equal(where(await settle(s.tutorCookie)), `${SITE}/tutor/payments?error=handled`);
 });
@@ -223,4 +224,27 @@ test('the page routes only delegate', () => {
     assert.deepEqual([...src.matchAll(/export const (\w+)/g)].map(m => m[1]), ['POST'], path);
     assert.ok(src.trimEnd().split('\n').length <= 6, path);
   }
+});
+
+test('a cancel tells the tutor about a claim and a calendar event left behind', async () => {
+  const s = setup();
+  const future = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: DAY });
+  s.db.prepare("INSERT INTO charges (booking_id, student_id, amount_agorot, status, claimed_at, created_at, updated_at) VALUES (?, ?, 21500, 'claimed', ?, ?, ?)")
+    .run(future, s.studentId, iso(0), iso(0), iso(0));
+  markCalendar(s.db, future, { calendarId: 'c', eventId: 'e' }, now);
+  const h = createPageHandlers({ db: s.db, master: s.master, now: () => now, siteUrl: SITE, calendar: null, calendarCancel: async () => { throw new Error('503'); } });
+  const quiet = console.error; console.error = () => {};
+  try {
+    const res = await h.cancelLesson(form(`/tutor/bookings/${future}/cancel`, {}, { cookie: s.tutorCookie }), String(future));
+    assert.equal(where(res), `${SITE}/tutor?cancelled=claimed&calendar=failed`);
+  } finally { console.error = quiet; }
+});
+
+test('a wrong "paid" can be undone from the payments page', async () => {
+  const s = setup();
+  const settle = outcome => s.h.settle(form('/tutor/payments/settle', { charge: String(s.chargeId), outcome }, { cookie: s.tutorCookie }));
+  s.db.prepare("UPDATE charges SET status = 'claimed', claimed_at = updated_at WHERE id = ?").run(s.chargeId);
+  assert.equal(where(await settle('paid')), `${SITE}/tutor/payments?done=paid&charge=${s.chargeId}`);
+  assert.equal(where(await settle('reopen')), `${SITE}/tutor/payments?done=reopened`);
+  assert.equal(charge(s).status, 'claimed');
 });

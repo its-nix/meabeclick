@@ -6,7 +6,7 @@ import { CANCEL_ERRORS, TUTOR_PAGES_COPY as P } from "./pages-copy";
 
 /**
  * "ביטול השיעור" on a lesson row: it opens an inline confirm, and "כן, לבטל" posts a plain form. The route answers
- * 303 back to `back` (a /tutor page) with ?cancelled=1, ?cancelled=paid or ?error=<refusal>.
+ * 303 back to `back` (a /tutor page) with ?cancelled=1|paid|claimed (plus &calendar=failed) or ?error=<refusal>.
  */
 export function CancelLesson({ bookingId, back }: { bookingId: number; back: string }) {
   const [open, setOpen] = useState(false);
@@ -34,8 +34,14 @@ export function CancelLesson({ bookingId, back }: { bookingId: number; back: str
 
 /** The line a cancel leaves on the page it went back to. */
 export function CancelResult({ q }: { q: Record<string, string | string[] | undefined> }) {
-  if (q.cancelled === "1" || q.cancelled === "paid") {
-    return <p role="status" className="font-semibold">{q.cancelled === "paid" ? P.cancelledPaid : P.cancelled}</p>;
+  if (q.cancelled === "1" || q.cancelled === "paid" || q.cancelled === "claimed") {
+    const line = q.cancelled === "paid" ? P.cancelledPaid : q.cancelled === "claimed" ? P.cancelledClaimed : P.cancelled;
+    return (
+      <div role="status" className="space-y-1">
+        <p className="font-semibold">{line}</p>
+        {q.calendar === "failed" && <p className="font-semibold text-destructive">{P.cancelCalendarFailed}</p>}
+      </div>
+    );
   }
   if (typeof q.error === "string" && Object.hasOwn(CANCEL_ERRORS, q.error)) {
     return <p role="status" className="font-semibold text-destructive">{CANCEL_ERRORS[q.error as keyof typeof CANCEL_ERRORS]}</p>;

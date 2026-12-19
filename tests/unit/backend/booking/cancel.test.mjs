@@ -33,7 +33,7 @@ const charge = (s, id = s.chargeId) => s.db.prepare('SELECT * FROM charges WHERE
 
 test('the lesson\'s tutor cancels it and its charge', async () => {
   const s = setup();
-  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', paidStays: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', kept: null, calendarFailed: false });
   assert.equal(booking(s).status, 'cancelled');
   assert.equal(charge(s).status, 'cancelled');
   assert.equal(charge(s).updated_at, now.toISOString());
@@ -43,7 +43,7 @@ test('the lesson\'s tutor cancels it and its charge', async () => {
 test('another tutor cannot cancel; the owner can', async () => {
   const s = setup();
   const before = [booking(s), charge(s)];
-  assert.deepEqual(await cancelBooking(s.deps, s.other, s.bookingId), { result: 'forbidden', paidStays: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.other, s.bookingId), { result: 'forbidden', kept: null, calendarFailed: false });
   assert.deepEqual([booking(s), charge(s)], before);
   assert.equal(s.calls.length, 0);
   assert.equal((await cancelBooking(s.deps, s.owner, s.bookingId)).result, 'cancelled');
@@ -53,27 +53,27 @@ test('another tutor cannot cancel; the owner can', async () => {
 
 test('a paid lesson keeps its payment', async () => {
   const s = setup({ chargeStatus: 'paid' });
-  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', paidStays: true });
+  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', kept: 'paid', calendarFailed: false });
   assert.equal(booking(s).status, 'cancelled');
   assert.equal(charge(s).status, 'paid');
 });
 
-test('a claimed lesson\'s charge is cancelled too', async () => {
+test('a claimed lesson\'s charge is cancelled, and the tutor is told the family said it paid', async () => {
   const s = setup({ chargeStatus: 'claimed' });
-  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', paidStays: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', kept: 'claimed', calendarFailed: false });
   assert.equal(charge(s).status, 'cancelled');
 });
 
 test('a cancelled or reported lesson is refused', async () => {
   const s = setup();
   await cancelBooking(s.deps, s.tutor, s.bookingId);
-  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'already', paidStays: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'already', kept: null, calendarFailed: false });
   assert.equal(s.calls.length, 1);
   const taught = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: -DAY });
   const taughtCharge = addCharge(s.db, taught, s.studentId);
   s.db.prepare("INSERT INTO lesson_reports (booking_id, student_id, tutor_id, pdf_size, pdf_sha256, created_at) VALUES (?, ?, ?, 10, 'x', ?)")
     .run(taught, s.studentId, s.tutorId, iso(0));
-  assert.deepEqual(await cancelBooking(s.deps, s.owner, taught), { result: 'reported', paidStays: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.owner, taught), { result: 'reported', kept: null, calendarFailed: false });
   assert.equal(booking(s, taught).status, 'booked');
   assert.equal(charge(s, taughtCharge).status, 'owed');
 });
@@ -84,7 +84,7 @@ test('a calendar failure does not undo the cancel', async () => {
   const original = console.error;
   console.error = (...args) => errors.push(args.join(' '));
   try {
-    assert.equal((await cancelBooking(s.deps, s.tutor, s.bookingId)).result, 'cancelled');
+    assert.deepEqual(await cancelBooking(s.deps, s.tutor, s.bookingId), { result: 'cancelled', kept: null, calendarFailed: true });
   } finally {
     console.error = original;
   }
@@ -123,4 +123,9 @@ test('the freed time is offered again', async () => {
   const deps = { db, now: () => sunday, calendarCancel: null };
   assert.equal((await cancelBooking(deps, activeTutorById(db, tutorId), bookingId)).result, 'cancelled');
   assert.ok((await offered()).includes(mon(16)));
+});
+
+test('without calendar access a lesson with an event reports the event was not removed', async () => {
+  const s = setup();
+  assert.deepEqual(await cancelBooking({ ...s.deps, calendarCancel: null }, s.tutor, s.bookingId), { result: 'cancelled', kept: null, calendarFailed: true });
 });

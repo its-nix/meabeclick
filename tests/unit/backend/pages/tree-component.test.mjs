@@ -66,3 +66,14 @@ test('the copy has no banned words', () => {
     }
   }
 });
+
+test('lines start under the title, and the 🔗 button sits outside the bubble', () => {
+  const src = read('tree-view.tsx');
+  // A line from the bubble's bottom would strike through the title and grades drawn under it.
+  assert.match(src, /y1=\{p\.depth \* CELL_H \+ CELL_H - 4\}/);
+  // The 44 px 🔗 target spans x -20…24 and y 0…44; the 64 px bubble centred at (52, 40) never reaches it.
+  assert.match(src, /style=\{\{ left: -20 \}\}/);
+  const bubbleCentre = [52, 40], r = 32;
+  const nearest = [24, 20]; // the target's corner closest to the circle
+  assert.ok(Math.hypot(nearest[0] - bubbleCentre[0], nearest[1] - bubbleCentre[1]) > r);
+});

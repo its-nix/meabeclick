@@ -176,5 +176,18 @@ test('every cancel refusal has a line', () => {
   for (const line of Object.values(CANCEL_ERRORS)) assert.ok(line.length > 0);
   const result = read('cancel-lesson.tsx');
   assert.match(result, /Object\.hasOwn\(CANCEL_ERRORS, q\.error\)/);
-  assert.match(result, /q\.cancelled === "paid" \? P\.cancelledPaid : P\.cancelled/);
+  // A claimed charge and a calendar event left behind each get their own line.
+  assert.match(result, /q\.cancelled === "claimed"/);
+  assert.match(result, /P\.cancelledClaimed/);
+  assert.match(result, /q\.calendar === "failed" && .*P\.cancelCalendarFailed/);
+  assert.match(TUTOR_PAGES_COPY.cancelledClaimed, /PayBox/);
+  assert.match(TUTOR_PAGES_COPY.cancelCalendarFailed, /ידנית/);
+});
+
+test('a wrong "paid" has an undo on the payments page', () => {
+  const src = read('payments/page.tsx');
+  assert.match(src, /value="reopen"/);
+  assert.match(src, /q\.done === "paid" && charge !== null/);
+  assert.match(src, /Object\.hasOwn\(DONE, q\.done\)/);
+  assert.ok(TUTOR_PAGES_COPY.undoPaid && TUTOR_PAGES_COPY.doneReopened);
 });

@@ -16,7 +16,7 @@ const CELL_W = 104, CELL_H = 136, BUBBLE = 64, BUBBLE_TOP = 8;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5];
 
 /**
- * A bubble and, for a folded copy, its own 🔗 button beside it (never inside it).
+ * A bubble and, for a folded copy, its own 🔗 button beside it, outside the bubble's circle (never inside it).
  * left mirrors the column, so the first root sits on the right.
  */
 function Bubble({ node, topic, columns, selected, onSelect, onJump }: {
@@ -45,7 +45,7 @@ function Bubble({ node, topic, columns, selected, onSelect, onJump }: {
       {node.copy && (
         <button type="button" aria-label={fill(TREE_COPY.copyBadge, { title: topic.title })} onClick={() => onJump(topic.key)}
           className="absolute top-0 flex size-11 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          style={{ left: (CELL_W - BUBBLE) / 2 - 18 }}>
+          style={{ left: -20 }}>
           <span aria-hidden className="flex size-7 items-center justify-center rounded-full border border-border bg-card text-sm shadow-sm">🔗</span>
         </button>
       )}
@@ -61,7 +61,7 @@ function Lines({ nodes, columns, width, height }: { nodes: LaidNode[]; columns: 
       {nodes.map(n => {
         const p = n.parent === null ? undefined : byId.get(n.parent);
         if (!p) return null;
-        return <line key={n.id} x1={x(p)} y1={p.depth * CELL_H + BUBBLE_TOP + BUBBLE} x2={x(n)} y2={n.depth * CELL_H + BUBBLE_TOP}
+        return <line key={n.id} x1={x(p)} y1={p.depth * CELL_H + CELL_H - 4} x2={x(n)} y2={n.depth * CELL_H + BUBBLE_TOP}
           stroke="currentColor" strokeWidth={2} />;
       })}
     </svg>

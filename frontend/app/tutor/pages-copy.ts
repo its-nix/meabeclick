@@ -46,6 +46,8 @@ export const TUTOR_PAGES_COPY = Object.freeze({
   balancesClaimed: 'מחכה לאישור',
   balancesEmpty: 'אין יתרות פתוחות.',
   donePaid: 'התשלום נרשם.',
+  undoPaid: 'סימנתי בטעות',
+  doneReopened: 'הסימון בוטל. התשלום חזר לרשימה.',
   doneNotReceived: 'סימנו שהתשלום לא התקבל. המשפחה תראה את זה בדף האישי.',
   errorHandled: 'התשלום הזה כבר טופל. רעננו את הדף.',
   calendarTitle: 'הגדרות יומן',
@@ -78,6 +80,8 @@ export const TUTOR_PAGES_COPY = Object.freeze({
   cancelNo: 'לא',
   cancelled: 'השיעור בוטל.',
   cancelledPaid: 'השיעור בוטל. התשלום עליו כבר התקבל, ואת ההחזר עושים ידנית.',
+  cancelledClaimed: 'השיעור בוטל. המשפחה סימנה שהיא שילמה עליו: בדקו ב־PayBox, ואם הכסף הגיע, את ההחזר עושים ידנית.',
+  cancelCalendarFailed: 'לא הצלחנו למחוק את השיעור מהיומן. מחקו אותו ידנית ב־Google Calendar.',
   upcomingHeading: 'שיעורים קרובים',
   noUpcoming: 'אין שיעורים קרובים.',
 });

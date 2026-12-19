@@ -139,7 +139,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       SITE_URL: `http://127.0.0.1:${port}`,
       ORIGIN: `http://127.0.0.1:${port}`,
       // Required by boot-checks.ts (Task 21) — see src/routes/api/login/+server.ts's
-      // comment on the cookie `secure` flag for why adapter-node needs this set.
+      // comment on the cookie `secure` flag for why the runtime needs this set.
       PROTOCOL_HEADER: 'x-forwarded-proto',
       // Nikol's lesson calendar and busy feed: her row takes both over at
       // boot (adoptEnvCalendar). The calendar is never written to:

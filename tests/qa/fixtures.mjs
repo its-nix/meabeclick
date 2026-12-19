@@ -58,7 +58,7 @@ export const test = base.extend({
     });
     await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
     const browserUrl = `https://127.0.0.1:${proxy.address().port}`;
-    // adapter-node uses ORIGIN (browserUrl) as event.url.origin for all requests,
+    // The API runtime uses ORIGIN (browserUrl) as the request origin for all requests,
     // including direct HTTP requests to server.baseUrl, so same-origin CSRF checks
     // expect this exact origin on bodyless mutations.
     const serverOrigin = new URL(browserUrl).origin;

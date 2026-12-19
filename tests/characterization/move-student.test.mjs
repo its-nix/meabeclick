@@ -46,7 +46,7 @@ test('moving a student: the card shows the new tutor, the booked lesson keeps it
 
     const { students } = await (await fetch(`${baseUrl}/api/students`, { headers: { cookie } })).json();
     assert.deepEqual(students[0].enrollments, [{ id, subject: 'מתמטיקה', teacherId: LIOR }]);
-    const detail = await fetch(`${baseUrl}/app/students/${first.portal.code}${'?tab=profile'}`, { headers: { cookie } });
+    const detail = await fetch(`${baseUrl}/app/students/${first.portal.code}?tab=profile`, { headers: { cookie } });
     assert.equal(detail.status, 200);
     const rendered = markup(await detail.text());
     assert.match(rendered, /<option\b(?=[^>]*\bvalue="2")(?=[^>]*\bselected(?:=""|\s|>))[^>]*>ליאור<\/option>/);

@@ -67,7 +67,7 @@ test('the nonce in the header is the nonce on the inline script', async () => {
     const nonce = res.headers.get('content-security-policy').match(/'nonce-([^']+)'/)[1];
     const html = await res.text();
     const inline = html.match(/<script([^>]*)>(?![^<]*src=)/g) ?? [];
-    assert.ok(inline.length >= 1, 'SvelteKit emits at least one inline script');
+    assert.ok(inline.length >= 1, 'the page carries at least one inline script');
     for (const tag of inline) {
       assert.ok(tag.includes(`nonce="${nonce}"`), `inline script must carry the header's nonce: ${tag}`);
     }

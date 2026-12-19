@@ -3,23 +3,21 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { startServer } from './harness.mjs';
 
-const skip = false;
-
-test('the unified runtime exits when production startup checks fail', { skip }, async () => {
+test('the unified runtime exits when production startup checks fail', async () => {
   await assert.rejects(
     startServer({ env: { SESSION_SECRET: '' } }),
     /server exited 1 before listening:[\s\S]*refusing to start/,
   );
 });
 
-test('an https site with no ADDRESS_HEADER refuses to start, so rate limits stay per client', { skip }, async () => {
+test('an https site with no ADDRESS_HEADER refuses to start, so rate limits stay per client', async () => {
   await assert.rejects(
     startServer({ env: { ORIGIN: 'https://meabeclick.example', ADDRESS_HEADER: '' } }),
     /server exited 1 before listening:[\s\S]*ADDRESS_HEADER is unset/,
   );
 });
 
-test('a mistyped link gets the Hebrew 404 page while unknown API routes return JSON', { skip }, async t => {
+test('a mistyped link gets the Hebrew 404 page while unknown API routes return JSON', async t => {
   const app = await startServer();
   t.after(app.stop);
   const missing = await fetch(app.baseUrl + '/bookng');
@@ -32,7 +30,7 @@ test('a mistyped link gets the Hebrew 404 page while unknown API routes return J
   assert.deepEqual(await endpoint.json(), { message: 'Not Found' });
 });
 
-test('the runtime rejects oversized declared and chunked request bodies', { skip }, async t => {
+test('the runtime rejects oversized declared and chunked request bodies', async t => {
   const app = await startServer();
   t.after(app.stop);
   const url = app.baseUrl + '/api/login';
@@ -53,7 +51,7 @@ test('the runtime rejects oversized declared and chunked request bodies', { skip
   assert.equal(chunked, 413);
 });
 
-test('the runtime passes an under-limit chunked body to the handler', { skip }, async t => {
+test('the runtime passes an under-limit chunked body to the handler', async t => {
   const app = await startServer();
   t.after(app.stop);
   const response = await new Promise((resolve, reject) => {

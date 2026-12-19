@@ -118,7 +118,7 @@ test('a self-signed-up adult never reaches the parent dashboard; a parent still 
       } else {
         assert.equal(parent.status, 200);
       }
-      const booking = await fetch(s.baseUrl + ('/api/frontend/booking'), { headers: { Cookie: session } });
+      const booking = await fetch(s.baseUrl + '/api/frontend/booking', { headers: { Cookie: session } });
       assert.equal((await booking.json()).askSource, true, 'a first-time account with no saved source is asked once');
     } finally { await s.stop(); }
   }

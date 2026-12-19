@@ -60,11 +60,10 @@ test('the FAQ answer agrees with the cards above it', async () => {
 });
 
 test('the pricing cards keep their scoped reveal animation', async () => {
-  // The delays are applied by `.reveal-delay-N.svelte-<hash>`, and the class
-  // is now built dynamically ({i + 1}), which Svelte cannot see when it
-  // decides which scoped selectors to keep. They survive today only because
-  // the showcase cards above still use them statically — remove those and
-  // the pricing animation silently stops. This is the tripwire for that.
+  // The cards reveal on scroll through a scroll-driven animation that only
+  // runs when the visitor has not asked for reduced motion. A stylesheet
+  // change can drop it without breaking anything visible in a test, so this
+  // checks the cards, the one highlighted plan, and the CSS rule itself.
   const { baseUrl, stop } = await startServer();
   try {
     const html = await landing(baseUrl);

@@ -5,7 +5,6 @@ import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { tutorCookie } from './tutor-scope-fixture.mjs';
 
-
 // Synthetic identities, signed only with the harness's public test secret.
 const signedCookie = (name, payload) => `${name}=${payload}.${createHmac('sha256', 'test-secret-not-a-real-one').update(payload).digest('base64url')}`;
 
@@ -64,7 +63,7 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     assert.ok(html.indexOf('id="business"') < html.indexOf('id="learning"'));
     assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
     // Next includes its serialized server component payload in the same document.
-    assert.ok(Buffer.byteLength(html) < (75000), 'bounded definitions-only payload');
+    assert.ok(Buffer.byteLength(html) < 75000, 'bounded definitions-only payload');
     const dashboard = await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: cookie } });
     assert.doesNotMatch(await dashboard.text(), /href="\/app\/metrics"/, 'the metrics/settings navigation entry was removed at Lior’s request');
     await fetch(`${baseUrl}/api/logout`, { method: 'POST', headers: { Cookie: cookie, Origin: baseUrl } });

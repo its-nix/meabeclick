@@ -12,8 +12,9 @@
 // frontend/public/`, after `node scripts/vendor-learning.mjs`).
 //
 // MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
-// `next start`. MEABECLICK_TEST_RUNTIME=sveltekit still boots the retired
-// SvelteKit build (build/index.js) while its pages are being removed.
+// `next start`. MEABECLICK_TEST_RUNTIME must be `next` (the default): the
+// SvelteKit runtime it once also selected has been removed. Tests that still
+// branch on it only ever take their `next` side.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
@@ -26,6 +27,9 @@ import { join } from 'node:path';
 
 // Tests branch on this variable, so set the default before any test reads it.
 process.env.MEABECLICK_TEST_RUNTIME ??= 'next';
+if (process.env.MEABECLICK_TEST_RUNTIME !== 'next') {
+  throw new Error(`MEABECLICK_TEST_RUNTIME=${process.env.MEABECLICK_TEST_RUNTIME} is not supported: the SvelteKit runtime was removed, and only \`next\` remains.`);
+}
 
 /**
  * Ports are OS-assigned per call (bind to 0, read the assigned port, release
@@ -96,7 +100,6 @@ const FAKE_GOOGLE = fileURLToPath(new URL('./fake-google.mjs', import.meta.url))
  *  fake-google.mjs, which answers Google's sign-in and calendar writes and
  *  records them; `googleRequests()` returns what it recorded. */
 export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = false, fakeMail = false } = {}) {
-  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt++) {
     const port    = ports[attempt - 1] ?? await getFreePort();
     const dataDir = await mkdtemp(join(tmpdir(), 'meabeclick-test-'));
@@ -175,11 +178,11 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       });
     }
     const standalone = process.env.MEABECLICK_TEST_NEXT_STANDALONE;
-    const entry = !next ? ['build/index.js'] : standalone ? [standalone] : [
+    const entry = standalone ? [standalone] : [
       fileURLToPath(new URL('../../frontend/node_modules/next/dist/bin/next', import.meta.url)),
       'start', fileURLToPath(new URL('../../frontend', import.meta.url)), '--hostname', '127.0.0.1', '--port', String(port),
     ];
-    if (next) Object.assign(childEnv, {
+    Object.assign(childEnv, {
       MEABECLICK_NEXT_API_ENTRY: fileURLToPath(new URL('../../build-next-api/api-runtime.mjs', import.meta.url)),
       HOSTNAME: '127.0.0.1',
       NEXT_TELEMETRY_DISABLED: '1',
@@ -193,7 +196,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
 
     let stderr = '';
     child.stderr.on('data', c => { stderr += c; });
-    /* adapter-node prints this from listen()'s callback — only once THIS
+    /* Next prints "Ready in" once its server listens — only once THIS
        child owns the port. See the readiness loop below for why an answer
        on the port is not enough. */
     let listening = false;
@@ -201,7 +204,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
     child.stdout.on('data', c => {
       if (listening) return;
       stdout += c;
-      listening = (next ? /Ready in/ : /Listening on /).test(stdout);
+      listening = /Ready in/.test(stdout);
     });
 
     const baseUrl = `http://127.0.0.1:${port}`;

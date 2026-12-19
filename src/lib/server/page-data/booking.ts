@@ -1,7 +1,7 @@
 /**
  * What booking already knows about the visitor.
  *
- * `hooks.server.ts` resolves a family session into `locals.family` on every
+ * The API runtime resolves a family session into `locals.family` on every
  * request, including this one — and until now the booking page never looked
  * at it. So a parent who books monthly re-typed their child's name, subject,
  * level, email and phone every month while the server already knew all five.

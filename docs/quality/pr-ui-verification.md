@@ -24,7 +24,11 @@ Requires Node 22.18+ and the normal project dependencies:
 
 ```sh
 npm ci
-npm run build
+npm ci --prefix frontend
+node scripts/vendor-learning.mjs
+npm run build:next-api
+npm run build --prefix frontend
+cp -R static/. frontend/public/
 npx playwright install chromium webkit
 node scripts/pr-qa/select.mjs --base <full-base-commit-sha>
 PR_QA_PLAN=.qa-results/impact.json QA_WEBKIT=1 npm run test:qa

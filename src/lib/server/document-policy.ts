@@ -3,9 +3,8 @@
  * endpoints: the activity players (/app/native-review-activities,
  * /app/student/games/..., /sample-game).
  *
- * SvelteKit's own CSP (vite.config.ts) only covers pages it renders. A
- * player is a complete HTML file with its runtime inlined by the renderers in
- * src/lib/server. So it needs its own policy, and that
+ * A player is a complete HTML file with its runtime inlined by the renderers
+ * in src/lib/server. So it needs its own policy, and that
  * policy has to allow inline script and style for THAT document — the one
  * place 'unsafe-inline' for scripts appears anywhere in the app. The way
  * out is to hash the fixed template script and drop the inline allowance;
@@ -28,7 +27,7 @@ export const DOCUMENT_CSP = [
 ].join('; ');
 
 /**
- * Permissions-Policy for every response — set in src/hooks.server.ts.
+ * Permissions-Policy for every API response — set in src/api-runtime.ts.
  * The site never asks for any of these; denying them means a script that
  * somehow ran here still could not.
  */

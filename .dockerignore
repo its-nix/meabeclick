@@ -13,7 +13,6 @@ scripts/*
 !scripts/vendor-learning.mjs
 !scripts/check-native-browser.mjs
 node_modules
-.svelte-kit
 build
 build-next-api
 learning-video

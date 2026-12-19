@@ -11,7 +11,8 @@ import { THEME_COOKIE, themeColor } from "@/lib/theme";
 export const metadata: Metadata = {
   title: { default: "מאה בקליק", template: "%s · מאה בקליק" },
   description: "שיעורים פרטיים במתמטיקה, תרגול בין השיעורים ודף אישי לכל משפחה.",
-  icons: { icon: "/images/favicon.svg" },
+  // Same cache version as BRAND_LOGO_SRC (src/lib/brand.ts); tests/unit/brand-tokens.test.mjs keeps them equal.
+  icons: { icon: "/images/favicon.svg?v=blue-20261025" },
 };
 
 async function currentTheme() {

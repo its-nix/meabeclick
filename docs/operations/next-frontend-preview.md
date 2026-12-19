@@ -13,8 +13,10 @@ Run from the repository root with Node 22.18 or later.
 ```sh
 npm ci
 npm ci --prefix frontend
-npm run build
+node scripts/vendor-learning.mjs
+npm run build:next-api
 npm run build --prefix frontend
+cp -R static/. frontend/public/
 npx playwright install chromium
 node tests/browser/next-ingress.mjs
 node tests/browser/next-family.mjs
@@ -53,8 +55,7 @@ differs from `app`.
 The overlay mounts `server/next-frontend.caddy`. The matcher sends Next assets
 and listed GET and HEAD page requests to the frontend. Browser API calls,
 forms, OAuth callbacks, cron endpoints and the hosted activity players go to
-the original backend. Add `legacy=1` to a preview page URL to compare its
-Svelte view. Remove the overlay and recreate Caddy to restore the original
+the original backend. Remove the overlay and recreate Caddy to restore the original
 routing. The frontend does not change data schemas or require any restoration
 on rollback.
 

@@ -40,5 +40,5 @@ export function proxy(request: NextRequest) {
 // Leave API request bodies streaming to the HTTP runtime. Next's proxy
 // clones and may truncate streams before the route can return a 413.
 export const config = {
-  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|book/submit$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
+  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|book/submit$|tutor/report/[^/]+/submit$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
 };

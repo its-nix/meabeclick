@@ -126,7 +126,7 @@ export function createDriveApi(opts: { accessToken: () => Promise<string>; fetch
       let out: Record<string, unknown>;
       if (f.bytes.byteLength <= MULTIPART_LIMIT) {
         const m = multipart(meta, f.bytes, f.mimeType);
-        out = await json(`${UPLOAD}?uploadType=multipart&fields=id,size`, { method: 'POST', headers: { 'content-type': m.contentType }, body: m.body });
+        out = await json(`${UPLOAD}?uploadType=multipart&fields=id,size`, { method: 'POST', headers: { 'content-type': m.contentType }, body: new Uint8Array(m.body) });
       } else {
         const started = await call(`${UPLOAD}?uploadType=resumable&fields=id,size`, {
           method: 'POST',
@@ -136,7 +136,7 @@ export function createDriveApi(opts: { accessToken: () => Promise<string>; fetch
         const location = started.headers.get('location');
         if (!location) throw new DriveError('unexpected');
         assertGoogle(location);
-        out = await json(location, { method: 'PUT', headers: { 'content-type': f.mimeType }, body: f.bytes });
+        out = await json(location, { method: 'PUT', headers: { 'content-type': f.mimeType }, body: new Uint8Array(f.bytes) });
       }
       const size = Number(out.size);
       if (size !== f.bytes.byteLength) throw new DriveError('unexpected');

@@ -1,8 +1,8 @@
-import {fail,redirect,error} from '@sveltejs/kit';
+import {fail,redirect,error} from '$server/runtime-responses.ts';
 import {requireOwner,COOKIE_NAME} from '$server/auth.ts';
 import {learningGoogleConfig,learningService,learningFiles,LEARNING_FLOW_COOKIE,LEARNING_GOOGLE_ERRORS} from '$server/learning-google.ts';
 import {centralLearningSync} from '$server/central-drive/sync.ts';
-import type {RequestEvent} from '@sveltejs/kit';
+import type {RequestEvent} from '$server/runtime-responses.ts';
 
 export const load=(event:RequestEvent)=>{
  requireOwner(event);

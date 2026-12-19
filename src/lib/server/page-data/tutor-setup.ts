@@ -5,7 +5,7 @@
 import type { TutorSetupData } from '$lib/frontend-tutor-contract.ts';
 import { teacherForCode } from '$server/tutor-setup.ts';
 import { webClientFromEnv } from '$server/google-meet-setup.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ params, url }: Pick<RequestEvent<{ code: string }>, 'params' | 'url'>): TutorSetupData => {
   const teacher = teacherForCode(params.code);

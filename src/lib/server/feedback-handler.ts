@@ -20,7 +20,7 @@
  * Every answer to a bad request is 400 `{error:'bad message'}`, malformed
  * JSON included; the page switches on the status code, never on the text.
  */
-import { json } from '@sveltejs/kit';
+import { json } from './runtime-responses.ts';
 import { readJson } from './http.ts';
 import { withinFeedbackRateLimit } from './feedback-rate-limit.ts';
 import { validateFeedback } from './site-feedback.ts';

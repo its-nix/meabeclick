@@ -29,7 +29,7 @@
  * sibling, and `canSeeParentView` refuses a student token asking for the
  * parent view of its own record.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { scopedEnrollments, teacherFilter, scopedStudent } from '$server/tutor-scope.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,7 +45,7 @@ import { lessonPlace } from '$lib/lesson-mode.ts';
 import { deletedWrittenTasks, homeworkForStudent, lessonsForStudent, usesLegacyHomeworkFile } from '$server/lessons.ts';
 import { accessibleHomework, nativeHomeworkIds } from '$server/native-learning/homework-share.ts';
 import { progressFor } from '$server/progress.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const CODE_FORMAT = /^[a-z0-9-]+$/;
 

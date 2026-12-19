@@ -8,13 +8,13 @@
  * failure is retried next hour rather than silently swallowed — and a
  * lesson that ages out (see promptCandidates) stops being chased.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { promptCandidates, markPrompted } from '$server/reports/store.ts';
 import { planForEnrollment, planData, lastLessonAt } from '$server/plans/store.ts';
 import { buildTree } from '$server/plans/view.ts';
 import { sendReportPromptEmail, emailConfigured, verifyEmailTransport } from '$server/email.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 /** Up to two skills the plan says to practise now, for the email's one hint. */
 function recommendedFor(enrollmentId: number | null, studentId: number): string[] {

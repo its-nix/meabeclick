@@ -1,5 +1,5 @@
 import { currentTutor, type TutorIdentity } from '$server/auth.ts';
-import { json, type Cookies } from '@sveltejs/kit';
+import { json, type Cookies } from '$server/runtime-responses.ts';
 import { flagCalendarFailure, handle, inTransaction } from '$server/db.ts';
 import { reserveBooking, enrollmentsForStudent, findAccountByEmail, findStudentInAccountByName, type AccountRow, type TeacherRow } from '$server/entities.ts';
 import { heldCandidates, availabilityCandidates, bookingCandidates, type Candidates } from '$server/tutor-candidates.ts';
@@ -19,7 +19,7 @@ import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
 import { proveAccountInbox } from '$server/session-version.ts';
 import { withBookingSideEffects } from '$server/booking-side-effects.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import { isLessonMode, lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { bookingEvent } from '$server/booking-event.ts';

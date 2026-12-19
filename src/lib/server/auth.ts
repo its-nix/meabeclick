@@ -10,7 +10,7 @@
  */
 
 import { createHash, createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import { error, json, redirect, type RequestEvent } from '@sveltejs/kit';
+import { error, json, redirect, type RequestEvent } from './runtime-responses.ts';
 import { getTeacher, type TeacherRole } from './entities.ts';
 import { revokeSessions } from './session-version.ts';
 

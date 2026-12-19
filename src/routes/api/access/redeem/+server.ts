@@ -1,10 +1,10 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { consumeLinkCredential } from '$server/access-credentials.ts';
 import { setFamilySession } from '$server/family-auth.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { readJson } from '$server/http.ts';
 import { allowAccessAttempt } from '$server/access-rate-limit.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const headers = { 'Cache-Control': 'no-store' };
 const invalid = () => json({ error: 'הקישור כבר לא תקף. אפשר לבקש קישור אישי חדש — בלי לחכות למורה.' }, { status: 401, headers });

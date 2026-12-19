@@ -34,7 +34,7 @@
 import { recordEvent, pruneEvents, sanitizePath, VISITOR_ID_RE } from '$server/marketing.ts';
 import { singleton } from '$server/singleton.ts';
 import { withinRateLimit, withinGlobalRateLimit } from '$server/events-rate-limit.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NO_CONTENT = () => new Response(null, { status: 204 });
 

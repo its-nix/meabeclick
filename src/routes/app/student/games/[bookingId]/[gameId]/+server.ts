@@ -1,9 +1,9 @@
-import {error,redirect} from '@sveltejs/kit';
+import {error,redirect} from '$server/runtime-responses.ts';
 import {documentHeaders} from '$server/document-policy.ts';
 import {renderVisualDeck} from '$server/visual-deck-render.ts';
 import {sessionStudent} from '$server/native-learning/student-session.ts';
 import {approvedGameBundle} from '$server/native-learning/games.ts';
-import type {RequestHandler} from './$types';
+import type {RequestHandler} from '$server/runtime-responses.ts';
 
 /** The existing visual-deck game player, fed the approved copy for the signed-in student; grading happens on the server. */
 export const GET:RequestHandler=({locals,params,url})=>{

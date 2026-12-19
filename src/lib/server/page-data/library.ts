@@ -3,7 +3,7 @@
  */
 import { requireAuth } from '$server/auth.ts';
 import {nativeWorkspace} from '$server/learning-archive.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = (event: RequestEvent) => {
   const { role } = requireAuth(event);

@@ -1,8 +1,8 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { scopedStudent, teacherFilter } from '$server/tutor-scope.ts';
 import { apiAuthDenied } from '$server/auth.ts';
 import { decideTutorReview, tutorNativeResults, TutorResultError } from '$server/native-learning/tutor-results.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 

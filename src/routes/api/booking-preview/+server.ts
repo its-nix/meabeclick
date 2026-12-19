@@ -1,9 +1,9 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { isLessonMode } from '$lib/lesson-mode.ts';
 import { previewAssignment } from '$server/booking-schedule.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 

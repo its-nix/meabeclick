@@ -13,12 +13,12 @@ import type { StudentBoard } from '$lib/family-frontend.ts';
  * whose password was not four digits was told to enter digits they had
  * never been asked for.
  */
-import { redirect } from '@sveltejs/kit';
+import { redirect } from '$server/runtime-responses.ts';
 import { resolveFamilyAccess, studentInScope, defaultStudent } from '$server/family.ts';
 import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
 import { nativeHomeworkIds, studentHomeworkLinks } from '$server/native-learning/homework-share.ts';
 import { studentAssistantEnabled } from '$server/student-assistant.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ locals, url, setHeaders }: Pick<RequestEvent, 'locals' | 'url' | 'setHeaders'>): StudentBoard => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;

@@ -2,11 +2,11 @@
  * The link the owner sends a tutor on WhatsApp, to connect their Meet room.
  * Minting replaces the tutor's previous link. See $server/tutor-setup.ts.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { ownerDenied } from '$server/auth.ts';
 import { getTeacher } from '$server/entities.ts';
 import { mintSetupCode, setupLink } from '$server/tutor-setup.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async (event) => {
   const denied = ownerDenied(event);

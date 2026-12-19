@@ -6,7 +6,7 @@
  * ledger leaves the tutor with a figure she cannot reconcile and no way to
  * tell which rows moved.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { paymentBatchIds } from '$server/payments/batch.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
@@ -14,7 +14,7 @@ import { readJson } from '$server/http.ts';
 import { setPaymentStatus, paymentsExist, paymentById } from '$server/payments.ts';
 import { confirmPayment, manualPaymentDetails, PaymentConfirmationError } from '$server/payments/confirmation.ts';
 import { inTransaction } from '$server/db.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const STATUSES = new Set(['owed', 'paid', 'void']);
 const CONFIRMATION_ERRORS = {

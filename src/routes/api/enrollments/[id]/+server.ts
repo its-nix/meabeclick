@@ -4,11 +4,11 @@
  * keep the tutor they were booked with (spec D6), and the next booking
  * follows the new one.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { ownerDenied } from '$server/auth.ts';
 import { readJson } from '$server/http.ts';
 import { getTeacher, setEnrollmentTeacher } from '$server/entities.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const PATCH: RequestHandler = async (event) => {
   const denied = ownerDenied(event);

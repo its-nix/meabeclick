@@ -19,13 +19,13 @@
  * timer's curl fails, and the unit's OnFailure= handler
  * (server/health-alert.sh) sends the message from the host instead.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { authorizedCronRequest } from '$server/cron-auth.ts';
 import { opsHealth, runOpsHealthCheck } from '$server/ops-health.ts';
 import { alertChannels, channelLabel, sendAlert } from '$server/ops-alert.ts';
 import { sanitizedRuntimeHealth } from '$server/ops-health.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const denied = (key: string | null) =>
   authorizedCronRequest(key) ? null : json({ error: 'unauthorized' }, { status: 401 });

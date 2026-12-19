@@ -1,9 +1,9 @@
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { peekLinkCredential } from '$server/access-credentials.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { allowAccessAttempt } from '$server/access-rate-limit.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
   const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
   if (!allowAccessAttempt(getClientAddress())) return json({ valid: false }, { status: 429, headers });

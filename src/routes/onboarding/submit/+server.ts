@@ -1,7 +1,7 @@
-import { isRedirect, json } from '@sveltejs/kit';
+import { isRedirect, json } from '$server/runtime-responses.ts';
 import type { OnboardingSubmission } from '$lib/frontend-auth-contract.ts';
 import { submitOnboarding } from '$server/page-data/onboarding.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async (event) => {
   const headers = { 'Cache-Control': 'no-store' };

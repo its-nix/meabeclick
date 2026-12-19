@@ -18,13 +18,13 @@
  * field edit blank the others. See updateStudentProfile() for the same
  * property enforced at the entities layer.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { scopedStudent } from '$server/tutor-scope.ts';
 import { currentTutor, apiAuthDenied, ownerDenied } from '$server/auth.ts';
 import { deleteStudentCascade, updateStudentProfile, type StudentProfileFields } from '$server/entities.ts';
 import { deleteStudent as deleteLegacyStudent, inTransaction } from '$server/db.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NOT_FOUND = { error: 'לא מצאנו את התיק הזה. רעננו את הדף.' };
 

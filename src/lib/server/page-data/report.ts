@@ -15,7 +15,7 @@ import {getBookingDiagnosticEvidence} from '$server/booking-questionnaire.ts';
  * prefilled. The lesson's student-audience materials are listed for delivery
  * (native-learning/delivery.ts), with no Drive ids in the page.
  */
-import { error } from '@sveltejs/kit';
+import { error } from '$server/runtime-responses.ts';
 import { currentTutor, requireAuth } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { nativeReportBundle, nativeReportSource } from '$server/reports/native-source.ts';

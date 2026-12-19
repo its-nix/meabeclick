@@ -15,14 +15,14 @@
  * helping a family does not sign out a device that is already using the
  * portal. A new student link ends that student's earlier sessions.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { canIssueStudentLink, scopedStudent } from '$server/tutor-scope.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { inTransaction } from '$server/db.ts';
 import { studentsForAccount, accountForStudent } from '$server/entities.ts';
 import { issueAccountCredential, issueStudentCredentials } from '$server/access-credentials.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async (event) => {
   const denied = apiAuthDenied(event);

@@ -18,12 +18,12 @@ import type { ParentBoard } from '$lib/family-frontend.ts';
  * Resolved server-side so an unauthorized visitor never receives the markup
  * at all, rather than being redirected by a script after it renders.
  */
-import { redirect } from '@sveltejs/kit';
+import { redirect } from '$server/runtime-responses.ts';
 import { resolveFamilyAccess, studentInScope, defaultStudent } from '$server/family.ts';
 import { buildOverview } from '$server/overview.ts';
 import { todayInIsrael } from '$server/payments.ts';
 import { googleEnabled, hasGoogleIdentity } from '$server/google-login.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ locals, url }: Pick<RequestEvent, 'locals' | 'url'>): ParentBoard => {
   const access = locals.family ? resolveFamilyAccess(locals.family) : null;

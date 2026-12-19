@@ -14,7 +14,7 @@ import {approveCoveragePractice} from '$server/native-learning/coverage-practice
  * `{ bookingId, retryDelivery: true, revision }` re-runs the recorded delivery only —
  * no re-filing, so no stale-form conflict, and idempotent.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { currentTutor, apiAuthDenied } from '$server/auth.ts';
 import { teacherFilter } from '$server/tutor-scope.ts';
 import { getStudentById, enrollmentsForStudent } from '$server/entities.ts';
@@ -28,7 +28,7 @@ import { buildTree } from '$server/plans/view.ts';
 import { emailFamilyAfterReport } from '$server/notices.ts';
 import { checkDeliverySelection, deliverLesson, lessonDelivery, publicDelivery, recordDeliveryIntent,
   assertDeliveryCurrent, DeliverySelectionError, PracticeCoverageError } from '$server/native-learning/delivery.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 const NOT_FOUND = { error: 'לא נמצא' };
 const MAX_NOTE = 2000;

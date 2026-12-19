@@ -1,8 +1,8 @@
-import { isHttpError, isRedirect, json } from '@sveltejs/kit';
+import { isHttpError, isRedirect, json } from '$server/runtime-responses.ts';
 import { frontendPage } from '$server/frontend-page.ts';
 import { load, connectionActions } from '$server/page-data/library-connection.ts';
 import type { DriveConnectionActionResult, DriveConnectionData } from '$lib/frontend-tutor-contract.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = event =>
   frontendPage<DriveConnectionData>(setHeaders => load({

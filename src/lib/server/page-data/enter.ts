@@ -1,5 +1,5 @@
 import { googleEnabled } from '$server/google-login.ts';
-import type { RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '$server/runtime-responses.ts';
 
 export const load = ({ setHeaders }: Pick<RequestEvent, 'setHeaders'>) => {
   setHeaders({

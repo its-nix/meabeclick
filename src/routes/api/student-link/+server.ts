@@ -9,11 +9,11 @@
  * able to mint another student's link, or re-share its own to a wider
  * audience, so `canSeeParentView` gates the whole endpoint.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { resolveFamilyAccess, studentInScope } from '$server/family.ts';
 import { issueStudentCredentials } from '$server/access-credentials.ts';
 import { readJson } from '$server/http.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.family) return json({ error: 'אין גישה' }, { status: 401 });

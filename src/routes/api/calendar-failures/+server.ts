@@ -1,12 +1,12 @@
 /**
  * Direct port of server/app.mjs's `GET /api/calendar-failures`.
  */
-import { json } from '@sveltejs/kit';
+import { json } from '$server/runtime-responses.ts';
 import { ownerDenied } from '$server/auth.ts';
 import { listUnresolvedCalendarFailures } from '$server/db.ts';
 import { calendarSourceIssues } from '$server/calendar.ts';
 import { getTeacher } from '$server/entities.ts';
-import type { RequestHandler } from './$types';
+import type { RequestHandler } from '$server/runtime-responses.ts';
 
 export const GET: RequestHandler = async (event) => {
   const denied = ownerDenied(event);

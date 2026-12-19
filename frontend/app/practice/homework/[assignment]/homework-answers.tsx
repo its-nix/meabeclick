@@ -71,6 +71,7 @@ export function HomeworkAnswers({ view }: { view: HomeworkPageView }) {
   const unanswered = view.questions.filter(q => (files[q.id] ?? []).length === 0).length;
 
   const setError = (questionId: string, message: string) => setErrors(previous => ({ ...previous, [questionId]: message }));
+  const anyUploading = Object.values(uploading).some(n => n > 0);
   const busy = (questionId: string, delta: number) => setUploading(previous => ({ ...previous, [questionId]: (previous[questionId] ?? 0) + delta }));
 
   async function upload(questionId: string, chosen: FileList | null) {
@@ -162,7 +163,7 @@ export function HomeworkAnswers({ view }: { view: HomeworkPageView }) {
                   <label className={cn("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-4 text-sm font-bold focus-within:ring-2 focus-within:ring-ring", loading && "pointer-events-none opacity-50")}>
                     <Paperclip aria-hidden="true" className="size-4" />
                     {C.addFile}
-                    <input type="file" className="sr-only" accept="image/jpeg,image/png,image/heic,image/heif,application/pdf" multiple disabled={loading}
+                    <input type="file" className="sr-only" accept="image/jpeg,image/png,application/pdf" multiple disabled={loading}
                       onChange={event => { const input = event.currentTarget; void upload(q.id, input.files).then(() => { input.value = ""; }); }} />
                   </label>
                   <p className="text-xs text-muted-foreground">{C.fileHint}</p>
@@ -179,7 +180,7 @@ export function HomeworkAnswers({ view }: { view: HomeworkPageView }) {
       {open && <div className="space-y-2">
         <AlertDialog.Root open={confirming} onOpenChange={next => { if (!submitting) setConfirming(next); }}>
           <AlertDialog.Trigger asChild>
-            <Button type="button" size="lg"><Send aria-hidden="true" /> {C.submit}</Button>
+            <Button type="button" size="lg" disabled={anyUploading}><Send aria-hidden="true" /> {C.submit}</Button>
           </AlertDialog.Trigger>
           <AlertDialog.Portal>
             <AlertDialog.Overlay className="fixed inset-0 z-40 bg-slate-950/45" />
@@ -188,7 +189,7 @@ export function HomeworkAnswers({ view }: { view: HomeworkPageView }) {
               {unanswered > 0 && <AlertDialog.Description className="text-sm text-muted-foreground"><Filled text={C.submitUnanswered} values={{ k: unanswered }} /></AlertDialog.Description>}
               <div className="flex flex-wrap justify-end gap-2">
                 <AlertDialog.Cancel asChild><Button type="button" variant="outline" disabled={submitting}>{C.submitCancel}</Button></AlertDialog.Cancel>
-                <Button type="button" disabled={submitting} onClick={() => void submit()}>{submitting ? C.submitting : C.submit}</Button>
+                <Button type="button" disabled={submitting || anyUploading} onClick={() => void submit()}>{submitting ? C.submitting : C.submit}</Button>
               </div>
             </AlertDialog.Content>
           </AlertDialog.Portal>

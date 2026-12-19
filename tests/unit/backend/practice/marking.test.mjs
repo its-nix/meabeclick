@@ -13,7 +13,7 @@ async function setup({ answered = ['q1', 'q2', 'q3'], submit = true } = {}) {
   const s = await approvedHomework({ answer: homeworkAnswer(h => { h.questions[2].skills = ['alg.base.b']; }) });
   const deps = { ...s.deps, convertHeic: fakeConverter().convert };
   for (const q of answered) assert.equal((await addAnswerFile(deps, { studentId: s.studentId, assignmentId: s.assignmentId, questionId: q, bytes: jpeg() })).kind, 'added');
-  if (submit) assert.equal(submitHomework(deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
+  if (submit) assert.equal(await submitHomework(deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
   const mark = (marks, tutor = s.tutor) => saveMarks(deps, { tutor, assignmentId: s.assignmentId, marks: marks.map(([questionId, m, comment = '']) => ({ questionId, mark: m, comment })) });
   const events = ref => s.db.prepare("SELECT * FROM tree_events WHERE source = 'homework' AND ref = ? ORDER BY id").all(ref);
   return { ...s, deps, mark, events, status: () => s.db.prepare('SELECT status, marked_at FROM assignments WHERE id = ?').get(s.assignmentId) };

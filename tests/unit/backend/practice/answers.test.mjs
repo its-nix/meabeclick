@@ -36,6 +36,28 @@ test('a photo is stored in the student\'s answers folder', async () => {
   assert.equal(pdf.file.mimeType, 'application/pdf');
 });
 
+test('submitting while a photo is still uploading waits for it and keeps it', async () => {
+  const s = await setup();
+  let finish;
+  const slow = { ...s.deps, convertHeic: bytes => new Promise(r => { finish = () => r(s.conv.convert(bytes)); }) };
+  const upload = s.add(heic(), 'q1', s.studentId, s.assignmentId, slow);
+  await new Promise(r => setImmediate(r));
+  const submit = submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId });
+  await new Promise(r => setTimeout(r, 5));
+  finish();
+  assert.equal((await upload).kind, 'added');
+  assert.equal(await submit, 'submitted');
+  assert.equal(answerFiles(s.db, s.assignmentId).length, 1);
+});
+
+test('a HEIC photo that becomes too large a JPEG is refused', async () => {
+  const s = await setup();
+  const big = { ...s.deps, convertHeic: async () => jpeg(ANSWER_MAX_BYTES + 1) };
+  const before = s.uploadsNow();
+  assert.deepEqual(await s.add(heic(), 'q1', s.studentId, s.assignmentId, big), { kind: 'refused', code: 'size' });
+  assert.equal(s.uploadsNow(), before);
+});
+
 test('a HEIC photo is stored as JPEG', async () => {
   const s = await setup();
   await s.add(jpeg());
@@ -90,7 +112,7 @@ test('only the student\'s own open homework takes files', async () => {
   assert.deepEqual(await s.add(jpeg(), 'q1', s.studentId, 999), { kind: 'refused', code: 'not-found' });
   const kept = await s.add(jpeg());
   assert.equal(await removeAnswerFile(s.deps, { studentId: other, assignmentId: s.assignmentId, answerFileId: kept.file.id }), 'forbidden');
-  assert.equal(submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
+  assert.equal(await submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
   assert.deepEqual(await s.add(jpeg()), { kind: 'refused', code: 'closed' });
   assert.equal(await removeAnswerFile(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId, answerFileId: kept.file.id }), 'closed');
 });
@@ -113,14 +135,14 @@ test('uploads are limited per day', async () => {
 
 test('submitting needs at least one file and locks the homework', async () => {
   const s = await setup();
-  assert.equal(submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'empty');
+  assert.equal(await submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'empty');
   await s.add(jpeg());
-  assert.equal(submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
+  assert.equal(await submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'submitted');
   const a = s.db.prepare('SELECT * FROM assignments WHERE id = ?').get(s.assignmentId);
   assert.equal(a.status, 'submitted');
   assert.equal(a.submitted_at, now.toISOString());
-  assert.equal(submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'closed');
-  assert.equal(submitHomework(s.deps, { studentId: s.studentId + 100, assignmentId: s.assignmentId }), 'forbidden');
+  assert.equal(await submitHomework(s.deps, { studentId: s.studentId, assignmentId: s.assignmentId }), 'closed');
+  assert.equal(await submitHomework(s.deps, { studentId: s.studentId + 100, assignmentId: s.assignmentId }), 'forbidden');
 });
 
 test('the page shows questions and their files, never another student\'s', async () => {

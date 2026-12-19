@@ -4,6 +4,7 @@
  * student it was made for. An approved homework is locked: the student always sees exactly the approved version.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { oneAtATime } from '../one-at-a-time.ts';
 import type { MasterTree } from '../../tree/master.ts';
 import { HOMEWORK_LIMITS, mathTextProblem, type HomeworkFile } from '../../practice/formats.ts';
 import { personalNameFound } from '../../practice/personal.ts';
@@ -95,7 +96,12 @@ function editErrors(edit: HomeworkEdit, file: HomeworkFile, names: { firstName: 
 const sameAs = (edit: HomeworkEdit, file: HomeworkFile) =>
   edit.questions.length === file.questions.length && edit.questions.every((q, i) => q.id === file.questions[i].id && q.prompt === file.questions[i].prompt);
 
-export async function saveHomework(deps: Deps, a: { tutor: Tutor; itemId: number; edit: HomeworkEdit }): Promise<SaveHomeworkResult> {
+/** One save per item at a time: a double click or two tabs must re-check against the version the first one wrote. */
+export function saveHomework(deps: Deps, a: { tutor: Tutor; itemId: number; edit: HomeworkEdit }): Promise<SaveHomeworkResult> {
+  return oneAtATime(deps.db, `homework-save:${a.itemId}`, () => saveOnce(deps, a));
+}
+
+async function saveOnce(deps: Deps, a: { tutor: Tutor; itemId: number; edit: HomeworkEdit }): Promise<SaveHomeworkResult> {
   const loaded = await load(deps, a.tutor, a.itemId);
   if (typeof loaded === 'string') return { kind: 'refused', code: loaded };
   const { item, latest, file } = loaded;

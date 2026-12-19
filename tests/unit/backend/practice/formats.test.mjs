@@ -55,6 +55,17 @@ test('a game must be a valid game of its kind', () => {
   for (const [name, change] of Object.entries(cases)) assert.ok(game(change).length > 0, name);
 });
 
+test('a number answer must be exact: a whole number or at most 4 decimal places', () => {
+  for (const ok of [6, -3, 0.25, 1.5, 0.0625]) {
+    const f = gameFile(); f.content.rounds[1].check.answer = ok;
+    assert.deepEqual(playableProblems(f), [], String(ok));
+  }
+  for (const bad of [2 / 3, 1 / 7, Math.PI]) {
+    const f = gameFile(); f.content.rounds[1].check.answer = bad;
+    assert.ok(playableProblems(f).length > 0, String(bad));
+  }
+});
+
 test('only quiz games with checked answers are playable here', () => {
   assert.ok(playableProblems(gameFile({ kind: 'axis' })).length > 0);
   const f = gameFile();
@@ -62,16 +73,21 @@ test('only quiz games with checked answers are playable here', () => {
   assert.ok(playableProblems(f).length > 0);
 });
 
-test('the student\'s name is found however it is written', () => {
+test('the student\'s full name is found however it is written', () => {
   const names = { firstName: 'דנה', lastName: 'בר-לב' };
-  for (const text of ['שאלה של דנה', 'לדנה יש 3 תפוחים', 'ודָנָה', 'משפחת לב']) assert.equal(personalNameFound(text, names), true, text);
-  assert.equal(personalNameFound('DANA has', { firstName: 'Dana', lastName: 'Cohen' }), true);
+  for (const text of ['שאלה של דנה בר-לב', 'לדנה בר לב יש 3 תפוחים', 'ודָנָה בר־לב', 'בר-לב דנה פתרה']) assert.equal(personalNameFound(text, names), true, text);
+  assert.equal(personalNameFound('DANA COHEN has', { firstName: 'Dana', lastName: 'Cohen' }), true);
 });
 
-test('other words are not names', () => {
-  assert.equal(personalNameFound('דנהלה', { firstName: 'דנה', lastName: 'כהן' }), false);
+test('everyday words, and a first or last name alone, are not the student\'s name', () => {
+  assert.equal(personalNameFound('דנהלה כהן', { firstName: 'דנה', lastName: 'כהן' }), false);
   assert.equal(personalNameFound('אופנה', { firstName: 'אופ', lastName: 'כהן' }), false);
   assert.equal(personalNameFound('א ב ג', { firstName: 'א', lastName: 'ב' }), false);
+  const everyday = [
+    ['המספרים האלה', 'אלה', 'כהן'], ['הגיל של הבן', 'גיל', 'לוי'], ['בשיר יש 4 בתים', 'שיר', 'מזרחי'],
+    ['בים יש גלים', 'ים', 'כהן'], ['3 גרם זהב', 'דור', 'זהב'], ['כל אדם', 'נועה', 'אדם'], ['דנה קנתה 3 תפוחים', 'דנה', 'לוי'],
+  ];
+  for (const [text, firstName, lastName] of everyday) assert.equal(personalNameFound(text, { firstName, lastName }), false, text);
 });
 
 test('serialized files are stable', () => {

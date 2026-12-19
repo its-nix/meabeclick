@@ -79,6 +79,22 @@ test('the student always sees the approved version, not a later draft', async ()
   assert.deepEqual(a.map(x => x.version), [1]);
 });
 
+test('two approvals sent at the same moment publish one version', async () => {
+  const s = await homeworkDraft();
+  const e = edit(1, [['q1'], ['q2', 'פשטו \\(4a+a\\).']], true);
+  const results = await Promise.all([save(s, e), save(s, e)]);
+  assert.deepEqual(results, [{ kind: 'saved', version: 2, approved: true }, { kind: 'saved', version: 2, approved: true }]);
+  assert.equal(count(s.db, 'library_versions'), 2);
+  assert.equal(count(s.db, 'assignments'), 1);
+});
+
+test('two saves from one page sent together: the second is stale', async () => {
+  const s = await homeworkDraft();
+  const results = await Promise.all([save(s, edit(1, [['q1', 'שאלה \\(y\\).'], ['q2'], ['q3']])), save(s, edit(1, [['q1', 'שאלה אחרת \\(z\\).'], ['q2'], ['q3']]))]);
+  assert.deepEqual(results, [{ kind: 'saved', version: 2, approved: false }, { kind: 'refused', code: 'stale' }]);
+  assert.equal(count(s.db, 'library_versions'), 2);
+});
+
 test('a save from a stale page is refused and writes nothing', async () => {
   const s = await homeworkDraft();
   await save(s, edit(1, [['q1', 'שאלה \\(y\\).'], ['q2'], ['q3']]));
@@ -102,7 +118,7 @@ test('edits that break the homework are refused', async () => {
 
 test('an edit naming the student is refused with the question', async () => {
   const s = await homeworkDraft();
-  assert.deepEqual(await save(s, edit(1, [['q1'], ['q2', 'Student פותר'], ['q3']])), { kind: 'invalid', errors: [{ questionId: 'q2', code: 'personal' }] });
+  assert.deepEqual(await save(s, edit(1, [['q1'], ['q2', 'Test Student פותר'], ['q3']])), { kind: 'invalid', errors: [{ questionId: 'q2', code: 'personal' }] });
 });
 
 test('only the student\'s tutor or the owner can review', async () => {

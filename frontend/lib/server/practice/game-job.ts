@@ -129,10 +129,14 @@ export function reportGamesHandler(deps: PracticeJobDeps): JobHandler {
   };
 }
 
-export function publish(db: DatabaseSync, versionId: number, a: { studentId: number; reportId: number | null }, now: Date, by: Parameters<typeof approveVersion>[2]): void {
-  inTransaction(db, () => {
-    approveVersion(db, versionId, by, now);
+/** Approves the version and assigns it; false, writing nothing, when any version of its item is already approved. */
+export function publish(db: DatabaseSync, versionId: number, a: { studentId: number; reportId: number | null }, now: Date, by: Parameters<typeof approveVersion>[2]): boolean {
+  return inTransaction(db, () => {
+    const other = db.prepare(`SELECT 1 FROM library_versions o JOIN library_versions v ON v.item_id = o.item_id
+      WHERE v.id = ? AND o.approved_at IS NOT NULL`).get(versionId);
+    if (other || !approveVersion(db, versionId, by, now)) return false;
     assign(db, { studentId: a.studentId, versionId, reportId: a.reportId }, now);
+    return true;
   });
 }
 

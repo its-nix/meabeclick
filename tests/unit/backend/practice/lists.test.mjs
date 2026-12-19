@@ -46,7 +46,7 @@ test('submitted homework shows as answers to mark until marked', async () => {
   const deps = { ...s.deps, convertHeic: fakeConverter().convert };
   await addAnswerFile(deps, { studentId: s.studentId, assignmentId: s.assignmentId, questionId: 'q1', bytes: jpeg() });
   assert.deepEqual(ofKind(reviewList(s.db, s.tutor), 'answers-to-mark'), []);
-  submitHomework(deps, { studentId: s.studentId, assignmentId: s.assignmentId });
+  await submitHomework(deps, { studentId: s.studentId, assignmentId: s.assignmentId });
   const expected = [{
     kind: 'answers-to-mark', assignmentId: s.assignmentId, studentId: s.studentId, studentName: 'Test Student', title: 'משוואות ופישוט',
     text: 'שיעורי בית הוגשו לבדיקה: \u2068Test Student\u2069.', at: now.toISOString(),

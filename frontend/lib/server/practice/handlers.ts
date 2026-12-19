@@ -152,7 +152,7 @@ export function createPracticeHandlers(deps: PracticeDeps) {
     async submit(req: Request, assignmentId: string): Promise<Response> {
       const who = family(req, assignmentId);
       if (who instanceof Response) return who;
-      const r = submitHomework(deps, { studentId: who.studentId, assignmentId: who.id });
+      const r = await submitHomework(deps, { studentId: who.studentId, assignmentId: who.id });
       return r === 'submitted' ? json(200, { kind: r }) : refusal(r);
     },
 

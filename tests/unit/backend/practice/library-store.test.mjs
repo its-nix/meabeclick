@@ -72,7 +72,7 @@ test('versions are immutable', async () => {
 test('a file naming the student is never written', async () => {
   const s = await setup();
   const it = item(s, 'homework');
-  await assert.rejects(writeHw(s, it, f => { f.questions[0].prompt = 'Test קנה 3 עטים'; return f; }), PersonalDetailsError);
+  await assert.rejects(writeHw(s, it, f => { f.questions[0].prompt = 'Test Student קנה 3 עטים'; return f; }), PersonalDetailsError);
   assert.equal(uploads(s.d).length, 0);
   assert.equal(count(s.db, 'library_versions'), 0);
 });

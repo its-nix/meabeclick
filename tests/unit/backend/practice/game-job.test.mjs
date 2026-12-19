@@ -92,7 +92,7 @@ test('invalid content is retried, then dropped with a notice', async () => {
 });
 
 test('content naming the student is never saved', async () => {
-  const s = await setup({ answers: [gameAnswer(c => { c.rounds[0].prompt = 'Dana קנתה 3 עטים. כמה זה \\(1+2\\)?'; })] });
+  const s = await setup({ answers: [gameAnswer(c => { c.rounds[0].prompt = 'Dana Levi קנתה 3 עטים. כמה זה \\(1+2\\)?'; })] });
   await s.run();
   assert.equal(s.d.calls.filter(c => c.op === 'upload' && c.name === 'game.v1.json').length, 0);
   assert.equal(count(s.db, 'library_versions'), 0);

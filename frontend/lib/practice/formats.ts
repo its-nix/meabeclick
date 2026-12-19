@@ -158,6 +158,8 @@ export function gameProblems(raw: unknown, master: MasterTree): string[] {
 }
 
 /** What this plan's player can show: a quiz whose rounds are all checked choices or numbers, with no model. */
+const exactNumber = (x: number) => Number.isFinite(x) && Math.abs(x * 1e4 - Math.round(x * 1e4)) < 1e-6;
+
 export function playableProblems(file: GameFile): string[] {
   const out: string[] = [];
   if (file.kind !== 'quiz') out.push(`kind ${file.kind} cannot be played here`);
@@ -165,6 +167,8 @@ export function playableProblems(file: GameFile): string[] {
     if (r.grading !== 'checked') out.push(`round ${i + 1}: must be graded by the computer`);
     if (r.model !== null) out.push(`round ${i + 1}: must have no model`);
     if (!r.check || (r.check.kind !== 'choice' && r.check.kind !== 'number')) out.push(`round ${i + 1}: check must be a choice or a number`);
+    // A stored float cannot hold 2/3; a student typing "2/3" would be marked wrong. Such answers must be choices.
+    else if (r.check.kind === 'number' && ![r.check.answer].flat().every(exactNumber)) out.push(`round ${i + 1}: a number answer must be a whole number or have at most 4 decimal places; make it a choice round`);
   }
   return out;
 }

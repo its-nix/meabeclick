@@ -57,7 +57,11 @@ test('answers never reach the browser', () => {
 
 test('the homework page takes photos or PDFs, one fetch per file', () => {
   const src = read('app/practice/homework/[assignment]/homework-answers.tsx');
-  assert.match(src, /accept="image\/jpeg,image\/png,image\/heic,image\/heif,application\/pdf"/);
+  // No HEIC in accept: iPhone Safari then converts the photo to JPEG on the phone, sparing the server.
+  assert.match(src, /accept="image\/jpeg,image\/png,application\/pdf"/);
+  // Submit waits while any file is still uploading.
+  assert.match(src, /const anyUploading = Object\.values\(uploading\)\.some\(n => n > 0\)/);
+  assert.equal((src.match(/disabled=\{[^}]*anyUploading/g) ?? []).length, 2);
   assert.doesNotMatch(src, /capture/);
   assert.match(src, /new FormData\(\)/);
   assert.match(src, /\/practice\/homework\/\$\{[^}]+\}\/files/);

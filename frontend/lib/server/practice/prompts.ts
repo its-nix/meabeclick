@@ -19,7 +19,7 @@ Return only the schema object.
 - rounds: 10 to 12 rounds, all on this one skill. Each round has difficulty 1 (warm-up), 2 (core) or 3 (stretch). Difficulty never goes down from one round to the next, and at least two levels appear.
 - Every round stands alone: prompt is the question, givens holds the numbers or expression it uses, and check is graded by the computer:
   - kind "choice": 2 to 4 options, and answer is the ZERO-based index of the one correct option. No two options have the same value. Vary where the correct option sits.
-  - kind "number": answer is the exact number and options is []. Use it only when the answer is a whole number, a terminating decimal or a fraction a/b.
+  - kind "number": answer is the exact number and options is []. Use it only when the answer is a whole number or a decimal with at most 4 decimal places (like 0.25). When the answer is a fraction such as 2/3 that has no short decimal, use kind "choice" instead.
 - hints: exactly 2, graduated, and neither gives the answer away. retry: feedback after a wrong answer that does not reveal it. success: one short encouraging sentence. solution: a short worked solution.
 - Before returning, solve every round yourself and check its answer.
 

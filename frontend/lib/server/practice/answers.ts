@@ -4,6 +4,7 @@
  * submit; then the homework is locked for the tutor's marking.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { oneAtATime } from '../one-at-a-time.ts';
 import type { MasterTree } from '../../tree/master.ts';
 import type { HomeworkFile } from '../../practice/formats.ts';
 import { getStudent } from '../accounts.ts';
@@ -55,21 +56,12 @@ export function answerFiles(db: DatabaseSync, assignmentId: number): AnswerFileR
     .map(r => ({ id: Number(r.id), questionId: r.question_id, seq: Number(r.seq), fileId: Number(r.file_id), name: r.name, mimeType: r.mime_type }));
 }
 
-/** One upload per assignment at a time, so two files for one question never take the same seq. */
-const chains = new WeakMap<DatabaseSync, Map<number, Promise<unknown>>>();
-function serialized<T>(db: DatabaseSync, key: number, fn: () => Promise<T>): Promise<T> {
-  let map = chains.get(db);
-  if (!map) chains.set(db, (map = new Map()));
-  const next = (map.get(key) ?? Promise.resolve()).then(fn, fn);
-  const tail = next.catch(() => undefined);
-  map.set(key, tail);
-  tail.then(() => { if (map.get(key) === tail) map.delete(key); });
-  return next;
-}
+/** Uploads, removals and the submit for one homework run one at a time, so two files never take one seq. */
+const answersKey = (assignmentId: number) => `answers:${assignmentId}`;
 
 export function addAnswerFile(deps: AnswerDeps, a: { studentId: number; assignmentId: number; questionId: string; bytes: Uint8Array }):
   Promise<{ kind: 'added'; file: AnswerFileRow } | Refused> {
-  return serialized(deps.db, a.assignmentId, () => addOne(deps, a));
+  return oneAtATime(deps.db, answersKey(a.assignmentId), () => addOne(deps, a));
 }
 
 async function addOne(deps: AnswerDeps, a: { studentId: number; assignmentId: number; questionId: string; bytes: Uint8Array }):
@@ -96,13 +88,17 @@ async function addOne(deps: AnswerDeps, a: { studentId: number; assignmentId: nu
   if (!allow(db, `answer:${a.studentId}`, ANSWER_UPLOADS_PER_DAY, 86_400_000, now)) return refused('rate');
 
   if (sniffed.kind === 'heic') {
+    // Rare: the page does not offer HEIC, so iPhones convert on the phone. Decoding is slow and memory-heavy,
+    // so the server converts one photo at a time across the whole app.
+    const heic = bytes;
     try {
-      bytes = await deps.convertHeic(bytes);
+      bytes = await oneAtATime(db, 'heic-convert', () => deps.convertHeic(heic));
     } catch {
       return refused('heic');
     }
     sniffed = sniffBookingFile(bytes);
     if (sniffed?.kind !== 'jpeg') return refused('heic');
+    if (bytes.byteLength > ANSWER_MAX_BYTES) return refused('size');
   }
 
   const api = deps.drive();
@@ -147,7 +143,13 @@ export async function removeAnswerFile(deps: AnswerDeps, a: { studentId: number;
   return 'removed';
 }
 
+/** Waits for any upload still running for this homework, so a photo in flight is part of what is submitted. */
 export function submitHomework(deps: { db: DatabaseSync; now: () => Date }, a: { studentId: number; assignmentId: number }):
+  Promise<'submitted' | 'empty' | 'not-found' | 'forbidden' | 'closed'> {
+  return oneAtATime(deps.db, answersKey(a.assignmentId), async () => submitNow(deps, a));
+}
+
+function submitNow(deps: { db: DatabaseSync; now: () => Date }, a: { studentId: number; assignmentId: number }):
   'submitted' | 'empty' | 'not-found' | 'forbidden' | 'closed' {
   const { db } = deps;
   const assignment = homeworkAssignment(db, a.studentId, a.assignmentId);

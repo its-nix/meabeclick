@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { Color } from "@/lib/tree/colors";
+import { COLOR_NAME, DOT_CLASS, ON_CLASS } from "@/lib/tree/color-classes";
 import type { ReportFieldError } from "@/lib/server/reports/file";
 import type { ReportFormView, ReportTopic } from "@/lib/server/reports/view";
 import { fieldClass } from "../../../(auth)/auth-card";
@@ -25,22 +26,16 @@ const MESSAGES: Record<Code, string> = {
   other: "לא הצלחנו לשמור את הדיווח. הקובץ והסימונים עדיין כאן, נסו שוב.",
 };
 
-const MARKS: { color: Mark; label: string; on: string }[] = [
-  { color: "yellow", label: "נלמד", on: "border-yellow-500 bg-yellow-300 text-black" },
-  { color: "red", label: "קשה", on: "border-red-700 bg-red-700 text-white" },
-  { color: "green", label: "הובן", on: "border-green-700 bg-green-700 text-white" },
+const MARKS: { color: Mark; label: string }[] = [
+  { color: "yellow", label: "נלמד" },
+  { color: "red", label: "קשה" },
+  { color: "green", label: "הובן" },
 ];
-
-/** No tree color tokens exist yet (plan 6 brings the tree view); these follow the tree's five colors. */
-const DOT: Record<Color, string> = {
-  gray: "bg-zinc-400", white: "border border-input bg-white", yellow: "bg-yellow-300", red: "bg-red-700", green: "bg-green-700",
-};
-const COLOR_NAME: Record<Color, string> = { gray: "אפור", white: "לבן", yellow: "צהוב", red: "אדום", green: "ירוק" };
 
 function Dot({ color }: { color: Color }) {
   return (
     <span className="inline-flex items-center">
-      <span aria-hidden className={`inline-block size-3 shrink-0 rounded-full ${DOT[color]}`} />
+      <span aria-hidden className={`inline-block size-3 shrink-0 rounded-full ${DOT_CLASS[color]}`} />
       <span className="sr-only">{COLOR_NAME[color]}</span>
     </span>
   );
@@ -58,7 +53,7 @@ function Toggles({ node, name, current, marked, onMark }: {
       <span className="flex flex-wrap gap-1" role="group" aria-label={name}>
         {MARKS.map(m => (
           <Button key={m.color} type="button" size="sm" variant="outline" aria-pressed={marked === m.color}
-            className={marked === m.color ? m.on : ""} onClick={() => onMark(node, marked === m.color ? null : m.color)}>
+            className={marked === m.color ? ON_CLASS[m.color] : ""} onClick={() => onMark(node, marked === m.color ? null : m.color)}>
             {m.label}
           </Button>
         ))}

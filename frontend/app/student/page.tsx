@@ -1,26 +1,17 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { TreeView } from "@/components/tree/tree-view";
 import { database } from "@/lib/server/db";
-import { getStudent } from "@/lib/server/accounts";
-import { currentSession } from "@/lib/server/session";
-import { AuthCard } from "../(auth)/auth-card";
+import { masterTree } from "@/lib/server/master";
+import { studentTreeView } from "@/lib/server/views/tree";
+import { STUDENT_COPY as C } from "./copy";
+import { requireFamily } from "./family";
 
-export const metadata: Metadata = { title: "הדף האישי", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: C.tabMap, robots: { index: false, follow: false } };
 
-// A placeholder: plan 6 replaces it with the student's four tabs.
-export default async function StudentHome() {
-  const session = await currentSession();
-  if (!session || session.kind !== "family") redirect("/signin");
-  if (session.studentId === null) redirect("/signin/pick");
-  const student = getStudent(database(), session.studentId);
-  if (!student) redirect("/signin");
-  return (
-    <AuthCard title={`${student.firstName} ${student.lastName}`}>
-      <p>נכנסתם עם <bdi dir="ltr">{session.email}</bdi></p>
-      <form method="post" action="/signout">
-        <Button size="lg" variant="outline" type="submit">יציאה</Button>
-      </form>
-    </AuthCard>
-  );
+/** The map tab: the student's tree. Families see it without color buttons. */
+export default async function StudentMap() {
+  const { student } = await requireFamily();
+  const view = studentTreeView(database(), masterTree(), student.id);
+  if (!view) return <p className="text-muted-foreground">{C.noTree}</p>;
+  return <TreeView data={view} />;
 }

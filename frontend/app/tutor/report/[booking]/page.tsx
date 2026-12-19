@@ -6,7 +6,7 @@ import { masterTree } from "@/lib/server/master";
 import { reportFormView } from "@/lib/server/reports/view";
 import { sendToFamilyUrl } from "@/lib/server/reports/whatsapp";
 import { currentSession } from "@/lib/server/session";
-import { lessonWhen } from "../../../../../src/lib/dates";
+import { tutorWhen } from "@/lib/when";
 import { planLabel } from "../../../../../src/lib/plans";
 import { AuthCard } from "../../../(auth)/auth-card";
 import { ReportForm } from "./report-form";
@@ -28,8 +28,7 @@ export default async function ReportPage({ params }: PageProps<"/tutor/report/[b
   const view = reportFormView(db, masterTree(), session.tutor, Number(raw));
   if (view === "not-found") notFound();
   if (view === "forbidden") redirect("/tutor");
-  const w = lessonWhen(view.start);
-  const subtitle = `${w.date} בשעה ${w.time} · ${planLabel(view.minutes)}`;
+  const subtitle = `${tutorWhen(view.start)} · ${planLabel(view.minutes)}`;
 
   return (
     <AuthCard title={`דיווח שיעור: ${view.studentName}`}>

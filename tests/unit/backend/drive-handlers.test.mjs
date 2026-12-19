@@ -185,7 +185,11 @@ test('the Drive routes only delegate, and connect takes only POST', () => {
   assert.match(app('tutor/drive/callback/route.ts'), /export const GET/);
 });
 
-test('the Drive page shows only known error codes and the owner gets a link to it', () => {
+test('the Drive page shows only known error codes', () => {
   assert.match(app('tutor/drive/page.tsx'), /Object\.hasOwn\(DRIVE_ERRORS/);
-  assert.match(app('tutor/page.tsx'), /href="\/tutor\/drive"/);
+});
+
+// Ruling R13 (plan 6): the owner's link to the Drive page lives on the calendar settings page.
+test('the owner gets a link to the Drive page from the calendar settings', () => {
+  assert.match(app('tutor/calendar/page.tsx'), /href="\/tutor\/drive"/);
 });

@@ -18,8 +18,11 @@ import { readTutorCalendar } from './tutor-calendar.ts';
 
 const why = (e: unknown) => (e as { code?: string }).code ?? (e instanceof Error ? e.message.slice(0, 120) : 'error');
 
+/** What the calendar step needs; the dashboard's retry passes the same. */
+export type CalendarDeps = Pick<SubmitDeps, 'db' | 'master' | 'calendar' | 'now'>;
+
 /** The facts every booking email shows. */
-export function lessonFacts(deps: SubmitDeps, b: Booking): LessonFacts {
+export function lessonFacts(deps: Pick<SubmitDeps, 'db' | 'master'>, b: Booking): LessonFacts {
   const s = getStudent(deps.db, b.studentId)!;
   const tutor = deps.db.prepare('SELECT name FROM tutors WHERE id = ?').get(b.tutorId) as { name: string };
   const settings = readTutorCalendar(deps.db, b.tutorId);
@@ -27,6 +30,32 @@ export function lessonFacts(deps: SubmitDeps, b: Booking): LessonFacts {
     studentName: `${s.firstName} ${s.lastName}`, tutorName: tutor.name, start: b.start, minutes: b.minutes,
     place: lessonPlace(b.mode, settings?.meetUrl ?? null), topic: topicTitle(deps.master, b.topicKey, b.topicOther),
   };
+}
+
+/** Writes the lesson into the tutor's lesson calendar and records the event, or the failure to add it by hand. */
+export async function writeLessonEvent(deps: CalendarDeps, b: Booking): Promise<boolean> {
+  const { db } = deps;
+  const now = deps.now();
+  const s = getStudent(db, b.studentId)!;
+  const facts = lessonFacts(deps, b);
+  const settings = readTutorCalendar(db, b.tutorId);
+  if (deps.calendar && settings?.calendarId) {
+    try {
+      const event = bookingEvent({
+        name: facts.studentName, subject: facts.topic, request: b.note, level: gradeLabel(s.grade, s.levels),
+        phone: b.phone, email: b.contactEmail, start: b.start, end: b.end, durationMin: b.minutes,
+      }, facts.place);
+      const eventId = await deps.calendar.insert(settings.calendarId, event);
+      markCalendar(db, b.id, { calendarId: settings.calendarId, eventId }, now);
+      return true;
+    } catch (e) {
+      markCalendar(db, b.id, { error: why(e) }, now);
+      console.error(`booking ${b.id}: the calendar write failed: ${why(e)}`);
+      return false;
+    }
+  }
+  markCalendar(db, b.id, { error: deps.calendar ? 'no calendar id' : 'no service account' }, now);
+  return false;
 }
 
 /** notSaved: the names of files that never reached Drive at submit time. */
@@ -65,24 +94,7 @@ export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds:
   const filesMissing = missing.length;
 
   const facts = lessonFacts(deps, b);
-  const settings = readTutorCalendar(db, b.tutorId);
-  let inCalendar = false;
-  if (deps.calendar && settings?.calendarId) {
-    try {
-      const event = bookingEvent({
-        name: facts.studentName, subject: facts.topic, request: b.note, level: gradeLabel(s.grade, s.levels),
-        phone: b.phone, email: b.contactEmail, start: b.start, end: b.end, durationMin: b.minutes,
-      }, facts.place);
-      const eventId = await deps.calendar.insert(settings.calendarId, event);
-      markCalendar(db, b.id, { calendarId: settings.calendarId, eventId }, now);
-      inCalendar = true;
-    } catch (e) {
-      markCalendar(db, b.id, { error: why(e) }, now);
-      console.error(`booking ${b.id}: the calendar write failed: ${why(e)}`);
-    }
-  } else {
-    markCalendar(db, b.id, { error: deps.calendar ? 'no calendar id' : 'no service account' }, now);
-  }
+  const inCalendar = await writeLessonEvent(deps, b);
 
   if (deps.mailer) {
     const tutor = db.prepare('SELECT email FROM tutors WHERE id = ?').get(b.tutorId) as { email: string };

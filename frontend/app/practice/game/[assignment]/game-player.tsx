@@ -131,7 +131,7 @@ export function GamePlayer({ assignmentId, rounds, needed }: { assignmentId: num
         <p className="text-muted-foreground">{finished.passed ? C.passedLine : <Filled text={C.notPassedLine} values={{ needed }} />}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" data-game-restart onClick={restart}><RotateCcw aria-hidden="true" /> {C.playAgain}</Button>
-          <Button asChild><a href="/practice">{C.backLink}</a></Button>
+          <Button asChild><a href="/student/practice">{C.backLink}</a></Button>
         </div>
       </Card>
     );

@@ -123,6 +123,11 @@ export function finishHold(db: DatabaseSync, holdId: number, bookingId: number):
   return Number(r.changes) === 1;
 }
 
+/** pending → expired now, freeing its slot; for a hold nobody can confirm. */
+export function cancelHold(db: DatabaseSync, holdId: number): void {
+  db.prepare(`UPDATE booking_holds SET status = 'expired' WHERE id = ? AND status = 'pending'`).run(holdId);
+}
+
 /** Pending holds past their expiry become expired; returns them with their files. */
 export function expireHolds(db: DatabaseSync, now: Date): { holdId: number; fileIds: number[] }[] {
   const rows = db.prepare(`UPDATE booking_holds SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?

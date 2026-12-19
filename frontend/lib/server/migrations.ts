@@ -67,7 +67,7 @@ CREATE TABLE google_flows (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NU
     version: 5,
     name: 'drive',
     sql: `
-CREATE TABLE drive_connection (id INTEGER PRIMARY KEY CHECK (id = 1), google_email TEXT NOT NULL, sealed_token TEXT NOT NULL,
+CREATE TABLE drive_connection (id INTEGER PRIMARY KEY CHECK (id = 1), google_email TEXT NOT NULL, client_id TEXT NOT NULL, sealed_token TEXT NOT NULL,
   connected_by INTEGER NOT NULL REFERENCES tutors(id), connected_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('ok','broken')), status_reason TEXT, checked_at TEXT NOT NULL);
 CREATE TABLE drive_flows (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, verifier TEXT NOT NULL,

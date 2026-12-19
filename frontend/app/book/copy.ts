@@ -8,9 +8,15 @@ export const RESULT_COPY = {
   "not-offered": "השעה הזו כבר לא פנויה. בחרו שעה אחרת.",
   "too-many-holds": "יש כבר כמה שיעורים שמחכים לאישור במייל הזה. אשרו אותם מהמייל, או כתבו לנו בוואטסאפ.",
   "too-many": "שלחתם הרבה בקשות בזמן קצר. נסו שוב בעוד שעה, או כתבו לנו בוואטסאפ.",
-  files: "אחד הקבצים לא נשמר. אפשר לצרף PDF, תמונה (JPG, PNG, HEIC) או קובץ Word, עד 10 MB לקובץ.",
+  files: "אפשר לצרף עד 20 קבצים, עד 25 MB לקובץ ועד 100 MB בסך הכול. הורידו כמה קבצים ונסו שוב, או שלחו אותם בוואטסאפ.",
+  mail: "לא הצלחנו לשלוח את מייל האישור, ולכן השיעור לא נקבע. כתבו לנו בוואטסאפ ונקבע אותו יחד.",
   network: "לא הצלחנו לשלוח את הבקשה. נסו שוב, או כתבו לנו בוואטסאפ.",
 } as const;
+
+/** Under a booked or held answer, for the files the site could not keep. */
+export function notSavedCopy(names: string[]): string {
+  return `הקבצים האלה לא נשמרו: ${names.join(", ")}. אפשר לשלוח אותם בוואטסאפ.`;
+}
 
 export const FIELD_COPY: Record<FieldError, string> = {
   required: "חסר כאן משהו.",

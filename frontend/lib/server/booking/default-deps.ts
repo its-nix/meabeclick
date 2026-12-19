@@ -18,10 +18,14 @@ export function bookingHandlers(): BookingHandlers {
   const now = () => new Date();
   const config = driveConfig();
   const sa = serviceAccount();
+  // Google Calendar runs after the answer, but a hung request would still hold a worker: give up after 15 s.
+  const calendarFetch: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) });
   handlers = createBookingHandlers({
     db, now, siteUrl, master: masterTree(), readCalendar: defaultReadCalendar, mailer: gmailMailer(),
     drive: () => connectedDriveApi({ db, config, now }),
-    calendar: sa ? { insert: (calendarId, event) => createLessonEvent(sa, calendarId, event) } : null,
+    // The family's answer does not wait for Drive moves, the calendar or the emails.
+    defer: job => { void job(); },
+    calendar: sa ? { insert: (calendarId, event) => createLessonEvent(sa, calendarId, event, calendarFetch) } : null,
   });
   return handlers;
 }

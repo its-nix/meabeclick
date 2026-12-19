@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { BookingTopicGroup } from "@/lib/tree/topics";
 import { fieldClass } from "../(auth)/auth-card";
-import { FIELD_COPY, RESULT_COPY } from "./copy";
+import { FIELD_COPY, RESULT_COPY, notSavedCopy } from "./copy";
 
 type StudentOption = { id: number; name: string; firstName: string; lastName: string; grade: number; levels: number[] };
 export type Prefill = { email: string; phone: string; students: StudentOption[]; selected: number | null };
@@ -37,7 +37,7 @@ export function BookForm(props: {
   const [level, setLevel] = useState(chosen && chosen.levels.length ? (chosen.levels.length === 1 ? String(chosen.levels[0]) : "unsure") : "");
   const [topic, setTopic] = useState("");
   const [errors, setErrors] = useState<Errors>({});
-  const [message, setMessage] = useState<{ text: string; done: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; note?: string; done: boolean } | null>(null);
   const [sending, setSending] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -74,12 +74,15 @@ export function BookForm(props: {
     setErrors({});
     try {
       const res = await fetch("/book/submit", { method: "POST", body: new FormData(e.currentTarget) });
-      const body = (await res.json().catch(() => null)) as { kind?: string; code?: string; errors?: Errors } | null;
-      if (res.status === 400 && body?.errors) {
+      const body = (await res.json().catch(() => null)) as { kind?: string; code?: string; errors?: Errors; notSaved?: string[] } | null;
+      if (res.status === 413) {
+        setMessage({ text: RESULT_COPY.files, done: false });
+      } else if (res.status === 400 && body?.errors) {
         setErrors(body.errors);
         if (body.errors.files) setMessage({ text: RESULT_COPY.files, done: false });
       } else if (body?.kind === "booked" || body?.kind === "held") {
-        setMessage({ text: RESULT_COPY[body.kind], done: true });
+        const lost = body.notSaved ?? [];
+        setMessage({ text: RESULT_COPY[body.kind], note: lost.length ? notSavedCopy(lost) : undefined, done: true });
       } else if (body?.kind === "taken") {
         setMessage({ text: RESULT_COPY.taken, done: false });
         void loadSlots(minutes);
@@ -96,7 +99,14 @@ export function BookForm(props: {
     }
   }
 
-  if (message?.done) return <p role="status" className="text-lg font-semibold">{message.text}</p>;
+  if (message?.done) {
+    return (
+      <div role="status">
+        <p className="text-lg font-semibold">{message.text}</p>
+        {message.note && <p className="mt-2">{message.note}</p>}
+      </div>
+    );
+  }
 
   const err = (k: string) => errors[k];
   const invalid = (k: string) => (err(k) ? { "aria-invalid": true, "aria-describedby": `${k}-error` } : {});
@@ -246,7 +256,7 @@ export function BookForm(props: {
       </div>
 
       <div>
-        <label htmlFor="book-file" className="block font-semibold">קבצים מהשיעורים או משיעורי הבית (לא חובה, עד 3)</label>
+        <label htmlFor="book-file" className="block font-semibold">קבצים מהשיעורים או משיעורי הבית (לא חובה)</label>
         <input id="book-file" name="file" type="file" multiple accept={props.accept} className="mt-1 block w-full" {...invalid("files")} />
       </div>
 

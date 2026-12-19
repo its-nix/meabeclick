@@ -101,7 +101,7 @@ test('a known email signed out is held, not booked', async () => {
   sent.length = 0;
   const later = (await fresh())[3];
   const r = await submitBooking(deps, req(later, { firstName: 'Noa' }), [], null, '203.0.113.1');
-  assert.deepEqual(r, { kind: 'held', emailed: true });
+  assert.deepEqual(r, { kind: 'held', notSaved: [] });
   assert.equal(count(db, 'bookings'), 1);
   assert.equal(count(db, 'students'), 1, 'no student is made or merged on a name');
   assert.equal(count(db, 'booking_holds'), 1);
@@ -139,18 +139,44 @@ test('without Drive the booking goes through and says the files did not arrive',
   const r = await submitBooking(deps, req(slots[0]), [pdf(), jpeg()], null, '203.0.113.1');
   assert.equal(r.kind, 'booked');
   assert.equal(r.filesMissing, 2);
+  assert.deepEqual(r.notSaved, ['hw.pdf', 'photo.jpg']);
   assert.match(sent.find(m => m.to === 'parent@example.com').text, /2 מהקבצים/);
 });
 
-test('a disguised or oversized file is refused', async () => {
+test('a disguised or oversized file is skipped and named, and the lesson is booked', async () => {
   const { db, d, deps, slots } = await setup();
   const fake = new File([enc('<html>not a pdf</html>')], 'hw.pdf', { type: 'application/pdf' });
-  assert.deepEqual(await submitBooking(deps, req(slots[0]), [pdf(), fake], null, '203.0.113.1'), { kind: 'refused', code: 'files' });
-  const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.pdf');
-  assert.deepEqual(await submitBooking(deps, req(slots[0]), [big], null, '203.0.113.1'), { kind: 'refused', code: 'files' });
-  assert.equal(count(db, 'bookings'), 0);
-  assert.equal(count(db, 'students'), 0);
-  assert.equal(d.calls.filter(c => c.op === 'upload').length, 0);
+  const big = new File([new Uint8Array(25 * 1024 * 1024 + 1)], 'big.pdf');
+  const r = await submitBooking(deps, req(slots[0]), [pdf('good.pdf'), fake, big], null, '203.0.113.1');
+  assert.equal(r.kind, 'booked', JSON.stringify(r));
+  assert.deepEqual(r.notSaved, ['hw.pdf', 'big.pdf']);
+  assert.deepEqual(d.calls.filter(c => c.op === 'upload').map(c => c.name), ['good.pdf']);
+  assert.equal(count(db, 'drive_files'), 1);
+});
+
+test('a hold whose email could not be sent is cancelled', async () => {
+  const { db, deps, slots, fresh } = await setup();
+  await submitBooking(deps, req(slots[0]), [], null, '203.0.113.1');
+  const later = (await fresh())[3];
+  const broken = { ...deps, mailer: { send: async () => { throw new Error('smtp down'); } } };
+  const r = await submitBooking(broken, req(later, { firstName: 'Noa' }), [jpeg()], null, '203.0.113.1');
+  assert.deepEqual(r, { kind: 'refused', code: 'mail' });
+  assert.equal(db.prepare('SELECT status FROM booking_holds').get().status, 'expired');
+  assert.ok((await fresh()).some(s => s.start === later.start), 'the time is free again');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM drive_files WHERE trashed_at IS NULL').get().n, 0);
+});
+
+test('the answer does not wait for the after-booking steps', async () => {
+  const { deps, slots } = await setup();
+  const jobs = [];
+  let release;
+  const slow = { insert: () => new Promise(r => { release = () => r('ev-late'); }) };
+  const r = await submitBooking({ ...deps, calendar: slow, defer: job => { jobs.push(job()); } }, req(slots[0]), [], null, '203.0.113.1');
+  assert.equal(r.kind, 'booked');
+  assert.equal(jobs.length, 1);
+  await new Promise(res => setTimeout(res, 10));
+  release();
+  await Promise.all(jobs);
 });
 
 test('booked files end in the lesson folder', async () => {
@@ -166,11 +192,11 @@ test('booked files end in the lesson folder', async () => {
   assert.match(sent.find(m => m.to === 'nikol@example.com').text, /קבצים:\nתמונה\.jpg/);
 });
 
-test('a refused time trashes the files it already stored', async () => {
+test('a refused time stores no file', async () => {
   const { d, deps } = await setup();
   const r = await submitBooking(deps, req({ start: '2026-12-21T21:00:00.000Z', end: '2026-12-21T22:30:00.000Z' }), [pdf()], null, '203.0.113.1');
   assert.deepEqual(r, { kind: 'refused', code: 'not-offered' });
-  assert.equal(d.calls.filter(c => c.op === 'trash').length, 1);
+  assert.equal(d.calls.filter(c => c.op === 'upload').length, 0);
 });
 
 test('too many submits from one email are refused', async () => {

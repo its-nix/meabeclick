@@ -68,10 +68,12 @@ test('the student choice is new, a student id, or nothing', () => {
   assert.equal(parseBookingForm(form({ forStudent: 'x' }), master).errors.forStudent, 'student');
 });
 
-test('more than 3 files or a file over 10 MB is refused', () => {
+test('up to 20 files are taken, whatever their size; more is refused', () => {
   const small = () => new File([new Uint8Array(10)], 'a.pdf');
-  assert.equal(parseBookingForm(form({}, [small(), small(), small(), small()]), master).errors.files, 'too-long');
-  assert.equal(parseBookingForm(form({}, [new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.pdf')]), master).errors.files, 'too-long');
+  assert.equal(parseBookingForm(form({}, Array.from({ length: 20 }, small)), master).files.length, 20);
+  assert.equal(parseBookingForm(form({}, Array.from({ length: 21 }, small)), master).errors.files, 'too-long');
+  const big = parseBookingForm(form({}, [new File([new Uint8Array(30 * 1024 * 1024)], 'big.pdf')]), master);
+  assert.equal(big.ok, true, 'a file over the size limit is skipped when booking, not refused here');
   const ok = parseBookingForm(form({}, [small(), new File([], '')]), master);
   assert.equal(ok.files.length, 1, 'an empty file input is ignored');
 });

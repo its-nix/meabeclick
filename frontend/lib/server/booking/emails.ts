@@ -11,11 +11,15 @@ import { planLabel } from '../../../../src/lib/plans.ts';
 
 export interface LessonFacts { studentName: string; tutorName: string; start: string; minutes: number; place: LessonPlace; topic: string }
 
-/** `<date> בשעה <time>`, in Israel. */
-const when = (iso: string): string => {
-  const w = lessonWhen(iso);
-  return `${w.date} בשעה ${w.time}`;
-};
+const TZ = 'Asia/Jerusalem';
+/** `יום שני, 21 בדצמבר`: family copy reads dates as words (VOICE.md). */
+export const dayInWords = (iso: string): string =>
+  new Intl.DateTimeFormat('he-IL', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso));
+const dayMonth = (iso: string): string =>
+  new Intl.DateTimeFormat('he-IL', { timeZone: TZ, day: 'numeric', month: 'long' }).format(new Date(iso));
+
+/** `יום שני, 21 בדצמבר בשעה 12:00`, in Israel. */
+export const when = (iso: string): string => `${dayInWords(iso)} בשעה ${lessonWhen(iso).time}`;
 
 const SIGN_OFF = 'מאה בקליק';
 
@@ -41,7 +45,7 @@ export function familyBookedEmail(to: string, f: LessonFacts, pageLink: string, 
 
 export function tutorBookedEmail(
   to: string,
-  f: LessonFacts & { phone: string; contactEmail: string; note: string; grade: string; inCalendar: boolean; files: string[] },
+  f: LessonFacts & { phone: string; contactEmail: string; note: string; grade: string; inCalendar: boolean; files: string[]; missing?: string[] },
 ): MailMessage {
   const subject = `שיעור חדש: ${f.studentName}, ${when(f.start)}${f.inCalendar ? '' : ' (להוסיף ליומן!)'}`;
   const details = [
@@ -56,12 +60,13 @@ export function tutorBookedEmail(
     `בקשה: ${f.note.trim() || '—'}`,
   ];
   const files = f.files.length ? ['קבצים:', ...f.files] : ['קבצים: אין'];
+  if (f.missing?.length) files.push(`קבצים שלא הגיעו: ${f.missing.join(', ')}`);
   const paragraphs = [[...details, ...files]];
   return { to, subject, text: text(paragraphs), html: html(paragraphs) };
 }
 
 export function holdConfirmEmail(to: string, f: LessonFacts, confirmLink: string, expiresAt: string): MailMessage {
-  const subject = `לאשר את השיעור ב־${lessonWhen(f.start).date}?`;
+  const subject = `לאשר את השיעור ב־${dayMonth(f.start)}?`;
   const paragraphs = [
     ['שלום,'],
     [`ביקשו לקבוע שיעור ${when(f.start)} עם המייל הזה, שכבר רשום אצלנו. כדי שנקבע אותו, אשרו כאן:`, confirmLink],

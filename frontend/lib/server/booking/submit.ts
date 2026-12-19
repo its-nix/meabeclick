@@ -12,13 +12,12 @@ import type { DriveApi } from '../drive/api.ts';
 import { storeFile, trashStoredFile } from '../drive/files.ts';
 import type { Mailer } from '../mail.ts';
 import type { MasterTree } from '../../tree/master.ts';
-import { BOOKING_FILES } from '../../../../src/lib/booking-files.ts';
 import { afterBooking, lessonFacts } from './after.ts';
 import { candidateTutors, tutorFor, type SlotDeps } from './availability.ts';
 import { holdConfirmEmail } from './emails.ts';
-import type { BookingRequest } from './request.ts';
+import { BOOKING_UPLOAD, type BookingRequest } from './request.ts';
 import { safeFileName, sniffBookingFile } from './sniff.ts';
-import { createHold, expireHolds, insertBooking, slotTaken } from './store.ts';
+import { cancelHold, createHold, expireHolds, insertBooking, slotTaken } from './store.ts';
 import { lessonPlace } from '../../../../src/lib/lesson-mode.ts';
 import { readTutorCalendar } from './tutor-calendar.ts';
 import { topicTitle } from './request.ts';
@@ -26,13 +25,16 @@ import { topicTitle } from './request.ts';
 export interface SubmitDeps extends SlotDeps {
   master: MasterTree; drive: DriveApi | null; mailer: Mailer | null;
   calendar: { insert: (calendarId: string, event: object) => Promise<string> } | null; siteUrl: string;
+  /** Runs the after-booking steps. The app passes one that does not wait, so the family's answer comes as soon as
+   *  the booking is saved; without it they run before submit returns (the tests). */
+  defer?: (job: () => Promise<unknown>) => void;
 }
 
 export type SubmitResult =
-  | { kind: 'booked'; bookingId: number; studentId: number; filesMissing: number }
-  | { kind: 'held'; emailed: boolean }
+  | { kind: 'booked'; bookingId: number; studentId: number; filesMissing: number; notSaved: string[] }
+  | { kind: 'held'; notSaved: string[] }
   | { kind: 'taken' }
-  | { kind: 'refused'; code: 'not-offered' | 'too-many-holds' | 'too-many' | 'files' };
+  | { kind: 'refused'; code: 'not-offered' | 'too-many-holds' | 'too-many' | 'mail' };
 
 const HOUR = 3600_000;
 
@@ -43,32 +45,41 @@ export async function trashFiles(deps: SubmitDeps, ids: number[]): Promise<void>
   }
 }
 
-/** Checks every file by its bytes first; then stores the accepted ones in the inbox. Null when any is refused. */
-async function takeFiles(deps: SubmitDeps, files: File[]): Promise<{ ids: number[]; missing: number } | null> {
-  if (files.length > BOOKING_FILES.maxFiles) return null;
-  const checked: { file: File; bytes: Uint8Array; ext: string; mime: string }[] = [];
-  for (const file of files) {
-    if (file.size === 0 || file.size > BOOKING_FILES.maxBytes) return null;
+/**
+ * Stores the files the site can take in the inbox; a file too big, of a type its bytes do not prove, or that Drive
+ * did not take is left out and named, and never stored. Files never stop a booking.
+ */
+async function takeFiles(deps: SubmitDeps, files: File[]): Promise<{ ids: number[]; notSaved: string[] }> {
+  const ids: number[] = [], notSaved: string[] = [];
+  for (const file of files.slice(0, BOOKING_UPLOAD.maxFiles)) {
+    if (file.size === 0 || file.size > BOOKING_UPLOAD.maxBytes || !deps.drive) {
+      notSaved.push(shownName(file.name));
+      continue;
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const sniffed = sniffBookingFile(bytes);
-    if (!sniffed) return null;
-    checked.push({ file, bytes, ext: sniffed.extension, mime: sniffed.mime });
-  }
-  if (!deps.drive) return { ids: [], missing: checked.length };
-  const ids: number[] = [];
-  let missing = 0;
-  for (const c of checked) {
+    if (!sniffed) {
+      notSaved.push(shownName(file.name));
+      continue;
+    }
     try {
       const stored = await storeFile(deps.db, deps.drive, {
-        folderKey: 'inbox/booking-files', name: safeFileName(c.file.name, c.ext), kind: 'family-file', mimeType: c.mime, bytes: c.bytes, studentId: null,
+        folderKey: 'inbox/booking-files', name: safeFileName(file.name, sniffed.extension), kind: 'family-file', mimeType: sniffed.mime, bytes, studentId: null,
       }, deps.now());
       ids.push(stored.id);
     } catch (e) {
-      missing++;
+      notSaved.push(shownName(file.name));
       console.error(`booking: a file did not reach Drive: ${(e as { code?: string }).code ?? 'error'}`);
     }
   }
-  return { ids, missing };
+  return { ids, notSaved };
+}
+
+/** The name a family typed, made safe to show: no path, no control or direction characters, at most 80 characters. */
+function shownName(raw: string): string {
+  const leaf = raw.split(/[\\/]/).pop() ?? '';
+  // eslint-disable-next-line no-control-regex
+  return [...leaf.normalize('NFC').replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()].slice(0, 80).join('') || 'קובץ';
 }
 
 /**
@@ -76,7 +87,7 @@ async function takeFiles(deps: SubmitDeps, files: File[]): Promise<{ ids: number
  * booking and its charge. Null when the slot was taken meanwhile.
  */
 export function bookInTransaction(
-  deps: SubmitDeps, req: BookingRequest, tutorId: number, existing: number | null, exceptHoldId?: number,
+  deps: SubmitDeps, req: BookingRequest, tutorId: number, existing: number | null, exceptHoldId?: number, updateGrade = true,
 ): { bookingId: number; studentId: number } | null {
   const { db } = deps;
   const at = deps.now().toISOString();
@@ -91,7 +102,7 @@ export function bookInTransaction(
     } else {
       studentId = existing;
       const s = getStudent(db, studentId)!;
-      if (s.grade !== req.grade || JSON.stringify(s.levels) !== JSON.stringify(req.levels)) setStudentGrade(db, studentId, req.grade, req.levels);
+      if (updateGrade && (s.grade !== req.grade || JSON.stringify(s.levels) !== JSON.stringify(req.levels))) setStudentGrade(db, studentId, req.grade, req.levels);
       if (req.studentEmail && !s.emails.some(e => e.email === req.studentEmail)) {
         try {
           addStudentEmail(db, studentId, req.studentEmail, at);
@@ -109,46 +120,48 @@ export function bookInTransaction(
   });
 }
 
+/** Runs a job now and waits, or hands it to deps.defer. */
+export async function runAfter(deps: SubmitDeps, job: () => Promise<unknown>): Promise<void> {
+  const safe = () => job().catch(e => console.error(`booking: an after-booking step failed: ${(e as { code?: string }).code ?? (e as Error).message}`));
+  if (deps.defer) deps.defer(safe);
+  else await safe();
+}
+
 export async function submitBooking(deps: SubmitDeps, req: BookingRequest, files: File[], session: Session | null, ip: string): Promise<SubmitResult> {
   const { db } = deps;
   const now = deps.now();
   if (!allow(db, `book-ip:${ip}`, 30, HOUR, now) || !allow(db, `book-email:${req.email}`, 10, HOUR, now)) return { kind: 'refused', code: 'too-many' };
   for (const expired of expireHolds(db, now)) await trashFiles(deps, expired.fileIds);
 
-  const taken = await takeFiles(deps, files);
-  if (!taken) return { kind: 'refused', code: 'files' };
-  const refuse = async (r: SubmitResult): Promise<SubmitResult> => {
-    await trashFiles(deps, taken.ids);
-    return r;
-  };
-
   const own = studentsForEmail(db, req.email);
   const signedIn = session?.kind === 'family' && session.email === req.email;
 
   if (!signedIn && own.length > 0) {
     const tutorId = await tutorFor(deps, candidateTutors(db, { email: req.email }), req.start, req.end);
-    if (tutorId === null) return refuse({ kind: 'refused', code: 'not-offered' });
-    const { files: _f, ...request } = { ...req, files: undefined };
-    void _f;
-    const hold = createHold(db, { email: req.email, tutorId, start: req.start, end: req.end, request, fileIds: taken.ids }, deps.now());
-    if (hold === 'too-many') return refuse({ kind: 'refused', code: 'too-many-holds' });
-    if (hold === 'taken') return refuse({ kind: 'taken' });
-    const expires = db.prepare('SELECT expires_at FROM booking_holds WHERE id = ?').get(hold.holdId) as { expires_at: string };
-    let emailed = false;
-    if (deps.mailer) {
-      const tutor = db.prepare('SELECT name FROM tutors WHERE id = ?').get(tutorId) as { name: string };
-      const facts = {
-        studentName: `${req.firstName} ${req.lastName}`, tutorName: tutor.name, start: req.start, minutes: req.minutes,
-        place: lessonPlace(req.mode, readTutorCalendar(db, tutorId)?.meetUrl ?? null), topic: topicTitle(deps.master, req.topicKey, req.topicOther),
-      };
-      try {
-        await deps.mailer.send(holdConfirmEmail(req.email, facts, `${deps.siteUrl}/book/confirm?t=${hold.token}`, expires.expires_at));
-        emailed = true;
-      } catch (e) {
-        console.error(`booking: the hold email failed: ${(e as { code?: string }).code ?? 'error'}`);
-      }
+    if (tutorId === null) return { kind: 'refused', code: 'not-offered' };
+    const taken = await takeFiles(deps, files);
+    const hold = createHold(db, { email: req.email, tutorId, start: req.start, end: req.end, request: req, fileIds: taken.ids }, deps.now());
+    if (hold === 'too-many' || hold === 'taken') {
+      await trashFiles(deps, taken.ids);
+      return hold === 'taken' ? { kind: 'taken' } : { kind: 'refused', code: 'too-many-holds' };
     }
-    return { kind: 'held', emailed };
+    const expires = db.prepare('SELECT expires_at FROM booking_holds WHERE id = ?').get(hold.holdId) as { expires_at: string };
+    const tutor = db.prepare('SELECT name FROM tutors WHERE id = ?').get(tutorId) as { name: string };
+    const facts = {
+      studentName: `${req.firstName} ${req.lastName}`, tutorName: tutor.name, start: req.start, minutes: req.minutes,
+      place: lessonPlace(req.mode, readTutorCalendar(db, tutorId)?.meetUrl ?? null), topic: topicTitle(deps.master, req.topicKey, req.topicOther),
+    };
+    try {
+      if (!deps.mailer) throw new Error('no mailer');
+      await deps.mailer.send(holdConfirmEmail(req.email, facts, `${deps.siteUrl}/book/confirm?t=${hold.token}`, expires.expires_at));
+    } catch (e) {
+      // Nobody can confirm a hold whose email never went out: free the time at once instead of blocking it for a day.
+      console.error(`booking: the hold email failed: ${(e as { code?: string }).code ?? 'error'}`);
+      cancelHold(db, hold.holdId);
+      await trashFiles(deps, taken.ids);
+      return { kind: 'refused', code: 'mail' };
+    }
+    return { kind: 'held', notSaved: taken.notSaved };
   }
 
   let existing: number | null = null;
@@ -160,18 +173,23 @@ export async function submitBooking(deps: SubmitDeps, req: BookingRequest, files
     } else if (req.forStudent === 'new' || (req.forStudent === null && own.length === 0)) {
       candidates = candidateTutors(db, { email: req.email });
     } else {
-      return refuse({ kind: 'refused', code: 'not-offered' });
+      return { kind: 'refused', code: 'not-offered' };
     }
   } else {
     candidates = candidateTutors(db, null);
   }
 
   const tutorId = await tutorFor(deps, candidates, req.start, req.end);
-  if (tutorId === null) return refuse({ kind: 'refused', code: 'not-offered' });
+  if (tutorId === null) return { kind: 'refused', code: 'not-offered' };
+  const taken = await takeFiles(deps, files);
   const booked = bookInTransaction(deps, req, tutorId, existing);
-  if (!booked) return refuse({ kind: 'taken' });
-  const after = await afterBooking(deps, booked.bookingId, taken.ids, taken.missing);
-  return { kind: 'booked', bookingId: booked.bookingId, studentId: booked.studentId, filesMissing: after.filesMissing };
+  if (!booked) {
+    await trashFiles(deps, taken.ids);
+    return { kind: 'taken' };
+  }
+  let filesMissing = taken.notSaved.length;
+  await runAfter(deps, async () => { filesMissing = (await afterBooking(deps, booked.bookingId, taken.ids, taken.notSaved)).filesMissing; });
+  return { kind: 'booked', bookingId: booked.bookingId, studentId: booked.studentId, filesMissing, notSaved: taken.notSaved };
 }
 
 export { lessonFacts };

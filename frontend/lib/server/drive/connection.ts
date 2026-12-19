@@ -49,12 +49,12 @@ export interface DriveConnection { googleEmail: string; refreshToken: string; st
 /** Replaces the one connection row, status ok. */
 export function saveConnection(db: DatabaseSync, config: DriveConfig, c: { googleEmail: string; refreshToken: string; tutorId: number }, now: Date): void {
   const at = now.toISOString();
-  db.prepare(`INSERT INTO drive_connection (id, google_email, sealed_token, connected_by, connected_at, status, status_reason, checked_at)
-    VALUES (1, ?, ?, ?, ?, 'ok', NULL, ?)
-    ON CONFLICT (id) DO UPDATE SET google_email = excluded.google_email, sealed_token = excluded.sealed_token,
+  db.prepare(`INSERT INTO drive_connection (id, google_email, client_id, sealed_token, connected_by, connected_at, status, status_reason, checked_at)
+    VALUES (1, ?, ?, ?, ?, ?, 'ok', NULL, ?)
+    ON CONFLICT (id) DO UPDATE SET google_email = excluded.google_email, client_id = excluded.client_id, sealed_token = excluded.sealed_token,
       connected_by = excluded.connected_by, connected_at = excluded.connected_at, status = 'ok', status_reason = NULL,
       checked_at = excluded.checked_at`)
-    .run(normalizeEmail(c.googleEmail) ?? c.googleEmail.trim().toLowerCase(), seal(c.refreshToken, config.tokenKey, aadFor(config)), c.tutorId, at, at);
+    .run(normalizeEmail(c.googleEmail) ?? c.googleEmail.trim().toLowerCase(), config.clientId, seal(c.refreshToken, config.tokenKey, aadFor(config)), c.tutorId, at, at);
 }
 
 type Row = { google_email: string; sealed_token: string; connected_by: number; connected_at: string; status: 'ok' | 'broken'; status_reason: string | null };
@@ -85,7 +85,13 @@ export type DriveState = 'unavailable' | 'not-connected' | 'ok' | 'broken';
 export function connectionStatus(db: DatabaseSync, config: DriveConfig | null): { state: DriveState; googleEmail: string | null; rootReady: boolean } {
   const rootReady = !!db.prepare("SELECT 1 FROM drive_folders WHERE key = 'root'").get();
   if (!config) return { state: 'unavailable', googleEmail: null, rootReady };
-  const r = db.prepare('SELECT google_email, status FROM drive_connection WHERE id = 1').get() as { google_email: string; status: 'ok' | 'broken' } | undefined;
+  const r = db.prepare('SELECT google_email, sealed_token, status FROM drive_connection WHERE id = 1').get() as { google_email: string; sealed_token: string; status: 'ok' | 'broken' } | undefined;
   if (!r) return { state: 'not-connected', googleEmail: null, rootReady };
+  // The seal is bound to the key and the client: a rotated key or another client means the token no longer opens.
+  try {
+    unseal(r.sealed_token, config.tokenKey, aadFor(config));
+  } catch {
+    return { state: 'broken', googleEmail: r.google_email, rootReady };
+  }
   return { state: r.status, googleEmail: r.google_email, rootReady };
 }

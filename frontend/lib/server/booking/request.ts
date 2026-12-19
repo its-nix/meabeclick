@@ -4,7 +4,9 @@ import { bookingTopics } from '../../tree/topics.ts';
 import { planFor } from '../../../../src/lib/plans.ts';
 import { isIsraeliPhone } from '../../../../src/lib/contact.ts';
 import { isLessonMode } from '../../../../src/lib/lesson-mode.ts';
-import { BOOKING_FILES } from '../../../../src/lib/booking-files.ts';
+
+/** Set by the owner, 2026-12-19: no 3-file cap. Up to 20 files of 25 MB each, 100 MB per booking in all. */
+export const BOOKING_UPLOAD = { maxFiles: 20, maxBytes: 25 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 } as const;
 
 export type FieldError = 'required' | 'too-long' | 'email' | 'phone' | 'grade' | 'levels' | 'topic' | 'minutes' | 'start' | 'mode' | 'student';
 
@@ -118,7 +120,7 @@ export function parseBookingForm(form: FormData, master: MasterTree): ParsedBook
 
   // A file input left empty still sends one nameless, empty part.
   const files = form.getAll('file').filter((f): f is File => typeof f !== 'string' && !(f.size === 0 && f.name === ''));
-  if (files.length > BOOKING_FILES.maxFiles || files.some(f => f.size === 0 || f.size > BOOKING_FILES.maxBytes)) errors.files = 'too-long';
+  if (files.length > BOOKING_UPLOAD.maxFiles) errors.files = 'too-long'; // a file too big or of the wrong type is skipped when booking
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {

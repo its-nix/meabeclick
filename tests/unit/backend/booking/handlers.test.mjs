@@ -49,7 +49,7 @@ test('the submit route refuses a body that is too big before reading it', async 
   let read = false;
   const body = new ReadableStream({ pull() { read = true; throw new Error('read'); } }, { highWaterMark: 0 });
   const req = new Request(`${SITE}/book/submit`, {
-    method: 'POST', body, duplex: 'half', headers: { origin: SITE, 'content-length': String(40 * 1024 * 1024), 'content-type': 'multipart/form-data; boundary=x' },
+    method: 'POST', body, duplex: 'half', headers: { origin: SITE, 'content-length': String(200 * 1024 * 1024), 'content-type': 'multipart/form-data; boundary=x' },
   });
   const res = await h.submit(req);
   assert.equal(res.status, 413);
@@ -75,7 +75,7 @@ test('results map to statuses', async () => {
   const booked = answers.find(r => r.status === 200), taken = answers.find(r => r.status === 409);
   assert.ok(booked && taken, answers.map(r => r.status).join());
   assert.equal(booked.headers.get('cache-control'), 'no-store');
-  assert.equal((await booked.json()).kind, 'booked');
+  assert.deepEqual(await booked.json(), { kind: 'booked', notSaved: [] });
   assert.deepEqual(await taken.json(), { kind: 'taken' });
   const refused = await h.submit(await post('/book/submit', bookingForm({ start: '2026-12-21T21:00:00.000Z' }, { email: 'late@example.com' })));
   assert.equal(refused.status, 422);

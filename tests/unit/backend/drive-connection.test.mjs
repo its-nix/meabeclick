@@ -78,3 +78,13 @@ test('the status names each state', () => {
   db.prepare("INSERT INTO drive_folders (key, drive_id, name, created_at) VALUES ('root', 'f-root', 'MeaBeclick', ?)").run(NOW);
   assert.equal(connectionStatus(db, config).rootReady, true);
 });
+
+test('a token that no longer opens shows as broken', () => {
+  const { db, tutorId, config } = setup();
+  saveConnection(db, config, { googleEmail: 'owner@example.com', refreshToken: 'rt', tutorId }, now);
+  const rotated = driveConfig({ ...ENV, LEARNING_GOOGLE_TOKEN_KEY: 'd'.repeat(64) });
+  assert.equal(connectionStatus(db, rotated).state, 'broken');
+  const otherClient = driveConfig({ ...ENV, DRIVE_GOOGLE_CLIENT_ID: 'new-id', DRIVE_GOOGLE_CLIENT_SECRET: 'new-secret' });
+  assert.equal(connectionStatus(db, otherClient).state, 'broken');
+  assert.equal(connectionStatus(db, config).state, 'ok');
+});

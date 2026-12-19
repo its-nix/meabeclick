@@ -4,11 +4,10 @@ import { allow } from '../auth/rate-limit.ts';
 import { endSession, readSession, type Session } from '../auth/sessions.ts';
 import type { DriveApi } from '../drive/api.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
-import { BOOKING_FILES } from '../../../../src/lib/booking-files.ts';
 import { planFor } from '../../../../src/lib/plans.ts';
 import { availableSlots, type Who } from './availability.ts';
 import { confirmHold } from './confirm.ts';
-import { parseBookingForm } from './request.ts';
+import { BOOKING_UPLOAD, parseBookingForm } from './request.ts';
 import { submitBooking, type SubmitDeps, type SubmitResult } from './submit.ts';
 
 /** The Drive client is looked up per request: the owner may connect or lose it at any time. */
@@ -21,7 +20,7 @@ export interface BookingHandlers {
 }
 
 /** Three files at the limit, plus room for the fields and the multipart framing. */
-export const MAX_SUBMIT_BYTES = BOOKING_FILES.maxFiles * BOOKING_FILES.maxBytes + 1024 * 1024;
+export const MAX_SUBMIT_BYTES = BOOKING_UPLOAD.maxTotalBytes + 1024 * 1024;
 const MINUTE = 60_000, HOUR = 3600_000;
 
 const json = (status: number, body: unknown) =>
@@ -66,7 +65,7 @@ export function createBookingHandlers(deps: BookingDeps): BookingHandlers {
       if (!parsed.ok) return json(400, { errors: parsed.errors });
       const result = await submitBooking(submitDeps(), parsed.value, parsed.files, sessionOf(req), ipOf(req));
       if (result.kind === 'refused' && result.code === 'too-many') return json(429, result);
-      if (result.kind === 'booked') return json(200, { kind: 'booked', filesMissing: result.filesMissing });
+      if (result.kind === 'booked') return json(200, { kind: 'booked', notSaved: result.notSaved });
       return json(STATUS[result.kind], result);
     },
 

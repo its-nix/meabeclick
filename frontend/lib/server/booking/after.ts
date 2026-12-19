@@ -29,15 +29,16 @@ export function lessonFacts(deps: SubmitDeps, b: Booking): LessonFacts {
   };
 }
 
-/** missingBefore: files that never reached Drive at submit time. */
-export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds: number[], missingBefore = 0): Promise<{ filesMissing: number; inCalendar: boolean }> {
+/** notSaved: the names of files that never reached Drive at submit time. */
+export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds: number[], notSaved: string[] = []): Promise<{ filesMissing: number; inCalendar: boolean }> {
   const { db } = deps;
   const now = deps.now();
   const b = getBooking(db, bookingId);
   if (!b) throw new Error(`no booking ${bookingId}`);
   const s = getStudent(db, b.studentId)!;
 
-  let filesMissing = missingBefore;
+  const missing = [...notSaved];
+  const nameOf = (id: number) => getStoredFile(db, id)?.name ?? 'קובץ';
   if (deps.drive) {
     try {
       const target = await ensureFolders(db, deps.drive, [
@@ -50,17 +51,18 @@ export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds:
         try {
           await moveStoredFile(db, deps.drive, id, key, s.id);
         } catch (e) {
-          filesMissing++;
+          missing.push(nameOf(id));
           console.error(`booking ${b.id}: a file did not reach the lesson folder: ${why(e)}`);
         }
       }
     } catch (e) {
-      filesMissing += fileIds.length;
+      missing.push(...fileIds.map(nameOf));
       console.error(`booking ${b.id}: Drive folders failed: ${why(e)}`);
     }
   } else {
-    filesMissing += fileIds.length;
+    missing.push(...fileIds.map(nameOf));
   }
+  const filesMissing = missing.length;
 
   const facts = lessonFacts(deps, b);
   const settings = readTutorCalendar(db, b.tutorId);
@@ -84,11 +86,11 @@ export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds:
 
   if (deps.mailer) {
     const tutor = db.prepare('SELECT email FROM tutors WHERE id = ?').get(b.tutorId) as { email: string };
-    const names = fileIds.map(id => getStoredFile(db, id)?.name).filter((n): n is string => !!n);
+    const names = fileIds.map(nameOf).filter(n => !missing.includes(n));
     const mails = [
       () => familyBookedEmail(b.contactEmail, facts, `${deps.siteUrl}/signin/link?t=${issueSentLink(db, s.id, b.contactEmail, now)}`, filesMissing),
       () => tutorBookedEmail(tutor.email, {
-        ...facts, phone: b.phone, contactEmail: b.contactEmail, note: b.note, grade: gradeLabel(s.grade, s.levels), inCalendar, files: names,
+        ...facts, phone: b.phone, contactEmail: b.contactEmail, note: b.note, grade: gradeLabel(s.grade, s.levels), inCalendar, files: names, missing,
       }),
     ];
     for (const make of mails) {

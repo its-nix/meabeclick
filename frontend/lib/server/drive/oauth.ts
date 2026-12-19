@@ -70,7 +70,7 @@ async function getJson(fetchImpl: typeof fetch, url: string, init: RequestInit):
 
 /**
  * Trades the code for tokens, checks the grant, reads the account's email and saves the connection.
- * Once folders exist, another Google account is refused: the app's folders are invisible to it.
+ * Once folders exist, another Google account or client is refused: the app's folders are invisible to it.
  */
 export async function finishDriveConnection(
   deps: { db: DatabaseSync; config: DriveConfig; fetchImpl?: typeof fetch },
@@ -96,9 +96,10 @@ export async function finishDriveConnection(
   const email = typeof user?.emailAddress === 'string' ? user.emailAddress.trim().toLowerCase() : '';
   if (!email) throw new DriveConnectError('google');
 
-  const existing = db.prepare('SELECT google_email FROM drive_connection WHERE id = 1').get() as { google_email: string } | undefined;
+  const existing = db.prepare('SELECT google_email, client_id FROM drive_connection WHERE id = 1').get() as { google_email: string; client_id: string } | undefined;
   const hasFolders = !!db.prepare('SELECT 1 FROM drive_folders LIMIT 1').get();
-  if (existing && existing.google_email.toLowerCase() !== email && hasFolders) throw new DriveConnectError('account');
+  // Under drive.file, the folders are visible only to the account and the client that made them.
+  if (existing && hasFolders && (existing.google_email.toLowerCase() !== email || existing.client_id !== config.clientId)) throw new DriveConnectError('account');
 
   saveConnection(db, config, { googleEmail: email, refreshToken: token.refresh_token, tutorId: args.tutorId }, now);
   return { googleEmail: email };

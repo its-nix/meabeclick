@@ -111,3 +111,16 @@ test('a failed token exchange is a google error', async () => {
   const net = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(finishDriveConnection({ db, config, fetchImpl: net }, { code: 'c', verifier: 'v'.repeat(43), tutorId: owner }, now), { code: 'google' });
 });
+
+test('reconnecting under another Google client is refused once folders exist', async () => {
+  const { db, owner } = setup();
+  saveConnection(db, config, { googleEmail: 'owner@example.com', refreshToken: 'rt0', tutorId: owner }, now);
+  db.prepare("INSERT INTO drive_folders (key, drive_id, name, created_at) VALUES ('root', 'f-root', 'MeaBeclick', ?)").run(NOW);
+  const other = driveConfig({
+    DRIVE_GOOGLE_CLIENT_ID: 'cid2', DRIVE_GOOGLE_CLIENT_SECRET: 'cs2',
+    LEARNING_GOOGLE_TOKEN_KEY: 'b'.repeat(64), SITE_URL: 'https://site.example',
+  });
+  const g = fakeGoogle();
+  await assert.rejects(finishDriveConnection({ db, config: other, fetchImpl: g.fetchImpl }, { code: 'c', verifier: 'v'.repeat(43), tutorId: owner }, now), { code: 'account' });
+  assert.equal(readConnection(db, config).refreshToken, 'rt0');
+});

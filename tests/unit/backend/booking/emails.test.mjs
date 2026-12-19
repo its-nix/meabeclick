@@ -22,11 +22,11 @@ test('the family email names the lesson and the page link', () => {
   const m = familyBookedEmail('family@example.com', facts(), 'https://mea.example/s/1', 0);
   assert.equal(m.to, 'family@example.com');
   assert.ok(m.subject.startsWith('השיעור נקבע: '));
-  assert.equal(m.subject, 'השיעור נקבע: 2026-12-21 בשעה 12:00');
+  assert.equal(m.subject, 'השיעור נקבע: יום שני, 21 בדצמבר בשעה 12:00');
   assert.equal(m.text, [
     'שלום,',
     '',
-    'קבענו שיעור לדנה כהן עם ניקול, 2026-12-21 בשעה 12:00.',
+    'קבענו שיעור לדנה כהן עם ניקול, יום שני, 21 בדצמבר בשעה 12:00.',
     `כפול · 90 דקות · ₪215 · אונליין (Google Meet) — ${ROOM}`,
     '',
     'הדף האישי, עם סיכומי השיעורים והתרגול:',
@@ -44,12 +44,12 @@ test('the family email names the lesson and the page link', () => {
 
 test('the tutor email flags a lesson missing from the calendar', () => {
   const ok = tutorBookedEmail('tutor@example.com', tutorFacts());
-  assert.equal(ok.subject, 'שיעור חדש: דנה כהן, 2026-12-21 בשעה 12:00');
+  assert.equal(ok.subject, 'שיעור חדש: דנה כהן, יום שני, 21 בדצמבר בשעה 12:00');
   const missing = tutorBookedEmail('tutor@example.com', tutorFacts({ inCalendar: false }));
   assert.ok(missing.subject.endsWith('(להוסיף ליומן!)'));
-  assert.equal(missing.subject, 'שיעור חדש: דנה כהן, 2026-12-21 בשעה 12:00 (להוסיף ליומן!)');
+  assert.equal(missing.subject, 'שיעור חדש: דנה כהן, יום שני, 21 בדצמבר בשעה 12:00 (להוסיף ליומן!)');
   const lines = ok.text.split('\n');
-  for (const line of ['תלמיד: דנה כהן', 'כיתה: ח', 'נושא: שברים', 'מתי: 2026-12-21 בשעה 12:00', 'אורך: כפול · 90 דקות · ₪215',
+  for (const line of ['תלמיד: דנה כהן', 'כיתה: ח', 'נושא: שברים', 'מתי: יום שני, 21 בדצמבר בשעה 12:00', 'אורך: כפול · 90 דקות · ₪215',
     `איפה: אונליין (Google Meet) — ${ROOM}`, 'טלפון: 0501234567', 'מייל: family@example.com', 'בקשה: —', 'קבצים: אין']) {
     assert.ok(lines.includes(line), line);
   }
@@ -60,14 +60,14 @@ test('the tutor email flags a lesson missing from the calendar', () => {
 
 test('the hold email carries the confirmation link and its expiry', () => {
   const m = holdConfirmEmail('family@example.com', facts(), 'https://mea.example/book/confirm/abc', '2026-12-20T18:30:00.000Z');
-  assert.equal(m.subject, 'לאשר את השיעור ב־2026-12-21?');
+  assert.equal(m.subject, 'לאשר את השיעור ב־21 בדצמבר?');
   assert.equal(m.text, [
     'שלום,',
     '',
-    'ביקשו לקבוע שיעור 2026-12-21 בשעה 12:00 עם המייל הזה, שכבר רשום אצלנו. כדי שנקבע אותו, אשרו כאן:',
+    'ביקשו לקבוע שיעור יום שני, 21 בדצמבר בשעה 12:00 עם המייל הזה, שכבר רשום אצלנו. כדי שנקבע אותו, אשרו כאן:',
     'https://mea.example/book/confirm/abc',
     '',
-    'הקישור תקף עד 2026-12-20 בשעה 20:30. אם לא ביקשתם את השיעור, אפשר להתעלם מהמייל והשעה תתפנה.',
+    'הקישור תקף עד יום ראשון, 20 בדצמבר בשעה 20:30. אם לא ביקשתם את השיעור, אפשר להתעלם מהמייל והשעה תתפנה.',
     '',
     'מאה בקליק',
   ].join('\n'));
@@ -86,4 +86,17 @@ test('every email escapes its values in HTML', () => {
   assert.ok(fam.html.includes('a=1&amp;b=2'));
   assert.ok(tut.html.includes('&lt;b&gt;'));
   assert.ok(hold.html.includes('a=1&amp;b=2'));
+});
+
+test('the tutor email names the files that did not arrive', () => {
+  const m = tutorBookedEmail('tutor@example.com', { ...facts(), phone: '0501234567', contactEmail: 'family@example.com', note: '', grade: 'ח', inCalendar: true, files: ['a.pdf'], missing: ['b.jpg', 'c.pdf'] });
+  assert.ok(m.text.includes('קבצים:\na.pdf'));
+  assert.ok(m.text.includes('קבצים שלא הגיעו: b.jpg, c.pdf'));
+  const none = tutorBookedEmail('tutor@example.com', { ...facts(), phone: '0501234567', contactEmail: 'family@example.com', note: '', grade: 'ח', inCalendar: true, files: [], missing: [] });
+  assert.ok(!none.text.includes('שלא הגיעו'));
+});
+
+test('family dates read as words', () => {
+  const m = familyBookedEmail('family@example.com', facts(), 'https://mea.example/x', 0);
+  assert.doesNotMatch(m.subject + m.text, /\d{4}-\d\d-\d\d/);
 });

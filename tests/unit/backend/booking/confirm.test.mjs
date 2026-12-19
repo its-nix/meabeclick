@@ -53,7 +53,7 @@ test('opening the confirmation does not confirm', async () => {
     assert.deepEqual(v.students, [{ id: existingId, name: 'Dana Cohen' }]);
     assert.equal(v.minutes, 90);
     assert.equal(v.topic, 'alg.mid');
-    assert.match(v.when, /^\d{4}-\d\d-\d\d בשעה \d\d:\d\d$/);
+    assert.match(v.when, /^יום \S+, \d{1,2} ב\S+ בשעה \d\d:\d\d$/);
   }
   assert.equal(count(db, 'bookings'), 1);
   assert.equal(viewHold(db, deps.master, 'x'.repeat(43), now), null);
@@ -66,7 +66,7 @@ test('confirming books once for the chosen student', async () => {
   assert.equal(r.studentId, existingId);
   assert.equal(count(db, 'bookings'), 2);
   assert.equal(count(db, 'students'), 1);
-  assert.equal(getStudent(db, existingId).grade, 6, 'the request states the current grade');
+  assert.equal(getStudent(db, existingId).grade, 8, 'a held request never changes a chosen sibling\'s grade');
   const file = db.prepare('SELECT folder_key, student_id FROM drive_files').get();
   assert.equal(file.folder_key, `students/s${existingId}/lessons/b${r.bookingId}/family-files`);
   assert.equal(file.student_id, existingId);

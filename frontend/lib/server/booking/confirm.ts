@@ -8,11 +8,11 @@ import { studentsForEmail } from '../accounts.ts';
 import { createSession } from '../auth/sessions.ts';
 import { inTransaction } from '../db.ts';
 import type { MasterTree } from '../../tree/master.ts';
-import { lessonWhen } from '../../../../src/lib/dates.ts';
 import { afterBooking } from './after.ts';
+import { when } from './emails.ts';
 import { topicTitle, type BookingRequest } from './request.ts';
 import { finishHold, readHold, type Hold } from './store.ts';
-import { bookInTransaction, type SubmitDeps } from './submit.ts';
+import { bookInTransaction, runAfter, type SubmitDeps } from './submit.ts';
 
 export interface HoldView { when: string; minutes: number; topic: string; students: { id: number; name: string }[] }
 
@@ -32,9 +32,8 @@ export function viewHold(db: DatabaseSync, master: MasterTree, token: string, no
   const hold = readHold(db, token, now);
   const req = hold && requestOf(hold);
   if (!hold || !req) return null;
-  const w = lessonWhen(hold.start);
   return {
-    when: `${w.date} בשעה ${w.time}`, minutes: req.minutes, topic: topicTitle(master, req.topicKey, req.topicOther),
+    when: when(hold.start), minutes: req.minutes, topic: topicTitle(master, req.topicKey, req.topicOther),
     students: studentsForEmail(db, hold.email).map(s => ({ id: s.id, name: `${s.firstName} ${s.lastName}` })),
   };
 }
@@ -51,7 +50,7 @@ export async function confirmHold(deps: SubmitDeps, token: string, choice: numbe
   let booked: { bookingId: number; studentId: number } | null;
   try {
     booked = inTransaction(db, () => {
-      const b = bookInTransaction(deps, req, hold.tutorId, choice === 'new' ? null : choice, hold.id);
+      const b = bookInTransaction(deps, req, hold.tutorId, choice === 'new' ? null : choice, hold.id, false); // a held request never changes a chosen sibling's grade
       if (b && !finishHold(db, hold.id, b.bookingId)) throw new Expired(); // confirmed meanwhile: undo this booking
       return b;
     });
@@ -60,7 +59,8 @@ export async function confirmHold(deps: SubmitDeps, token: string, choice: numbe
     throw e;
   }
   if (!booked) return { kind: 'taken' };
-  await afterBooking(deps, booked.bookingId, hold.fileIds);
+  const done = booked;
+  await runAfter(deps, () => afterBooking(deps, done.bookingId, hold.fileIds));
   const session = createSession(db, { kind: 'family', email: hold.email, studentId: booked.studentId }, false, now);
   return { kind: 'booked', bookingId: booked.bookingId, studentId: booked.studentId, sessionToken: session.token };
 }

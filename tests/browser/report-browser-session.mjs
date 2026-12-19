@@ -14,7 +14,9 @@ export async function openTutor(lesson, viewport) {
   if (process.env.NEXT_REPORT) {
     await nextShutdown;
     const frontend = await startNextBrowserFrontend(lesson.baseUrl);
-    await context.route('**/*', route => frontend.handle(route, pathname => /^\/app\/report\/\d+$/.test(pathname)));
+    // Every tutor page comes from Next; the backend keeps only the API. The
+    // retired Svelte dashboard, report and plan pages are gone.
+    await context.route('**/*', route => frontend.handle(route, pathname => pathname.startsWith('/app/')));
     context.once('close', () => { nextShutdown = frontend.stop(); });
   }
   const [name, ...value] = lesson.cookie.split('=');

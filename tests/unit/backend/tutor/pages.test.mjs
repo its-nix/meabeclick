@@ -28,15 +28,20 @@ test('every report error has copy', () => {
   for (const code of CODES) assert.match(map[1], new RegExp(`(^|[\\s,{])["']?${code}["']?:`), code);
 });
 
-test('the dashboard has its three sections in order', () => {
+test('the dashboard has its four sections in order', () => {
   const src = read('page.tsx');
-  const at = ['שיעורים קרובים', 'דיווחים שמחכים', 'לבדיקה'].map(h => src.indexOf(`>${h}<`));
+  // תלמידים comes from TUTOR_PAGES_COPY.studentsHeading.
+  const at = [...['שיעורים קרובים', 'דיווחים שמחכים', 'לבדיקה'].map(h => src.indexOf(`>${h}<`)), src.indexOf('>{P.studentsHeading}<')];
   assert.ok(at.every(i => i > 0), String(at));
-  assert.ok(at[0] < at[1] && at[1] < at[2], String(at));
+  assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], String(at));
   assert.match(src, /upcomingLessons\(/);
   assert.match(src, /reportsWaiting\(/);
   assert.match(src, /reviewList\(/);
-  assert.ok(src.includes('חיבור ל־Drive'), 'the owner\'s Drive link stays');
+});
+
+test('the owner\'s Drive link moved to the calendar page', { todo: 'Task 12' }, () => {
+  assert.ok(read('calendar/page.tsx').includes('חיבור ל־Drive'));
+  assert.ok(!read('page.tsx').includes('חיבור ל־Drive'));
 });
 
 test('the prep card copies with the clipboard and has a fallback', () => {

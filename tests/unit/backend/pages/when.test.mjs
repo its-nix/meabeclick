@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { familyDay, familyWhen, tutorDate, tutorWhen } from '../../../../frontend/lib/when.ts';
 
@@ -28,13 +28,9 @@ function tsxUnder(dir) {
   return out;
 }
 
-const ALLOWED = new Set([
-  'tutor/page.tsx', // Task 11 removes this
-]);
 
 test('no page prints an ISO date', () => {
   for (const f of ['student', 'tutor', 'practice'].flatMap(d => tsxUnder(join(APP, d)))) {
-    if (ALLOWED.has(relative(APP, f))) continue;
     assert.doesNotMatch(readFileSync(f, 'utf8'), /\blessonWhen\b/, f);
   }
 });

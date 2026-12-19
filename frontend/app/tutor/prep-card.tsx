@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import type { PrepCard as PrepCardData } from "@/lib/server/prep/lessons";
 import { authLink } from "../(auth)/auth-card";
+import { TUTOR_PAGES_COPY as P } from "./pages-copy";
 
 const COPIED = "הועתק.";
 const COPY_FAILED = "לא הצלחנו להעתיק. פתחו את הפרומפט למטה והעתיקו אותו ידנית.";
 
 /** One upcoming lesson: the ChatGPT Project name and prompt to copy, and the family's files. */
-export function PrepCard({ card, when, plan }: { card: PrepCardData; when: string; plan: string }) {
+export function PrepCard({ card, when, plan, claimed = false }: { card: PrepCardData; when: string; plan: string; claimed?: boolean }) {
   const [status, setStatus] = useState("");
 
   async function copy(text: string) {
@@ -26,7 +27,10 @@ export function PrepCard({ card, when, plan }: { card: PrepCardData; when: strin
   return (
     <Card className="gap-4 py-5">
       <CardHeader className="gap-1">
-        <p className="font-semibold"><bdi>{card.studentName}</bdi> · {when}</p>
+        <p className="font-semibold">
+          <bdi>{card.studentName}</bdi> · {when}
+          {claimed && <span className="ms-2 inline-block rounded-full border border-border bg-secondary px-2 text-xs font-bold">{P.claimLabel}</span>}
+        </p>
         <p className="text-sm text-muted-foreground">{plan}{card.topic ? <> · <bdi>{card.topic}</bdi></> : null}</p>
       </CardHeader>
       <CardContent className="space-y-4">

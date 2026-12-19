@@ -1,54 +1,73 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { calendarAlerts } from "@/lib/server/booking/calendar-admin";
 import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
+import { claimsWaiting } from "@/lib/server/payments";
 import { reportsWaiting, upcomingLessons } from "@/lib/server/prep/lessons";
 import { reviewList } from "@/lib/server/review/list";
-import { currentSession } from "@/lib/server/session";
-import { lessonWhen } from "../../../src/lib/dates";
+import { tutorStudents } from "@/lib/server/views/students";
+import { tutorWhen } from "@/lib/when";
 import { planLabel } from "../../../src/lib/plans";
-import { authLink } from "../(auth)/auth-card";
+import { authLink, fieldClass } from "../(auth)/auth-card";
+import { Filled } from "../practice/filled";
+import { TUTOR_PAGES_COPY as P } from "./pages-copy";
 import { PrepCard } from "./prep-card";
 import { ReviewList } from "./review-list";
+import { requireTutor } from "./tutor";
 
 export const metadata: Metadata = { title: "לוח הבקרה", robots: { index: false, follow: false } };
 
-const when = (iso: string) => {
-  const w = lessonWhen(iso);
-  return `${w.date} בשעה ${w.time}`;
-};
+const ClaimLabel = () => <span className="ms-2 inline-block rounded-full border border-border bg-secondary px-2 text-xs font-bold">{P.claimLabel}</span>;
 
-// Plan 6 adds the fourth section (students), the calendar alert and the payment labels.
-export default async function TutorHome() {
-  const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+/** The dashboard: exactly four sections, and the calendar alert above them only while a calendar write has failed. */
+export default async function TutorHome({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { tutor } = await requireTutor();
+  const q = await searchParams;
+  const query = typeof q.q === "string" ? q.q.slice(0, 100) : "";
   const db = database();
   const master = masterTree();
   const now = new Date();
-  const upcoming = upcomingLessons(db, master, session.tutor.id, now);
-  const waiting = reportsWaiting(db, master, session.tutor.id, now);
-  const review = reviewList(db, session.tutor);
+  const alerts = calendarAlerts(db, tutor, now);
+  const upcoming = upcomingLessons(db, master, tutor.id, now);
+  const waiting = reportsWaiting(db, master, tutor.id, now);
+  const review = reviewList(db, tutor);
+  const students = tutorStudents(db, tutor, query, now);
+  const claims = claimsWaiting(db, [...upcoming, ...waiting].map(l => l.bookingId));
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl leading-tight font-extrabold">{`שלום ${session.tutor.name}`}</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          {session.tutor.role === "owner" && <a className={authLink} href="/tutor/drive">חיבור ל־Drive</a>}
-          <form method="post" action="/signout">
-            <Button size="sm" variant="outline" type="submit">יציאה</Button>
-          </form>
+    <main id="main-content" className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <h1 className="text-3xl leading-tight font-extrabold">{`שלום ${tutor.name}`}</h1>
+
+      {q.calendar === "ok" && <p role="status" className="font-semibold">{P.alertOk}</p>}
+      {q.calendar === "failed" && <p role="status" className="font-semibold text-destructive">{P.alertFailed}</p>}
+      {alerts.length > 0 && (
+        <div role="status" className="space-y-3 border-2 border-destructive bg-card p-4">
+          <h2 className="text-xl font-bold">{P.alertHeading}</h2>
+          <ul className="divide-y divide-border">
+            {alerts.map(a => (
+              <li key={a.bookingId} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div>
+                  <p><bdi className="font-semibold">{a.studentName}</bdi> · {tutorWhen(a.start)}</p>
+                  <p className="text-sm text-muted-foreground">{P.alertRowHint}</p>
+                </div>
+                <form method="post" action="/tutor/calendar/retry">
+                  <input type="hidden" name="booking" value={a.bookingId} />
+                  <Button size="sm" variant="outline" type="submit">{P.alertRetry}</Button>
+                </form>
+              </li>
+            ))}
+          </ul>
         </div>
-      </header>
+      )}
 
       <section aria-labelledby="upcoming" className="space-y-4">
         <h2 id="upcoming" className="text-2xl font-bold">שיעורים קרובים</h2>
         {upcoming.length === 0
           ? <p className="text-muted-foreground">אין שיעורים קרובים. שיעורים שיוזמנו באתר יופיעו כאן.</p>
           : upcoming.map(card => (
-            <PrepCard key={card.bookingId} card={card} when={when(card.start)} plan={planLabel(card.minutes)} />
+            <PrepCard key={card.bookingId} card={card} when={tutorWhen(card.start)} plan={planLabel(card.minutes)} claimed={claims.has(card.bookingId)} />
           ))}
       </section>
 
@@ -63,7 +82,8 @@ export default async function TutorHome() {
                   <div key={row.bookingId} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <p>
                       <bdi className="font-semibold">{row.studentName}</bdi>
-                      <span className="text-muted-foreground"> · {when(row.start)}</span>
+                      <span className="text-muted-foreground"> · {tutorWhen(row.start)}</span>
+                      {claims.has(row.bookingId) && <ClaimLabel />}
                     </p>
                     <a className={authLink} href={`/tutor/report/${row.bookingId}`}>דיווח שיעור</a>
                   </div>
@@ -78,6 +98,36 @@ export default async function TutorHome() {
         {review.length === 0
           ? <p className="text-muted-foreground">אין כרגע מה לבדוק. שיעורי בית לאישור ותשובות לבדיקה יופיעו כאן.</p>
           : <Card className="gap-0 py-2"><CardContent className="px-4 sm:px-6"><ReviewList items={review} /></CardContent></Card>}
+      </section>
+
+      <section aria-labelledby="students" className="space-y-4">
+        <h2 id="students" className="text-2xl font-bold">{P.studentsHeading}</h2>
+        <form method="get" action="/tutor" role="search" className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1 basis-48">
+            <label htmlFor="student-search" className="mb-1 block text-sm font-semibold">{P.searchLabel}</label>
+            <input id="student-search" name="q" type="search" defaultValue={query} placeholder={P.searchPlaceholder} className={fieldClass} />
+          </div>
+          <Button type="submit" size="lg" variant="outline">{P.searchButton}</Button>
+        </form>
+        {students.length === 0
+          ? <p className="text-muted-foreground">{query.trim() ? P.noResults : P.noStudents}</p>
+          : (
+            <Card className="gap-0 py-2">
+              <CardContent className="divide-y divide-border px-4 sm:px-6">
+                {students.map(s => (
+                  <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="min-w-0">
+                      <p><bdi className="font-semibold">{s.name}</bdi> <span className="text-muted-foreground">· {s.scope}</span></p>
+                      <p className="text-sm text-muted-foreground">
+                        {s.nextLesson ? <Filled text={P.nextLesson} values={{ tutorWhen: tutorWhen(s.nextLesson) }} /> : P.noNextLesson}
+                      </p>
+                    </div>
+                    <a className={authLink} href={`/tutor/students/${s.id}`}>{P.mapLink}</a>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
       </section>
     </main>
   );

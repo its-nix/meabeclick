@@ -25,8 +25,7 @@ NEXT_REPORT=1 npm run test:report:browser
 The ingress test needs a local Caddy binary. Set `CADDY_BIN` if it is outside
 `PATH`. Journey fixtures use disposable SQLite data and local credentials.
 The public journey can also run against an isolated preview ingress using
-`NEXT_PREVIEW_URL`. Set
-`NEXT_PUBLIC_EVIDENCE_DIR` or `NEXT_FAMILY_EVIDENCE_DIR` to retain screenshots.
+`NEXT_PREVIEW_URL`. Set `NEXT_PUBLIC_EVIDENCE_DIR` or `NEXT_FAMILY_EVIDENCE_DIR` to retain screenshots.
 
 ## VPS preview and rollback
 

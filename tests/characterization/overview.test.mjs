@@ -123,7 +123,7 @@ test('a student session is sent to its own board, never the overview', async () 
     // The overview carries balances and every sibling — the same reason a
     // child cannot reach ?kind=parent for their own record.
     const res = await parentPage(baseUrl, childCookie);
-    assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
+    assert.equal(res.status, 307);
     assert.equal(res.headers.get('location'), `/app/student?s=${first.portal.code}`);
   } finally { await stop(); }
 });
@@ -132,7 +132,7 @@ test('no session at all is sent to the door', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const res = await fetch(`${baseUrl}/app/parent`, { redirect: 'manual' });
-    assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303);
+    assert.equal(res.status, 307);
     assert.equal(res.headers.get('location'), '/portal');
   } finally { await stop(); }
 });

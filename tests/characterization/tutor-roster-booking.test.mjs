@@ -27,7 +27,6 @@ test('only the owner can delete a student shared by two tutors', async t => {
 test('library connection controls follow the role before and after workspace setup', async t => {
   const f = await fixture(t);
   const path = '/app/library/connection';
-  const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
   const connectionLink = /href="\/app\/library\/connection"/;
   const version = f.db.prepare('PRAGMA data_version');
   for (const ready of [false, true]) {
@@ -41,9 +40,9 @@ test('library connection controls follow the role before and after workspace set
       assert.equal((await f.request(cookie, 'GET', path)).status, isOwner ? 200 : 403);
     }
     for (const action of ['connect', 'verify']) {
-      const actionPath = next ? '/api/frontend/library/connection?action=' + action : path + '?/' + action;
+      const actionPath = '/api/frontend/library/connection?action=' + action;
       const post = cookie => f.request(cookie, 'POST', actionPath, undefined, {
-        headers: { Accept: next ? 'application/json' : 'text/html' },
+        headers: { Accept: 'application/json' },
         init: { body: new URLSearchParams() },
       });
       const before = version.get().data_version;
@@ -55,7 +54,7 @@ test('library connection controls follow the role before and after workspace set
     }
   }
   const stale = await f.request(tutorCookie(1, ''), 'GET', path);
-  assert.equal(stale.status, next ? 307 : 302);
+  assert.equal(stale.status, 307);
   assert.equal(stale.headers.get('location'), '/login?next=' + encodeURIComponent(path));
 });
 

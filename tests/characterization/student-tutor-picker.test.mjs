@@ -10,7 +10,7 @@ import { startServer, login } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
 
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[^]*?-->/g, '');
-const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
+const profile = '?tab=profile';
 const book = (baseUrl) => fetch(`${baseUrl}/api/book`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name: 'דנה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
@@ -27,7 +27,7 @@ test('a tutor who cannot take bookings yet is labelled in the picker', async () 
   try {
     const booked = await (await book(baseUrl)).json();
     const picker = pickerOf(markup(await (await fetch(`${baseUrl}/app/students/${booked.portal.code}${profile}`, { headers: { cookie: await login(baseUrl) } })).text()));
-    assert.match(picker, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /ליאור \(עוד אי אפשר לקבוע שיעורים\)/ : /ליאור \(עוד לא מקבל\/ת הזמנות\)/);
+    assert.match(picker, /ליאור \(עוד אי אפשר לקבוע שיעורים\)/);
     assert.doesNotMatch(picker, /ניקול \(/, 'Nikol takes bookings: her name alone');
   } finally { await stop(); }
 });

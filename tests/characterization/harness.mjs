@@ -13,8 +13,7 @@
 //
 // MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
 // `next start`. MEABECLICK_TEST_RUNTIME must be `next` (the default): the
-// SvelteKit runtime it once also selected has been removed. Tests that still
-// branch on it only ever take their `next` side.
+// SvelteKit runtime it once also selected has been removed.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
@@ -140,7 +139,7 @@ export async function startServer({ cwd, env = {}, ports = [], fakeGoogle = fals
       SITE_URL: `http://127.0.0.1:${port}`,
       ORIGIN: `http://127.0.0.1:${port}`,
       // Required by boot-checks.ts (Task 21) — see src/routes/api/login/+server.ts's
-      // comment on the cookie `secure` flag for why adapter-node needs this set.
+      // comment on the cookie `secure` flag for why the runtime needs this set.
       PROTOCOL_HEADER: 'x-forwarded-proto',
       // Nikol's lesson calendar and busy feed: her row takes both over at
       // boot (adoptEnvCalendar). The calendar is never written to:

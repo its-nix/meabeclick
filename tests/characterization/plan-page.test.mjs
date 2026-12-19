@@ -18,14 +18,14 @@ test('the plan page needs a tutor session', async () => {
   try {
     const booked = await book(baseUrl);
     const anon = await fetch(`${baseUrl}/app/plan/${booked.portal.code}`, { redirect: 'manual' });
-    assert.equal(anon.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+    assert.equal(anon.status, 307);
     assert.match(anon.headers.get('location'), /^\/login\?next=%2Fapp%2Fplan%2F/);
 
     const family = await familySession(booked.portal.link);
     const asFamily = await fetch(`${baseUrl}/app/plan/${booked.portal.code}`, {
       headers: { Cookie: family }, redirect: 'manual',
     });
-    assert.equal(asFamily.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302, 'a family session is not a tutor session');
+    assert.equal(asFamily.status, 307, 'a family session is not a tutor session');
   } finally { await stop(); }
 });
 
@@ -60,14 +60,12 @@ test('an existing plan renders its topics and counts', async () => {
 
     const html = await (await fetch(`${baseUrl}/app/plan/${booked.portal.code}`, { headers: { Cookie: cookie } })).text();
     assert.match(html, /חשבון דיפרנציאלי/, 'a topic from the template');
-    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-      const response = await fetch(`${baseUrl}/api/frontend/plan/${booked.portal.code}`, { headers: { Cookie: cookie } });
-      assert.equal(response.status, 200);
-      const { plan } = await response.json();
-      const skills = plan.tree.flatMap(topic => topic.branches.flatMap(branch => branch.skills));
-      assert.ok(skills.length > 0);
-      assert.ok(skills.every(skill => skill.status === 'not_checked'), 'the plan starts with unassessed skills');
-    } else assert.match(html, /לא נבדק/, 'the untouched count');
+    const response = await fetch(`${baseUrl}/api/frontend/plan/${booked.portal.code}`, { headers: { Cookie: cookie } });
+    assert.equal(response.status, 200);
+    const { plan } = await response.json();
+    const skills = plan.tree.flatMap(topic => topic.branches.flatMap(branch => branch.skills));
+    assert.ok(skills.length > 0);
+    assert.ok(skills.every(skill => skill.status === 'not_checked'), 'the plan starts with unassessed skills');
     assert.match(html, /התבנית טרם נסקרה/, 'reviewed is null in the shipped templates');
   } finally { await stop(); }
 });
@@ -99,7 +97,7 @@ test('?filter=changed lands with that filter active, not the default', async () 
     assert.match(chip[0], /aria-pressed="true"/, 'that chip is the active one on first render');
 
     // An unrelated chip must not also read as active.
-    const allChip = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>\s*הכול\s*<\/button>/ : /<button[^>]*>\s*הכל\s*<\/button>/);
+    const allChip = html.match(/<button[^>]*>\s*הכול\s*<\/button>/);
     assert.ok(allChip);
     assert.match(allChip[0], /aria-pressed="false"/, 'the default chip is not also active');
   } finally { await stop(); }
@@ -124,7 +122,7 @@ test('an unknown filter value falls back to the default rather than erroring', a
     );
     assert.equal(res.status, 200);
     const html = await res.text();
-    const allChip = html.match(process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>\s*הכול\s*<\/button>/ : /<button[^>]*>\s*הכל\s*<\/button>/);
+    const allChip = html.match(/<button[^>]*>\s*הכול\s*<\/button>/);
     assert.ok(allChip);
     assert.match(allChip[0], /aria-pressed="true"/, 'an invalid filter value falls back to all, not left blank');
   } finally { await stop(); }
@@ -146,7 +144,7 @@ test('the dashboard links to the plan page for each student', async () => {
     const cookie = await login(baseUrl);
     const overview = await (await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: cookie } })).text();
     assert.ok(overview.includes(`/app/students/${booked.portal.code}`), 'the roster opens the student workspace');
-    const tab = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=learning-plan' : '';
+    const tab = '?tab=learning-plan';
     const html = await (await fetch(`${baseUrl}/app/students/${booked.portal.code}${tab}`, { headers: { Cookie: cookie } })).text();
     assert.match(html, /\/app\/plan\//, 'the roster must offer a way in');
     assert.ok(

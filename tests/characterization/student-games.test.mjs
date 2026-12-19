@@ -101,8 +101,8 @@ test('approved homework and games reach the correct family sessions until withdr
     for (const path of ['/app/student/games', `/app/student/games/${bookingId}/axis-game`]) {
       for (const cookie of [null, parent]) {
         const r = await get(path, cookie);
-        const nextPage = process.env.MEABECLICK_TEST_RUNTIME === 'next' && path === '/app/student/games';
-        assert.equal(r.status, nextPage ? 307 : 302, `${path} ${cookie ? 'parent' : 'anonymous'}`);
+        const redirectStatus = path === '/app/student/games' ? 307 : 302;
+        assert.equal(r.status, redirectStatus, `${path} ${cookie ? 'parent' : 'anonymous'}`);
       }
     }
     assert.equal((await get(`/app/student/games/${bookingId}/nope`, child)).status, 404);

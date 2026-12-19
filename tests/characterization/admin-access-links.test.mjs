@@ -67,9 +67,8 @@ test('each student workspace renders one account action and only that sibling st
     assert.equal((await addStudent(baseUrl, admin, { ...shared, name: 'תלמיד שני' })).status, 200);
 
     const overview = await (await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: admin } })).text();
-    const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-    const familyButton = next ? />הכנת קישור למשפחה<\/button>/g : />כניסה למשפחה<\/button>/g;
-    const studentButton = next ? />הכנת קישור לתלמיד\/ה בלבד<\/button>/g : />כניסה לתלמיד\/ה בלבד<\/button>/g;
+    const familyButton = />הכנת קישור למשפחה<\/button>/g;
+    const studentButton = />הכנת קישור לתלמיד\/ה בלבד<\/button>/g;
     assert.equal((overview.match(familyButton) ?? []).length, 0);
     const { students } = await (await fetch(`${baseUrl}/api/students`, { headers: { Cookie: admin } })).json();
     for (const student of students) {

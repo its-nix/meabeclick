@@ -17,7 +17,6 @@ process.env.SESSION_SECRET = 'test-secret-not-a-real-one'; // the harness server
 const { signFileToken, verifyFileToken } = await import('../../src/lib/server/booking-files/token.ts');
 const { BOOKING_FILES, BOOKING_FILE_MESSAGES } = await import('../../src/lib/booking-files.ts');
 
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF');
 const upload = (baseUrl, bytes, name = 'a.pdf', type = 'application/pdf') => {
   const form = new FormData();
@@ -59,15 +58,12 @@ test('a file is refused for what it is: wrong content, empty, too large, a non-f
     const empty = await upload(baseUrl, Buffer.alloc(0));
     assert.equal(empty.status, 400);
     assert.equal((await empty.json()).code, 'empty');
-    // The legacy runtime (adapter-node) caps every body at 512 KB and cannot take an upload past it; only the unified runtime does.
-    if (next) {
-      const big = await upload(baseUrl, Buffer.concat([PDF, Buffer.alloc(BOOKING_FILES.maxBytes)]));
-      assert.equal(big.status, 413);
-      assert.equal((await big.json()).code, 'size');
-      const huge = await upload(baseUrl, Buffer.alloc(BOOKING_FILES.maxRequestBytes + 1024 * 1024, 37));
-      assert.equal(huge.status, 413, 'a request past the one large-body allowance is cut off');
-      assert.deepEqual(await huge.json(), { error: BOOKING_FILE_MESSAGES.size, code: 'size' }, 'in Hebrew, not plain English');
-    }
+    const big = await upload(baseUrl, Buffer.concat([PDF, Buffer.alloc(BOOKING_FILES.maxBytes)]));
+    assert.equal(big.status, 413);
+    assert.equal((await big.json()).code, 'size');
+    const huge = await upload(baseUrl, Buffer.alloc(BOOKING_FILES.maxRequestBytes + 1024 * 1024, 37));
+    assert.equal(huge.status, 413, 'a request past the one large-body allowance is cut off');
+    assert.deepEqual(await huge.json(), { error: BOOKING_FILE_MESSAGES.size, code: 'size' }, 'in Hebrew, not plain English');
     const form = new FormData();
     form.set('file', 'a string, not a file');
     const notFile = await fetch(`${baseUrl}/api/book/files`, { method: 'POST', headers: { Origin: baseUrl }, body: form });
@@ -291,12 +287,11 @@ test('a heldFiles field sent in a booking request is ignored: no claim, no prote
   } finally { await stop(); }
 });
 
-// A body with no Content-Length has to be read to be measured. The unified runtime reads it itself, so it
-// must apply the per-client limit first, and stop at the size cap, rather than buffer and only then ask.
-const nextOnly = process.env.MEABECLICK_TEST_RUNTIME !== 'next' && 'The unified runtime reads chunked bodies itself';
+// A body with no Content-Length has to be read to be measured. The runtime reads it itself, so it must
+// apply the per-client limit first, and stop at the size cap, rather than buffer and only then ask.
 const chunkedHeaders = baseUrl => ({ Origin: baseUrl, 'content-type': 'multipart/form-data; boundary=x' });
 
-test('a client over its upload limit is turned away before a chunked body is read; those under it are counted once', { skip: nextOnly }, async () => {
+test('a client over its upload limit is turned away before a chunked body is read; those under it are counted once', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const url = `${baseUrl}/api/book/files`;
@@ -322,7 +317,7 @@ test('a client over its upload limit is turned away before a chunked body is rea
   } finally { await stop(); }
 });
 
-test('a chunked body that passes the size cap is cut off, not read to its end', { skip: nextOnly }, async () => {
+test('a chunked body that passes the size cap is cut off, not read to its end', async () => {
   const { baseUrl, stop } = await startServer();
   try {
     const chunk = Buffer.alloc(256 * 1024, 120);
@@ -386,17 +381,15 @@ async function withDrive(run) {
 
 test('with Drive connected a small PDF and one past 4 MB upload, and a booking files both in the student\'s own folder', async () => {
   await withDrive(async ({ baseUrl, dbPath, googleRequests }) => {
-    // Only the unified runtime takes a file past 512 KB, so only it offers the control; the route itself works in both.
-    assert.equal((await (await fetch(`${baseUrl}/api/frontend/booking`)).json()).fileUploads, next);
+    // The runtime takes a file past 512 KB, so the booking page offers the control.
+    assert.equal((await (await fetch(`${baseUrl}/api/frontend/booking`)).json()).fileUploads, true);
     const small = await upload(baseUrl, PDF, 'שאלון.pdf');
     assert.equal(small.status, 200, await small.clone().text());
     const receipts = [(await small.json()).token];
-    // Past 4 MB the file goes up in a resumable request; the legacy runtime cannot take a body that large at all.
-    if (next) {
-      const large = await upload(baseUrl, Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024 + 1024, 32)]), 'גדול.pdf');
-      assert.equal(large.status, 200, await large.clone().text());
-      receipts.push((await large.json()).token);
-    }
+    // Past 4 MB the file goes up in a resumable request.
+    const large = await upload(baseUrl, Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024 + 1024, 32)]), 'גדול.pdf');
+    assert.equal(large.status, 200, await large.clone().text());
+    receipts.push((await large.json()).token);
     const ids = receipts.map(token => verifyFileToken(token).claims.id);
 
     const reply = await book(baseUrl, body('תלמיד בדרייב', { intake: { intake_file_tokens: receipts } }));
@@ -421,13 +414,13 @@ test('uploads are offered only while the Drive connection is on and last checked
     const offered = async () => (await (await fetch(`${baseUrl}/api/frontend/booking`)).json()).fileUploads;
     const act = action => fetch(`${baseUrl}/api/central-drive`, { method: 'POST', headers: { Cookie: cookie, Origin: baseUrl, 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
     const refused = async () => { const r = await upload(baseUrl, PDF); return [r.status, (await r.json()).code]; };
-    assert.equal(await offered(), next);
+    assert.equal(await offered(), true);
 
     assert.equal((await act('pause')).status, 200);
     assert.equal(await offered(), false, 'paused');
     assert.deepEqual(await refused(), [503, 'full']);
     assert.equal((await act('resume')).status, 200);
-    assert.equal(await offered(), next, 'resumed');
+    assert.equal(await offered(), true, 'resumed');
 
     // Access revoked: the next check fails and is kept on record, and the control goes away until it passes again.
     await revoke();

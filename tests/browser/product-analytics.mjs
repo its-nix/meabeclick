@@ -15,7 +15,6 @@ const app = await startServer({ env: {
 }, fakeGoogle: true, fakeMail: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
 const nextRoutes = new Set(['/', '/booking', '/confirm-booking', '/onboarding', '/app/parent', '/privacy']);
-const isNext = !!process.env.NEXT_PRODUCT_ANALYTICS || process.env.MEABECLICK_TEST_RUNTIME === 'next';
 let frontend;
 const sentinel = 'synthetic-private@example.invalid';
 const payloads = [];
@@ -94,7 +93,7 @@ try {
 
   await allow('מדידת פעולות ותקלות');
   assert.equal(responses.some(([path]) => path === '/recorder.js'), false);
-  const hero = page.locator(isNext ? '#hero a[href="/booking"]' : '.hero-book');
+  const hero = page.locator('#hero a[href="/booking"]');
   assert.notEqual(await hero.getAttribute('data-ux-rage'), null);
   await hero.evaluate(element => element.addEventListener('click', event => event.preventDefault()));
   const rage = page.waitForRequest(request => request.url().endsWith('/api/send') &&
@@ -125,7 +124,7 @@ try {
   }, sentinel);
   await page.getByRole('button', { name: 'פתיחת תפריט' }).click();
   await page.locator('#site-menu [href*="private-synthetic-student-slug"]').waitFor();
-  await page.locator('#site-menu').getByRole('button', { name: isNext ? 'סגירת תפריט' : 'סגירה', exact: true }).click();
+  await page.locator('#site-menu').getByRole('button', { name: 'סגירת תפריט', exact: true }).click();
   // Let the recorder sample both a click and scrolling on the public page.
   await page.locator('h1').first().click();
   const heatmap = page.waitForResponse(response => response.request().postDataJSON()?.type === 'heatmap', { timeout: 15_000 });
@@ -143,7 +142,7 @@ try {
   });
   assert.deepEqual(rejected, [204, 204], 'recorder transport rejects withdrawal and changed URL');
   const navigation = page.waitForNavigation({ url: '**/booking' });
-  await page.locator(isNext ? '#hero a[href="/booking"]' : '.hero-book').click();
+  await page.locator('#hero a[href="/booking"]').click();
   await navigation;
   assert.equal(await page.locator('script[src*="recorder.js"]').count(), 0);
 
@@ -211,7 +210,7 @@ try {
 
   await page.goto(`${app.baseUrl}/app/parent`);
   await page.waitForFunction(() => window.umami?.getSession().cache);
-  await page.getByRole(isNext ? 'link' : 'button', { name: 'תשלומים', exact: true }).click();
+  await page.getByRole('link', { name: 'תשלומים', exact: true }).click();
   await page.waitForFunction(() => window.umami?.getSession().cache);
   const claim = page.getByRole('button', { name: 'שילמתי' }).first();
   await claim.click();
@@ -221,53 +220,51 @@ try {
     assert.ok(payloads.some(data => data.payload.name === name), name);
   }
 
-  if (isNext) {
-    const seen = name => payloads.filter(data => data.payload.name === name).length;
-    const beforeFallback = seen('booking_completed');
-    const beforeRegistration = seen('registration_completed');
-    starts = bookableSlot({ day: 3, hour: 10, minutes: 90 }).start;
-    await page.goto(app.baseUrl + '/booking');
-    const fallback = await chooseSlot();
-    await fallback.locator('.pick-card', { hasText: 'נועה בדיקה' }).click();
-    await fallback.locator('.who-card', { hasText: 'אונליין' }).click();
-    await fallback.locator('.sheet-foot .btn-primary').click();
-    await page.route('**/api/book', route => route.fulfill({
-      json: { fallback: true, pending: true, accountCreated: true },
-    }), { times: 1 });
-    await book(fallback);
-    await page.getByRole('heading', { name: 'היה לכם קל להזמין?' }).waitFor();
-    await page.waitForLoadState('networkidle');
-    assert.equal(seen('booking_completed'), beforeFallback + 1);
-    assert.equal(seen('registration_completed'), beforeRegistration + 1);
+  const seen = name => payloads.filter(data => data.payload.name === name).length;
+  const beforeFallback = seen('booking_completed');
+  const beforeRegistration = seen('registration_completed');
+  starts = bookableSlot({ day: 3, hour: 10, minutes: 90 }).start;
+  await page.goto(app.baseUrl + '/booking');
+  const fallback = await chooseSlot();
+  await fallback.locator('.pick-card', { hasText: 'נועה בדיקה' }).click();
+  await fallback.locator('.who-card', { hasText: 'אונליין' }).click();
+  await fallback.locator('.sheet-foot .btn-primary').click();
+  await page.route('**/api/book', route => route.fulfill({
+    json: { fallback: true, pending: true, accountCreated: true },
+  }), { times: 1 });
+  await book(fallback);
+  await page.getByRole('heading', { name: 'היה לכם קל להזמין?' }).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(seen('booking_completed'), beforeFallback + 1);
+  assert.equal(seen('registration_completed'), beforeRegistration + 1);
 
-    const hold = await fetch(app.baseUrl + '/api/book', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: 'תלמידת אישור בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
-        email: sentinel, durationMin: 90, ...bookableSlot({ day: 3, hour: 14, minutes: 90 }),
-      }),
-    });
-    assert.equal((await hold.json()).awaitingConfirmation, true);
-    const email = app.mail().find(message => message.to === sentinel && message.text.includes('/confirm-booking?t='));
-    const link = email?.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)?.[0];
-    assert.ok(link, 'the fixture sent the confirmation link');
-    const stale = await context.newPage();
-    for (const tab of [page, stale]) {
-      await tab.goto(link);
-      await tab.waitForFunction(() => window.umami?.getSession().cache);
-    }
-    const beforeConfirmation = seen('booking_completed');
-    for (const [index, tab] of [page, stale].entries()) {
-      const result = tab.waitForResponse(response => response.url().endsWith('/api/book'));
-      await tab.getByRole('button', { name: isNext ? 'כן, לאשר את השיעור' : 'כן, זה אנחנו — לאשר', exact: true }).click();
-      assert.equal(Boolean((await result).headers()['x-booking-replayed']), index === 1);
-      await tab.waitForURL(/\/portal|\/booking\/questions\/|\/app\/(?:parent|student)/);
-    }
-    assert.equal(seen('booking_completed'), beforeConfirmation + 1, 'a stale confirmation does not duplicate completion');
-    await stale.close();
-    await page.goto(app.baseUrl + '/app/parent');
+  const hold = await fetch(app.baseUrl + '/api/book', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: 'תלמידת אישור בדיקה', subject: 'מתמטיקה', level: 'כיתה ח', phone: '0501234567',
+      email: sentinel, durationMin: 90, ...bookableSlot({ day: 3, hour: 14, minutes: 90 }),
+    }),
+  });
+  assert.equal((await hold.json()).awaitingConfirmation, true);
+  const email = app.mail().find(message => message.to === sentinel && message.text.includes('/confirm-booking?t='));
+  const link = email?.text.match(/https?:\/\/[^\s]+\/confirm-booking\?t=[^\s]+/)?.[0];
+  assert.ok(link, 'the fixture sent the confirmation link');
+  const stale = await context.newPage();
+  for (const tab of [page, stale]) {
+    await tab.goto(link);
+    await tab.waitForFunction(() => window.umami?.getSession().cache);
   }
+  const beforeConfirmation = seen('booking_completed');
+  for (const [index, tab] of [page, stale].entries()) {
+    const result = tab.waitForResponse(response => response.url().endsWith('/api/book'));
+    await tab.getByRole('button', { name: 'כן, לאשר את השיעור', exact: true }).click();
+    assert.equal(Boolean((await result).headers()['x-booking-replayed']), index === 1);
+    await tab.waitForURL(/\/portal|\/booking\/questions\/|\/app\/(?:parent|student)/);
+  }
+  assert.equal(seen('booking_completed'), beforeConfirmation + 1, 'a stale confirmation does not duplicate completion');
+  await stale.close();
+  await page.goto(app.baseUrl + '/app/parent');
 
   await configure();
   await page.getByRole('radio', { name: 'ללא מדידה' }).check();

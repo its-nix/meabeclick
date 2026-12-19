@@ -13,7 +13,6 @@ import { startServer, familySession } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
 
 const DESTINATIONS = ['בית', 'שיעורי בית', 'משחקים'];
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 
 async function studentBoard(baseUrl, query = '', removePortalFrom) {
   const booked = await (await fetch(`${baseUrl}/api/book`, {
@@ -48,9 +47,7 @@ async function studentBoard(baseUrl, query = '', removePortalFrom) {
  *  browser; strip them before asserting anything about the document. */
 const withoutComments = (html) => html.replace(/<!--[\s\S]*?-->/g, '');
 
-const navOf = html => html.match(next
-  ? /<nav\b[^>]*aria-label="ניווט ראשי"[^>]*>[\s\S]*?<\/nav>/
-  : /<nav class="bottom-nav[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+const navOf = html => html.match(/<nav\b[^>]*aria-label="ניווט ראשי"[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
 
 /** Concatenated contents of every stylesheet the page links. */
 async function stylesheetsOf(baseUrl, html) {
@@ -73,9 +70,7 @@ test('the student bottom nav lists Home, Homework and Games in order', async () 
     const nav = navOf(html);
     assert.ok(nav, 'the board must render a bottom navigation');
 
-    const labels = next
-      ? [...nav.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map(([, link]) => link.replace(/<[^>]*>/g, '').trim())
-      : [...nav.matchAll(/<span class="nav-label[^"]*">([^<]+)</g)].map(m => m[1]);
+    const labels = [...nav.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map(([, link]) => link.replace(/<[^>]*>/g, '').trim());
     assert.deepEqual(labels, DESTINATIONS, 'every destination must be present, in order');
   } finally { await stop(); }
 });
@@ -116,7 +111,7 @@ test('the student shell emits a single theme color', async () => {
     const { html } = await studentBoard(baseUrl);
     const tags = withoutComments(html).match(/<meta\b(?=[^>]*\bname="theme-color")[^>]*>/g) ?? [];
     assert.equal(tags.length, 1);
-    if (next) assert.match(tags[0], /content="#ffffff"/);
+    assert.match(tags[0], /content="#ffffff"/);
   } finally { await stop(); }
 });
 
@@ -130,10 +125,8 @@ test('the view is in the URL, so the back button works', async () => {
     assert.equal(status, 200, '?v= must not trip the canonical-URL redirect');
     const nav = navOf(html);
     assert.ok(nav, 'the nav still renders on a deep-linked view');
-    if (next) {
-      assert.match(nav, /href="[^"]*[?&;]v=hw"/);
-      assert.match(nav, /href="\/app\/student\/games"/);
-    }
+    assert.match(nav, /href="[^"]*[?&;]v=hw"/);
+    assert.match(nav, /href="\/app\/student\/games"/);
   } finally { await stop(); }
 });
 
@@ -146,10 +139,10 @@ test('the nav and sign-out survive a board that fails to load', async () => {
   try {
     const { html, status } = await studentBoard(baseUrl, '', dataDir);
     assert.equal(status, 200);
-    if (next) assert.match(html, /לא הצלחנו לטעון את הדף האישי\./);
+    assert.match(html, /לא הצלחנו לטעון את הדף האישי\./);
     assert.ok(navOf(html), 'nav must render before the board has its data');
     assert.match(html, /יציאה/, 'sign-out must render before the board has its data');
-    assert.match(html, next ? /<header\b[^>]*>[\s\S]*?יציאה[\s\S]*?<\/header>/ : /<header class="app-bar/,
+    assert.match(html, /<header\b[^>]*>[\s\S]*?יציאה[\s\S]*?<\/header>/,
       'the app bar is chrome too');
   } finally { await stop(); }
 });

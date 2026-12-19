@@ -5,8 +5,6 @@ import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { tutorCookie } from './tutor-scope-fixture.mjs';
 
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
-
 // Synthetic identities, signed only with the harness's public test secret.
 const signedCookie = (name, payload) => `${name}=${payload}.${createHmac('sha256', 'test-secret-not-a-real-one').update(payload).digest('base64url')}`;
 
@@ -14,7 +12,7 @@ test('the metrics route requires a tutor session and preserves the destination',
   const { baseUrl, stop } = await startServer();
   t.after(stop);
   const res = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual' });
-  assert.equal(res.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+  assert.equal(res.status, 307);
   assert.equal(res.headers.get('location'), '/login?next=%2Fapp%2Fmetrics');
   assert.ok(!(await res.text()).includes('NOT_AVAILABLE'));
 });
@@ -33,7 +31,7 @@ test('metrics shell is server-authenticated and renders unknowns without source 
       signedCookie('maab_family', `u.s.901.${Date.now() + 60000}`),
       signedCookie('maab_session', String(Date.now() - 60000))]) {
       const r = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual', headers: { Cookie: cookie } });
-      assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+      assert.equal(r.status, 307);
       assert.equal(r.headers.get('location'), '/login?next=%2Fapp%2Fmetrics');
       assert.doesNotMatch(await r.text(), /רצף יצירות נקיות|תלמידים פעילים|NOT_AVAILABLE/);
     }
@@ -47,32 +45,30 @@ test('metrics shell is server-authenticated and renders unknowns without source 
     assert.equal((html.match(/data-availability="NOT_AVAILABLE"/g) ?? []).length, 14);
     assert.match(html, /אין תמונת מצב מצרפית מאושרת/);
     assert.match(html, /31\.03\.2027/);
-    assert.match(html, next ? /החודש הקלנדרי הקודם לפי שעון ישראל/ : /Asia\/Jerusalem/);
-    assert.match(html, next ? /הנתון עוד לא זמין/ : /UNKNOWN/);
+    assert.match(html, /החודש הקלנדרי הקודם לפי שעון ישראל/);
+    assert.match(html, /הנתון עוד לא זמין/);
     assert.doesNotMatch(html, /PRIVATE_SYNTHETIC_|synthetic-901|9876543/);
     const gate = [...html.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].find(([card]) =>
-      next ? card.includes('סף אמינות מחייב כעת') : card.includes('aria-labelledby="metric-gate"'))?.[0] ?? '';
+      card.includes('סף אמינות מחייב כעת'))?.[0] ?? '';
     assert.match(gate, /סף אמינות מחייב כעת/);
     assert.doesNotMatch(html, /<progress|עודכן עכשיו/);
-    const actualPattern = next
-      ? /<dt\b[^>]*>בפועל<\/dt><dd\b[^>]*>(.*?)<\/dd>/g
-      : /<dd class="unknown[^>]*>(.*?)<\/dd>/g;
+    const actualPattern = /<dt\b[^>]*>בפועל<\/dt><dd\b[^>]*>(.*?)<\/dd>/g;
     const actuals = [...html.matchAll(actualPattern)].map(m => m[1]);
     assert.equal(actuals.length, 14);
     for (const actual of actuals) {
-      assert.match(actual, next ? /^לא ידוע · הנתון עוד לא זמין$/ : /UNKNOWN \/ NOT_AVAILABLE/);
+      assert.match(actual, /^לא ידוע · הנתון עוד לא זמין$/);
       assert.doesNotMatch(actual.replace(/<[^>]*>/g, ''), /[0-9]/, 'targets/zeros must not leak into actual values');
     }
     assert.ok(html.indexOf('id="operations"') < html.indexOf('id="business"'));
     assert.ok(html.indexOf('id="business"') < html.indexOf('id="learning"'));
     assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
     // Next includes its serialized server component payload in the same document.
-    assert.ok(Buffer.byteLength(html) < (next ? 75000 : 60000), 'bounded definitions-only payload');
+    assert.ok(Buffer.byteLength(html) < 75000, 'bounded definitions-only payload');
     const dashboard = await fetch(`${baseUrl}/app/dashboard`, { headers: { Cookie: cookie } });
     assert.doesNotMatch(await dashboard.text(), /href="\/app\/metrics"/, 'the metrics/settings navigation entry was removed at Lior’s request');
     await fetch(`${baseUrl}/api/logout`, { method: 'POST', headers: { Cookie: cookie, Origin: baseUrl } });
     const loggedOut = await fetch(`${baseUrl}/app/metrics`, { redirect: 'manual' });
-    assert.equal(loggedOut.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+    assert.equal(loggedOut.status, 307);
   } finally { await stop(); }
 });
 

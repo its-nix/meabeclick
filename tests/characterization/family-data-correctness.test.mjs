@@ -62,9 +62,7 @@ test('the parent overview counts the homework the child actually has open', asyn
     const response = await fetch(`${baseUrl}/app/parent`, { headers: { Cookie: family } });
     assert.equal(response.status, 200);
     const html = await response.text();
-    const pattern = process.env.MEABECLICK_TEST_RUNTIME === 'next'
-      ? /<dt>שיעורי בית פתוחים<\/dt><dd[^>]*>(\d+)<\/dd>/g
-      : /"?openHomework"?:(\d+)/g;
+    const pattern = /<dt>שיעורי בית פתוחים<\/dt><dd[^>]*>(\d+)<\/dd>/g;
     const counts = [...html.matchAll(pattern)].map(m => Number(m[1]));
     assert.deepEqual(counts.sort(), [0, 1], 'one child has the task, the sibling has none');
   } finally { await stop(); }

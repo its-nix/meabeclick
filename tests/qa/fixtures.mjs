@@ -58,7 +58,7 @@ export const test = base.extend({
     });
     await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
     const browserUrl = `https://127.0.0.1:${proxy.address().port}`;
-    // adapter-node uses ORIGIN (browserUrl) as event.url.origin for all requests,
+    // The API runtime uses ORIGIN (browserUrl) as the request origin for all requests,
     // including direct HTTP requests to server.baseUrl, so same-origin CSRF checks
     // expect this exact origin on bodyless mutations.
     const serverOrigin = new URL(browserUrl).origin;
@@ -67,9 +67,7 @@ export const test = base.extend({
     try {
       server = await startServer({ cwd:serverWorkingDirectory, fakeGoogle:learningConnection,env: { NODE_ENV: 'production', SITE_URL: serverOrigin, ORIGIN: serverOrigin, ...PROXY_ADDRESS_ENV,NATIVE_LESSON_AUTHORING_ENABLED:String(nativeAuthoring),LEARNING_FEEDBACK_ENABLED:String(learningFeedback),STUDENT_ASSISTANT_ENABLED:String(studentAssistant),...learningEnv,...serverEnv } });
       // The QA gates claim to test the runtime production serves: fail fast if Next.js is not answering.
-      if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-        expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
-      }
+      expect(await (await fetch(server.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
       // Seed helpers use HTTP on the private backend; browsers use the HTTPS
       // entry point, preserving the app's real production cookie semantics.
       const sessionForLink = link => familySession(link.replace(browserUrl, server.baseUrl));

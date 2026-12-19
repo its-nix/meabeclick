@@ -15,6 +15,7 @@ import { issueAccountCredential } from '$server/access-credentials.ts';
 import { enqueueNativeLessonForBooking } from '$server/native-learning/jobs.ts';
 import { addLessonRequest } from '$server/requests.ts';
 import { readJson } from '$server/http.ts';
+import { BOOKING_FIELD_LIMITS, checkBookingFields } from '$server/booking-fields.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
 import { proveAccountInbox } from '$server/session-version.ts';
@@ -96,10 +97,7 @@ type ConfirmedBookBody = BookBody & {
    missing: a number where the phone belongs used to get as far as the
    confirmation email, after the family was already enrolled. The email has
    its own check (isValidEmailAddress). */
-const MAX_NAME_LEN = 100;
-const MAX_SUBJECT_LEN = 60;
-const MAX_PHONE_LEN = 30;
-const MAX_LEVEL_LEN = 60;
+const { name: MAX_NAME_LEN, subject: MAX_SUBJECT_LEN, phone: MAX_PHONE_LEN, level: MAX_LEVEL_LEN } = BOOKING_FIELD_LIMITS;
 const MAX_TIME_LEN = 40;
 /* The student code becomes a file name and a link: bound it before anything is
    enrolled. makeCode() cleans what is left. */
@@ -319,6 +317,15 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
      before anything reads the body, so it can never be taken for a receipt. */
   delete (body as Record<string, unknown>).heldFiles;
   delete (body as Record<string, unknown>).heldFilesSkipped;
+
+  /* Real strings of a sane length, before isComplete() reads them as filled
+     in and before anything is enrolled or any hour claimed. "Too long" has to
+     answer first, because isComplete() would refuse the same value as missing.
+     The phone format answers only once nothing is missing. */
+  const fieldProblem = checkBookingFields(body as Record<string, unknown>);
+  if (fieldProblem === 'too-long') {
+    return json({ error: 'אחד הפרטים בהזמנה ארוך מדי. קצרו אותו ונסו שוב.' }, { status: 400 });
+  }
   /* Only a string is trimmed. An array or object would otherwise be turned
      into text here and slip past the type check in isComplete(). */
   if (body.subject === undefined || body.subject === null) body.subject = SUBJECT;
@@ -327,8 +334,11 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account
      and a student behind. */
-  if (!isComplete(body)) {
+  if (fieldProblem === 'incomplete' || !isComplete(body)) {
     return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
+  }
+  if (fieldProblem === 'phone') {
+    return json({ error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' }, { status: 400 });
   }
 
   /* Reject at the public boundary, before an account lookup, calendar read,

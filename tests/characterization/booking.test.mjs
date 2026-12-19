@@ -146,6 +146,22 @@ test('a non-string request does not 500 the booking — it succeeds and stores t
   } finally { await stop(); }
 });
 
+test('a malformed request is dropped, so a valid legacy topic is still stored', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const r = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(booking({ request: {}, topic: 'נגזרות' })),
+    });
+    assert.equal(r.status, 200);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const row = db.prepare(`SELECT text FROM lesson_requests ORDER BY id DESC LIMIT 1`).get();
+    db.close();
+    assert.equal(row?.text, 'נגזרות');
+  } finally { await stop(); }
+});
+
 test("an older client still sending `topic` is accepted as a deprecated alias for the request", async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {
@@ -327,5 +343,46 @@ test('a booked student can be read back through their own portal page', async ()
     const enrolled = students.find(s => s.name === 'תלמיד בדיקה');
     assert.ok(enrolled, 'the booking must have enrolled a student findable by name');
     assert.equal(enrolled.email, 'reach@example.com');
+  } finally { await stop(); }
+});
+
+test('booking fields must be real text of a sane length, checked before anyone is enrolled', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const post = over => fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(booking(over)),
+    });
+    assert.equal((await post({ name: { first: 'דנה' } })).status, 400, 'an object name is not a name');
+    assert.equal((await post({ level: ['כיתה י'] })).status, 400, 'an array level is not a level');
+    const long = await post({ name: 'א'.repeat(101) });
+    assert.equal(long.status, 400, 'a name past 100 characters is refused');
+    assert.match((await long.json()).error, /ארוך מדי/, 'with the too-long message, not the missing-details one');
+    const phone = await post({ phone: 'call me' });
+    assert.equal(phone.status, 400);
+    assert.deepEqual(await phone.json(), { error: 'כתבו מספר טלפון ישראלי, למשל 0541234567' });
+    const both = await post({ name: null, phone: 'call me' });
+    assert.equal(both.status, 400);
+    assert.match((await both.json()).error, /חסרים כמה פרטים/, 'a missing field is reported before the phone format');
+
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const students = db.prepare(`SELECT COUNT(*) AS n FROM students_v2`).get().n;
+    db.close();
+    assert.equal(students, 0, 'a refused booking must not leave a student behind');
+
+    const padded = await post({ name: `  ${'א'.repeat(100)}  ` });
+    assert.equal(padded.status, 200, 'the cap applies after trimming');
+
+    const noSubject = await post({
+      subject: null, name: 'נועה לוי', email: 'no-subject@example.com', phone: '0527654321',
+      ...bookableSlot({ day: 2, hour: 12, minutes: 45 }),
+    });
+    assert.equal(noSubject.status, 200, 'a null subject falls back to the default subject');
+    const check = new DatabaseSync(dbPath, { readOnly: true });
+    const enrolled = check.prepare(`
+      SELECT e.subject FROM enrollments e JOIN students_v2 s ON s.id = e.student_id
+        JOIN accounts a ON a.id = s.account_id WHERE a.email = ?`).get('no-subject@example.com');
+    check.close();
+    assert.equal(enrolled?.subject, 'מתמטיקה');
   } finally { await stop(); }
 });

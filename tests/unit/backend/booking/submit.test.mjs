@@ -169,12 +169,14 @@ test('a hold whose email could not be sent is cancelled', async () => {
 test('the answer does not wait for the after-booking steps', async () => {
   const { deps, slots } = await setup();
   const jobs = [];
-  let release;
-  const slow = { insert: () => new Promise(r => { release = () => r('ev-late'); }) };
+  let release, reached;
+  const atCalendar = new Promise(res => { reached = res; });
+  // The calendar call hangs until released: submit must answer while it hangs.
+  const slow = { insert: () => new Promise(r => { release = () => r('ev-late'); reached(); }) };
   const r = await submitBooking({ ...deps, calendar: slow, defer: job => { jobs.push(job()); } }, req(slots[0]), [], null, '203.0.113.1');
   assert.equal(r.kind, 'booked');
   assert.equal(jobs.length, 1);
-  await new Promise(res => setTimeout(res, 10));
+  await atCalendar; // wait for the after-booking steps to reach the calendar, however long Drive takes
   release();
   await Promise.all(jobs);
 });

@@ -303,7 +303,7 @@ test('manual coverage re-filing rejects stale forms and keeps coverage tutor-onl
     const tutor = await fetch(pageUrl, { headers: { Cookie: cookie } });
     assert.match(await tutor.text(), /PRIVATE-COVERAGE-EXAMPLE/);
     const publicPage = await fetch(pageUrl, { redirect: 'manual' });
-    assert.equal(publicPage.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+    assert.equal(publicPage.status, 307);
     assert.equal(publicPage.headers.get('location'), `/login?next=${encodeURIComponent(`/app/report/${bookingId}`)}`);
     assert.doesNotMatch(await publicPage.text(), /PRIVATE-COVERAGE-EXAMPLE/);
   } finally { await stop(); }
@@ -525,7 +525,7 @@ test('with delivery enabled, a failed delivery keeps the report and offers a ret
 
     const after = await (await fetch(baseUrl + '/app/report/' + bookingId, { headers: { Cookie: cookie } })).text();
     assert.match(after, /המסירה לתלמיד\/ה נכשלה/);
-    assert.match(after, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? /<button[^>]*>לנסות שוב<\/button>/ : /ניסיון חוזר למסירה/);
+    assert.match(after, /<button[^>]*>לנסות שוב<\/button>/);
 
     assert.equal((await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true }, cookie)).status, 409);
     const retried = await post(baseUrl + '/api/reports', { bookingId, retryDelivery: true, revision: out.delivery.revision }, cookie);

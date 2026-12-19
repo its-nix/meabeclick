@@ -10,7 +10,6 @@ import { startServer, login } from './harness.mjs';
 const SECRET_A = 'https://calendar.google.com/calendar/ical/lior/private-DO-NOT-LEAK/basic.ics';
 const SECRET_B = 'https://calendar.google.com/calendar/ical/x/private-ALSO-SECRET/basic.ics';
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 const patch = (baseUrl, cookie, id, body) => fetch(`${baseUrl}/api/teachers/${id}`, {
   method: 'PATCH', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
 });
@@ -32,10 +31,8 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
   try {
     const cookie = await login(baseUrl);
     const before = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
-    assert.match(before, next
-      ? /עוד אי אפשר לקבוע שיעורים: אין יומן שיעורים, אין כתובת יומן פרטית/
-      : /לא מקבל\/ת הזמנות עדיין: אין יומן שיעורים · אין כתובת יומן פרטית/, 'Lior, before');
-    assert.match(before, next ? />אפשר לקבוע שיעורים</ : /מקבל\/ת הזמנות ✓/, 'Nikol took over the .env values');
+    assert.match(before, /עוד אי אפשר לקבוע שיעורים: אין יומן שיעורים, אין כתובת יומן פרטית/, 'Lior, before');
+    assert.match(before, />אפשר לקבוע שיעורים</, 'Nikol took over the .env values');
 
     const r = await patch(baseUrl, cookie, 2, {
       calendarId: 'lior-lessons@group.calendar.google.com',
@@ -62,9 +59,8 @@ test("saving a tutor's settings shows them ready, and never sends an address bac
       }
     }
     const after = markup(await (await fetch(`${baseUrl}/app/dashboard`, { headers: { cookie } })).text());
-    if (next) assert.equal([...after.matchAll(/>אפשר לקבוע שיעורים</g)].length, 2);
-    else assert.match(after, /2 כתובות שמורות/);
-    assert.doesNotMatch(after, next ? /עוד אי אפשר לקבוע שיעורים/ : /לא מקבל\/ת הזמנות/);
+    assert.equal([...after.matchAll(/>אפשר לקבוע שיעורים</g)].length, 2);
+    assert.doesNotMatch(after, /עוד אי אפשר לקבוע שיעורים/);
   } finally { await stop(); }
 });
 

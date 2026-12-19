@@ -6,7 +6,6 @@ import { startServer, login, familySession } from './harness.mjs';
 import { bookableSlot } from '../booking-slot.mjs';
 
 const markup = html => html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
-const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
 const privatePage = ({ headers }) => {
   const directives = headers.get('cache-control')?.split(/,\s*/) ?? [];
   assert.ok(directives.includes('private') && directives.includes('no-store'));
@@ -51,18 +50,18 @@ test('overview is a linked student table; guarded detail keeps only the selected
       });
       assert.equal(plan.status, 200);
     }
-    const sections = next ? [
+    const sections = [
       ['', /<h2\b[^>]*>השיעור הבא<\/h2>/],
       ['learning-plan', /<h2\b[^>]*>תכנית למידה<\/h2>/],
       ['payments', /<h2\b[^>]*>תשלומים<\/h2>/],
       ['homework', /<h2\b[^>]*>שיעורי בית<\/h2>/],
       ['profile', /<h2\b[^>]*>פרופיל<\/h2>/],
-    ] : [['', /class="student-card/]];
+    ];
     for (const [tab, section] of sections) {
       const url = path + (tab ? '?tab=' + tab : '');
       for (const Cookie of ['', family]) {
         const denied = await fetch(baseUrl + url, { headers: { Cookie }, redirect: 'manual' });
-        assert.equal(denied.status, next ? 307 : 302);
+        assert.equal(denied.status, 307);
         assert.equal(denied.headers.get('location'), '/login?next=' + encodeURIComponent(url));
         assert.doesNotMatch(await denied.text(), /workspace-[ab]@example\.test/);
       }
@@ -73,29 +72,27 @@ test('overview is a linked student table; guarded detail keeps only the selected
       const rendered = markup(html);
       assert.match(rendered, section);
       assert.match(rendered, /Workspace Student A/);
-      if (!next || tab === 'profile') assert.match(rendered, /workspace-a@example\.test/);
+      if (tab === 'profile') assert.match(rendered, /workspace-a@example\.test/);
       if (tab === 'learning-plan') assert.match(rendered, /חשבון דיפרנציאלי/);
       assert.doesNotMatch(html, /Workspace (?:Student|payment|task|plan) B|workspace-b@example\.test/);
       assert.doesNotMatch(html, /תחום אי הוודאות/);
       assert.ok(!html.includes(second.portal.code), `second student's code on ${tab || 'overview'}`);
     }
-    if (next) {
-      const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-      const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined);
-      const browser = await chromium.launch({ executablePath });
-      try {
-        const [name, value] = admin.split('=');
-        const context = await browser.newContext();
-        await context.addCookies([{ name, value, url: baseUrl }]);
-        const page = await context.newPage();
-        for (const [tab, marker] of [['payments', 'payment'], ['homework', 'task']]) {
-          await page.goto(baseUrl + path + '?tab=' + tab);
-          await page.getByText('Workspace ' + marker + ' A', { exact: true }).waitFor({ timeout: 10_000 });
-          assert.equal(await page.getByText('Workspace ' + marker + ' B', { exact: true }).count(), 0);
-        }
-      } finally {
-        await browser.close();
+    const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    const executablePath = process.env.CHROME_BIN ?? (existsSync(localChrome) ? localChrome : undefined);
+    const browser = await chromium.launch({ executablePath });
+    try {
+      const [name, value] = admin.split('=');
+      const context = await browser.newContext();
+      await context.addCookies([{ name, value, url: baseUrl }]);
+      const page = await context.newPage();
+      for (const [tab, marker] of [['payments', 'payment'], ['homework', 'task']]) {
+        await page.goto(baseUrl + path + '?tab=' + tab);
+        await page.getByText('Workspace ' + marker + ' A', { exact: true }).waitFor({ timeout: 10_000 });
+        assert.equal(await page.getByText('Workspace ' + marker + ' B', { exact: true }).count(), 0);
       }
+    } finally {
+      await browser.close();
     }
     for (const api of [`/api/payments?student=${first.portal.code}`, `/api/students/${first.portal.code}/activity`]) {
       for (const Cookie of ['', family]) {

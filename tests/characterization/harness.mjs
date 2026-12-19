@@ -13,8 +13,7 @@
 //
 // MEABECLICK_TEST_NEXT_STANDALONE runs a standalone Next server instead of
 // `next start`. MEABECLICK_TEST_RUNTIME must be `next` (the default): the
-// SvelteKit runtime it once also selected has been removed. Tests that still
-// branch on it only ever take their `next` side.
+// SvelteKit runtime it once also selected has been removed.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';

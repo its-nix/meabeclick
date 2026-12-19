@@ -72,7 +72,7 @@ test('an unauthenticated request is redirected to login, like the dashboard', as
   const { baseUrl, stop } = await startServer();
   try {
     const r = await fetch(`${baseUrl}/app/marketing`, { redirect: 'manual' });
-    assert.equal(r.status, process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 302);
+    assert.equal(r.status, 307);
     assert.match(r.headers.get('location'), /^\/login\?next=%2Fapp%2Fmarketing/);
   } finally { await stop(); }
 });

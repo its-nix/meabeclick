@@ -87,7 +87,7 @@ async function assertHidden(f, method, path, body, missingPath, missingBody = bo
     // those scripts for fixture data, then compare the rendered documents.
     const stableBody = async (response, requestedPath) => {
       const html = (await response.text()).replaceAll(/nonce="[^"]+"/g, 'nonce=""');
-      if (process.env.MEABECLICK_TEST_RUNTIME !== 'next' || !requestedPath.startsWith('/app/')) return html;
+      if (!requestedPath.startsWith('/app/')) return html;
       assert.doesNotMatch(html, /(?:shared|unassigned|deletable)@example\.test|Scope homework/);
       return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
     };

@@ -9,9 +9,7 @@ import { nativeLesson } from '../characterization/report-native-fixture.mjs';
 test('learning: a report confirmed against a stale deck version is refused, the current one files once', async ({ browser }, info) => {
   const lesson = await nativeLesson();
   // This spec runs its own server, so it repeats the shared fixture's runtime check.
-  if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-    expect(await (await fetch(lesson.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
-  }
+  expect(await (await fetch(lesson.baseUrl + '/')).text(), 'Next.js runtime').toContain('/_next/static/');
   const contexts = [];
   const errors = [];
   const open = async cookie => {

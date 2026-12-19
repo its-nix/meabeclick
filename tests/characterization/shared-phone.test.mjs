@@ -28,7 +28,7 @@ async function family(baseUrl, email, name = 'נוגה', day = 1) {
 }
 
 const familyCookie = (res) => res.headers.getSetCookie().find(c => c.startsWith('maab_family='));
-const parentRedirect = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? 307 : 303;
+const parentRedirect = 307;
 
 test("a student link replaces a parent's session and removes parent, sibling, and payment scope", async () => {
   const { baseUrl, stop } = await startServer();

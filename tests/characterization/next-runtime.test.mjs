@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { startServer } from './harness.mjs';
 
-const skip = process.env.MEABECLICK_TEST_RUNTIME !== 'next' && 'Run against the unified image';
+const skip = false;
 
 test('the unified runtime exits when production startup checks fail', { skip }, async () => {
   await assert.rejects(

@@ -35,21 +35,16 @@ test('an app page carries an enforcing CSP with a per-request script nonce', asy
     assert.equal(res.headers.get('content-security-policy-report-only'), null, 'enforcing only — no report-only twin');
 
     const d = directives(csp);
-    const next = process.env.MEABECLICK_TEST_RUNTIME === 'next';
     assert.deepEqual(d['default-src'], ["'self'"]);
     assert.ok(d['script-src'].includes("'self'"), 'scripts from this origin');
     assert.ok(d['script-src'].some(v => /^'nonce-[A-Za-z0-9+/=_-]+'$/.test(v)), `script-src must carry a nonce, got: ${d['script-src']}`);
     assert.ok(!d['script-src'].includes("'unsafe-inline'"), 'no unsafe-inline scripts anywhere');
     assert.ok(!csp.includes("'unsafe-eval'"), 'no unsafe-eval');
-    if (next) {
-      const nonce = d['script-src'].find(value => value.startsWith("'nonce-"));
-      assert.deepEqual(d['style-src-elem'], ["'self'", nonce]);
-    } else {
-      assert.deepEqual(d['style-src-elem'], ["'self'", 'https://fonts.googleapis.com']);
-    }
+    const scriptNonce = d['script-src'].find(value => value.startsWith("'nonce-"));
+    assert.deepEqual(d['style-src-elem'], ["'self'", scriptNonce]);
     assert.deepEqual(d['style-src-attr'], ["'unsafe-inline'"], 'style attributes are the one documented exception');
-    assert.deepEqual(d['font-src'], next ? ["'self'"] : ["'self'", 'https://fonts.gstatic.com']);
-    assert.deepEqual(d['img-src'], next ? ["'self'", 'data:'] : ["'self'"]);
+    assert.deepEqual(d['font-src'], ["'self'"]);
+    assert.deepEqual(d['img-src'], ["'self'", 'data:']);
     assert.deepEqual(d['connect-src'], ["'self'"]);
     assert.deepEqual(d['frame-ancestors'], ["'self'"], 'matches Caddy\'s X-Frame-Options SAMEORIGIN');
     assert.deepEqual(d['object-src'], ["'none'"]);
@@ -117,12 +112,8 @@ test('the sample quiz uses its renderer’s same-origin policy', async () => {
     const res = await fetch(`${baseUrl}/sample-game`);
     assert.equal(res.status, 200);
     const d = directives(res.headers.get('content-security-policy') ?? '');
-    if (process.env.MEABECLICK_TEST_RUNTIME === 'next') {
-      assert.ok(d['script-src']?.some(value => value.startsWith("'nonce-")), 'the Next quiz uses the app nonce');
-      assert.ok(!d['script-src'].includes("'unsafe-inline'"));
-    } else {
-      assert.ok(d['script-src']?.includes("'unsafe-inline'"), 'the standalone document allows its own inline script');
-    }
+    assert.ok(d['script-src']?.some(value => value.startsWith("'nonce-")), 'the Next quiz uses the app nonce');
+    assert.ok(!d['script-src'].includes("'unsafe-inline'"));
     assert.ok(!d['script-src'].some(v => v.startsWith('http')), 'but no remote scripts');
     assert.deepEqual(d['default-src'], ["'self'"]);
     assert.deepEqual(d['frame-ancestors'], ["'self'"]);

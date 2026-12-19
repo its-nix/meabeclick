@@ -27,7 +27,7 @@ import { startServer, login } from './harness.mjs';
 function renderedMarkup(html) {
   return html.replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 }
-const profile = process.env.MEABECLICK_TEST_RUNTIME === 'next' ? '?tab=profile' : '';
+const profile = '?tab=profile';
 
 test('the dashboard serves a new student\'s server-side profile values in its HTML', async () => {
   const { baseUrl, stop } = await startServer();

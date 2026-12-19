@@ -757,7 +757,8 @@
       "emoji": "🌡️",
       "needs": [
         "g5-6.frac.addsub",
-        "g5-6.frac.line"
+        "g5-6.frac.line",
+        "g5-6.num.deepen"
       ],
       "skills": [
         {
@@ -946,6 +947,7 @@
       "strand": "algebra",
       "emoji": "🎯",
       "needs": [
+        "g7.alg.eq",
         "g7.alg.expr",
         "g8.alg.func"
       ],
@@ -1154,7 +1156,7 @@
     },
     {
       "key": "hs.seq.arith",
-      "title": "סדרה חשבונית",
+      "title": "סדרה חשבונית וסדרה כללית",
       "strand": "algebra",
       "emoji": "🪜",
       "needs": [
@@ -1165,7 +1167,7 @@
           "key": "hs.seq.arith.term",
           "title": "סדרה חשבונית: הגדרה, כלל נסיגה ונוסחת האיבר הכללי",
           "gloss": "arithmetic sequence: definition, recurrence relation, general term",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 12,
@@ -1187,8 +1189,9 @@
         },
         {
           "key": "hs.seq.arith.general",
-          "title": "סדרה כללית וסדרה חשבונית: כלל נסיגה, איבר כללי וסכום (סדרה חשבונית מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+          "title": "סדרה כללית וסדרה חשבונית: כלל נסיגה, איבר כללי וסכום",
           "gloss": "general and arithmetic sequences: recurrence relation, general term, sum",
+          "examNote": "סדרה חשבונית מחוץ לחומר לשאלון 35571 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -1293,8 +1296,9 @@
         },
         {
           "key": "hs.seq.induction.divisibility",
-          "title": "הוכחת טענות התחלקות פשוטות באינדוקציה (מחוץ לחומר לשאלון 35571 בתשפ״ז)",
+          "title": "הוכחת טענות התחלקות פשוטות באינדוקציה",
           "gloss": "proving simple divisibility claims by induction",
+          "examNote": "מחוץ לחומר לשאלון 35571 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -1462,8 +1466,9 @@
         },
         {
           "key": "hs.calc.extrema.root",
-          "title": "בעיות קיצון בפונקציית שורש (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "title": "בעיות קיצון בפונקציית שורש",
           "gloss": "optimisation with roots",
+          "examNote": "מחוץ לחומר לשאלון 35471 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -1473,22 +1478,6 @@
             {
               "grade": 10,
               "level": 5
-            }
-          ]
-        },
-        {
-          "key": "hs.calc.extrema.rational",
-          "title": "בעיות קיצון בפונקציה רציונלית",
-          "gloss": "rational optimisation",
-          "basic": false,
-          "placements": [
-            {
-              "grade": 10,
-              "level": 5
-            },
-            {
-              "grade": 11,
-              "level": 4
             }
           ]
         }
@@ -1501,8 +1490,7 @@
       "emoji": "🕵️",
       "needs": [
         "hs.calc.rules",
-        "hs.func.basics",
-        "hs.func.rational"
+        "hs.func.basics"
       ],
       "skills": [
         {
@@ -1536,6 +1524,36 @@
               "level": 5
             }
           ]
+        }
+      ]
+    },
+    {
+      "key": "hs.calc.rational",
+      "title": "מנה: גזירה, חקירה וקיצון",
+      "strand": "functions",
+      "emoji": "➗",
+      "needs": [
+        "hs.calc.extrema",
+        "hs.calc.investigate",
+        "hs.calc.rules",
+        "hs.func.rational"
+      ],
+      "skills": [
+        {
+          "key": "hs.calc.rules.quotient",
+          "title": "נגזרת של מנת פונקציות ויישומיה",
+          "gloss": "quotient rule",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
+            }
+          ]
         },
         {
           "key": "hs.calc.investigate.asymptotic",
@@ -1566,6 +1584,22 @@
             {
               "grade": 11,
               "level": 5
+            }
+          ]
+        },
+        {
+          "key": "hs.calc.extrema.rational",
+          "title": "בעיות קיצון בפונקציה רציונלית",
+          "gloss": "rational optimisation",
+          "basic": false,
+          "placements": [
+            {
+              "grade": 10,
+              "level": 5
+            },
+            {
+              "grade": 11,
+              "level": 4
             }
           ]
         }
@@ -1638,7 +1672,6 @@
       "needs": [
         "g9.alg.expr",
         "hs.calc.meaning",
-        "hs.func.rational",
         "hs.func.root"
       ],
       "skills": [
@@ -1646,7 +1679,7 @@
           "key": "hs.calc.rules.power",
           "title": "נגזרת של חזקה, סכום והפרש, וכפל בקבוע",
           "gloss": "basic differentiation rules",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,
@@ -1687,22 +1720,6 @@
             {
               "grade": 10,
               "level": 5
-            }
-          ]
-        },
-        {
-          "key": "hs.calc.rules.quotient",
-          "title": "נגזרת של מנת פונקציות ויישומיה",
-          "gloss": "quotient rule",
-          "basic": false,
-          "placements": [
-            {
-              "grade": 10,
-              "level": 5
-            },
-            {
-              "grade": 11,
-              "level": 4
             }
           ]
         }
@@ -1895,7 +1912,7 @@
           "key": "hs.models.data.percent",
           "title": "אחוזים, שינוי באחוזים ושאלות כלכליות (קנייה, מכירה, רווח, הפסד ושכר)",
           "gloss": "percentages, percent change, and financial word problems (buying, selling, profit, loss, wages)",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,
@@ -1919,11 +1936,10 @@
     },
     {
       "key": "hs.models.linear",
-      "title": "המודל הלינארי ותכנון לינארי",
+      "title": "המודל הלינארי",
       "strand": "functions",
       "emoji": "📉",
       "needs": [
-        "hs.analytic.line",
         "hs.models.data"
       ],
       "skills": [
@@ -1950,7 +1966,19 @@
               "level": 3
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "key": "hs.models.linprog",
+      "title": "תכנון לינארי",
+      "strand": "functions",
+      "emoji": "🧭",
+      "needs": [
+        "hs.analytic.line",
+        "hs.models.linear"
+      ],
+      "skills": [
         {
           "key": "hs.models.linear.programming",
           "title": "תכנון לינארי: מערכת אילוצים, תחום אפשרי, פונקציית מטרה וערכי קיצון",
@@ -2018,7 +2046,6 @@
       "strand": "functions",
       "emoji": "🏞️",
       "needs": [
-        "hs.calc.explog",
         "hs.calc.rules"
       ],
       "skills": [
@@ -2053,7 +2080,19 @@
               "level": 5
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "key": "hs.integral.explog",
+      "title": "אינטגרל של מעריכית ולוגריתמית",
+      "strand": "functions",
+      "emoji": "🌌",
+      "needs": [
+        "hs.calc.explog",
+        "hs.integral.basics"
+      ],
+      "skills": [
         {
           "key": "hs.integral.basics.explog",
           "title": "אינטגרלים של פונקציות מעריכיות ולוגריתמיות",
@@ -2114,6 +2153,7 @@
       "strand": "functions",
       "emoji": "🚀",
       "needs": [
+        "hs.calc.rational",
         "hs.calc.rules",
         "hs.func.explog"
       ],
@@ -2393,6 +2433,7 @@
       "strand": "geometry",
       "emoji": "🪣",
       "needs": [
+        "g1-2.geo.measure12",
         "g3-4.geo.angles34",
         "g3-4.num.ops34"
       ],
@@ -2500,6 +2541,7 @@
       "strand": "geometry",
       "emoji": "⏱️",
       "needs": [
+        "g3-4.geo.measure34",
         "g5-6.frac.muldiv",
         "g5-6.geo.area",
         "g5-6.geo.solids"
@@ -2652,7 +2694,8 @@
       "strand": "geometry",
       "emoji": "🏠",
       "needs": [
-        "g5-6.geo.area"
+        "g5-6.geo.area",
+        "g5-6.geo.measure"
       ],
       "skills": [
         {
@@ -2696,7 +2739,8 @@
       "strand": "geometry",
       "emoji": "🥫",
       "needs": [
-        "g5-6.geo.solids"
+        "g5-6.geo.solids",
+        "g7.geo.shapes"
       ],
       "skills": [
         {
@@ -2908,14 +2952,15 @@
       "needs": [
         "g8.alg.func",
         "hs.geo.lines",
-        "hs.geo.plane"
+        "hs.geo.plane",
+        "hs.models.linear"
       ],
       "skills": [
         {
           "key": "hs.analytic.line.points",
           "title": "נקודות, קטעים, אמצע קטע ומרחק בין נקודות",
           "gloss": "points, segments, midpoint, distance",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,
@@ -3041,8 +3086,9 @@
         },
         {
           "key": "hs.geo.circle.incircle",
-          "title": "משולש חוסם מעגל (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "title": "משולש חוסם מעגל",
           "gloss": "incircle of a triangle",
+          "examNote": "מחוץ לחומר לשאלון 35471 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -3075,6 +3121,7 @@
       "strand": "geometry",
       "emoji": "✂️",
       "needs": [
+        "g9.geo.quads",
         "g9.geo.tri"
       ],
       "skills": [
@@ -3160,8 +3207,9 @@
         },
         {
           "key": "hs.geo.lines.bisector",
-          "title": "משפט חוצה זווית פנימית במשולש ומשפט הפוך (מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "title": "משפט חוצה זווית פנימית במשולש ומשפט הפוך",
           "gloss": "angle-bisector theorem",
+          "examNote": "מחוץ לחומר לשאלון 35471 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -3182,6 +3230,7 @@
       "strand": "geometry",
       "emoji": "🗾",
       "needs": [
+        "g9.geo.quads",
         "hs.models.data"
       ],
       "skills": [
@@ -3223,8 +3272,9 @@
         },
         {
           "key": "hs.geo.plane.tiling",
-          "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני (כיתה י׳, מחוץ לחומר לשאלון 35371 בתשפ״ז)",
+          "title": "ריצופים: כיסוי משטח בצורות ובאריחים, חישוב שטח ומספר האריחים בהקשר אורייני",
           "gloss": "tiling: covering a surface with shapes or tiles, area and tile counts in context",
+          "examNote": "מחוץ לחומר לשאלון 35371 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -3420,7 +3470,7 @@
           "key": "hs.trig.right.ratios",
           "title": "פונקציות טריגונומטריות של זווית חדה במשולש ישר זווית",
           "gloss": "trig ratios in a right triangle",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,
@@ -3604,6 +3654,7 @@
       "strand": "geometry",
       "emoji": "🧊",
       "needs": [
+        "g8.geo.solids",
         "hs.geo.plane",
         "hs.models.data"
       ],
@@ -3711,6 +3762,7 @@
       "strand": "geometry",
       "emoji": "🏗️",
       "needs": [
+        "g8.geo.solids",
         "hs.trig.general",
         "hs.trig.right"
       ],
@@ -3885,6 +3937,7 @@
       "strand": "data",
       "emoji": "📊",
       "needs": [
+        "g1-2.data.basic12",
         "g3-4.frac.intro34"
       ],
       "skills": [
@@ -3950,6 +4003,7 @@
       "strand": "data",
       "emoji": "📋",
       "needs": [
+        "g3-4.data.charts34",
         "g5-6.num.natural"
       ],
       "skills": [
@@ -4074,7 +4128,7 @@
           "key": "hs.prob.basics.space",
           "title": "הגדרת הסתברות כשכיחות יחסית; מרחב המדגם; מאורע ומאורע משלים",
           "gloss": "probability as relative frequency; sample space; event; complement",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,
@@ -4266,8 +4320,9 @@
       "skills": [
         {
           "key": "hs.stats.descriptive.measures",
-          "title": "סוגי משתנים, הצגת נתונים, מדדי מרכז ופיזור: ממוצע, חציון, שכיח, רבעונים וסטיית תקן (רבעונים מחוץ לחומר לשאלון 35471 בתשפ״ז)",
+          "title": "סוגי משתנים, הצגת נתונים, מדדי מרכז ופיזור: ממוצע, חציון, שכיח, רבעונים וסטיית תקן",
           "gloss": "variable types, data displays, measures of center and spread (mean, median, mode, quartiles, standard deviation)",
+          "examNote": "רבעונים מחוץ לחומר לשאלון 35471 בתשפ״ז",
           "basic": false,
           "placements": [
             {
@@ -4304,7 +4359,7 @@
           "key": "hs.stats.descriptive.center",
           "title": "מדדי מרכז: שכיח, חציון, ממוצע וממוצע משוקלל",
           "gloss": "measures of central tendency: mode, median, mean and weighted mean",
-          "basic": false,
+          "basic": true,
           "placements": [
             {
               "grade": 10,

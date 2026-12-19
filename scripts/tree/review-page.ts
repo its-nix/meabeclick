@@ -16,34 +16,52 @@ function gradeRange(t: MasterTopic): string {
 }
 const placement = (p: Placement) => p.level ? `כיתה ${LETTERS[p.grade]} · ${p.level} יח״ל` : `כיתה ${LETTERS[p.grade]}`;
 
-function detail(t: MasterTopic, byKey: Map<string, MasterTopic>): string {
-  const skills = t.skills.map(s => `<tr><td>${esc(s.title)}${s.gloss ? `<div class="gloss">${esc(s.gloss)}</div>` : ''}</td>`
+export interface ReviewOptions {
+  /** Template titles per topic or skill key (MergeReport.titles); those that differ from the tree's are shown. */
+  templateTitles?: Record<string, string[]>;
+}
+
+/** A trailing "(… מחוץ לחומר …)" — now kept in a skill's examNote, not its title. */
+const EXAM_NOTE = /\s*\([^()]*מחוץ לחומר[^()]*\)\s*$/;
+
+type Ctx = { byKey: Map<string, MasterTopic>; titles: Record<string, string[]> };
+
+function others(ctx: Ctx, key: string, current: string): string {
+  const alt = (ctx.titles[key] ?? []).filter(x => x.replace(EXAM_NOTE, '') !== current);
+  return alt.length ? `<div class="alt">שמות בתבניות: ${alt.map(esc).join(' · ')}</div>` : '';
+}
+
+function detail(t: MasterTopic, ctx: Ctx): string {
+  const { byKey } = ctx;
+  const skills = t.skills.map(s => `<tr><td>${esc(s.title)}${others(ctx, s.key, s.title)}`
+    + `${s.examNote ? `<div class="exam">${esc(s.examNote)}</div>` : ''}${s.gloss ? `<div class="gloss">${esc(s.gloss)}</div>` : ''}</td>`
     + `<td>${s.placements.map(placement).map(esc).join('<br>')}</td><td class="basic">${s.basic ? '✓' : ''}</td></tr>`).join('');
   const needs = t.needs.length
     ? t.needs.map(k => { const n = byKey.get(k); return `<a href="#topic-${esc(k)}">${esc(n ? `${n.emoji} ${n.title}` : k)}</a>`; }).join(' · ')
     : '—';
   const notes = t.notes?.length ? `<ul class="notes">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
-  return `<details><summary>${t.skills.length} מיומנויות</summary>`
+  return `<details><summary>${t.skills.length} מיומנויות</summary>${others(ctx, t.key, t.title)}`
     + `<table><thead><tr><th>מיומנות</th><th>כיתה ורמה</th><th>משחק</th></tr></thead><tbody>${skills}</tbody></table>`
     + `<p class="needs">נבנה על: ${needs}</p>${notes}<p class="key">${esc(t.key)}</p></details>`;
 }
 
-function node(n: DisplayNode, byKey: Map<string, MasterTopic>): string {
-  const t = byKey.get(n.topicKey)!;
+function node(n: DisplayNode, ctx: Ctx): string {
+  const t = ctx.byKey.get(n.topicKey)!;
   const label = `<span class="bubble">${esc(t.emoji)}</span><span class="title">${esc(t.title)}</span><span class="grade">${esc(gradeRange(t))}</span>`;
   if (n.copy) return `<li class="copy" data-topic="${esc(t.key)}"><a href="#topic-${esc(t.key)}">${label}<span class="link">🔗</span></a></li>`;
-  const children = n.children.length ? `<ul>${n.children.map(c => node(c, byKey)).join('')}</ul>` : '';
-  return `<li id="topic-${esc(t.key)}" data-topic="${esc(t.key)}"><div class="row">${label}</div>${detail(t, byKey)}${children}</li>`;
+  const children = n.children.length ? `<ul>${n.children.map(c => node(c, ctx)).join('')}</ul>` : '';
+  return `<li id="topic-${esc(t.key)}" data-topic="${esc(t.key)}"><div class="row">${label}</div>${detail(t, ctx)}${children}</li>`;
 }
 
-export function renderReviewPage(tree: MasterTree): string {
+export function renderReviewPage(tree: MasterTree, opts: ReviewOptions = {}): string {
   const byKey = new Map(tree.topics.map(t => [t.key, t]));
+  const ctx: Ctx = { byKey, titles: opts.templateTitles ?? {} };
   const skillCount = tree.topics.reduce((n, t) => n + t.skills.length, 0);
   const basicCount = tree.topics.reduce((n, t) => n + t.skills.filter(s => s.basic).length, 0);
   const sections = STRANDS.map(s => {
     const count = tree.topics.filter(t => t.strand === s.key).length;
     return `<section id="strand-${s.key}"><h2>${esc(s.title)} <small>${count} נושאים</small></h2>`
-      + `<ul class="tree">${unfoldStrand(tree, s.key).map(n => node(n, byKey)).join('')}</ul></section>`;
+      + `<ul class="tree">${unfoldStrand(tree, s.key).map(n => node(n, ctx)).join('')}</ul></section>`;
   }).join('');
   const nav = STRANDS.map(s => `<a href="#strand-${s.key}">${esc(s.title)}</a>`).join('');
   const status = tree.reviewed ? `אושר על ידי ${esc(tree.reviewed.by)} ב-${esc(tree.reviewed.date)}` : 'טרם אושר';
@@ -86,6 +104,8 @@ td.basic{text-align:center;color:var(--accent);font-weight:700}
 .needs{font-size:14px;margin:4px 0}
 .needs a{color:var(--accent)}
 .notes{color:#b4542f;font-size:14px}
+.alt{color:var(--muted);font-size:13px}
+.exam{color:#b4542f;font-size:12px}
 .key{color:var(--muted);font-size:12px;direction:ltr;text-align:right;margin:2px 0}
 :target>.row .title{background:#f2c94c55;border-radius:4px}
 </style></head><body><main>
@@ -93,7 +113,7 @@ td.basic{text-align:center;color:var(--accent);font-weight:700}
 <p class="lead">גרסה ${tree.version} · ${tree.topics.length} נושאים · ${skillCount} מיומנויות · ${basicCount} מסומנות למשחק · ${status}</p>
 <div class="ask"><b>מה לבדוק:</b><ul>
 <li>שם הנושא והאימוג׳י שלו.</li><li>באיזה תחום הוא יושב.</li><li>על מה הוא נבנה (הקווים בעץ).</li>
-<li>הכיתה והרמה של כל מיומנות.</li><li>סימון ✓ = מיומנות פשוטה שמקבלת משחק קצר אוטומטי.</li></ul>
+<li>הכיתה והרמה של כל מיומנות.</li><li>"שמות בתבניות" = ניסוח אחר של אותו נושא בתבנית של רמה אחרת. בחרו את הניסוח הטוב.</li><li>סימון ✓ = מיומנות פשוטה שמקבלת משחק קצר אוטומטי.</li></ul>
 נושא שמופיע ביותר ממקום אחד מסומן 🔗 ומקשר לעותק הראשי. סמנו מה לשנות והחזירו ל-Lior.</div>
 <nav>${nav}</nav>
 ${sections}

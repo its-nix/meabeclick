@@ -85,3 +85,11 @@ test('reviewed must be null or by+date', () => {
 test('findNeedsCycle returns null for a DAG', () => {
   assert.equal(findNeedsCycle(good().topics), null);
 });
+
+test('an examNote must be a string', () => {
+  const t = good();
+  t.topics[0].skills[0].examNote = 'מחוץ לחומר לשאלון 35471 בתשפ״ז';
+  assert.deepEqual(validateMasterTree(t), []);
+  t.topics[0].skills[0].examNote = 7;
+  assert.match(errorsOf(t), /examNote must be a string/);
+});

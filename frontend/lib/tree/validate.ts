@@ -102,6 +102,7 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
       claim(s.key, sw);
       if (!nonEmpty(s.title)) errors.push(`${sw}: title is required`);
       if (s.gloss !== undefined && typeof s.gloss !== 'string') errors.push(`${sw}: gloss must be a string`);
+      if (s.examNote !== undefined && typeof s.examNote !== 'string') errors.push(`${sw}: examNote must be a string`);
       if (typeof s.basic !== 'boolean') errors.push(`${sw}: basic must be true or false`);
       if (!Array.isArray(s.placements) || s.placements.length === 0) { errors.push(`${sw}: needs at least one placement`); continue; }
       const places = new Set<string>();

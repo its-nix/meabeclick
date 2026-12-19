@@ -5,7 +5,11 @@
  */
 import { PLACEHOLDER_EMOJI, STRANDS, topicMinGrade, type Level, type MasterSkill, type MasterTopic, type MasterTree, type Placement, type StrandKey } from '../../frontend/lib/tree/master.ts';
 
-export interface MergeReport { topicCount: number; skillCount: number; notes: string[] }
+export interface MergeReport {
+  topicCount: number; skillCount: number; notes: string[];
+  /** Every distinct template title for each topic and skill key, in precedence order. */
+  titles: Record<string, string[]>;
+}
 
 interface TemplateSkill { key: string; title: string; gloss?: string; requires?: string[]; foundationRequires?: string[] }
 interface TemplateBranch { key: string; title: string; skills: TemplateSkill[] }
@@ -38,6 +42,8 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
   const topics = new Map<string, MasterTopic & { needSet: Set<string>; noteList: string[] }>();
   const skills = new Map<string, MasterSkill>();
   const topicOfSkill = new Map<string, string>();
+  const titles: Record<string, string[]> = {};
+  const seeTitle = (key: string, title: string) => { if (!(titles[key] ??= []).includes(title)) titles[key].push(title); };
 
   for (const t of templates) {
     const prefix = PREFIX[t.id];
@@ -53,6 +59,7 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
       if (!strand) throw new Error(`unmapped strand for ${t.id}:${top.key}`);
       for (const b of top.branches) {
         const topicKey = `${prefix}.${b.key}`;
+        seeTitle(topicKey, b.title);
         let topic = topics.get(topicKey);
         if (!topic) {
           topic = { key: topicKey, title: b.title, strand, emoji: PLACEHOLDER_EMOJI, needs: [], skills: [], needSet: new Set(), noteList: [] };
@@ -60,6 +67,7 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
         } else if (topic.title !== b.title) topic.noteList.push(`title in ${t.id}: "${b.title}"`);
         for (const s of b.skills) {
           const skillKey = `${prefix}.${s.key}`;
+          seeTitle(skillKey, s.title);
           let skill = skills.get(skillKey);
           if (!skill) {
             skill = { key: skillKey, title: s.title, ...(s.gloss ? { gloss: s.gloss } : {}), basic: false, placements: [] };
@@ -129,5 +137,5 @@ export function mergeTemplates(input: unknown[]): { tree: MasterTree; report: Me
     format: 'meabeclick.master-tree', formatVersion: 1, version: 1, reviewed: null,
     strands: STRANDS.map(s => ({ ...s })), topics: out,
   };
-  return { tree, report: { topicCount: out.length, skillCount: skills.size, notes: out.flatMap(t => (t.notes ?? []).map(n => `${t.key}: ${n}`)) } };
+  return { tree, report: { topicCount: out.length, skillCount: skills.size, notes: out.flatMap(t => (t.notes ?? []).map(n => `${t.key}: ${n}`)), titles } };
 }

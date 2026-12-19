@@ -105,3 +105,14 @@ test('merge keeps every template skill exactly once', () => {
 test('the real merge validates (draft mode)', () => {
   assert.deepEqual(validateMasterTree(mergeTemplates(real()).tree), []);
 });
+
+test('the report keeps every template title for a key', () => {
+  const branch = (title, skillTitle) => [{ key: 'seq', title: 'סדרות', branches: [{ key: 'seq.arith', title, skills: [skill('seq.arith.n', { title: skillTitle })] }] }];
+  const { report } = mergeTemplates([
+    template('math-5u', branch('ב', 'ש2'), () => 'כיתה יא'),
+    template('math-4u', branch('א', 'ש1'), () => 'כיתה יא'),
+    template('math-3u', branch('א', 'ש1'), () => 'כיתה יא'),
+  ]);
+  assert.deepEqual(report.titles['hs.seq.arith'], ['א', 'ב']);
+  assert.deepEqual(report.titles['hs.seq.arith.n'], ['ש1', 'ש2']);
+});

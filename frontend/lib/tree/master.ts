@@ -15,6 +15,8 @@ export interface MasterSkill {
   key: string;
   title: string;
   gloss?: string;
+  /** An exam-specific exclusion, e.g. "מחוץ לחומר לשאלון 35471 בתשפ״ז". */
+  examNote?: string;
   /** Shallow enough for a short auto-generated game. */
   basic: boolean;
   placements: Placement[];

@@ -285,11 +285,13 @@ Run one by hand: `bash server/backup-db.sh`.
 
 `server/restore-db.sh` restores a backup into an isolated directory and checks
 it (`PRAGMA integrity_check` must say `ok`, `foreign_key_check` must be empty).
-It never touches `./data`:
+It never touches `./data`. The app writes backups as uid 1000 (the container's
+`node` user) into a `0700` folder as `0600` files, so the `meabeclick` user
+cannot read them: run the script with `sudo`.
 
 ```bash
-bash server/restore-db.sh                          # newest -> ./restore-drill
-bash server/restore-db.sh 2026-12-20-0300 /tmp/r   # one backup, elsewhere
+sudo bash server/restore-db.sh                          # newest -> ./restore-drill
+sudo bash server/restore-db.sh 2026-12-20-0300 /tmp/r   # one backup, elsewhere
 ```
 
 It prints the path of the restored `meabeclick.db`. A backup nobody has

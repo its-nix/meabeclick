@@ -20,7 +20,8 @@ export type NoteCode = 'skill-unknown' | 'skill-hidden' | 'phone-missing' | 'mod
   | 'calendar-address' | 'second-email-dropped' | 'tutor-reassigned' | 'tutor-skipped';
 export type StudentFix = { skip: true } | Partial<{ firstName: string; lastName: string; grade: number; levels: Level[]; email: string; tutorEmail: string }>;
 /** Keys: old numeric ids as strings. */
-export interface ImportFixes { tutors?: Record<string, { email: string }>; students?: Record<string, StudentFix> }
+/** A tutor fix may also set the role: production's old database made Nikol the owner, and Lior must be one too (Drive). */
+export interface ImportFixes { tutors?: Record<string, { email?: string; role?: 'owner' | 'tutor' }>; students?: Record<string, StudentFix> }
 export interface ImportReport {
   written: boolean;
   /** planPriceAgorot: charges a future lesson got at the plan price because the old database had no payment for it. */
@@ -151,6 +152,8 @@ function run(old: DatabaseSync, db: DatabaseSync, master: MasterTree, opts: { fi
     if (e?.teacher_id != null) needed.add(Number(e.teacher_id));
   }
   for (const b of bookings) if (isFuture(b) && !skipped(Number(b.student_id)) && b.teacher_id != null) needed.add(Number(b.teacher_id));
+  // The owner is always needed: students with no importable tutor fall back to them.
+  for (const t of teachers) if (t.role === 'owner' && Number(t.active) === 1) needed.add(Number(t.id));
 
   const tutorIds = new Map<number, number>();
   const tutorCalendarId = new Map<number, string | null>();
@@ -162,7 +165,9 @@ function run(old: DatabaseSync, db: DatabaseSync, master: MasterTree, opts: { fi
       if (needed.has(id)) block('tutor-no-email', id); else note('tutor-skipped');
       continue;
     }
-    const newId = addTutor(db, { email, name: t.name, role: t.role === 'owner' ? 'owner' : 'tutor' }, at);
+    const fixedRole = fixes.tutors?.[String(id)]?.role;
+    if (fixedRole !== undefined && fixedRole !== 'owner' && fixedRole !== 'tutor') throw new Error(`the fix for tutor ${id} has an unknown role`);
+    const newId = addTutor(db, { email, name: t.name, role: fixedRole ?? (t.role === 'owner' ? 'owner' : 'tutor') }, at);
     tutorIds.set(id, newId);
     report.idMap.tutors[String(id)] = newId;
     report.counts.tutors += 1;
@@ -238,7 +243,8 @@ function run(old: DatabaseSync, db: DatabaseSync, master: MasterTree, opts: { fi
       if (latest) tutorId = tutorIds.get(Number(latest.teacher_id)) ?? null;
     }
     if (tutorId === null) {
-      if (ownerId === null) throw new Error('no owner to import');
+      // No owner means the owner had no email: that is already a blocking problem, and the run writes nothing.
+      if (ownerId === null) { if (report.blocking.length) continue; throw new Error('no owner to import'); }
       tutorId = ownerId;
       note('tutor-reassigned');
     }

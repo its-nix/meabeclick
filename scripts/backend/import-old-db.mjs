@@ -46,7 +46,7 @@ try {
 } catch (err) {
   // Our own messages hold only codes and numeric ids; anything else (an SQLite message) may quote data.
   const msg = err instanceof AccountError ? `refused: ${err.code}`
-    : err instanceof Error && /^(target is not empty|the owed amounts do not add up|no owner to import|bad time in [a-z ]+\d+|payment \d+ has (a bad date|an unknown kind)|the fix for student \d+ names a tutor who is not imported)$/.test(err.message)
+    : err instanceof Error && /^(target is not empty|the owed amounts do not add up|no owner to import|bad time in [a-z ]+\d+|payment \d+ has (a bad date|an unknown kind)|the fix for student \d+ names a tutor who is not imported|the fix for tutor \d+ has an unknown role)$/.test(err.message)
       ? err.message : 'unexpected error (details withheld: they may hold personal data)';
   fail(msg);
 }

@@ -242,3 +242,20 @@ test('a calendar field the new rules refuse is left unset and counted', () => {
   assert.deepEqual(cal.busyIcs, []);
   assert.equal(cal.meetUrl, MEET_URL);
 });
+
+test('a fix can make a tutor an owner too', () => {
+  const r = run(oldDatabase(), { fixes: { tutors: { 2: { email: 'tutor@example.com', role: 'owner' } } } });
+  assert.equal(r.report.written, true);
+  const role = id => r.target.prepare('SELECT role FROM tutors WHERE id = ?').get(r.report.idMap.tutors[id]).role;
+  assert.equal(role('1'), 'owner');
+  assert.equal(role('2'), 'owner');
+});
+
+test('an owner with no email is a blocking problem, not a crash', () => {
+  // Production's old database: no teacher has an email, and students fall back to the owner.
+  const old = oldDatabase({ extra: db => db.exec('UPDATE teachers SET email = NULL WHERE id IN (1, 2)') });
+  let report;
+  assert.doesNotThrow(() => { report = importOldDatabase(old, openDatabase(':memory:'), master, { fixes: {}, now: NOW, dryRun: true }); });
+  assert.ok(report.blocking.some(b => b.code === 'tutor-no-email' && b.oldId === 1), JSON.stringify(report.blocking));
+  assert.equal(report.written, false);
+});

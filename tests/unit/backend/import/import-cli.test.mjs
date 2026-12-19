@@ -85,3 +85,13 @@ test('--help prints the usage and exits 0; bad arguments exit 1', () => {
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /usage/);
 });
+
+test('a fix with an unknown tutor role is named, not withheld', t => {
+  const s = setup();
+  t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+  const fixes = join(s.dir, 'import-fixes.json');
+  writeFileSync(fixes, JSON.stringify({ tutors: { 2: { role: 'boss' } } }), { mode: 0o600 });
+  const r = cli(s, '--from', s.from, '--fixes', fixes, '--dry-run');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the fix for tutor 2 has an unknown role/);
+});

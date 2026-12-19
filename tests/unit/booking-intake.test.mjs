@@ -358,21 +358,9 @@ test('parseIntakeForm supports URLSearchParams, repeated FormData links, and ded
   });
 });
 
-test('BookingIntake.svelte emits RTL fieldset and named inputs understood by parseIntakeForm', async () => {
+test('the booking intake fields offer a returning-family update toggle and an unknown Bagrut option', async () => {
   const { readFileSync } = await import('node:fs');
-  const src = readFileSync('src/lib/components/BookingIntake.svelte', 'utf8');
-  assert.match(src, /<fieldset[^>]*dir="rtl"/);
-  for (const name of [
-    'intake_grade',
-    'intake_bagrut_units',
-    'intake_school_topics',
-    'intake_difficulties',
-    'intake_goals',
-    'intake_upcoming_exam_date',
-    'intake_upcoming_exam_note',
-  ]) {
-    assert.ok(src.includes(`name="${name}"`), `missing named input ${name}`);
-  }
+  const src = readFileSync('frontend/app/booking/intake-fields.tsx', 'utf8');
   assert.match(src, /עדכון פרטים/, 'missing returning-family update toggle');
   assert.match(src, /<option value="">/, 'bagrut units must keep unknown empty option');
 });

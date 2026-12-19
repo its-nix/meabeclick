@@ -1,5 +1,5 @@
 import { frontendPage } from '$server/frontend-page.ts';
-import { load } from '../../../../app/plan/[code]/+page.server.ts';
+import { load } from '$server/page-data/plan.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = event => frontendPage(setHeaders => {

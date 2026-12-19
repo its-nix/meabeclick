@@ -48,7 +48,7 @@ test('the dashboard serves a new student\'s server-side profile values in its HT
       .then(r => r.text()));
 
     // name, subjects and the account's phone/name all come from the
-    // roster row seeded by +page.server.ts — never from a browser store
+    // roster row seeded by the server page loader — never from a browser store
     // that this plain-fetch client has no access to at all.
     assert.match(html, /תלמיד-שמירה/, 'the student name must be server-rendered');
     assert.match(html, /מתמטיקה/, 'the enrolled subject must be server-rendered');

@@ -27,7 +27,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tokensCss = readFileSync(join(ROOT, 'src/lib/styles/tokens.css'), 'utf8');
 const logoSvg = readFileSync(join(ROOT, 'static/images/logos/logo-slate.svg'), 'utf8');
 const faviconSvg = readFileSync(join(ROOT, 'static/images/favicon.svg'), 'utf8');
-const brandMark = readFileSync(join(ROOT, 'src/lib/components/BrandMark.svelte'), 'utf8');
+const brandMark = readFileSync(join(ROOT, 'frontend/app/_public/chrome.tsx'), 'utf8');
 const appHtml = readFileSync(join(ROOT, 'src/app.html'), 'utf8');
 
 /** The value of a custom property as tokens.css declares it. */

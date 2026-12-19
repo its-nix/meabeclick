@@ -18,7 +18,7 @@ import { readJson } from '$server/http.ts';
 import { planFor, kindFor, agorot } from '$lib/plans.ts';
 import { setFamilySession, verifyPendingToken } from '$server/family-auth.ts';
 import { proveAccountInbox } from '$server/session-version.ts';
-import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
+import { withBookingSideEffects } from '$server/booking-side-effects.ts';
 import type { RequestHandler } from './$types';
 import { SUBJECT } from '$lib/subjects.ts';
 import { isLessonMode, lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';

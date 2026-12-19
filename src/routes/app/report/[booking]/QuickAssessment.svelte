@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SkillStatus } from '$lib/plan-status.ts';
-  import { QUICK_ASSESSMENT, QUICK_LABEL } from './quick-assessment.ts';
+  import { QUICK_ASSESSMENT, QUICK_LABEL } from '$lib/report/quick-assessment.ts';
 
   let { title, value = $bindable(), disabled }: {
     title: string; value?: SkillStatus | ''; disabled: boolean;

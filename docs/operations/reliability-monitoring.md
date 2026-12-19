@@ -76,7 +76,7 @@ W3 treats missing tutor input, required practice review and superseded approvals
 | ID | Journey | Catalog journeys | Primary browser evidence on the Next runtime |
 | --- | --- | --- | --- |
 | U1 | Identity and family | roles-smoke, invitations, permissions | `journeys.spec.mjs`, `journey-recovery.spec.mjs` (replaced link, recovery), `google-onboarding.mjs` |
-| U2 | Booking | public-booking | `booking-journey.mjs`, `booking-acceptance.spec.mjs` (one slot, two browsers), `booking-questionnaire.spec.mjs`, `booking-intake.spec.mjs` |
+| U2 | Booking | public-booking | `booking-journey.mjs`, `booking-acceptance.spec.mjs` (one slot, two browsers), `booking-questionnaire.spec.mjs` |
 | U3 | Lesson management | parent-history | `family-lessons.spec.mjs`, `acceptance-gaps.spec.mjs` (charge, schedule and Calendar double after move and cancel), `journey-recovery.spec.mjs` (rejected Calendar update, concurrent cancels) |
 | U4 | Tutor configuration | workspace, tutor-create | `acceptance-gaps.spec.mjs` (teaching hours reach public booking), `booking-acceptance.spec.mjs` (accepting bookings), `next-drive-connection.mjs` |
 | U5 | Student management | tutor-create, tutor-profile | `journeys.spec.mjs`, `plan-foundation-save.spec.mjs`, `acceptance-gaps.spec.mjs` |

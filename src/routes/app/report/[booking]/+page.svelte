@@ -1,6 +1,6 @@
 <script lang="ts">
   import ReportDelivery from './ReportDelivery.svelte';
-  import { fmtDate, fmtTime } from './report-time.ts';
+  import { fmtDate, fmtTime } from '$lib/report/report-time.ts';
   import { page } from '$app/state';
   import { safeTutorReturn } from '$lib/tutor-return.ts';
   // Filing saves the tutor's assessment and the selected practice together.
@@ -8,7 +8,7 @@
   import { untrack } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import { STATUSES, STATUS_LABEL, type SkillStatus } from '$lib/plan-status.ts';
-  import { topicsFor, skillsForMode, skillsForTopic, type Topic, type CoverageMode } from './coverage-skills.ts';
+  import { topicsFor, skillsForMode, skillsForTopic, type Topic, type CoverageMode } from '$lib/report/coverage-skills.ts';
   import LegacySkillConfirmation from './LegacySkillConfirmation.svelte';
   import QuickAssessment from './QuickAssessment.svelte';
   import type { Suggestion } from '$lib/skill-suggestion.ts';

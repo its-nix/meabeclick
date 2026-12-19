@@ -53,13 +53,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y caddy
+      # These four put a Next frontend in front of a separate backend started
+      # by the harness, and expect that backend to be the SvelteKit build.
       - run: node tests/browser/next-ingress.mjs
+        env:
+          MEABECLICK_TEST_RUNTIME: sveltekit
       - run: node tests/browser/next-family.mjs
+        env:
+          MEABECLICK_TEST_RUNTIME: sveltekit
       - run: npm run test:booking:browser
         env:
+          MEABECLICK_TEST_RUNTIME: sveltekit
           NEXT_BOOKING: '1'
       - run: npm run test:report:browser
         env:
+          MEABECLICK_TEST_RUNTIME: sveltekit
           NEXT_REPORT: '1'
       # U7: withdrawn homework and games leave the Next student and parent boards.
       - name: Verify practice withdrawal on Next

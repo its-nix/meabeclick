@@ -18,15 +18,15 @@ test('approved shell has no observed values or fabricated freshness', async () =
 
 test('shell has no observation readers, calculations, tracking, or learning-record inputs', () => {
   const model = readFileSync(modelUrl, 'utf8');
-  const server = readFileSync(new URL('../../src/routes/app/metrics/+page.server.ts', import.meta.url), 'utf8');
-  const page = readFileSync(new URL('../../src/routes/app/metrics/+page.svelte', import.meta.url), 'utf8');
-  assert.deepEqual([...server.matchAll(/import[^;]*from ['"]([^'"]+)['"]/g)].map(m => m[1]), ['$server/auth.ts', './$types']);
-  const ownerGuard = server.indexOf('requireOwner(event)');
+  const server = readFileSync(new URL('../../src/routes/api/frontend/metrics/+server.ts', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../../frontend/app/app/metrics/page.tsx', import.meta.url), 'utf8');
+  assert.deepEqual([...server.matchAll(/import[^;]*from ['"]([^'"]+)['"]/g)].map(m => m[1]), ['$server/frontend-page.ts', '$server/auth.ts', './$types']);
+  const ownerGuard = server.indexOf('requireOwner(');
   assert.ok(ownerGuard >= 0 && ownerGuard < server.indexOf('return {}'));
   assert.doesNotMatch(model, /^import\b/m);
   for (const source of [model, server, page]) {
     assert.doesNotMatch(source, /fetch\s*\(|\bSELECT\b|\bDatabaseSync\b|\bhandle\s*\(|localStorage|sessionStorage|\$effect|\$props|\{@html/);
   }
-  assert.match(page, /<dd class="unknown">לא ידוע/);
+  assert.match(page, /<dd>לא ידוע/);
   assert.doesNotMatch(page, /metric\.actual\s*\?\?|metric\.actual\s*\|\|/);
 });

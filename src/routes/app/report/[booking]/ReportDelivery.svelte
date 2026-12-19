@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
   import type { PageData } from './$types';
-  import { fmtDate, fmtTime } from './report-time.ts';
+  import { fmtDate, fmtTime } from '$lib/report/report-time.ts';
 
   type Delivery = NonNullable<Extract<PageData, { reportable: true }>['delivery']>;
   let { offer, bookingId, saving, nativeCoverage, coveredObjectives, diagnosticOptions, diagnosticObjectiveIds, diagnosticSelection = $bindable(), deliverySelection = $bindable(), retrying = $bindable(), formError = $bindable() }: {

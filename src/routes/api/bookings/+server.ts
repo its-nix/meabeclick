@@ -11,7 +11,7 @@ import { lessonPlace, type LessonMode } from '$lib/lesson-mode.ts';
 import { SUBJECT } from '$lib/subjects.ts';
 import { resolveFamilyAccess } from '$server/family.ts';
 import { readJson } from '$server/http.ts';
-import { withBookingSideEffects } from '../../booking/booking-side-effects.server.ts';
+import { withBookingSideEffects } from '$server/booking-side-effects.ts';
 import type { RequestHandler } from './$types';
 
 const headers = { 'Cache-Control': 'no-store' };

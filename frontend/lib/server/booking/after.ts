@@ -1,0 +1,103 @@
+/**
+ * What follows a committed booking, in order: Drive folders and files, the calendar event, the emails.
+ * Each step can fail on its own; the booking always stays. Logs carry no names or emails.
+ */
+import { getStudent } from '../accounts.ts';
+import { issueSentLink } from '../auth/links.ts';
+import { ensureFolders } from '../drive/folders.ts';
+import { getStoredFile, moveStoredFile } from '../drive/files.ts';
+import { lessonFolders, studentFolders } from '../drive/layout.ts';
+import { lessonWhen } from '../../../../src/lib/dates.ts';
+import { lessonPlace } from '../../../../src/lib/lesson-mode.ts';
+import type { SubmitDeps } from './submit.ts';
+import { familyBookedEmail, tutorBookedEmail, type LessonFacts } from './emails.ts';
+import { bookingEvent } from './event.ts';
+import { gradeLabel, topicTitle } from './request.ts';
+import { getBooking, markCalendar, type Booking } from './store.ts';
+import { readTutorCalendar } from './tutor-calendar.ts';
+
+const why = (e: unknown) => (e as { code?: string }).code ?? (e instanceof Error ? e.message.slice(0, 120) : 'error');
+
+/** The facts every booking email shows. */
+export function lessonFacts(deps: SubmitDeps, b: Booking): LessonFacts {
+  const s = getStudent(deps.db, b.studentId)!;
+  const tutor = deps.db.prepare('SELECT name FROM tutors WHERE id = ?').get(b.tutorId) as { name: string };
+  const settings = readTutorCalendar(deps.db, b.tutorId);
+  return {
+    studentName: `${s.firstName} ${s.lastName}`, tutorName: tutor.name, start: b.start, minutes: b.minutes,
+    place: lessonPlace(b.mode, settings?.meetUrl ?? null), topic: topicTitle(deps.master, b.topicKey, b.topicOther),
+  };
+}
+
+/** missingBefore: files that never reached Drive at submit time. */
+export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds: number[], missingBefore = 0): Promise<{ filesMissing: number; inCalendar: boolean }> {
+  const { db } = deps;
+  const now = deps.now();
+  const b = getBooking(db, bookingId);
+  if (!b) throw new Error(`no booking ${bookingId}`);
+  const s = getStudent(db, b.studentId)!;
+
+  let filesMissing = missingBefore;
+  if (deps.drive) {
+    try {
+      const target = await ensureFolders(db, deps.drive, [
+        ...studentFolders({ id: s.id, firstName: s.firstName, lastName: s.lastName }),
+        ...lessonFolders(s.id, b.id, lessonWhen(b.start).date),
+      ], now);
+      void target;
+      const key = `students/s${s.id}/lessons/b${b.id}/family-files`;
+      for (const id of fileIds) {
+        try {
+          await moveStoredFile(db, deps.drive, id, key, s.id);
+        } catch (e) {
+          filesMissing++;
+          console.error(`booking ${b.id}: a file did not reach the lesson folder: ${why(e)}`);
+        }
+      }
+    } catch (e) {
+      filesMissing += fileIds.length;
+      console.error(`booking ${b.id}: Drive folders failed: ${why(e)}`);
+    }
+  } else {
+    filesMissing += fileIds.length;
+  }
+
+  const facts = lessonFacts(deps, b);
+  const settings = readTutorCalendar(db, b.tutorId);
+  let inCalendar = false;
+  if (deps.calendar && settings?.calendarId) {
+    try {
+      const event = bookingEvent({
+        name: facts.studentName, subject: facts.topic, request: b.note, level: gradeLabel(s.grade, s.levels),
+        phone: b.phone, email: b.contactEmail, start: b.start, end: b.end, durationMin: b.minutes,
+      }, facts.place);
+      const eventId = await deps.calendar.insert(settings.calendarId, event);
+      markCalendar(db, b.id, { calendarId: settings.calendarId, eventId }, now);
+      inCalendar = true;
+    } catch (e) {
+      markCalendar(db, b.id, { error: why(e) }, now);
+      console.error(`booking ${b.id}: the calendar write failed: ${why(e)}`);
+    }
+  } else {
+    markCalendar(db, b.id, { error: deps.calendar ? 'no calendar id' : 'no service account' }, now);
+  }
+
+  if (deps.mailer) {
+    const tutor = db.prepare('SELECT email FROM tutors WHERE id = ?').get(b.tutorId) as { email: string };
+    const names = fileIds.map(id => getStoredFile(db, id)?.name).filter((n): n is string => !!n);
+    const mails = [
+      () => familyBookedEmail(b.contactEmail, facts, `${deps.siteUrl}/signin/link?t=${issueSentLink(db, s.id, b.contactEmail, now)}`, filesMissing),
+      () => tutorBookedEmail(tutor.email, {
+        ...facts, phone: b.phone, contactEmail: b.contactEmail, note: b.note, grade: gradeLabel(s.grade, s.levels), inCalendar, files: names,
+      }),
+    ];
+    for (const make of mails) {
+      try {
+        await deps.mailer.send(make());
+      } catch (e) {
+        console.error(`booking ${b.id}: an email failed: ${why(e)}`);
+      }
+    }
+  }
+  return { filesMissing, inCalendar };
+}

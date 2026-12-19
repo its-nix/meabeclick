@@ -45,7 +45,7 @@ function isNextBookingPath(pathname) {
 let browser;
 const errors = [];
 let offered = [];
-const dbRead = () => new DatabaseSync(server.dbPath, { readOnly: true });
+const dbRead = () => new DatabaseSync(server.dbPath, { readOnly: true, timeout: 2000 });
 const familyRows = (db, sql, email) => db.prepare(sql).all(email);
 
 async function newPage(context) {

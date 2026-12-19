@@ -22,7 +22,7 @@ export function gmailMailer(env: Record<string, string | undefined> = process.en
   };
 }
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 /** The email that carries a sign-in link someone asked for. */

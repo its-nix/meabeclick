@@ -11,12 +11,21 @@ export type Level = 3 | 4 | 5;
 /** Where a skill is taught. `level` (3/4/5 יח"ל) is present iff grade >= 10. */
 export interface Placement { grade: number; level?: Level }
 
+/**
+ * One questionnaire's restriction on a skill. The questionnaire's third digit
+ * is its level (353xx = 3, 354xx = 4, 355xx = 5 יח"ל).
+ */
+export interface ExamEntry { questionnaire: string; scope: 'excluded' | 'restricted'; note: string }
+
+/** The level a questionnaire such as "35471" belongs to. */
+export const questionnaireLevel = (q: string): Level => Number(q[2]) as Level;
+
 export interface MasterSkill {
   key: string;
   title: string;
   gloss?: string;
-  /** An exam-specific exclusion, e.g. "מחוץ לחומר לשאלון 35471 בתשפ״ז". */
-  examNote?: string;
+  /** Bagrut questionnaires that leave the skill out or narrow it, from the templates' examRestrictions. */
+  exam?: ExamEntry[];
   /** Shallow enough for a short auto-generated game. */
   basic: boolean;
   placements: Placement[];

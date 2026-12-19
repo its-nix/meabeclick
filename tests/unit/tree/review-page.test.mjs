@@ -34,10 +34,16 @@ test('other template titles are shown, the current one is not repeated', () => {
   assert.ok(!html.includes('שמות בתבניות: A<'));
 });
 
-test('an exam note is shown under its skill', () => {
+test('exam entries are shown with their level and questionnaire', () => {
   const tree = fixture();
-  tree.topics[0].skills[0].examNote = 'מחוץ לחומר לשאלון 35471';
-  assert.ok(renderReviewPage(tree).includes('מחוץ לחומר לשאלון 35471'));
+  tree.topics[0].skills[0].exam = [{ questionnaire: '35571', scope: 'excluded', note: 'סדרה חשבונית מחוץ לחומר.' }];
+  const html = renderReviewPage(tree);
+  assert.ok(html.includes('5 יח״ל · שאלון 35571 · מחוץ לחומר: סדרה חשבונית מחוץ לחומר.'));
+});
+
+test('a topic row shows its exam levels', () => {
+  const html = renderReviewPage(fixture());
+  assert.match(html, /<span class="grade">כיתה יא · 5 יח״ל<\/span>/);
 });
 
 test('a template title that differs only by its exam exclusion is not shown as another name', () => {

@@ -2,7 +2,7 @@
  * Validation for the master tree. Collects every error rather than stopping
  * at the first, so one CI run lists everything a reviewer has to fix.
  */
-import { PLACEHOLDER_EMOJI, STRANDS, type MasterTopic } from './master.ts';
+import { PLACEHOLDER_EMOJI, STRANDS, questionnaireLevel, type MasterTopic } from './master.ts';
 
 const KEY = /^[a-z0-9][a-z0-9.-]*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,8 +46,13 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
   if (!Number.isInteger(raw.version) || (raw.version as number) < 1) errors.push('version: must be a positive integer');
 
   const reviewed = raw.reviewed;
-  if (reviewed !== null && !(isObject(reviewed) && nonEmpty(reviewed.by) && typeof reviewed.date === 'string' && DATE.test(reviewed.date)))
-    errors.push('reviewed: must be null or { by, date: YYYY-MM-DD }');
+  const realDate = (d: unknown) => {
+    if (typeof d !== 'string' || !DATE.test(d)) return false;
+    const at = new Date(`${d}T00:00:00Z`);
+    return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(d);
+  };
+  if (reviewed !== null && !(isObject(reviewed) && nonEmpty(reviewed.by) && realDate(reviewed.date)))
+    errors.push('reviewed: must be null or { by, date } with a real YYYY-MM-DD date');
 
   const strands = Array.isArray(raw.strands) ? raw.strands : [];
   const strandsOk = strands.length === STRANDS.length
@@ -70,6 +75,7 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
   }
 
   const usedStrands = new Set<string>();
+  const emojiIn = new Map<string, string>();
   for (const [i, t] of topics.entries()) {
     if (!isObject(t)) continue;
     const where = `topic ${typeof t.key === 'string' ? t.key : `#${i}`}`;
@@ -79,6 +85,11 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
     else usedStrands.add(t.strand);
     if (!nonEmpty(t.emoji)) errors.push(`${where}: emoji is required`);
     else if (opts.complete && t.emoji === PLACEHOLDER_EMOJI) errors.push(`${where}: emoji is still the placeholder`);
+    else if (opts.complete && typeof t.strand === 'string') {
+      const id = `${t.strand}|${t.emoji}`;
+      if (emojiIn.has(id)) errors.push(`${where}: emoji ${t.emoji} repeats in strand ${t.strand} (also ${emojiIn.get(id)})`);
+      else emojiIn.set(id, String(t.key));
+    }
 
     if (!Array.isArray(t.needs)) errors.push(`${where}: needs must be an array`);
     else {
@@ -102,7 +113,7 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
       claim(s.key, sw);
       if (!nonEmpty(s.title)) errors.push(`${sw}: title is required`);
       if (s.gloss !== undefined && typeof s.gloss !== 'string') errors.push(`${sw}: gloss must be a string`);
-      if (s.examNote !== undefined && typeof s.examNote !== 'string') errors.push(`${sw}: examNote must be a string`);
+      else if (s.gloss !== undefined && !nonEmpty(s.gloss)) errors.push(`${sw}: gloss must not be empty`);
       if (typeof s.basic !== 'boolean') errors.push(`${sw}: basic must be true or false`);
       if (!Array.isArray(s.placements) || s.placements.length === 0) { errors.push(`${sw}: needs at least one placement`); continue; }
       const places = new Set<string>();
@@ -116,6 +127,21 @@ export function validateMasterTree(raw: unknown, opts: { complete?: boolean } = 
         const id = `${grade}/${p.level ?? ''}`;
         if (places.has(id)) errors.push(`${sw}: duplicate placement ${id}`);
         places.add(id);
+      }
+      // Grades 1–6 are taught in two-year bands: 1–2, 3–4, 5–6.
+      for (const id of places) {
+        const g = Number(id.split('/')[0]);
+        if (g <= 6) { const pair = g % 2 ? g + 1 : g - 1; if (!places.has(`${pair}/`)) errors.push(`${sw}: grade ${g} needs grade ${pair} too`); }
+      }
+      if (s.exam !== undefined) {
+        if (!Array.isArray(s.exam)) { errors.push(`${sw}: exam must be an array`); continue; }
+        const levels = new Set([...places].map(id => Number(id.split('/')[1])).filter(Boolean));
+        for (const e of s.exam) {
+          if (!isObject(e) || typeof e.questionnaire !== 'string' || !/^35[345]7[12]$/.test(e.questionnaire)) { errors.push(`${sw}: exam questionnaire must look like 35471`); continue; }
+          if (!levels.has(questionnaireLevel(e.questionnaire))) errors.push(`${sw}: exam ${e.questionnaire} is not a questionnaire of this skill's levels`);
+          if (e.scope !== 'excluded' && e.scope !== 'restricted') errors.push(`${sw}: exam scope must be excluded or restricted`);
+          if (!nonEmpty(e.note)) errors.push(`${sw}: exam note is required`);
+        }
       }
     }
   }

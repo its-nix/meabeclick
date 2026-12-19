@@ -15,7 +15,7 @@ grounded in the code that actually exists by then.
 | 3 | **Drive and booking** | The owner's one-time Drive connection, the `MeaBeclick/` layout, the file registry and integrity checks, backups to `backups/`; booking with the new fields, slots and calendar writes ported from today's code, sibling confirmation holds, charges | 2 |
 | 4 | **Tutor loop** | The prep card and prompt template, the report form (PDF, tree marks, note), the "send on WhatsApp" button, durable background jobs, the review list shell, the report-prompt reminder | 2, 3 |
 | 5 | **Practice** | The library (homework and game items, immutable versions, tags, the no-personal-details check), game and homework generation, game play and results, the homework page with photo or PDF answers, marking | 3, 4 |
-| 6 | **Pages** | The tree view (strict tree per strand, copies, sheet), the student page's four tabs, the tutor dashboard's four sections, the payments tab, calendar settings page | 2–5 |
+| 6 | **Pages** | The tree view (strict tree per strand, copies, sheet; a student's strands are unfolded after dropping the topics outside the student's level, so no main copy sits under a topic that level never studies), the student page's four tabs, the tutor dashboard's four sections, the payments tab, calendar settings page | 2–5 |
 | 7 | **Cutover** | Removing the old backend, pages, timers and the marketing worker; the import script; the `PRODUCT.md` rewrite; the runbook (backup, deploy, import, smoke test, rollback) and the merge to `main` | 1 signed off, 2–6 |
 
 Plans 2 and 1 can run side by side: plan 2 needs only the tree *format*, and

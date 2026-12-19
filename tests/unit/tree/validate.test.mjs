@@ -86,10 +86,44 @@ test('findNeedsCycle returns null for a DAG', () => {
   assert.equal(findNeedsCycle(good().topics), null);
 });
 
-test('an examNote must be a string', () => {
+test('an exam entry names a questionnaire of one of the skill\'s levels', () => {
   const t = good();
-  t.topics[0].skills[0].examNote = 'מחוץ לחומר לשאלון 35471 בתשפ״ז';
+  t.topics[0].skills[0].exam = [{ questionnaire: '35471', scope: 'excluded', note: 'מחוץ לחומר' }];
   assert.deepEqual(validateMasterTree(t), []);
-  t.topics[0].skills[0].examNote = 7;
-  assert.match(errorsOf(t), /examNote must be a string/);
+  t.topics[0].skills[0].exam = [{ questionnaire: '35571', scope: 'excluded', note: 'מחוץ לחומר' }];
+  assert.match(errorsOf(t), /35571 is not a questionnaire of this skill's levels/);
+  t.topics[0].skills[0].exam = [{ questionnaire: '35471', scope: 'gone', note: '' }];
+  assert.match(errorsOf(t), /scope must be excluded or restricted/);
+  assert.match(errorsOf(t), /exam note is required/);
+});
+
+test('a complete tree has no repeated emoji within a strand', () => {
+  const t = good();
+  t.topics[1].strand = 'functions';
+  t.topics[1].emoji = '🌈';
+  assert.match(errorsOf(t, { complete: true }), /emoji 🌈 repeats in strand functions/);
+});
+
+test('grades 1 to 6 come in pairs', () => {
+  const t = good();
+  t.topics[1].skills[0].placements = [{ grade: 3 }];
+  assert.match(errorsOf(t), /grade 3 needs grade 4 too/);
+  t.topics[1].skills[0].placements = [{ grade: 3 }, { grade: 4 }];
+  assert.deepEqual(validateMasterTree(t), []);
+});
+
+test('reviewed.date must be a real date', () => {
+  const t = good();
+  for (const date of ['2026-02-31', '2026-13-01']) {
+    t.reviewed = { by: 'Lior', date };
+    assert.match(errorsOf(t), /reviewed: .*real YYYY-MM-DD date/);
+  }
+  t.reviewed = { by: 'Lior', date: '2026-12-19' };
+  assert.deepEqual(validateMasterTree(t), []);
+});
+
+test('a gloss must not be empty', () => {
+  const t = good();
+  t.topics[0].skills[0].gloss = ' ';
+  assert.match(errorsOf(t), /gloss must not be empty/);
 });

@@ -2,7 +2,7 @@
  * The page Lior or Nikol reads end to end before signing off the master tree
  * (plan 1, task 6). One self-contained HTML document, no scripts.
  */
-import { STRANDS, type MasterTopic, type MasterTree, type Placement } from '../../frontend/lib/tree/master.ts';
+import { STRANDS, questionnaireLevel, type ExamEntry, type MasterTopic, type MasterTree, type Placement } from '../../frontend/lib/tree/master.ts';
 import { unfoldStrand, type DisplayNode } from '../../frontend/lib/tree/unfold.ts';
 
 const LETTERS = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט', 'י', 'יא', 'יב'];
@@ -12,8 +12,12 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 function gradeRange(t: MasterTopic): string {
   const grades = t.skills.flatMap(s => s.placements.map(p => p.grade));
   const lo = Math.min(...grades), hi = Math.max(...grades);
-  return lo === hi ? `כיתה ${LETTERS[lo]}` : `כיתה ${LETTERS[lo]}–${LETTERS[hi]}`;
+  const levels = [...new Set(t.skills.flatMap(s => s.placements.flatMap(p => p.level ? [p.level] : [])))].sort();
+  const range = lo === hi ? `כיתה ${LETTERS[lo]}` : `כיתה ${LETTERS[lo]}–${LETTERS[hi]}`;
+  return levels.length ? `${range} · ${levels.join('/')} יח״ל` : range;
 }
+const exam = (e: ExamEntry) =>
+  `<div class="exam">${questionnaireLevel(e.questionnaire)} יח״ל · שאלון ${esc(e.questionnaire)} · ${e.scope === 'excluded' ? 'מחוץ לחומר' : 'מוגבל'}: ${esc(e.note)}</div>`;
 const placement = (p: Placement) => p.level ? `כיתה ${LETTERS[p.grade]} · ${p.level} יח״ל` : `כיתה ${LETTERS[p.grade]}`;
 
 export interface ReviewOptions {
@@ -21,7 +25,7 @@ export interface ReviewOptions {
   templateTitles?: Record<string, string[]>;
 }
 
-/** A trailing "(… מחוץ לחומר …)" — now kept in a skill's examNote, not its title. */
+/** A trailing "(… מחוץ לחומר …)" in a template title; the tree keeps it in a skill's exam entries instead. */
 const EXAM_NOTE = /\s*\([^()]*מחוץ לחומר[^()]*\)\s*$/;
 
 type Ctx = { byKey: Map<string, MasterTopic>; titles: Record<string, string[]> };
@@ -34,7 +38,7 @@ function others(ctx: Ctx, key: string, current: string): string {
 function detail(t: MasterTopic, ctx: Ctx): string {
   const { byKey } = ctx;
   const skills = t.skills.map(s => `<tr><td>${esc(s.title)}${others(ctx, s.key, s.title)}`
-    + `${s.examNote ? `<div class="exam">${esc(s.examNote)}</div>` : ''}${s.gloss ? `<div class="gloss">${esc(s.gloss)}</div>` : ''}</td>`
+    + `${(s.exam ?? []).map(exam).join('')}${s.gloss ? `<div class="gloss">${esc(s.gloss)}</div>` : ''}</td>`
     + `<td>${s.placements.map(placement).map(esc).join('<br>')}</td><td class="basic">${s.basic ? '✓' : ''}</td></tr>`).join('');
   const needs = t.needs.length
     ? t.needs.map(k => { const n = byKey.get(k); return `<a href="#topic-${esc(k)}">${esc(n ? `${n.emoji} ${n.title}` : k)}</a>`; }).join(' · ')

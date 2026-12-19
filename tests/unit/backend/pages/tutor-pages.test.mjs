@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TUTOR_PAGES_COPY } from '../../../../frontend/app/tutor/pages-copy.ts';
+import { CALENDAR_ERRORS, TUTOR_PAGES_COPY } from '../../../../frontend/app/tutor/pages-copy.ts';
 
 const TUTOR = fileURLToPath(new URL('../../../../frontend/app/tutor/', import.meta.url));
 const read = path => readFileSync(join(TUTOR, path), 'utf8');
@@ -17,7 +17,7 @@ function filesUnder(dir) {
   }
   return out;
 }
-const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx'];
+const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx', 'payments/page.tsx', 'calendar/page.tsx'];
 
 const COPY = [
   'ניווט', 'לוח הבקרה', 'תשלומים', 'הגדרות יומן', 'שולם לפי המשפחה', 'שיעורים שלא נכנסו ליומן', 'הוסיפו את השיעור ליומן ידנית, או נסו שוב.',
@@ -26,7 +26,22 @@ const COPY = [
   'אין שיעור קבוע', 'המפה', 'מיילים:', 'מייל התשלומים', 'שולם לפי המשפחה: {n} מחכים לאישור', 'לתשלומים', 'מייל נוסף', 'הוספת המייל',
   'היסטוריה', 'תאריך', 'נושא או יכולת', 'צבע', 'מקור', 'עוד אין סימונים. סימונים מדיווחים, משחקים ושיעורי בית יופיעו כאן.',
   'מוצגים 100 הסימונים האחרונים.',
+  // Task 12
+  'תשלומים', 'מחכים לאישור', 'אין תשלומים שמחכים לאישור.', 'אישור התשלום', 'לא התקבל', 'לא שולמו', 'כל השיעורים שולמו.', 'התקבל תשלום',
+  'יתרות', 'תלמיד/ה', 'לתשלום', 'מחכה לאישור', 'אין יתרות פתוחות.', 'התשלום נרשם.', 'סימנו שהתשלום לא התקבל. המשפחה תראה את זה בדף האישי.',
+  'התשלום הזה כבר טופל. רעננו את הדף.', 'הגדרות יומן', 'הגדרות של', 'הצגה', 'אפשר לקבוע שיעורים.', 'עוד אי אפשר לקבוע שיעורים: {missing}',
+  'אין יומן שיעורים', 'אין כתובת יומן פרטית', 'מתי אפשר לקבוע שיעורים', 'שעות הוראה', 'לפי אירועי "זמין להוראה" ביומן', '{day} משעה',
+  '{day} עד שעה', 'יומן השיעורים (מזהה היומן ב־Google)', '{n} כתובות יומן פרטיות שמורות', 'כתובות חדשות במקום השמורות (iCal)',
+  'כתובת אחת בכל שורה. שדה ריק משאיר את השמורות. אחרי השמירה הן לא מוצגות שוב.', 'מחיקת כל הכתובות השמורות', 'חדר ה־Meet הקבוע',
+  'אפשר להשאיר ריק אם אין.', 'שמירה', 'ההגדרות נשמרו.', 'Drive',
 ];
+const CALENDAR_ERROR_COPY = {
+  availabilitySource: 'בחרו מאיפה מגיעות השעות.',
+  teachingHours: 'אחת השעות לא תקינה. בכל יום, שעת הסיום צריכה להיות אחרי שעת ההתחלה.',
+  calendarId: 'מזהה היומן ארוך מדי. העתיקו אותו מהגדרות היומן ב־Google.',
+  busyIcs: 'כתובת יומן צריכה להתחיל ב־https://. אפשר עד 10 כתובות.',
+  meetUrl: 'הקישור לחדר ה־Meet לא תקין. העתיקו אותו מ־Google Meet, למשל https://meet.google.com/abc-defg-hij',
+};
 
 test('the dashboard has exactly four sections', () => {
   assert.equal(read('page.tsx').match(/<section/g).length, 4);
@@ -87,5 +102,49 @@ test('the copy has no banned words', () => {
       slashes += (run.match(/\/[הת]/g) ?? []).length;
     }
   }
-  assert.equal(slashes, 1, 'one slash form, in the search label');
+  assert.equal(slashes, 2, 'two slash forms: the search label and the balances column');
+});
+
+test('settle forms post the charge and an outcome', () => {
+  const src = read('payments/page.tsx');
+  assert.match(src, /action="\/tutor\/payments\/settle"/);
+  assert.match(src, /name="charge"/);
+  assert.equal(src.match(/value="paid"/g).length, 2);
+  assert.equal(src.match(/value="not-received"/g).length, 1);
+  const unpaid = src.indexOf('{P.unpaidHeading}');
+  assert.ok(src.indexOf('{P.claimedHeading}') < src.indexOf('value="not-received"'));
+  assert.ok(src.indexOf('value="not-received"') < unpaid, 'not received only for a claim');
+  assert.match(src, /tutorPayments\(/);
+  assert.match(src, /role="status"/);
+  assert.equal(src.match(/<section/g).length, 3);
+});
+
+test('the calendar page never prints a busy address', () => {
+  const src = read('calendar/page.tsx');
+  assert.ok(src.includes('busyCount'));
+  assert.doesNotMatch(src, /\.busyIcs\b/);
+  const area = src.match(/<textarea[^>]*>/);
+  assert.ok(area, 'a textarea');
+  assert.doesNotMatch(area[0], /defaultValue|value=/);
+  assert.match(area[0], /name="busyIcs"/);
+  assert.match(src, /action="\/tutor\/calendar\/save"/);
+  assert.match(src, /type="time"/);
+  assert.match(src, /name="clearBusy"/);
+  assert.match(src, /<select name="tutor"/);
+  assert.doesNotMatch(src, /"use client"/);
+});
+
+test('every calendar field has an error line', () => {
+  assert.deepEqual(CALENDAR_ERRORS, CALENDAR_ERROR_COPY);
+  const src = read('../../lib/server/booking/calendar-admin.ts');
+  const fields = src.match(/export type CalendarField = ([^;]+);/)[1].match(/'(\w+)'/g).map(f => f.slice(1, -1));
+  assert.deepEqual(Object.keys(CALENDAR_ERRORS).sort(), fields.sort());
+});
+
+test('the Drive link is the owner\'s, on the calendar page', () => {
+  const src = read('calendar/page.tsx');
+  const guard = src.indexOf('role === "owner" && (');
+  assert.ok(guard > 0);
+  assert.ok(src.indexOf('חיבור ל־Drive') > guard);
+  assert.ok(src.indexOf('href="/tutor/drive"') > guard);
 });

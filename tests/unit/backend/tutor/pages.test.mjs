@@ -39,7 +39,7 @@ test('the dashboard has its four sections in order', () => {
   assert.match(src, /reviewList\(/);
 });
 
-test('the owner\'s Drive link moved to the calendar page', { todo: 'Task 12' }, () => {
+test('the owner\'s Drive link moved to the calendar page', () => {
   assert.ok(read('calendar/page.tsx').includes('חיבור ל־Drive'));
   assert.ok(!read('page.tsx').includes('חיבור ל־Drive'));
 });

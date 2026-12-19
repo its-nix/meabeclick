@@ -190,6 +190,6 @@ test('the Drive page shows only known error codes', () => {
 });
 
 // Ruling R13 (plan 6): the owner's link to the Drive page lives on the calendar settings page.
-test('the owner gets a link to the Drive page from the calendar settings', { todo: 'Task 12' }, () => {
+test('the owner gets a link to the Drive page from the calendar settings', () => {
   assert.match(app('tutor/calendar/page.tsx'), /href="\/tutor\/drive"/);
 });

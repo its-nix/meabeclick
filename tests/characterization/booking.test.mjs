@@ -146,6 +146,22 @@ test('a non-string request does not 500 the booking — it succeeds and stores t
   } finally { await stop(); }
 });
 
+test('a malformed request is dropped, so a valid legacy topic is still stored', async () => {
+  const { baseUrl, dbPath, stop } = await startServer();
+  try {
+    const r = await fetch(`${baseUrl}/api/book`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(booking({ request: {}, topic: 'נגזרות' })),
+    });
+    assert.equal(r.status, 200);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    const row = db.prepare(`SELECT text FROM lesson_requests ORDER BY id DESC LIMIT 1`).get();
+    db.close();
+    assert.equal(row?.text, 'נגזרות');
+  } finally { await stop(); }
+});
+
 test("an older client still sending `topic` is accepted as a deprecated alias for the request", async () => {
   const { baseUrl, dbPath, stop } = await startServer();
   try {

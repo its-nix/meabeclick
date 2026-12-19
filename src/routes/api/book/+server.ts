@@ -327,9 +327,6 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   if (fieldProblem === 'too-long') {
     return json({ error: 'אחד הפרטים בהזמנה ארוך מדי. קצרו אותו ונסו שוב.' }, { status: 400 });
   }
-  if (fieldProblem) {
-    return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
-  }
   /* Only a string is trimmed. An array or object would otherwise be turned
      into text here and slip past the type check in isComplete(). */
   if (body.subject === undefined || body.subject === null) body.subject = SUBJECT;
@@ -338,7 +335,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
   /* Moved up from book(): an incomplete request has to be refused BEFORE
      enrolment, or a request nobody can honour would still leave an account
      and a student behind. */
-  if (!isComplete(body)) {
+  if (fieldProblem === 'incomplete' || !isComplete(body)) {
     return json({ error: 'חסרים כמה פרטים בהזמנה. בדקו את הטופס ונסו שוב.' }, { status: 400 });
   }
 

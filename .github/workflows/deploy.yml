@@ -5,14 +5,14 @@ name: Deploy to VPS
 # server-side (see meabeclick's ~/.ssh/authorized_keys), so a leaked key
 # can only ever trigger a redeploy of this repo, nothing else.
 #
-# CI verifies code and UI in parallel, builds and smokes the release image,
+# CI verifies the code, builds and smokes the release image,
 # publishes the verified digest to GHCR on main and deploys that exact digest
 # to production, with no intermediate environment.
 on:
   push:
     branches: [main]
-  # Pull requests run the same gates — tests, type-check, UI journeys, AND a
-  # real image build + smoke — but never push an image or deploy.
+  # Pull requests run the same gates — tests, type-check, the Next build AND
+  # a real image build + smoke — but never push an image or deploy.
   pull_request:
     branches: [main]
 
@@ -44,167 +44,28 @@ jobs:
           node-version: 22
           cache: npm
 
+      # The root install holds only the test tools; the app's packages are
+      # in frontend/.
       - name: Install dependencies
-        run: npm ci
-
-      # Copies KaTeX and the Heebo font into static/learning-assets, which
-      # tests and the learning player read.
-      - name: Vendor learning assets
-        run: node scripts/vendor-learning.mjs
-
-      # tests/characterization/harness.mjs boots the production runtime (the
-      # Next.js app plus the bundled API handlers) for every characterization
-      # test, so both must be built before npm test runs.
-      - name: Build the production Next.js runtime
-        env:
-          NEXT_TELEMETRY_DISABLED: '1'
         run: |
+          npm ci
           npm ci --prefix frontend
-          npm run build --prefix frontend
-          npm run build:next-api
 
       # Must be green BEFORE the image is built — a broken build must fail
       # here, not on the VPS serving users.
       - name: Run tests
         run: npm test
 
-      # tsc over the API handlers, server code and tests (tsconfig.json).
-      # The Next app type-checks inside its own build.
       - name: Type-check
         run: npm run check
 
-  verify-ui:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          # Keep the merge checkout being built; compare its complete graph
-          # with the PR base, including deleted/renamed imports.
-          fetch-depth: 0
-
-      - name: Configure PR UI evidence directory
-        run: |
-          echo "PR_QA_DIR=$RUNNER_TEMP/pr-ui-verification" >> "$GITHUB_ENV"
-          echo "PR_QA_PLAN=$RUNNER_TEMP/pr-ui-verification/impact.json" >> "$GITHUB_ENV"
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Select affected pages and journeys
-        id: pr_qa_select
-        run: node scripts/pr-qa/select.mjs
-        env:
-          PR_QA_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_QA_EVENT: ${{ github.event_name }}
-
-      - name: Vendor learning assets
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
-        run: node scripts/vendor-learning.mjs
-
-      # Production serves the unified Next.js runtime, so the journey gate runs there.
-      - name: Build the production Next.js runtime
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
+      - name: Build the Next.js app
         env:
           NEXT_TELEMETRY_DISABLED: '1'
-        run: |
-          npm ci --prefix frontend
-          npm run build --prefix frontend
-          npm run build:next-api
-          # The image serves static/ as Next's public/ (Dockerfile next-app); the
-          # learning player loads its fonts, KaTeX and media from there.
-          cp -R static/. frontend/public/
-
-      - name: Resolve Playwright version
-        id: playwright_version
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
-        run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}
-
-      # The native player runtime is serialized into standalone HTML. Only a real
-      # browser exercises it.
-      - name: Install learning test browser
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
-        run: npx --no-install playwright install --with-deps chromium webkit
-
-      - name: Verify affected user journeys
-        id: pr_qa_run
-        if: steps.pr_qa_select.outputs.run_ui == 'true'
-        run: npm run test:qa
-        env:
-          MEABECLICK_TEST_RUNTIME: next
-
-      - name: Check visual calibration pilot in Chromium
-        id: qa_pilot
-        if: steps.pr_qa_select.outputs.learning == 'true'
-        run: npm run test:pilot:browser
-        env:
-          EVIDENCE_DIR: ${{ runner.temp }}/learning-pilot-ui
-
-      - name: Save learning pilot screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: learning-pilot-ui
-          path: ${{ runner.temp }}/learning-pilot-ui
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Check Google sign-in and family onboarding in Chromium
-        id: qa_auth
-        if: steps.pr_qa_select.outputs.invitations == 'true'
-        run: npm run test:auth:browser
-        env:
-          # Runs on the Next runtime production serves (the harness default).
-          EVIDENCE_DIR: ${{ runner.temp }}/apple-role-journeys/google-onboarding
-
-      - name: Save synthetic role journey screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: apple-role-journeys
-          path: ${{ runner.temp }}/apple-role-journeys
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Report PR UI verification
-        if: always()
-        run: node scripts/pr-qa/report.mjs
-        env:
-          QA_SELECTION_OUTCOME: ${{ steps.pr_qa_select.outcome }}
-          QA_RUN_OUTCOME: ${{ steps.pr_qa_run.outcome }}
-          QA_PILOT_OUTCOME: ${{ steps.qa_pilot.outcome }}
-          QA_AUTH_OUTCOME: ${{ steps.qa_auth.outcome }}
-
-      - name: Save PR UI evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: pr-ui-verification
-          path: ${{ runner.temp }}/pr-ui-verification
-          if-no-files-found: warn
-          retention-days: 14
-
-  verify-next:
-    uses: ./.github/workflows/next-frontend.yml
-    permissions:
-      contents: read
+        run: npm --prefix frontend run build
 
   build:
-    needs: [verify-code, verify-ui, verify-next]
+    needs: [verify-code]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # Read-only: this job builds the image and runs scripts and the image's
@@ -215,10 +76,10 @@ jobs:
     outputs:
       image: ${{ steps.image.outputs.name }}
     steps:
-      - name: Require code and UI verification
-        if: needs.verify-code.result != 'success' || needs.verify-ui.result != 'success' || needs.verify-next.result != 'success'
+      - name: Require code verification
+        if: needs.verify-code.result != 'success'
         run: |
-          echo "::error::Verification did not succeed (verify-code=${{ needs.verify-code.result }}, verify-ui=${{ needs.verify-ui.result }}, verify-next=${{ needs.verify-next.result }})." >&2
+          echo "::error::Verification did not succeed (verify-code=${{ needs.verify-code.result }})." >&2
           exit 1
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -248,12 +109,6 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
         run: bash scripts/smoke-release-image.sh "$IMAGE"
-
-      - name: Verify simulated lesson approval and student access on release image
-        timeout-minutes: 3
-        env:
-          IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
-        run: bash scripts/test-release-lesson.sh "$IMAGE"
 
       # Hand the exact image that was just smoke-tested to the publish job,
       # so what reaches GHCR is the tested artifact and not a rebuild of it.
@@ -465,7 +320,7 @@ jobs:
           IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           set -euo pipefail
-          body_file="$RUNNER_TEMP/prod-booking.html"
+          body_file="$RUNNER_TEMP/prod-book.html"
           trap 'rm -f "$body_file"' EXIT
 
           next_asset_healthy() {
@@ -478,20 +333,20 @@ jobs:
 
           ok=false
           for attempt in 1 2 3 4 5 6; do
-            me=$(curl --silent --show-error --max-time 10 https://meabeclick.com/api/me || true)
-            code=$(curl --silent --show-error --max-time 10 --output "$body_file" --write-out '%{http_code}' https://meabeclick.com/booking || true)
-            if [[ "$me" == '{"authenticated":false}' && "$code" == 200 ]] &&
-              grep -qE '<h1([[:space:]][^>]*)?>הזמנת שיעור</h1>' "$body_file" &&
+            health=$(curl --silent --show-error --max-time 10 https://meabeclick.com/healthz || true)
+            code=$(curl --silent --show-error --max-time 10 --output "$body_file" --write-out '%{http_code}' https://meabeclick.com/book || true)
+            if [[ "$health" == '{"ok":true}' && "$code" == 200 ]] &&
+              grep -qE '<h1([[:space:]][^>]*)?>קביעת שיעור</h1>' "$body_file" &&
               next_asset_healthy js && next_asset_healthy css; then
               ok=true
               break
             fi
-            echo "Waiting for production health ($attempt/6): /api/me=${me:-error} /booking=$code"
+            echo "Waiting for production health ($attempt/6): /healthz=${health:-error} /book=$code"
             sleep 5
           done
 
           if [[ "$ok" != true ]]; then
-            echo "::error::Production booking or its Next assets did not verify through Caddy at https://meabeclick.com" >&2
+            echo "::error::Production /healthz, /book or its Next assets did not verify through Caddy at https://meabeclick.com" >&2
             exit 1
           fi
 

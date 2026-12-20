@@ -1,19 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { driveConnectionErrorCodes } from "../src/lib/frontend-tutor-contract";
-
-const connectionErrors = new Set<string>(driveConnectionErrorCodes);
+import { legacyRedirect } from "./lib/legacy-redirects";
 
 export function proxy(request: NextRequest) {
-  const requestHeaders = new Headers(request.headers);
-  const path = request.nextUrl.pathname;
-  const connectionError = request.nextUrl.searchParams.getAll("connectionError");
-  if (path === "/app/library/connection" && connectionError.some(code => !connectionErrors.has(code))) {
-    return NextResponse.redirect(new URL(path, process.env.ORIGIN ?? request.url), {
-      status: 303,
-      headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
-    });
+  // Old links (bookmarks, emails, campaign posts) first: they never reach a page.
+  const old = legacyRedirect(request.nextUrl.pathname, request.nextUrl.search);
+  if (old) {
+    const response = NextResponse.redirect(new URL(old.location, request.url), old.status);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
+  const requestHeaders = new Headers(request.headers);
   if (process.env.NODE_ENV !== "production") return NextResponse.next({ request: { headers: requestHeaders } });
 
   const nonce = randomBytes(18).toString("base64");
@@ -37,8 +34,11 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-// Leave API request bodies streaming to the HTTP runtime. Next's proxy
-// clones and may truncate streams before the route can return a 413.
+// Leave upload bodies streaming to their routes. Next's proxy clones and may
+// truncate streams before the route can return a 413: the booking form, the
+// report PDF and answer uploads (practice/homework/<id>/files).
+// File downloads are skipped too: the proxy's page policy would replace
+// their own `sandbox` policy, and they are not HTML, so need no nonce.
 export const config = {
-  matcher: ["/((?!_next/|api/|auth/google/|product-analytics/|onboarding/submit$|app/(?:native-review-activities(?:/|$)|student/games/[^/]+/[^/]+$|tutor-setup/callback$)).*)"],
+  matcher: ["/((?!_next/|healthz$|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$).*)"],
 };

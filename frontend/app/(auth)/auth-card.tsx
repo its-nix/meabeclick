@@ -1,4 +1,4 @@
-import { BRAND_LOGO_SRC } from "../../../src/lib/brand";
+import { BRAND_LOGO_SRC } from "../../lib/shared/brand";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
 export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {

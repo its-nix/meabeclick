@@ -5,6 +5,12 @@ set -euo pipefail
 # Reads the exact commit SHA and CI-verified image digest from stdin,
 # verifies the checkout and GHCR image under an exclusive lock, deploys without
 # pulling an unverified tag, and confirms the running container image ID.
+#
+# TRANSITIONAL (lean-loop cutover, 2026-12): the readiness check and the lease
+# wait accept both the old image (/api/me, /booking, results.db) and the new
+# one (/healthz, /book, meabeclick.db), so this can be installed before the
+# cutover merge and still deploy or roll back the old image. The old branch is
+# removed in a follow-up after the cutover (runbook step D1).
 if ! IFS= read -r -n 41 -t 5 commit || [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo 'Expected a full Git commit SHA' >&2
   exit 2
@@ -19,9 +25,10 @@ lock_file=${PRODUCTION_LOCK_FILE:-/home/meabeclick/.production-deploy.lock}
 repository=${PRODUCTION_IMAGE_REPO:-ghcr.io/its-nix/meabeclick}
 
 cd "$repo_dir"
-# Recreating the app container kills a native lesson preparation in flight
-# (10-45 minutes of Codex work). Before taking the lock, wait, bounded, while a
-# job in the running app holds a live lease. Waiting outside the lock keeps
+# Recreating the app container kills a background job in flight (an old
+# native lesson preparation, 10-45 minutes of Codex work, or a new practice
+# generation). Before taking the lock, wait, bounded, while a job in the
+# running app holds a live lease. Waiting outside the lock keeps
 # newer requests queued on it within their own deadline, and the origin/main
 # check below still runs afterwards. The worker recovers expired leases, so
 # deploying after the cap only costs that job a retry. A missing app or a
@@ -30,11 +37,19 @@ lesson_wait_cap=1800
 lesson_poll=30
 if [[ "${PRODUCTION_LESSON_WAIT_SECONDS:-}" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then lesson_wait_cap=$PRODUCTION_LESSON_WAIT_SECONDS; fi
 if [[ "${PRODUCTION_LESSON_POLL_SECONDS:-}" =~ ^[1-9][0-9]{0,2}$ ]]; then lesson_poll=$PRODUCTION_LESSON_POLL_SECONDS; fi
+# Leases are counted in both databases; a missing file or table counts as 0.
 lease_check='const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync("/app/data/results.db", { readOnly: true, timeout: 5000 });
-const { live } = db.prepare("SELECT COUNT(*) AS live FROM native_lesson_jobs WHERE state = ? AND lease_until > ?")
-  .get("preparing", new Date().toISOString());
-db.close();
+const { existsSync } = require("node:fs");
+const now = new Date().toISOString();
+function count(file, sql, ...args) {
+  if (!existsSync(file)) return 0;
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+  try { return Number(db.prepare(sql).get(...args).live); }
+  catch (e) { if (/no such table/.test(String(e && e.message))) return 0; throw e; }
+  finally { db.close(); }
+}
+const live = count("/app/data/results.db", "SELECT COUNT(*) AS live FROM native_lesson_jobs WHERE state = ? AND lease_until > ?", "preparing", now)
+  + count("/app/data/meabeclick.db", "SELECT COUNT(*) AS live FROM jobs WHERE state = ? AND lease_until > ?", "running", now);
 process.stdout.write(String(live));'
 lesson_waited=0
 lesson_started=$SECONDS
@@ -43,7 +58,7 @@ while :; do
     --filter label=com.docker.compose.project=mea-beclick \
     --filter label=com.docker.compose.service=app </dev/null 2>/dev/null) || current_app='?'
   if [[ -z "$current_app" ]]; then
-    echo 'No running production app; not waiting for native lesson jobs'
+    echo 'No running production app; not waiting for background jobs'
     break
   fi
   # Name which step failed, so a permanently broken check shows in the log.
@@ -56,20 +71,20 @@ while :; do
     if [[ -z "$check_problem" && ! "$live_leases" =~ ^[0-9]+$ ]]; then check_problem='lease query returned no count'; fi
   fi
   if [[ -n "$check_problem" ]]; then
-    printf 'Could not check native lesson jobs in the running production app (%s); deploying without waiting\n' "$check_problem"
+    printf 'Could not check background jobs in the running production app (%s); deploying without waiting\n' "$check_problem"
     break
   fi
   if (( live_leases == 0 )); then
     if (( lesson_waited > 0 )); then
-      printf 'Native lesson leases cleared after %ss; deploying\n' "$lesson_waited"
+      printf 'Job leases cleared after %ss; deploying\n' "$lesson_waited"
     fi
     break
   fi
   if (( lesson_waited >= lesson_wait_cap )); then
-    printf '%s live native lesson lease(s) remain after %ss; deploying anyway\n' "$live_leases" "$lesson_waited"
+    printf '%s live job lease(s) remain after %ss; deploying anyway\n' "$live_leases" "$lesson_waited"
     break
   fi
-  printf '%s waiting for %s live native lesson lease(s) before recreating production (%ss of %ss)\n' \
+  printf '%s waiting for %s live job lease(s) before recreating production (%ss of %ss)\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$live_leases" "$lesson_waited" "$lesson_wait_cap"
   sleep "$lesson_poll"
   # Wall-clock time, so slow docker checks count against the cap too.
@@ -178,26 +193,37 @@ if [[ "$running_id" != "$expected_id" ]]; then
   exit 1
 fi
 
-bounded 45s docker exec -i "$container" node --input-type=module - <<'JS'
+bounded 90s docker exec -i "$container" node --input-type=module - <<'JS'
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const app = 'http://127.0.0.1:3000';
 const request = path => fetch(app + path, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
 
+// New image: /healthz and /book. Old image (until the cutover settles): /api/me and /booking.
+async function newReady() {
+  const health = await request('/healthz');
+  if (!health.ok || JSON.stringify(await health.json()) !== '{"ok":true}') return false;
+  const book = await request('/book');
+  return book.status === 200 && /<h1(?:\s[^>]*)?>קביעת שיעור<\/h1>/.test(await book.text());
+}
+async function oldReady() {
+  const me = await request('/api/me');
+  if (!me.ok || JSON.stringify(await me.json()) !== '{"authenticated":false}') return false;
+  const booking = await request('/booking');
+  return booking.status === 200 && /<h1(?:\s[^>]*)?>הזמנת שיעור<\/h1>/.test(await booking.text());
+}
+
 let ready = false;
-for (let attempt = 0; attempt < 20; attempt++) {
+for (let attempt = 0; attempt < 30; attempt++) {
   try {
-    ready = (await request('/api/me')).ok;
+    // Each check stands alone: the old image answers /healthz with an HTML 404.
+    ready = (await newReady().catch(() => false)) || (await oldReady().catch(() => false));
     if (ready) break;
   } catch {}
   await delay(1000);
 }
-assert.ok(ready, 'production app started');
-assert.deepEqual(await (await request('/api/me')).json(), { authenticated: false });
-const booking = await request('/booking');
-assert.equal(booking.status, 200, 'booking page responds directly');
-assert.ok(/<h1(?:\s[^>]*)?>הזמנת שיעור<\/h1>/.test(await booking.text()), 'booking page heading renders');
+assert.ok(ready, 'production app started: /healthz and /book (or the old /api/me and /booking) answer');
 JS
 
 printf 'Deployed and verified production commit %s (%s)\n' "$commit" "$digest"

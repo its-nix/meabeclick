@@ -1,4 +1,4 @@
-import { BRAND_LOGO_SRC } from "../../../src/lib/brand";
+import { BRAND_LOGO_SRC } from "../../lib/shared/brand";
 
 export function PublicBrand() {
   return (

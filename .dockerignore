@@ -7,18 +7,13 @@ mea-beclick-kb
 # All of kb/, so also kb/students and kb/pricing.
 kb
 marketing
-# prebuild vendors the math renderer and fonts from installed packages.
-# Keep operational scripts excluded while making this build input available.
+# Operational scripts stay out, except the server scripts the image runs
+# from source (backup, import, smoke).
 scripts/*
-!scripts/vendor-learning.mjs
-!scripts/check-native-browser.mjs
+!scripts/backend/
+!scripts/backend/**
 node_modules
-build
-build-next-api
 learning-video
-static/learning-assets/*
-!static/learning-assets/native-fonts/
-!static/learning-assets/native-fonts/**
 data
 # Runtime bind mounts, not build inputs. codex-home holds live Codex
 # credentials and is mode 700 owned by the container's uid — the user that
@@ -26,7 +21,6 @@ data
 # the build outright with "error from sender: permission denied".
 codex-home
 lessons
-portal
 tests
 .vercel
 .env

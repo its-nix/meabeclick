@@ -7,7 +7,7 @@ import { signInEmail } from '../mail.ts';
 import { claimGoogleFlow, startGoogleFlow, verifyGoogleIdToken, type GoogleConfig, type GoogleProfile } from './google.ts';
 import { issueEmailLink, redeemLink } from './links.ts';
 import { allow } from './rate-limit.ts';
-import { createSession, endSession, selectStudent, type NewSession } from './sessions.ts';
+import { createSession, endSession, readSession, selectStudent, type NewSession } from './sessions.ts';
 import { clearCookie, googleFlowCookie, GOOGLE_FLOW_COOKIE, readCookie, sessionCookie, SESSION_COOKIE } from './cookies.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
 
@@ -120,7 +120,15 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
       const flow = claimGoogleFlow(
         deps.db, url.searchParams.get('state') ?? '', readCookie(req.headers.get('cookie'), GOOGLE_FLOW_COOKIE) ?? '', deps.now(),
       );
-      if (!flow) return fail('expired', [clearFlow]);
+      if (!flow) {
+        // A phone browser can load this URL twice (Brave reloads it when it switches between mobile and desktop
+        // mode). The first load signed this browser in and used up the flow, so the second one finds no flow.
+        // A browser that is signed in already has nothing to redo: send it on, and start no new session.
+        const session = readSession(deps.db, readCookie(req.headers.get('cookie'), SESSION_COOKIE) ?? undefined, deps.now());
+        if (session?.kind === 'tutor') return to('/tutor', [clearFlow]);
+        if (session?.kind === 'family') return to(session.studentId === null ? '/signin/pick' : '/student', [clearFlow]);
+        return fail('expired', [clearFlow]);
+      }
       let profile: GoogleProfile;
       try {
         const code = url.searchParams.get('code');

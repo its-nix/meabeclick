@@ -47,14 +47,15 @@ export async function setUpRoot(db: DatabaseSync, api: DriveApi, now: Date): Pro
 }
 
 /**
- * Shares the root, as viewer, with each active tutor not yet shared. Owners and the Drive account itself are skipped.
+ * Shares the root, as viewer, with each active tutor not yet shared, owners included: only the Drive account itself
+ * already has it. (A second owner is not the Drive account and could not see the folder otherwise.)
  * A failure for one tutor is left out of the result and retried on the next run.
  */
 export async function shareWithTutors(db: DatabaseSync, api: DriveApi, ownerEmail: string, now: Date): Promise<string[]> {
   const root = folderId(db, 'root');
   if (!root) throw new Error('no parent folder root');
   const tutors = db.prepare(
-    "SELECT email FROM tutors WHERE active = 1 AND role = 'tutor' AND email <> ? AND email NOT IN (SELECT email FROM drive_shares) ORDER BY id",
+    "SELECT email FROM tutors WHERE active = 1 AND email <> ? AND email NOT IN (SELECT email FROM drive_shares) ORDER BY id",
   ).all(ownerEmail.toLowerCase()) as { email: string }[];
   const shared: string[] = [];
   for (const { email } of tutors) {

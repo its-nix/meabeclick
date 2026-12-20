@@ -71,11 +71,14 @@ test('a folder needs its parent', async () => {
   await assert.rejects(ensureFolders(db, d.api, lessonFolders(1, 2, '2026-12-18'), now), /no parent folder students\/s1\/lessons/);
 });
 
-test('the root is shared with tutors as viewers, once', async () => {
+// A second owner is not the Drive account: she cannot see the folder unless it is shared with her too.
+test('the root is shared as viewer with every active tutor except the Drive account, once', async () => {
   const db = db0();
-  for (const [email, role, active] of [['owner@example.com', 'owner', 1], ['nikol@example.com', 'tutor', 1], ['gone@example.com', 'tutor', 0]]) {
+  for (const [email, role, active] of [['owner@example.com', 'owner', 1], ['nikol@example.com', 'owner', 1], ['gone@example.com', 'tutor', 0]]) {
     db.prepare('INSERT INTO tutors (email, name, role, active, created_at) VALUES (?, ?, ?, ?, ?)').run(email, email, role, active, NOW);
   }
+  // The Drive account is the first owner's.
+  db.prepare("INSERT INTO drive_connection (id, google_email, client_id, sealed_token, connected_by, connected_at, status, checked_at) VALUES (1, 'owner@example.com', 'c', 's', 1, ?, 'ok', ?)").run(NOW, NOW);
   const d = fakeDrive();
   await setUpRoot(db, d.api, now);
   const shares = d.calls.filter(c => c.op === 'share');

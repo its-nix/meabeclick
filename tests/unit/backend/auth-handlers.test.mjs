@@ -48,7 +48,7 @@ async function setup({ mailer = 'fake', withGoogle = true, linkAnswerMs = 0 } = 
     const flowCookie = start.headers.getSetCookie()[0].split(';')[0];
     const state = new URL(start.headers.get('location')).searchParams.get('state');
     const callback = new Request(`${SITE}/signin/google/callback?state=${state}&code=c1`, { headers: { cookie: flowCookie } });
-    return { res: await h.googleCallback(callback), callback: () => h.googleCallback(new Request(callback.url, { headers: { cookie: flowCookie } })), start };
+    return { res: await h.googleCallback(callback), callback: extraCookie => h.googleCallback(new Request(callback.url, { headers: { cookie: extraCookie ? `${flowCookie}; ${extraCookie}` : flowCookie } })), start };
   };
   return { db, h, sent, ids, google };
 }
@@ -239,6 +239,25 @@ test('the Google callback cannot be replayed', async () => {
   const { google } = await setup();
   const { callback } = await google('family', { email: 'family@gmail.com' });
   assert.equal(location(await callback()), '/signin?error=expired');
+});
+
+// A phone browser can load the callback twice (Brave reloads it when it switches between mobile and desktop mode).
+// The first load signs in; the second must not turn that into an error page.
+test('a replayed Google callback from a browser that is already signed in goes to its page', async () => {
+  for (const [as, email, landing] of [['family', 'family@gmail.com', '/student'], ['tutor', 'tutor@gmail.com', '/tutor']]) {
+    const { google } = await setup();
+    const { res, callback } = await google(as, { email });
+    const session = cookies(res).find(c => c.startsWith('mb_session=')).split(';')[0];
+    const replay = await callback(session);
+    assert.equal(location(replay), landing, as);
+    assert.equal(cookies(replay).some(c => c.startsWith('mb_session=')), false, 'a replay starts no new session');
+  }
+});
+
+test('a replayed Google callback with a session that has ended is still refused', async () => {
+  const { google } = await setup();
+  const { callback } = await google('family', { email: 'family@gmail.com' });
+  assert.equal(location(await callback('mb_session=' + 'a'.repeat(43))), '/signin?error=expired');
 });
 
 test('a cancelled or failed Google sign-in says so', async () => {

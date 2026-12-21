@@ -1,4 +1,6 @@
+import { ArrowLeft, BookOpen, Gamepad2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconBadge } from "@/components/icon-badge";
 import { Card } from "@/components/ui/card";
 import { MathText } from "@/components/math-text";
 import type { PracticeEntry } from "@/lib/server/practice/list";
@@ -15,12 +17,15 @@ function Row({ entry }: { entry: PracticeEntry }) {
   return (
     <li>
       <Card className="flex-row flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="min-w-0">
-          <p className="font-semibold"><MathText text={entry.title} /></p>
-          <p className="text-sm text-muted-foreground"><State entry={entry} /></p>
+        <div className="flex min-w-0 items-center gap-3">
+          <IconBadge icon={game ? Gamepad2 : BookOpen} />
+          <div className="min-w-0">
+            <p className="font-semibold"><MathText text={entry.title} /></p>
+            <p className="text-sm text-muted-foreground"><State entry={entry} /></p>
+          </div>
         </div>
         <Button asChild size="sm" variant={game && entry.best?.passed ? "outline" : "default"}>
-          <a href={`/practice/${game ? "game" : "homework"}/${entry.assignmentId}`}>{game ? C.gameLink : C.homeworkLink}</a>
+          <a href={`/practice/${game ? "game" : "homework"}/${entry.assignmentId}`}>{game ? C.gameLink : C.homeworkLink}<ArrowLeft aria-hidden="true" /></a>
         </Button>
       </Card>
     </li>

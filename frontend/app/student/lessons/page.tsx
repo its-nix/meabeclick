@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { CalendarDays, CalendarPlus, NotebookPen } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { IconHeading } from "@/components/icon-badge";
 import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
 import { familyLessons } from "@/lib/server/views/lessons";
@@ -22,8 +24,8 @@ export default async function StudentLessons() {
     <div className="space-y-8">
       <section aria-labelledby="upcoming-heading" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="upcoming-heading" className="text-2xl font-bold">{C.upcomingHeading}</h2>
-          <a className={buttonVariants({ size: "default" })} href="/book">{C.bookLink}</a>
+          <IconHeading icon={CalendarDays} id="upcoming-heading">{C.upcomingHeading}</IconHeading>
+          <a className={buttonVariants({ size: "default" })} href="/book"><CalendarPlus aria-hidden="true" />{C.bookLink}</a>
         </div>
         {upcoming.length === 0 ? <p className="text-muted-foreground">{C.upcomingEmpty}</p> : (
           <ul className="space-y-2">
@@ -43,7 +45,7 @@ export default async function StudentLessons() {
       </section>
 
       <section aria-labelledby="past-heading" className="space-y-3">
-        <h2 id="past-heading" className="text-2xl font-bold">{C.pastHeading}</h2>
+        <IconHeading icon={NotebookPen} id="past-heading">{C.pastHeading}</IconHeading>
         {past.length === 0 ? <p className="text-muted-foreground">{C.pastEmpty}</p> : (
           <ul className="space-y-2">
             {past.map(l => (

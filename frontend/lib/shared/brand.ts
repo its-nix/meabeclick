@@ -8,3 +8,6 @@
 
 /** Original artwork, shared by the site and video exports. */
 export const BRAND_LOGO_SRC = '/images/logos/logo-slate.svg?v=blue-20261025';
+
+/** The wordmark beside the logo in page headers. */
+export const BRAND_NAME = 'מאה בקליק';

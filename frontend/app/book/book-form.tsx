@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarCheck, CalendarDays, CalendarPlus, Clock3, MapPin, Paperclip } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { BookingTopicGroup } from "@/lib/tree/topics";
@@ -13,7 +14,7 @@ type Errors = Partial<Record<string, keyof typeof FIELD_COPY>>;
 
 const GRADES = ["א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט", "י", "יא", "יב"];
 const LEVELS = [["3", "3 יח״ל"], ["4", "4 יח״ל"], ["5", "5 יח״ל"], ["unsure", "עוד לא בטוחים"]] as const;
-const legend = "mb-2 font-semibold";
+const legend = "mb-2 flex items-center gap-2 font-semibold";
 
 function FieldError({ code, id }: { code?: keyof typeof FIELD_COPY; id: string }) {
   return code ? <p id={id} className="mt-1 text-sm text-destructive">{FIELD_COPY[code]}</p> : null;
@@ -102,6 +103,7 @@ export function BookForm(props: {
   if (message?.done) {
     return (
       <div role="status">
+        <CalendarCheck aria-hidden="true" className="mb-2 size-7 text-primary" />
         <p className="text-lg font-semibold">{message.text}</p>
         {message.note && <p className="mt-2">{message.note}</p>}
       </div>
@@ -117,7 +119,7 @@ export function BookForm(props: {
       {message && <p role="alert" className="text-destructive">{message.text}</p>}
 
       <fieldset>
-        <legend className={legend}>אורך השיעור</legend>
+        <legend className={legend}><Clock3 size={17} aria-hidden="true" className="text-primary" />אורך השיעור</legend>
         <div className="space-y-2">
           {props.plans.map(p => (
             <label key={p.minutes} className="flex min-h-11 items-center gap-2">
@@ -130,7 +132,7 @@ export function BookForm(props: {
       </fieldset>
 
       <fieldset>
-        <legend className={legend}>מתי</legend>
+        <legend className={legend}><CalendarDays size={17} aria-hidden="true" className="text-primary" />מתי</legend>
         {slotsFailed ? <p role="alert">לא הצלחנו לבדוק את השעות הפנויות. רעננו את הדף, או כתבו לנו בוואטסאפ.</p>
           : slots === null ? <p role="status">בודקים שעות פנויות…</p>
           : slots.length === 0 ? <p>אין כרגע שעות פנויות בשבוע הקרוב. כתבו לנו בוואטסאפ ונמצא זמן.</p>
@@ -227,7 +229,7 @@ export function BookForm(props: {
       </div>
 
       <fieldset>
-        <legend className={legend}>איפה</legend>
+        <legend className={legend}><MapPin size={17} aria-hidden="true" className="text-primary" />איפה</legend>
         {props.modes.map(m => (
           <label key={m.value} className="flex min-h-11 items-center gap-2">
             <input type="radio" name="mode" value={m.value} {...invalid("mode")} />
@@ -256,7 +258,7 @@ export function BookForm(props: {
       </div>
 
       <div>
-        <label htmlFor="book-file" className="block font-semibold">קבצים מהשיעורים או משיעורי הבית (לא חובה)</label>
+        <label htmlFor="book-file" className="flex items-center gap-2 font-semibold"><Paperclip size={17} aria-hidden="true" className="text-primary" />קבצים מהשיעורים או משיעורי הבית (לא חובה)</label>
         <input id="book-file" name="file" type="file" multiple accept={props.accept} className="mt-1 block w-full" {...invalid("files")} />
       </div>
 
@@ -266,7 +268,7 @@ export function BookForm(props: {
         <FieldError code={err("note")} id="note-error" />
       </div>
 
-      <Button size="lg" className="w-full" type="submit" disabled={sending}>{sending ? "קובעים את השיעור…" : "קביעת השיעור"}</Button>
+      <Button size="lg" className="w-full" type="submit" disabled={sending}>{sending ? "קובעים את השיעור…" : <><CalendarPlus aria-hidden="true" />קביעת השיעור</>}</Button>
     </form>
   );
 }

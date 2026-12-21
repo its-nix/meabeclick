@@ -1,3 +1,4 @@
+import { ArrowRight } from "lucide-react";
 import { BRAND_LOGO_SRC } from "../../lib/shared/brand";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
@@ -8,6 +9,9 @@ export function AuthCard({ title, children }: { title: string; children: React.R
         <a className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 font-bold text-foreground" href="/">
           <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
           מאה בקליק
+        </a>
+        <a className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground" href="/">
+          <ArrowRight size={16} aria-hidden="true" />חזרה לאתר
         </a>
       </div>
       <Card className="gap-5 border-t-2 border-t-primary py-6 sm:py-8">

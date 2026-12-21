@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { CircleCheck, UsersRound, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { IconHeading } from "@/components/icon-badge";
 import { database } from "@/lib/server/db";
 import { tutorPayments } from "@/lib/server/payments";
 import { tutorDate } from "@/lib/when";
@@ -38,7 +40,7 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
       {q.error === "handled" && <p role="status" className="font-semibold text-destructive">{P.errorHandled}</p>}
 
       <section aria-labelledby="claimed" className="space-y-3">
-        <h2 id="claimed" className="text-2xl font-bold">{P.claimedHeading}</h2>
+        <IconHeading icon={CircleCheck} id="claimed">{P.claimedHeading}</IconHeading>
         {claimed.length === 0 ? <p className="text-muted-foreground">{P.claimedEmpty}</p> : (
           <Card className="gap-0 py-2">
             <CardContent className="divide-y divide-border px-4 sm:px-6">
@@ -65,7 +67,7 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
       </section>
 
       <section aria-labelledby="unpaid" className="space-y-3">
-        <h2 id="unpaid" className="text-2xl font-bold">{P.unpaidHeading}</h2>
+        <IconHeading icon={Wallet} id="unpaid">{P.unpaidHeading}</IconHeading>
         {unpaid.length === 0 ? <p className="text-muted-foreground">{P.unpaidEmpty}</p> : (
           <Card className="gap-0 py-2">
             <CardContent className="divide-y divide-border px-4 sm:px-6">
@@ -85,7 +87,7 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
       </section>
 
       <section aria-labelledby="balances" className="space-y-3">
-        <h2 id="balances" className="text-2xl font-bold">{P.balancesHeading}</h2>
+        <IconHeading icon={UsersRound} id="balances">{P.balancesHeading}</IconHeading>
         {balances.length === 0 ? <p className="text-muted-foreground">{P.balancesEmpty}</p> : (
           <Card className="overflow-x-auto px-0 py-2">
             <table className="w-full text-sm">

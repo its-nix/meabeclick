@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Copy, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import type { PrepCard as PrepCardData } from "@/lib/server/prep/lessons";
@@ -42,8 +43,8 @@ export function PrepCard({ card, when, plan, claimed = false }: { card: PrepCard
           <p className="font-semibold"><bdi>{card.projectName}</bdi></p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" type="button" onClick={() => copy(card.projectName)}>העתקת השם</Button>
-          <Button size="sm" type="button" onClick={() => copy(card.prompt)}>העתקת הפרומפט</Button>
+          <Button size="sm" variant="outline" type="button" onClick={() => copy(card.projectName)}><Copy aria-hidden="true" />העתקת השם</Button>
+          <Button size="sm" type="button" onClick={() => copy(card.prompt)}><Copy aria-hidden="true" />העתקת הפרומפט</Button>
         </div>
         <p aria-live="polite" className="min-h-6 text-sm">{status}</p>
         <details>
@@ -52,7 +53,7 @@ export function PrepCard({ card, when, plan, claimed = false }: { card: PrepCard
             className="mt-2 w-full border border-input bg-background p-3 text-sm" onFocus={e => e.currentTarget.select()} />
         </details>
         <div>
-          <p className="font-semibold">קבצים מהמשפחה</p>
+          <p className="flex items-center gap-2 font-semibold"><Paperclip size={17} aria-hidden="true" className="text-primary" />קבצים מהמשפחה</p>
           {card.files.length === 0
             ? <p className="text-sm text-muted-foreground">המשפחה לא צירפה קבצים.</p>
             : (

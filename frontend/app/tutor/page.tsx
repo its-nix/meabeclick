@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { CalendarDays, ClipboardCheck, ClipboardList, Search, TriangleAlert, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { IconHeading } from "@/components/icon-badge";
 import { calendarAlerts } from "@/lib/server/booking/calendar-admin";
 import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
@@ -49,7 +51,7 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
       {q.calendar === "failed" && <p role="status" className="font-semibold text-destructive">{P.alertFailed}</p>}
       {alerts.length > 0 && (
         <div role="status" className="space-y-3 border-2 border-destructive bg-card p-4">
-          <h2 className="text-xl font-bold">{P.alertHeading}</h2>
+          <h2 className="flex items-center gap-2 text-xl font-bold"><TriangleAlert size={20} aria-hidden="true" className="shrink-0 text-destructive" />{P.alertHeading}</h2>
           <ul className="divide-y divide-border">
             {alerts.map(a => (
               <li key={a.bookingId} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -68,7 +70,7 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
       )}
 
       <section aria-labelledby="upcoming" className="space-y-4">
-        <h2 id="upcoming" className="text-2xl font-bold">שיעורים קרובים</h2>
+        <IconHeading icon={CalendarDays} id="upcoming">שיעורים קרובים</IconHeading>
         {upcoming.length === 0
           ? <p className="text-muted-foreground">אין שיעורים קרובים. שיעורים שיוזמנו באתר יופיעו כאן.</p>
           : upcoming.map(card => (
@@ -77,7 +79,7 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
       </section>
 
       <section aria-labelledby="waiting" className="space-y-4">
-        <h2 id="waiting" className="text-2xl font-bold">דיווחים שמחכים</h2>
+        <IconHeading icon={ClipboardList} id="waiting">דיווחים שמחכים</IconHeading>
         {waiting.length === 0
           ? <p className="text-muted-foreground">כל השיעורים דווחו.</p>
           : (
@@ -102,18 +104,21 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
       </section>
 
       <section aria-labelledby="review" className="space-y-4">
-        <h2 id="review" className="text-2xl font-bold">לבדיקה</h2>
+        <IconHeading icon={ClipboardCheck} id="review">לבדיקה</IconHeading>
         {review.length === 0
           ? <p className="text-muted-foreground">אין כרגע מה לבדוק. שיעורי בית לאישור ותשובות לבדיקה יופיעו כאן.</p>
           : <Card className="gap-0 py-2"><CardContent className="px-4 sm:px-6"><ReviewList items={review} /></CardContent></Card>}
       </section>
 
       <section aria-labelledby="students" className="space-y-4">
-        <h2 id="students" className="text-2xl font-bold">{P.studentsHeading}</h2>
+        <IconHeading icon={UsersRound} id="students">{P.studentsHeading}</IconHeading>
         <form method="get" action="/tutor" role="search" className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-48">
             <label htmlFor="student-search" className="mb-1 block text-sm font-semibold">{P.searchLabel}</label>
-            <input id="student-search" name="q" type="search" defaultValue={query} placeholder={P.searchPlaceholder} className={fieldClass} />
+            <div className="relative">
+              <Search size={18} aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-3 my-auto text-muted-foreground" />
+              <input id="student-search" name="q" type="search" defaultValue={query} placeholder={P.searchPlaceholder} className={`${fieldClass} ps-10`} />
+            </div>
           </div>
           <Button type="submit" size="lg" variant="outline">{P.searchButton}</Button>
         </form>

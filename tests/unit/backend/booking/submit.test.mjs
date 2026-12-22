@@ -10,10 +10,10 @@ import { getStudent } from '../../../../frontend/lib/server/accounts.ts';
 import { setUpRoot } from '../../../../frontend/lib/server/drive/folders.ts';
 import { fakeDrive } from '../drive-fake.mjs';
 import { fixture } from '../tree-fixture.mjs';
-import { NOW } from '../helpers.mjs';
+import { NOW, OPEN_CALENDAR } from '../helpers.mjs';
 
 const now = new Date('2026-12-20T06:00:00.000Z');
-const quiet = { busy: [], windows: [], taggedBusy: [], failed: 0 };
+const quiet = OPEN_CALENDAR;
 const enc = s => new TextEncoder().encode(s);
 const pdf = (name = 'hw.pdf') => new File([enc('%PDF-1.4\n%\u00e2\u00e3\n1 0 obj\n<<>>\nendobj\n%%EOF')], name, { type: 'application/pdf' });
 const jpeg = (name = 'photo.jpg') => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70])], name, { type: 'image/jpeg' });
@@ -206,4 +206,17 @@ test('too many submits from one email are refused', async () => {
   const late = { start: '2026-12-21T21:00:00.000Z', end: '2026-12-21T22:30:00.000Z' };
   for (let i = 0; i < 10; i++) await submitBooking(deps, req(late), [], null, '203.0.113.1');
   assert.deepEqual(await submitBooking(deps, req(late), [], null, '203.0.113.1'), { kind: 'refused', code: 'too-many' });
+});
+
+test('the booking goes to the tutor the family picked, and only to one they may book with', async () => {
+  const { db, deps, slots, tutorId } = await setup();
+  db.prepare("INSERT INTO tutors (email, name, role, created_at) VALUES ('lior@example.com', 'Lior', 'tutor', ?)").run(NOW);
+  const lior = Number(db.prepare("SELECT id FROM tutors WHERE name = 'Lior'").get().id);
+  setTutorCalendar(db, lior, { calendarId: 'lior-cal@example.com', busyIcs: ['https://cal.example/l.ics'] });
+  const r = await submitBooking(deps, req(slots[0], { tutorId: lior }), [], null, '203.0.113.1');
+  assert.equal(r.kind, 'booked', JSON.stringify(r));
+  assert.equal(Number(db.prepare('SELECT tutor_id FROM bookings').get().tutor_id), lior);
+  assert.equal(getStudent(db, r.studentId).tutorId, lior);
+  const other = await submitBooking(deps, req(slots[5], { tutorId }), [], null, '203.0.113.1');
+  assert.deepEqual(other, { kind: 'refused', code: 'other-tutor' });
 });

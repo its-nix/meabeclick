@@ -155,7 +155,7 @@ Todoist: label `@Infra`
 - The marketing content system. It is shut down; a rebuild as a T3 Code
   automation on a server is a separate, later project.
 - Subjects other than mathematics in the tree.
-- A marketplace, or tutor choice at booking.
+- A marketplace.
 - A native app or PWA.
 - Selling the platform to other tutors.
 
@@ -208,6 +208,8 @@ Todoist: label `@Infra`
   integer agorot. Only the payer email sees the תשלומים tab; a child signed in
   with their own email never receives payment data. No receipts until Lior
   registers an עוסק פטור.
+- **Each tutor changes only their own schedule (Lior, 2026-12-22):** calendar
+  settings, cancelling and calendar retries, the owner too.
 - **Only tutors cancel lessons (Lior, 2026-12-19).** At any time; families
   ask on WhatsApp. A lesson with a report is not cancelled.
 - **Codex generates games and homework, and only those (2026-12-19).** The
@@ -362,7 +364,9 @@ in the product.
   with the app.
 - **Calendar.** Per tutor, on the tutor's calendar page: private iCal feeds
   for busy times, the lesson calendar a Google service account writes booked
-  events into, weekly teaching hours or `זמין להוראה` events, and the Meet room.
+  events into, and the Meet room. Families book only inside events titled
+  `זמין להוראה` (Lior, 2026-12-22); there are no weekly hours. The family
+  picks the tutor; a returning family keeps theirs.
 - **Cron routes and their timers.** `systemd --user` timers on the VPS call
   the app's `/cron/*` routes with a shared key: the report prompt and the
   family reminder (hourly), the calendar reminder (Saturday evening), the

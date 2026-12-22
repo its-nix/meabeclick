@@ -135,9 +135,9 @@ recreate the app as above. Until the recreate, every timer run answers 401.
 - **Families** sign in with Google or an emailed sign-in link at `/signin`. A
   link the site sends signs in for that browser session only.
 - **Calendar settings** are on `/tutor/calendar`: where bookable hours come
-  from (weekly hours, or timed events titled `זמין להוראה`), the private iCal
+  from (timed events titled `זמין להוראה` only), the private iCal
   addresses that say when the tutor is busy, the lesson calendar bookings are
-  written into, and the Meet room. The owner may open another tutor's page.
+  written into, and the Meet room. Each tutor changes only their own, the owner too.
 
 ### Calendar reads: what blocks a slot, and how fresh it is
 

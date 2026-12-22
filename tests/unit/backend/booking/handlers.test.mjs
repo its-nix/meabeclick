@@ -8,11 +8,11 @@ import { availableSlots } from '../../../../frontend/lib/server/booking/availabi
 import { createBookingHandlers } from '../../../../frontend/lib/server/booking/handlers.ts';
 import { readSession } from '../../../../frontend/lib/server/auth/sessions.ts';
 import { fixture } from '../tree-fixture.mjs';
-import { NOW } from '../helpers.mjs';
+import { NOW, OPEN_CALENDAR } from '../helpers.mjs';
 
 const SITE = 'https://site.example';
 const now = new Date('2026-12-20T06:00:00.000Z');
-const quiet = { busy: [], windows: [], taggedBusy: [], failed: 0 };
+const quiet = OPEN_CALENDAR;
 
 async function setup() {
   const db = openDatabase(':memory:');
@@ -57,6 +57,14 @@ test('the submit route refuses a body that is too big before reading it', async 
   assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM rate_events').get().n), 0);
   const noLength = new Request(`${SITE}/book/submit`, { method: 'POST', body: new ReadableStream({ start(c) { c.close(); } }), duplex: 'half', headers: { origin: SITE } });
   assert.equal((await h.submit(noLength)).status, 411);
+});
+
+test('the slots route names the tutors and the one shown', async () => {
+  const { h } = await setup();
+  const res = await h.slots(new Request(`${SITE}/book/slots?minutes=90&tutor=1`));
+  const body = await res.json();
+  assert.deepEqual([body.tutor, body.tutors], [1, [{ id: 1, name: 'Nikol' }]]);
+  assert.ok(body.slots.length > 0);
 });
 
 test('a cross-site submit is refused', async () => {

@@ -51,18 +51,11 @@ export const TUTOR_PAGES_COPY = Object.freeze({
   doneNotReceived: 'סימנו שהתשלום לא התקבל. המשפחה תראה את זה בדף האישי.',
   errorHandled: 'התשלום הזה כבר טופל. רעננו את הדף.',
   calendarTitle: 'הגדרות יומן',
-  settingsOf: 'הגדרות של',
-  showButton: 'הצגה',
   bookable: 'אפשר לקבוע שיעורים.',
   notBookable: 'עוד אי אפשר לקבוע שיעורים: {missing}',
   missingCalendar: 'אין יומן שיעורים',
   missingBusy: 'אין כתובת יומן פרטית',
-  sourceLegend: 'מתי אפשר לקבוע שיעורים',
-  sourceHours: 'שעות הוראה',
-  sourceCalendar: 'לפי אירועי "זמין להוראה" ביומן',
-  hoursLegend: 'שעות הוראה',
-  fromLabel: '{day} משעה',
-  toLabel: '{day} עד שעה',
+  availableOnly: 'משפחות קובעות רק בתוך אירועים ביומן שהכותרת שלהם כוללת "זמין להוראה", בשבוע הקרוב.',
   calendarIdLabel: 'יומן השיעורים (מזהה היומן ב־Google)',
   busyCount: '{n} כתובות יומן פרטיות שמורות',
   busyLabel: 'כתובות חדשות במקום השמורות (iCal)',
@@ -96,8 +89,6 @@ export const CANCEL_ERRORS = Object.freeze({
 
 /** The calendar settings form's ?error=<field> lines, one per CalendarField. */
 export const CALENDAR_ERRORS = Object.freeze({
-  availabilitySource: 'בחרו מאיפה מגיעות השעות.',
-  teachingHours: 'אחת השעות לא תקינה. בכל יום, שעת הסיום צריכה להיות אחרי שעת ההתחלה.',
   calendarId: 'מזהה היומן ארוך מדי. העתיקו אותו מהגדרות היומן ב־Google.',
   busyIcs: 'כתובת יומן צריכה להתחיל ב־https://. אפשר עד 10 כתובות.',
   meetUrl: 'הקישור לחדר ה־Meet לא תקין. העתיקו אותו מ־Google Meet, למשל https://meet.google.com/abc-defg-hij',

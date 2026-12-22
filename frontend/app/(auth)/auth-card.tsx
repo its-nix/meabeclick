@@ -2,9 +2,10 @@ import { ArrowRight } from "lucide-react";
 import { BRAND_LOGO_SRC } from "../../lib/shared/brand";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
-export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
+/** `compact` is for long forms: less air above and inside the card, so the page scrolls less. */
+export function AuthCard({ title, children, compact = false }: { title: string; children: React.ReactNode; compact?: boolean }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-4 px-4 py-12 sm:px-6">
+    <main className={`mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 sm:px-6 ${compact ? "gap-2 py-3" : "gap-4 py-12"}`}>
       <div className="flex items-center justify-between gap-2">
         <a className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 font-bold text-foreground" href="/">
           <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
@@ -14,9 +15,9 @@ export function AuthCard({ title, children }: { title: string; children: React.R
           <ArrowRight size={16} aria-hidden="true" />חזרה לאתר
         </a>
       </div>
-      <Card className="gap-5 border-t-2 border-t-primary py-6 sm:py-8">
+      <Card className={`border-t-2 border-t-primary ${compact ? "gap-3 py-4" : "gap-5 py-6 sm:py-8"}`}>
         <CardHeader className="sm:px-8">
-          <h1 className="text-3xl leading-tight font-extrabold sm:text-4xl">{title}</h1>
+          <h1 className={`leading-tight font-extrabold ${compact ? "text-2xl" : "text-3xl sm:text-4xl"}`}>{title}</h1>
         </CardHeader>
         <CardContent className="space-y-5 sm:px-8">{children}</CardContent>
       </Card>

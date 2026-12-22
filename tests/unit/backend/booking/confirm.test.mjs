@@ -11,10 +11,10 @@ import { readSession } from '../../../../frontend/lib/server/auth/sessions.ts';
 import { setUpRoot } from '../../../../frontend/lib/server/drive/folders.ts';
 import { fakeDrive } from '../drive-fake.mjs';
 import { fixture } from '../tree-fixture.mjs';
-import { NOW } from '../helpers.mjs';
+import { NOW, OPEN_CALENDAR } from '../helpers.mjs';
 
 const now = new Date('2026-12-20T06:00:00.000Z');
-const quiet = { busy: [], windows: [], taggedBusy: [], failed: 0 };
+const quiet = OPEN_CALENDAR;
 const count = (db, table) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
 const jpeg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70])], 'page.jpg');
 

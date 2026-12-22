@@ -6,7 +6,7 @@
  * whose tutors no longer take bookings, is offered every bookable tutor.
  *
  * A tutor offers a time when it is one of their slots over the booking
- * window: their hours or tagged windows, minus calendar busy times and their
+ * window: their "זמין להוראה" events, minus calendar busy times and their
  * buffers, minus lessons and live holds booked here and their breaks, on the
  * 30-minute grid, in the next 7 days. tutorFor uses that same test, so a
  * submit can never take a time the page would not have shown.
@@ -51,7 +51,7 @@ async function daysOver(deps: SlotDeps, tutors: Bookable[], timeMin: string, tim
     const read = await deps.readCalendar({ id: t.id, name: t.name, settings: t.settings }, timeMin, timeMax);
     // Read after the calendar await, so a lesson booked meanwhile is seen.
     const bookings = busyFor(deps.db, t.id, timeMin, timeMax, now);
-    return [t.id, tutorDay(t.settings, toTutorCalendar(t.settings, read), bookings)] as const;
+    return [t.id, tutorDay(toTutorCalendar(read), bookings)] as const;
   }));
   return new Map(entries);
 }
@@ -67,6 +67,22 @@ export async function availableSlots(deps: SlotDeps, minutes: 45 | 90 | 135, who
   const tutors = inOrder(deps.db, candidateTutors(deps.db, who));
   const dayOf = await daysOver(deps, tutors, timeMin, timeMax);
   return unionSlots(tutors.map(t => tutorSlots(days, dayOf.get(t.id)!, minutes)));
+}
+
+/**
+ * One tutor's free times, for the booking form: the tutors this family may book
+ * with, and the asked one, else the first who has a free time.
+ */
+export async function tutorTimes(deps: SlotDeps, minutes: 45 | 90 | 135, who: Who, asked: number | null)
+  : Promise<{ tutors: { id: number; name: string }[]; tutor: number | null; slots: Slot[] }> {
+  const tutors = inOrder(deps.db, candidateTutors(deps.db, who));
+  const names = tutors.map(t => ({ id: t.id, name: t.name }));
+  const { days, timeMin, timeMax } = buildBookingWindow(deps.now());
+  if (!days.length || !timeMin || !timeMax || !tutors.length) return { tutors: names, tutor: null, slots: [] };
+  const dayOf = await daysOver(deps, tutors, timeMin, timeMax);
+  const lists = tutors.map(t => ({ id: t.id, slots: tutorSlots(days, dayOf.get(t.id)!, minutes) }));
+  const shown = lists.find(l => l.id === asked) ?? lists.find(l => l.slots.length > 0) ?? lists[0];
+  return { tutors: names, tutor: shown.id, slots: shown.slots };
 }
 
 /** Who takes [start, end): the first candidate who offers that exact slot

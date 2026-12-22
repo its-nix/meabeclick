@@ -41,7 +41,7 @@ export interface CancellableLesson { bookingId: number; start: string; minutes: 
 
 /**
  * A student's lessons the tutor may cancel: booked, not taught (no report), today in Israel or later. A tutor sees
- * their own lessons; the owner sees every tutor's. Oldest first.
+ * their own lessons only, the owner too. Oldest first.
  */
 export function cancellableLessons(db: DatabaseSync, tutor: Tutor, studentId: number, now: Date): CancellableLesson[] {
   const today = israelDay(now.toISOString());
@@ -52,7 +52,7 @@ export function cancellableLessons(db: DatabaseSync, tutor: Tutor, studentId: nu
       AND NOT EXISTS (SELECT 1 FROM lesson_reports r WHERE r.booking_id = b.id)
     ORDER BY b.start, b.id`).all(studentId, since) as { id: number; start: string; minutes: number; tutor_id: number }[];
   return rows
-    .filter(r => (tutor.role === 'owner' || Number(r.tutor_id) === tutor.id) && israelDay(r.start) >= today)
+    .filter(r => Number(r.tutor_id) === tutor.id && israelDay(r.start) >= today)
     .map(r => ({ bookingId: Number(r.id), start: r.start, minutes: Number(r.minutes) }));
 }
 

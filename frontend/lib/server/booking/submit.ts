@@ -34,7 +34,7 @@ export type SubmitResult =
   | { kind: 'booked'; bookingId: number; studentId: number; filesMissing: number; notSaved: string[] }
   | { kind: 'held'; notSaved: string[] }
   | { kind: 'taken' }
-  | { kind: 'refused'; code: 'not-offered' | 'too-many-holds' | 'too-many' | 'mail' };
+  | { kind: 'refused'; code: 'not-offered' | 'other-tutor' | 'too-many-holds' | 'too-many' | 'mail' };
 
 const HOUR = 3600_000;
 
@@ -136,8 +136,13 @@ export async function submitBooking(deps: SubmitDeps, req: BookingRequest, files
   const own = studentsForEmail(db, req.email);
   const signedIn = session?.kind === 'family' && session.email === req.email;
 
+  /** The tutors this request may go to: the family's pick, when it is one they may book with. */
+  const picked = (ids: number[]) => (req.tutorId == null ? ids : ids.filter(id => id === req.tutorId));
+
   if (!signedIn && own.length > 0) {
-    const tutorId = await tutorFor(deps, candidateTutors(db, { email: req.email }), req.start, req.end);
+    const mine = picked(candidateTutors(db, { email: req.email }));
+    if (req.tutorId != null && !mine.length) return { kind: 'refused', code: 'other-tutor' };
+    const tutorId = await tutorFor(deps, mine, req.start, req.end);
     if (tutorId === null) return { kind: 'refused', code: 'not-offered' };
     const taken = await takeFiles(deps, files);
     const hold = createHold(db, { email: req.email, tutorId, start: req.start, end: req.end, request: req, fileIds: taken.ids }, deps.now());
@@ -179,7 +184,9 @@ export async function submitBooking(deps: SubmitDeps, req: BookingRequest, files
     candidates = candidateTutors(db, null);
   }
 
-  const tutorId = await tutorFor(deps, candidates, req.start, req.end);
+  const mine = picked(candidates);
+  if (req.tutorId != null && !mine.length) return { kind: 'refused', code: 'other-tutor' };
+  const tutorId = await tutorFor(deps, mine, req.start, req.end);
   if (tutorId === null) return { kind: 'refused', code: 'not-offered' };
   const taken = await takeFiles(deps, files);
   const booked = bookInTransaction(deps, req, tutorId, existing);

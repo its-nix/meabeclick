@@ -9,7 +9,7 @@ import { availableSlots } from '../../../../frontend/lib/server/booking/availabi
 import { insertBooking, markCalendar } from '../../../../frontend/lib/server/booking/store.ts';
 import { setTutorCalendar } from '../../../../frontend/lib/server/booking/tutor-calendar.ts';
 import { addBooking, DAY, iso, loopDb, now } from '../tutor/loop-fixture.mjs';
-import { NOW } from '../helpers.mjs';
+import { NOW, OPEN_CALENDAR } from '../helpers.mjs';
 
 function addCharge(db, bookingId, studentId, status = 'owed') {
   return Number(db.prepare('INSERT INTO charges (booking_id, student_id, amount_agorot, status, created_at, updated_at) VALUES (?, ?, 21500, ?, ?, ?)')
@@ -40,14 +40,14 @@ test('the lesson\'s tutor cancels it and its charge', async () => {
   assert.deepEqual(s.calls, [['tutor-cal@example.com', 'ev-1']]);
 });
 
-test('another tutor cannot cancel; the owner can', async () => {
+test('only the lesson\'s own tutor cancels, not even the owner', async () => {
   const s = setup();
   const before = [booking(s), charge(s)];
   assert.deepEqual(await cancelBooking(s.deps, s.other, s.bookingId), { result: 'forbidden', kept: null, calendarFailed: false });
   assert.deepEqual([booking(s), charge(s)], before);
   assert.equal(s.calls.length, 0);
-  assert.equal((await cancelBooking(s.deps, s.owner, s.bookingId)).result, 'cancelled');
-  assert.equal(booking(s).status, 'cancelled');
+  assert.equal((await cancelBooking(s.deps, s.owner, s.bookingId)).result, 'forbidden');
+  assert.equal(booking(s).status, 'booked');
   assert.equal((await cancelBooking(s.deps, s.tutor, 9999)).result, 'not-found');
 });
 
@@ -73,7 +73,7 @@ test('a cancelled or reported lesson is refused', async () => {
   const taughtCharge = addCharge(s.db, taught, s.studentId);
   s.db.prepare("INSERT INTO lesson_reports (booking_id, student_id, tutor_id, pdf_size, pdf_sha256, created_at) VALUES (?, ?, ?, 10, 'x', ?)")
     .run(taught, s.studentId, s.tutorId, iso(0));
-  assert.deepEqual(await cancelBooking(s.deps, s.owner, taught), { result: 'reported', kept: null, calendarFailed: false });
+  assert.deepEqual(await cancelBooking(s.deps, s.tutor, taught), { result: 'reported', kept: null, calendarFailed: false });
   assert.equal(booking(s, taught).status, 'booked');
   assert.equal(charge(s, taughtCharge).status, 'owed');
 });
@@ -103,7 +103,7 @@ test('a lesson with no calendar event, or no calendar, is cancelled without one'
 });
 
 test('the freed time is offered again', async () => {
-  // Sunday 2026-12-20 08:00 in Israel: the booking window starts Monday 2026-12-21. Hours mode, default hours.
+  // Sunday 2026-12-20 08:00 in Israel: the booking window starts Monday 2026-12-21. Open all day.
   const sunday = new Date('2026-12-20T06:00:00.000Z');
   const mon = (hh, mm = 0) => new Date(Date.UTC(2026, 11, 21, hh - 2, mm)).toISOString();
   const db = openDatabase(':memory:');
@@ -117,7 +117,7 @@ test('the freed time is offered again', async () => {
     studentId, tutorId, start: mon(16), end: mon(17, 30), minutes: 90, mode: 'online',
     topicKey: null, topicOther: null, note: '', phone: '050-123-4567', contactEmail: 'dana@example.com',
   }, sunday);
-  const slotDeps = { db, now: () => sunday, readCalendar: async () => ({ busy: [], windows: [], taggedBusy: [], failed: 0 }) };
+  const slotDeps = { db, now: () => sunday, readCalendar: async () => OPEN_CALENDAR };
   const offered = async () => (await availableSlots(slotDeps, 90, { studentId })).map(x => x.start);
   assert.ok(!(await offered()).includes(mon(16)));
   const deps = { db, now: () => sunday, calendarCancel: null };

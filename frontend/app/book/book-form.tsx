@@ -223,7 +223,7 @@ export function BookForm(props: {
         {picked && (
           <div className="flex items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2">
             <p className="font-semibold">{picked.dateLabel} · <bdi>{picked.timeLabel}</bdi> · {plan.label} · {tutorName}</p>
-            <Button size="sm" variant="outline" type="button" onClick={() => setStep(1)}>שינוי</Button>
+            <Button size="sm" variant="outline" type="button" disabled={sending} onClick={() => setStep(1)}>שינוי</Button>
           </div>
         )}
 

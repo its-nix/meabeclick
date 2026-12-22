@@ -10,7 +10,7 @@ import { inTransaction } from '../db.ts';
 import type { MasterTree } from '../../tree/master.ts';
 import { afterBooking } from './after.ts';
 import { when } from './emails.ts';
-import { candidateTutors } from './availability.ts';
+import { candidateTutors, stillOpen } from './availability.ts';
 import { topicTitle, type BookingRequest } from './request.ts';
 import { finishHold, readHold, type Hold } from './store.ts';
 import { bookInTransaction, runAfter, type SubmitDeps } from './submit.ts';
@@ -51,6 +51,9 @@ export async function confirmHold(deps: SubmitDeps, token: string, choice: numbe
   const req = hold && requestOf(hold);
   if (!hold || !req) return { kind: 'expired' };
   if (choice !== 'new' && !studentsFor(db, hold).some(s => s.id === choice)) return { kind: 'bad-student' };
+
+  // The tutor may have removed or moved the event since the hold was made.
+  if (!(await stillOpen(deps, hold.tutorId, hold.start, hold.end))) return { kind: 'taken' };
 
   let booked: { bookingId: number; studentId: number } | null;
   try {

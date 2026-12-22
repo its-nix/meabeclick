@@ -15,7 +15,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { getStudent, studentsForEmail } from '../accounts.ts';
 import { planFor } from '../../shared/plans.ts';
 import { fetchTutorBusy } from './ical.ts';
-import { buildBookingWindow, pickTutor, tutorSlots, unionSlots, type BusyInterval, type Slot, type TutorDay } from './slots.ts';
+import { buildBookingWindow, pickTutor, tutorSlots, unionSlots, withinHours, type BusyInterval, type Slot, type TutorDay } from './slots.ts';
 import { busyFor } from './store.ts';
 import { bookableTutors } from './tutor-calendar.ts';
 import { toTutorCalendar, tutorDay, type TutorCalendarSettings } from './tutor-day.ts';
@@ -67,6 +67,15 @@ export async function availableSlots(deps: SlotDeps, minutes: 45 | 90 | 135, who
   const tutors = inOrder(deps.db, candidateTutors(deps.db, who));
   const dayOf = await daysOver(deps, tutors, timeMin, timeMax);
   return unionSlots(tutors.map(t => tutorSlots(days, dayOf.get(t.id)!, minutes)));
+}
+
+/** Whether the tutor's calendar, read now, still marks all of [start, end) as available to teach. */
+export async function stillOpen(deps: SlotDeps, tutorId: number, start: string, end: string): Promise<boolean> {
+  const { timeMin, timeMax } = buildBookingWindow(deps.now());
+  if (!timeMin || !timeMax) return false;
+  const tutors = inOrder(deps.db, [tutorId]);
+  const day = (await daysOver(deps, tutors, timeMin, timeMax)).get(tutorId);
+  return !!day && withinHours(day, start, end);
 }
 
 /**

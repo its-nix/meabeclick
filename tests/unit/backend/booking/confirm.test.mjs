@@ -115,3 +115,11 @@ test('a sibling who learns with another tutor cannot take this tutor\'s held tim
   assert.deepEqual(await confirmHold(deps, token, existingId, now), { kind: 'bad-student' });
   assert.equal(count(db, 'bookings'), 1);
 });
+
+test('a held time the tutor no longer marks as available is not booked', async () => {
+  const { db, deps, token, existingId } = await held();
+  const closed = { ...deps, readCalendar: async () => ({ ...quiet, windows: [] }) };
+  assert.deepEqual(await confirmHold(closed, token, existingId, now), { kind: 'taken' });
+  assert.equal(count(db, 'bookings'), 1);
+  assert.equal(count(db, 'charges'), 1);
+});

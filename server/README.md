@@ -171,7 +171,7 @@ path re-checks the tutor's booked lessons and live holds in the database. A
 stale read can offer a slot the tutor has since filled in Google; it cannot
 let two families take the same slot through this site.
 
-A tutor in `זמין להוראה` mode whose feed cannot be read offers nothing,
+A tutor whose feed cannot be read offers nothing,
 rather than slots that may be taken.
 
 ### The calendar robot: writing lessons

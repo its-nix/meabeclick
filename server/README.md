@@ -90,7 +90,7 @@ docker exec "$APP" node scripts/backend/add-tutor.mjs <email> "<name>" owner
 | `CALLMEBOT_PHONE`, `CALLMEBOT_API_KEY` | optional: the weekly calendar reminder by WhatsApp to the tutor (email otherwise) |
 | `BACKUP_DIR` | optional: where local backups go (default `data/backups`) |
 
-Each tutor's lesson calendar, private iCal addresses, teaching hours and Meet
+Each tutor's lesson calendar, private iCal addresses and Meet
 room are not in `.env`: they live on the tutor's row and are set on
 `/tutor/calendar` (or with `scripts/backend/tutor-calendar.mjs`).
 

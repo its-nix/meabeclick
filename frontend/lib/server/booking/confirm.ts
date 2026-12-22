@@ -10,6 +10,7 @@ import { inTransaction } from '../db.ts';
 import type { MasterTree } from '../../tree/master.ts';
 import { afterBooking } from './after.ts';
 import { when } from './emails.ts';
+import { candidateTutors } from './availability.ts';
 import { topicTitle, type BookingRequest } from './request.ts';
 import { finishHold, readHold, type Hold } from './store.ts';
 import { bookInTransaction, runAfter, type SubmitDeps } from './submit.ts';
@@ -28,13 +29,17 @@ function requestOf(hold: Hold): BookingRequest | null {
   return { ...(r as BookingRequest), email: hold.email, start: hold.start, end: hold.end };
 }
 
+/** The email's students who may take the held time: each keeps their own tutor. */
+const studentsFor = (db: DatabaseSync, hold: Hold) =>
+  studentsForEmail(db, hold.email).filter(s => candidateTutors(db, { studentId: s.id }).includes(hold.tutorId));
+
 export function viewHold(db: DatabaseSync, master: MasterTree, token: string, now: Date): HoldView | null {
   const hold = readHold(db, token, now);
   const req = hold && requestOf(hold);
   if (!hold || !req) return null;
   return {
     when: when(hold.start), minutes: req.minutes, topic: topicTitle(master, req.topicKey, req.topicOther),
-    students: studentsForEmail(db, hold.email).map(s => ({ id: s.id, name: `${s.firstName} ${s.lastName}` })),
+    students: studentsFor(db, hold).map(s => ({ id: s.id, name: `${s.firstName} ${s.lastName}` })),
   };
 }
 
@@ -45,7 +50,7 @@ export async function confirmHold(deps: SubmitDeps, token: string, choice: numbe
   const hold = readHold(db, token, now);
   const req = hold && requestOf(hold);
   if (!hold || !req) return { kind: 'expired' };
-  if (choice !== 'new' && !studentsForEmail(db, hold.email).some(s => s.id === choice)) return { kind: 'bad-student' };
+  if (choice !== 'new' && !studentsFor(db, hold).some(s => s.id === choice)) return { kind: 'bad-student' };
 
   let booked: { bookingId: number; studentId: number } | null;
   try {

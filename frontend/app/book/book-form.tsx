@@ -52,15 +52,18 @@ export function BookForm(props: {
   const [sending, setSending] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
+  const request = useRef(0);
   const loadSlots = useCallback(async (m: string, t: number | null, who: string) => {
+    const mine = ++request.current; // only the latest answer counts
     setTimes(null);
     setSlotsFailed(false);
     try {
       const res = await fetch(`/book/slots?minutes=${m}&student=${who}${t === null ? "" : `&tutor=${t}`}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      setTimes((await res.json()) as Times);
+      const answer = (await res.json()) as Times;
+      if (mine === request.current) setTimes(answer);
     } catch {
-      setSlotsFailed(true);
+      if (mine === request.current) setSlotsFailed(true);
     }
   }, []);
   useEffect(() => { void loadSlots(minutes, tutor, forStudent); }, [minutes, tutor, forStudent, loadSlots]);
@@ -194,7 +197,7 @@ export function BookForm(props: {
               <>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {days.map(d => (
-                    <button key={d} type="button" aria-pressed={d === shownDay} aria-label={d} onClick={() => setDay(d)}
+                    <button key={d} type="button" aria-pressed={d === shownDay} aria-label={d} onClick={() => { setDay(d); setStart(""); }}
                       className="min-h-11 rounded-full border border-input px-2 text-sm font-semibold aria-pressed:border-primary aria-pressed:bg-secondary">
                       {chipDay.format(new Date(byDay.get(d)![0].start))}
                     </button>

@@ -104,3 +104,14 @@ test('an expired hold cannot be confirmed', async () => {
   assert.deepEqual(await confirmHold({ ...deps, now: () => late }, token, 'new', late), { kind: 'expired' });
   assert.equal(viewHold(db, deps.master, token, late), null);
 });
+
+test('a sibling who learns with another tutor cannot take this tutor\'s held time', async () => {
+  const { db, deps, token, existingId } = await held();
+  db.prepare("INSERT INTO tutors (email, name, role, created_at) VALUES ('lior@example.com', 'Lior', 'tutor', ?)").run(NOW);
+  const lior = Number(db.prepare("SELECT id FROM tutors WHERE name = 'Lior'").get().id);
+  setTutorCalendar(db, lior, { calendarId: 'lior-cal@example.com', busyIcs: ['https://cal.example/l.ics'] });
+  db.prepare('UPDATE students SET tutor_id = ? WHERE id = ?').run(lior, existingId);
+  assert.deepEqual(viewHold(db, deps.master, token, now).students, []);
+  assert.deepEqual(await confirmHold(deps, token, existingId, now), { kind: 'bad-student' });
+  assert.equal(count(db, 'bookings'), 1);
+});

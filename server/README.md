@@ -90,7 +90,7 @@ docker exec "$APP" node scripts/backend/add-tutor.mjs <email> "<name>" owner
 | `CALLMEBOT_PHONE`, `CALLMEBOT_API_KEY` | optional: the weekly calendar reminder by WhatsApp to the tutor (email otherwise) |
 | `BACKUP_DIR` | optional: where local backups go (default `data/backups`) |
 
-Each tutor's lesson calendar, private iCal addresses, teaching hours and Meet
+Each tutor's lesson calendar, private iCal addresses and Meet
 room are not in `.env`: they live on the tutor's row and are set on
 `/tutor/calendar` (or with `scripts/backend/tutor-calendar.mjs`).
 
@@ -135,9 +135,9 @@ recreate the app as above. Until the recreate, every timer run answers 401.
 - **Families** sign in with Google or an emailed sign-in link at `/signin`. A
   link the site sends signs in for that browser session only.
 - **Calendar settings** are on `/tutor/calendar`: where bookable hours come
-  from (weekly hours, or timed events titled `זמין להוראה`), the private iCal
+  from (timed events titled `זמין להוראה` only), the private iCal
   addresses that say when the tutor is busy, the lesson calendar bookings are
-  written into, and the Meet room. The owner may open another tutor's page.
+  written into, and the Meet room. Each tutor changes only their own, the owner too.
 
 ### Calendar reads: what blocks a slot, and how fresh it is
 
@@ -171,7 +171,7 @@ path re-checks the tutor's booked lessons and live holds in the database. A
 stale read can offer a slot the tutor has since filled in Google; it cannot
 let two families take the same slot through this site.
 
-A tutor in `זמין להוראה` mode whose feed cannot be read offers nothing,
+A tutor whose feed cannot be read offers nothing,
 rather than slots that may be taken.
 
 ### The calendar robot: writing lessons

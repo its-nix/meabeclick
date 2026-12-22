@@ -193,16 +193,13 @@ export function createPageHandlers(deps: PageDeps) {
       if (!tutor) return respond(403);
       const form = await formOf(req);
       if (form instanceof Response) return form;
-      const raw = field(form, 'tutor');
-      const target = raw === '' ? tutor.id : idOf(raw);
-      if (target === null) return respond(404);
-      if (target !== tutor.id && tutor.role !== 'owner') return respond(403);
-      if (!activeTutorById(deps.db, target)) return respond(404);
-      const suffix = target === tutor.id ? '' : `&tutor=${target}`;
+      // Each tutor changes only their own settings, the owner too.
+      const named = field(form, 'tutor');
+      if (named !== '' && idOf(named) !== tutor.id) return respond(403);
       const parsed = parseCalendarForm(form);
-      if (!parsed.ok) return seeOther(site, `/tutor/calendar?error=${parsed.field}${suffix}`);
-      setTutorCalendar(deps.db, target, parsed.patch);
-      return seeOther(site, `/tutor/calendar?saved=1${suffix}`);
+      if (!parsed.ok) return seeOther(site, `/tutor/calendar?error=${parsed.field}`);
+      setTutorCalendar(deps.db, tutor.id, parsed.patch);
+      return seeOther(site, '/tutor/calendar?saved=1');
     },
 
     async retryCalendar(req: Request): Promise<Response> {

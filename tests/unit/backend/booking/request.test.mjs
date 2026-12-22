@@ -24,7 +24,7 @@ test('a complete form parses', () => {
   assert.deepEqual(r.value, {
     firstName: 'Dana', lastName: 'Cohen', grade: 8, levels: [], topicKey: 'alg.mid', topicOther: null, note: '',
     minutes: 90, start: START, end: '2026-12-21T11:30:00.000Z', mode: 'online', email: 'parent@example.com',
-    phone: '0501234567', studentEmail: 'kid@example.com', forStudent: null,
+    phone: '0501234567', studentEmail: 'kid@example.com', forStudent: null, tutorId: null,
   });
   assert.deepEqual(r.files, []);
 });

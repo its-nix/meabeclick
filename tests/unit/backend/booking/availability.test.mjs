@@ -8,14 +8,14 @@ import assert from 'node:assert/strict';
 import { openDatabase } from '../../../../frontend/lib/server/db.ts';
 import { setTutorCalendar } from '../../../../frontend/lib/server/booking/tutor-calendar.ts';
 import { insertBooking, createHold } from '../../../../frontend/lib/server/booking/store.ts';
-import { candidateTutors, availableSlots, tutorFor } from '../../../../frontend/lib/server/booking/availability.ts';
-import { NOW } from '../helpers.mjs';
+import { candidateTutors, availableSlots, tutorFor, tutorTimes } from '../../../../frontend/lib/server/booking/availability.ts';
+import { NOW, OPEN_CALENDAR } from '../helpers.mjs';
 
 const now = new Date('2026-12-20T06:00:00.000Z');
 /** An Israel wall-clock time on Monday 2026-12-21 (UTC+2), as a UTC ISO string. */
 const mon = (hh, mm = 0) => new Date(Date.UTC(2026, 11, 21, hh - 2, mm)).toISOString();
 const iv = (a, b) => ({ start: a, end: b });
-const quiet = { busy: [], windows: [], taggedBusy: [], failed: 0 };
+const quiet = OPEN_CALENDAR;
 
 function tutor(db, email, over = {}) {
   db.prepare("INSERT INTO tutors (email, name, role, created_at) VALUES (?, ?, 'tutor', ?)").run(email, email.split('@')[0], NOW);
@@ -129,4 +129,26 @@ test('the tutor for a slot is the one who offers it', async () => {
   assert.equal(await tutorFor(d, [a, b], mon(14), mon(14, 50)), null, 'not a plan length');
   assert.equal(await tutorFor(d, [a, b], 'not a date', mon(15)), null, 'a forged time');
   assert.equal(await tutorFor(d, [], mon(14), mon(14, 45)), null, 'no candidates');
+});
+
+test('the family picks a tutor and sees only their times', async () => {
+  const db = openDatabase(':memory:');
+  const a = tutor(db, 'a@example.com');
+  const b = tutor(db, 'b@example.com');
+  const { readCalendar } = calendars({ [a]: quiet, [b]: { ...quiet, windows: [iv(mon(16), mon(18))] } });
+  const r = await tutorTimes(deps(db, readCalendar), 90, null, b);
+  assert.deepEqual(r.tutors, [{ id: a, name: 'a' }, { id: b, name: 'b' }]);
+  assert.equal(r.tutor, b);
+  assert.deepEqual(r.slots.map(s => s.start), [mon(16), mon(16, 30)]);
+});
+
+test('with no pick, the first tutor who has a free time is shown', async () => {
+  const db = openDatabase(':memory:');
+  const a = tutor(db, 'a@example.com');
+  const b = tutor(db, 'b@example.com');
+  const { readCalendar } = calendars({ [a]: { ...quiet, windows: [] }, [b]: quiet });
+  assert.equal((await tutorTimes(deps(db, readCalendar), 90, null, null)).tutor, b);
+  const s = student(db, a, 'family@example.com');
+  const own = await tutorTimes(deps(db, readCalendar), 90, { studentId: s }, b);
+  assert.deepEqual([own.tutor, own.tutors.length, own.slots.length], [a, 1, 0], 'a returning family keeps their tutor');
 });

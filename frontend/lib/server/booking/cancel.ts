@@ -33,7 +33,7 @@ export async function cancelBooking(deps: CancelDeps, tutor: Tutor, bookingId: n
   const refuse = (result: CancelResult): CancelOutcome => ({ result, kept: null, calendarFailed: false });
   const b = db.prepare('SELECT tutor_id, status, calendar_id, calendar_event_id FROM bookings WHERE id = ?').get(bookingId) as Row | undefined;
   if (!b) return refuse('not-found');
-  if (Number(b.tutor_id) !== tutor.id && tutor.role !== 'owner') return refuse('forbidden');
+  if (Number(b.tutor_id) !== tutor.id) return refuse('forbidden'); // each tutor changes only their own schedule, the owner too
   if (b.status === 'cancelled') return refuse('already');
   if (db.prepare('SELECT 1 FROM lesson_reports WHERE booking_id = ?').get(bookingId)) return refuse('reported');
 

@@ -42,9 +42,9 @@ export default async function BookPage() {
     prefill = { email: session.email, phone: phoneRow?.phone ?? "", students, selected: session.studentId };
   }
   return (
-    <AuthCard title="קביעת שיעור">
+    <AuthCard title="קביעת שיעור" compact>
       <BookForm
-        plans={PLANS.map(p => ({ minutes: p.minutes, label: `${p.name} · ${p.minutes} דק׳ · ${formatPrice(p.shekels)}`, recommended: !!p.recommended }))}
+        plans={PLANS.map(p => ({ minutes: p.minutes, label: p.name, detail: `${p.minutes} דק׳ · ${formatPrice(p.shekels)}`, recommended: !!p.recommended }))}
         modes={Object.entries(MODE_LABEL).map(([value, label]) => ({ value, label }))}
         topics={topicsByScope()}
         prefill={prefill}

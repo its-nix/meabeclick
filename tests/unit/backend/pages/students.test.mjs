@@ -89,7 +89,7 @@ test('the lessons a tutor may cancel are today\'s and later, not taught', () => 
   const others = addBooking(s.db, { studentId: s.studentId, tutorId: s.otherId, startMs: 3 * DAY });
   assert.deepEqual(cancellableLessons(s.db, s.tutor, s.studentId, now).map(l => l.bookingId), [earlier, later]);
   assert.deepEqual(cancellableLessons(s.db, s.other, s.studentId, now).map(l => l.bookingId), [others]);
-  assert.deepEqual(cancellableLessons(s.db, s.owner, s.studentId, now).map(l => l.bookingId), [earlier, later, others]);
+  assert.deepEqual(cancellableLessons(s.db, s.owner, s.studentId, now), [], 'the owner cancels only their own');
   const row = cancellableLessons(s.db, s.tutor, s.studentId, now)[1];
   assert.deepEqual(row, { bookingId: later, start: iso(DAY), minutes: 90 });
 });

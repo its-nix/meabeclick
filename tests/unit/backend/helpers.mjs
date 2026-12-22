@@ -9,3 +9,11 @@ export function seedStudent(db, { grade, levels = [] }) {
     .run(grade, JSON.stringify(levels), tutor.id, NOW);
   return Number(r.lastInsertRowid);
 }
+
+/** A calendar read with "זמין להוראה" 08:00–20:30 Israel time (winter) every day but Saturday, around the tests' dates. */
+export const OPEN_CALENDAR = {
+  busy: [], taggedBusy: [], failed: 0,
+  windows: Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 11, 14 + i)))
+    .filter(d => d.getUTCDay() !== 6)
+    .map(d => ({ start: new Date(d.getTime() + 6 * 3600_000).toISOString(), end: new Date(d.getTime() + 18.5 * 3600_000).toISOString() })),
+};

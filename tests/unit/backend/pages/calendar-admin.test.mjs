@@ -27,7 +27,8 @@ test('a failed calendar write shows until it is fixed', async () => {
   const id = failed(s, DAY);
   failed(s, -2 * DAY);
   assert.deepEqual(calendarAlerts(s.db, s.tutor, now), [{ bookingId: id, studentName: 'Test Student', start: getBooking(s.db, id).start }]);
-  assert.deepEqual(calendarAlerts(s.db, s.owner, now).map(a => a.bookingId), [id]);
+  assert.deepEqual(calendarAlerts(s.db, s.owner, now), []);
+  assert.equal(await retryCalendarEvent(s.deps, s.owner, id), 'forbidden');
   assert.deepEqual(calendarAlerts(s.db, s.other, now), []);
   assert.equal(await retryCalendarEvent(s.deps, s.other, id), 'forbidden');
   assert.equal(s.calls.length, 0);
@@ -54,7 +55,7 @@ test('a lesson already in the calendar is not written twice', async () => {
   const s = setup();
   const id = addBooking(s.db, { studentId: s.studentId, tutorId: s.tutorId, startMs: DAY });
   markCalendar(s.db, id, { calendarId: 'tutor-cal@example.com', eventId: 'ev-old' }, now);
-  assert.equal(await retryCalendarEvent(s.deps, s.owner, id), 'ok');
+  assert.equal(await retryCalendarEvent(s.deps, s.tutor, id), 'ok');
   assert.equal(s.calls.length, 0);
 });
 
@@ -73,8 +74,7 @@ const form = fields => {
   return f;
 };
 const good = {
-  availabilitySource: 'calendar', 'day-0': 'on', 'from-0': '15:00', 'to-0': '20:00', 'from-1': '09:00', 'to-1': '10:00',
-  'day-4': 'on', 'from-4': '14:00', 'to-4': '19:30', calendarId: ' lessons@example.com ',
+  calendarId: ' lessons@example.com ',
   busyIcs: 'https://cal.example/a.ics\n\n  https://cal.example/b.ics  \n', meetUrl: 'https://meet.google.com/abc-defg-hij',
 };
 
@@ -82,7 +82,7 @@ test('the settings form becomes a patch', () => {
   assert.deepEqual(parseCalendarForm(form(good)), {
     ok: true,
     patch: {
-      availabilitySource: 'calendar', teachingHours: { 0: ['15:00', '20:00'], 4: ['14:00', '19:30'] }, calendarId: 'lessons@example.com',
+      calendarId: 'lessons@example.com',
       busyIcs: ['https://cal.example/a.ics', 'https://cal.example/b.ics'], meetUrl: 'https://meet.google.com/abc-defg-hij',
     },
   });
@@ -98,9 +98,6 @@ test('a bad field is named and nothing is written', () => {
   const s = loopDb();
   const before = s.db.prepare('SELECT * FROM tutors WHERE id = ?').get(s.tutorId);
   const cases = [
-    [{ availabilitySource: 'sometimes' }, 'availabilitySource'],
-    [{ 'from-0': '20:00', 'to-0': '15:00' }, 'teachingHours'],
-    [{ 'from-0': '25:00' }, 'teachingHours'],
     [{ calendarId: 'x'.repeat(600) }, 'calendarId'],
     [{ busyIcs: 'http://cal.example/a.ics' }, 'busyIcs'],
     [{ busyIcs: Array.from({ length: 11 }, (_, i) => `https://cal.example/${i}.ics`).join('\n') }, 'busyIcs'],
@@ -121,20 +118,15 @@ test('the page never shows a busy address', () => {
   assert.ok(!JSON.stringify(view).includes('secret'));
   assert.equal(view.busyCount, 2);
   assert.equal(view.tutorName, 'Test Tutor');
-  assert.equal(view.source, 'hours');
   assert.equal(view.meetUrl, 'https://meet.google.com/abc-defg-hij');
   assert.equal(view.calendarId, null);
   assert.deepEqual(view.missing, ['calendar']);
-  assert.deepEqual(view.others, []);
   assert.deepEqual(calendarPageView(s.db, s.other, s.otherId).missing, ['calendar', 'busy']);
 });
 
-test('only the owner opens another tutor\'s settings', () => {
+test('every tutor, the owner too, opens only their own settings', () => {
   const s = loopDb();
   assert.equal(calendarPageView(s.db, s.tutor, s.otherId), 'forbidden');
-  const view = calendarPageView(s.db, s.owner, s.otherId);
-  assert.equal(view.tutorId, s.otherId);
-  assert.ok(view.others.length > 0);
-  assert.ok(view.others.some(t => t.id === s.tutorId && t.name === 'Test Tutor'));
-  assert.equal(calendarPageView(s.db, s.owner, 9999), 'not-found');
+  assert.equal(calendarPageView(s.db, s.owner, s.tutorId), 'forbidden');
+  assert.equal(calendarPageView(s.db, s.owner, s.ownerId).tutorId, s.ownerId);
 });

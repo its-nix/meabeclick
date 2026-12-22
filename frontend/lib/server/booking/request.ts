@@ -14,6 +14,8 @@ export interface BookingRequest {
   firstName: string; lastName: string; grade: number; levels: Level[]; topicKey: string | null; topicOther: string | null;
   note: string; minutes: 45 | 90 | 135; start: string; end: string; mode: 'online' | 'in_person';
   email: string; phone: string; studentEmail: string | null; forStudent: number | 'new' | null;
+  /** The tutor the family picked; null or absent leaves the choice to the site. */
+  tutorId?: number | null;
 }
 
 export type ParsedBooking =
@@ -118,6 +120,9 @@ export function parseBookingForm(form: FormData, master: MasterTree): ParsedBook
   else if (/^[1-9]\d{0,9}$/.test(forRaw)) forStudent = Number(forRaw);
   else if (forRaw) errors.forStudent = 'student';
 
+  const tutorRaw = str('tutor');
+  const tutorId = /^[1-9]\d{0,9}$/.test(tutorRaw) ? Number(tutorRaw) : null;
+
   // A file input left empty still sends one nameless, empty part.
   const files = form.getAll('file').filter((f): f is File => typeof f !== 'string' && !(f.size === 0 && f.name === ''));
   if (files.length > BOOKING_UPLOAD.maxFiles) errors.files = 'too-long'; // a file too big or of the wrong type is skipped when booking
@@ -132,7 +137,7 @@ export function parseBookingForm(form: FormData, master: MasterTree): ParsedBook
       start: new Date(startMs).toISOString(),
       end: new Date(startMs + plan!.minutes * 60_000).toISOString(),
       mode: modeRaw as 'online' | 'in_person',
-      email: email!, phone: phoneDigits(phoneRaw), studentEmail, forStudent,
+      email: email!, phone: phoneDigits(phoneRaw), studentEmail, forStudent, tutorId,
     },
   };
 }

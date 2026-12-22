@@ -3,9 +3,10 @@ import { SESSION_COOKIE, readCookie, sessionCookie } from '../auth/cookies.ts';
 import { allow } from '../auth/rate-limit.ts';
 import { endSession, readSession, type Session } from '../auth/sessions.ts';
 import type { DriveApi } from '../drive/api.ts';
+import { studentsForEmail } from '../accounts.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
 import { planFor } from '../../shared/plans.ts';
-import { availableSlots, type Who } from './availability.ts';
+import { tutorTimes, type Who } from './availability.ts';
 import { confirmHold } from './confirm.ts';
 import { BOOKING_UPLOAD, parseBookingForm } from './request.ts';
 import { submitBooking, type SubmitDeps, type SubmitResult } from './submit.ts';
@@ -41,12 +42,19 @@ export function createBookingHandlers(deps: BookingDeps): BookingHandlers {
     async slots(req) {
       if (req.method !== 'GET') return respond(405, { Allow: 'GET' });
       if (!allow(deps.db, `book-slots:${ipOf(req)}`, 60, MINUTE, deps.now())) return json(429, { error: 'too-many' });
-      const plan = planFor(Number(new URL(req.url).searchParams.get('minutes')));
+      const query = new URL(req.url).searchParams;
+      const plan = planFor(Number(query.get('minutes')));
       if (!plan) return json(400, { error: 'minutes' });
       const s = sessionOf(req);
-      const who: Who = s?.kind === 'family' ? (s.studentId !== null ? { studentId: s.studentId } : { email: s.email }) : null;
-      const slots = await availableSlots(deps, plan.minutes as 45 | 90 | 135, who);
-      return json(200, { slots: slots.map(x => ({ start: x.start, end: x.end, dateLabel: x.dateLabel, timeLabel: x.timeLabel })) });
+      // A signed-in family may say which child the lesson is for, or "new"; anyone else's say is ignored.
+      let who: Who = null;
+      if (s?.kind === 'family') {
+        const asked = query.get('student');
+        const own = studentsForEmail(deps.db, s.email).find(x => String(x.id) === asked);
+        who = own ? { studentId: own.id } : asked !== 'new' && s.studentId !== null ? { studentId: s.studentId } : { email: s.email };
+      }
+      const r = await tutorTimes(deps, plan.minutes as 45 | 90 | 135, who, Number(query.get('tutor')) || null);
+      return json(200, { tutors: r.tutors, tutor: r.tutor, slots: r.slots.map(x => ({ start: x.start, end: x.end, dateLabel: x.dateLabel, timeLabel: x.timeLabel })) });
     },
 
     async submit(req) {

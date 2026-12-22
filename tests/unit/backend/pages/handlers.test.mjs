@@ -135,18 +135,17 @@ test('a tutor adds an email only for a student they can see', async () => {
 
 test('the calendar form saves or names the bad field', async () => {
   const s = setup();
-  const fields = { availabilitySource: 'hours', 'day-0': 'on', 'from-0': '15:00', 'to-0': '20:00', calendarId: 'cal@example.com', busyIcs: '', meetUrl: '' };
+  const fields = { calendarId: 'cal@example.com', busyIcs: '', meetUrl: '' };
   const save = (over, cookie = s.tutorCookie) => s.h.saveCalendar(form('/tutor/calendar/save', { ...fields, ...over }, { cookie }));
   const ok = await save({});
   assert.equal(where(ok), `${SITE}/tutor/calendar?saved=1`);
   assert.equal(s.db.prepare('SELECT calendar_id FROM tutors WHERE id = ?').get(s.tutorId).calendar_id, 'cal@example.com');
   const before = s.db.prepare('SELECT * FROM tutors WHERE id = ?').get(s.tutorId);
-  assert.equal(where(await save({ 'to-0': '10:00', calendarId: 'changed@example.com' })), `${SITE}/tutor/calendar?error=teachingHours`);
+  assert.equal(where(await save({ meetUrl: 'nope', calendarId: 'changed@example.com' })), `${SITE}/tutor/calendar?error=meetUrl`);
   assert.deepEqual(s.db.prepare('SELECT * FROM tutors WHERE id = ?').get(s.tutorId), before);
   assert.equal((await save({ tutor: String(s.otherId) })).status, 403);
-  assert.equal(where(await save({ tutor: String(s.otherId) }, s.ownerCookie)), `${SITE}/tutor/calendar?saved=1&tutor=${s.otherId}`);
-  assert.equal(s.db.prepare('SELECT calendar_id FROM tutors WHERE id = ?').get(s.otherId).calendar_id, 'cal@example.com');
-  assert.equal(where(await save({ tutor: String(s.otherId), meetUrl: 'nope' }, s.ownerCookie)), `${SITE}/tutor/calendar?error=meetUrl&tutor=${s.otherId}`);
+  assert.equal((await save({ tutor: String(s.otherId) }, s.ownerCookie)).status, 403, 'not even the owner');
+  assert.equal(s.db.prepare('SELECT calendar_id FROM tutors WHERE id = ?').get(s.otherId).calendar_id, null);
   assert.equal((await save({}, s.payerCookie)).status, 403);
 });
 

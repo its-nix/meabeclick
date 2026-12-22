@@ -27,7 +27,7 @@ function FieldError({ code, id }: { code?: keyof typeof FIELD_COPY; id: string }
 }
 
 export function BookForm(props: {
-  plans: { minutes: number; label: string; price: string; recommended: boolean }[];
+  plans: { minutes: number; label: string; detail: string; recommended: boolean }[];
   modes: { value: string; label: string }[];
   topics: Record<string, BookingTopicGroup[]>;
   prefill: Prefill | null;
@@ -181,7 +181,7 @@ export function BookForm(props: {
               <label key={p.minutes} className={pill}>
                 <input type="radio" name="minutes" value={p.minutes} className="sr-only" checked={minutes === String(p.minutes)} onChange={() => { setMinutes(String(p.minutes)); setStart(""); }} />
                 <span className="font-semibold">{p.label}</span>
-                <span className="text-sm">{p.price}</span>
+                <span className="text-xs">{p.detail}</span>
               </label>
             ))}
           </div>

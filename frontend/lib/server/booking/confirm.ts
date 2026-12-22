@@ -58,6 +58,7 @@ export async function confirmHold(deps: SubmitDeps, token: string, choice: numbe
   let booked: { bookingId: number; studentId: number } | null;
   try {
     booked = inTransaction(db, () => {
+      if (!readHold(db, token, deps.now())) throw new Expired(); // expired or confirmed while the calendar was read
       const b = bookInTransaction(deps, req, hold.tutorId, choice === 'new' ? null : choice, hold.id, false); // a held request never changes a chosen sibling's grade
       if (b && !finishHold(db, hold.id, b.bookingId)) throw new Expired(); // confirmed meanwhile: undo this booking
       return b;

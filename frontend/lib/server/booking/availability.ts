@@ -71,11 +71,12 @@ export async function availableSlots(deps: SlotDeps, minutes: 45 | 90 | 135, who
 
 /** Whether the tutor's calendar, read now, still marks all of [start, end) as available to teach. */
 export async function stillOpen(deps: SlotDeps, tutorId: number, start: string, end: string): Promise<boolean> {
-  const { timeMin, timeMax } = buildBookingWindow(deps.now());
-  if (!timeMin || !timeMax) return false;
-  const tutors = inOrder(deps.db, [tutorId]);
-  const day = (await daysOver(deps, tutors, timeMin, timeMax)).get(tutorId);
-  return !!day && withinHours(day, start, end);
+  const tutor = inOrder(deps.db, [tutorId])[0];
+  if (!tutor) return false;
+  // Read around the held time itself: the booking window starts tomorrow (UTC), and a hold may be for today.
+  const around = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+  const read = await deps.readCalendar({ id: tutor.id, name: tutor.name, settings: tutor.settings }, around(start, -86_400_000), around(end, 86_400_000));
+  return withinHours(tutorDay(toTutorCalendar(read), []), start, end);
 }
 
 /**

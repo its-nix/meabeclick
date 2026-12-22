@@ -154,3 +154,12 @@ test('the proxy leaves the upload stream alone', () => {
   const src = readFileSync(new URL('../../../../frontend/proxy.ts', import.meta.url), 'utf8');
   assert.match(src.match(/matcher:\s*\[([^\]]+)\]/)[1], /book\/submit\$/);
 });
+
+test('a submitted form books the tutor it names', async () => {
+  const { h, db } = await setup();
+  db.prepare("INSERT INTO tutors (email, name, role, created_at) VALUES ('lior@example.com', 'Lior', 'tutor', ?)").run(NOW);
+  setTutorCalendar(db, 2, { calendarId: 'l@example.com', busyIcs: ['https://cal.example/l.ics'] });
+  const { slots } = await (await h.slots(new Request(`${SITE}/book/slots?minutes=90&tutor=2`))).json();
+  assert.equal((await h.submit(await post('/book/submit', bookingForm(slots[0], { tutor: '2' })))).status, 200);
+  assert.equal(Number(db.prepare('SELECT tutor_id FROM bookings').get().tutor_id), 2);
+});

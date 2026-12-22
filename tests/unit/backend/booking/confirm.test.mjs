@@ -123,3 +123,22 @@ test('a held time the tutor no longer marks as available is not booked', async (
   assert.equal(count(db, 'bookings'), 1);
   assert.equal(count(db, 'charges'), 1);
 });
+
+test('a live hold for the next morning still confirms after midnight', async () => {
+  const { db, deps, token, existingId } = await held();
+  const slotStart = db.prepare('SELECT start FROM booking_holds').get().start;
+  // Just after UTC midnight of the lesson's own day, the hold still alive; the reader returns only what was asked for.
+  const later = new Date(`${slotStart.slice(0, 10)}T00:10:00.000Z`);
+  db.prepare('UPDATE booking_holds SET expires_at = ?').run(new Date(later.getTime() + 3600_000).toISOString());
+  const readCalendar = async (t, timeMin, timeMax) => ({ ...quiet, windows: quiet.windows.filter(w => w.start < timeMax && w.end > timeMin) });
+  assert.equal((await confirmHold({ ...deps, readCalendar, now: () => later }, token, existingId, later)).kind, 'booked');
+});
+
+test('a hold that expires while the calendar is read is not booked', async () => {
+  const { db, deps, token, existingId } = await held();
+  const expiresAt = Date.parse(db.prepare('SELECT expires_at FROM booking_holds').get().expires_at);
+  let clock = new Date(expiresAt - 1000);
+  const readCalendar = async () => { clock = new Date(expiresAt + 1000); return quiet; };
+  assert.deepEqual(await confirmHold({ ...deps, readCalendar, now: () => clock }, token, existingId, clock), { kind: 'expired' });
+  assert.equal(count(db, 'bookings'), 1);
+});

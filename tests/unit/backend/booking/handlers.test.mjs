@@ -29,7 +29,7 @@ async function setup() {
 
 function bookingForm(slot, over = {}) {
   const f = new FormData();
-  const fields = { firstName: 'Dana', lastName: 'Cohen', grade: '8', topic: 'alg.mid', minutes: '90', start: slot.start, mode: 'online', email: 'parent@example.com', phone: '0501234567', ...over };
+  const fields = { firstName: 'Dana', lastName: 'Cohen', grade: '8', note: 'שברים', minutes: '90', start: slot.start, mode: 'online', email: 'parent@example.com', phone: '0501234567', ...over };
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }

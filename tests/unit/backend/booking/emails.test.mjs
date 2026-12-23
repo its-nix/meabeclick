@@ -42,6 +42,11 @@ test('the family email names the lesson and the page link', () => {
   assert.ok(missing.html.includes('2 מהקבצים'));
 });
 
+test('a booking without a topic has no empty topic line', () => {
+  const m = tutorBookedEmail('tutor@example.com', tutorFacts({ topic: '' }));
+  assert.ok(!m.text.includes('נושא:'));
+});
+
 test('the tutor email flags a lesson missing from the calendar', () => {
   const ok = tutorBookedEmail('tutor@example.com', tutorFacts());
   assert.equal(ok.subject, 'שיעור חדש: דנה כהן, יום שני, 21 בדצמבר בשעה 12:00');

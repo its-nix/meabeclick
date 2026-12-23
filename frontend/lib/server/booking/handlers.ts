@@ -69,7 +69,7 @@ export function createBookingHandlers(deps: BookingDeps): BookingHandlers {
       } catch {
         return json(400, { errors: {} });
       }
-      const parsed = parseBookingForm(form, deps.master);
+      const parsed = parseBookingForm(form);
       if (!parsed.ok) return json(400, { errors: parsed.errors });
       const result = await submitBooking(submitDeps(), parsed.value, parsed.files, sessionOf(req), ipOf(req));
       if (result.kind === 'refused' && result.code === 'too-many') return json(429, result);

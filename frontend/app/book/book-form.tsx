@@ -1,9 +1,9 @@
 "use client";
 
-import { CalendarCheck, CalendarDays, CalendarPlus, Clock3, MapPin, Paperclip, UserRound } from "lucide-react";
+import { CalendarCheck, CalendarDays, CalendarPlus, Clock3, MapPin, Upload, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import type { BookingTopicGroup } from "@/lib/tree/topics";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { fieldClass } from "../(auth)/auth-card";
 import { FIELD_COPY, RESULT_COPY, notSavedCopy } from "./copy";
 
@@ -17,7 +17,7 @@ const GRADES = ["א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט", "י", "י�
 const LEVELS = [["3", "3 יח״ל"], ["4", "4 יח״ל"], ["5", "5 יח״ל"], ["unsure", "עוד לא בטוחים"]] as const;
 const legend = "mb-1.5 flex items-center gap-2 font-semibold";
 /** A radio drawn as a pill: the input stays in the page for the keyboard and screen readers. */
-const pill = "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl border border-input px-3 py-1 text-center leading-tight has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
+const pill = "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-full border border-input px-3 py-1 text-center leading-tight has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
 const chipDay = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "short", day: "numeric", month: "numeric" });
 /** Errors that belong to the first step; any of them sends the family back there. */
 const TIME_FIELDS = ["minutes", "start", "forStudent"];
@@ -29,7 +29,6 @@ function FieldError({ code, id }: { code?: keyof typeof FIELD_COPY; id: string }
 export function BookForm(props: {
   plans: { minutes: number; label: string; detail: string; recommended: boolean }[];
   modes: { value: string; label: string }[];
-  topics: Record<string, BookingTopicGroup[]>;
   prefill: Prefill | null;
   accept: string;
 }) {
@@ -46,7 +45,7 @@ export function BookForm(props: {
   const chosen = prefill?.students.find(s => String(s.id) === forStudent) ?? null;
   const [grade, setGrade] = useState(chosen ? String(chosen.grade) : "");
   const [level, setLevel] = useState(chosen && chosen.levels.length ? (chosen.levels.length === 1 ? String(chosen.levels[0]) : "unsure") : "");
-  const [topic, setTopic] = useState("");
+  const [files, setFiles] = useState<string[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<{ text: string; note?: string; done: boolean } | null>(null);
   const [sending, setSending] = useState(false);
@@ -83,8 +82,6 @@ export function BookForm(props: {
   };
 
   const g = Number(grade);
-  const scope = g >= 10 ? (level ? `${g}:${level}` : null) : g >= 1 ? String(g) : null;
-  const topicGroups = scope ? props.topics[scope] ?? [] : [];
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -247,7 +244,7 @@ export function BookForm(props: {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="book-grade" className="block font-semibold">כיתה</label>
-            <select id="book-grade" name="grade" value={grade} onChange={e => { setGrade(e.target.value); setTopic(""); }} className={fieldClass} {...invalid("grade")}>
+            <select id="book-grade" name="grade" value={grade} onChange={e => setGrade(e.target.value)} className={fieldClass} {...invalid("grade")}>
               <option value="" />
               {GRADES.map((letter, i) => <option key={letter} value={i + 1}>{letter}</option>)}
             </select>
@@ -256,35 +253,20 @@ export function BookForm(props: {
           {g >= 10 && (
             <div>
               <label htmlFor="book-level" className="block font-semibold">רמת בגרות</label>
-              <select id="book-level" name="level" value={level} onChange={e => { setLevel(e.target.value); setTopic(""); }} className={fieldClass} {...invalid("levels")}>
+              <select id="book-level" name="level" value={level} onChange={e => setLevel(e.target.value)} className={fieldClass} {...invalid("levels")}>
                 <option value="" />
                 {LEVELS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
               </select>
               <FieldError code={err("levels")} id="levels-error" />
             </div>
           )}
-          <div className={g >= 10 ? "col-span-2" : ""}>
-            <label htmlFor="book-topic" className="block font-semibold">במה נעבוד</label>
-            <select id="book-topic" name="topic" value={topic} onChange={e => setTopic(e.target.value)} className={fieldClass} {...invalid("topicKey")}>
-              <option value="" />
-              {topicGroups.map(group => (
-                <optgroup key={group.strand} label={group.title}>
-                  {group.topics.map(t => <option key={t.key} value={t.key}>{`${t.emoji} ${t.title}`}</option>)}
-                </optgroup>
-              ))}
-              <option value="other">נושא אחר</option>
-            </select>
-            <FieldError code={err("topicKey")} id="topicKey-error" />
-          </div>
         </div>
 
-        {topic === "other" && (
-          <div>
-            <label htmlFor="book-topicOther" className="block font-semibold">איזה נושא?</label>
-            <input id="book-topicOther" name="topicOther" maxLength={100} className={fieldClass} {...invalid("topicOther")} />
-            <FieldError code={err("topicOther")} id="topicOther-error" />
-          </div>
-        )}
+        <div>
+          <label htmlFor="book-note" className="block font-semibold">מה תרצו שנעבור עליו?</label>
+          <textarea id="book-note" name="note" rows={2} maxLength={1000} required className={`${fieldClass} py-2`} {...invalid("note")} />
+          <FieldError code={err("note")} id="note-error" />
+        </div>
 
         <fieldset>
           <legend className={legend}><MapPin size={17} aria-hidden="true" className="text-primary" />איפה</legend>
@@ -312,25 +294,20 @@ export function BookForm(props: {
           </div>
         </div>
 
-        <details open={!!(err("studentEmail") || err("note") || err("files")) || undefined} className="rounded-xl border border-input px-3">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold"><Paperclip size={17} aria-hidden="true" className="text-primary" />קבצים, הערה ומייל לתלמיד (לא חובה)</summary>
-          <div className="space-y-3 pb-3">
-            <div>
-              <label htmlFor="book-file" className="block font-semibold">קבצים מהשיעורים או משיעורי הבית</label>
-              <input id="book-file" name="file" type="file" multiple accept={props.accept} className="mt-1 block w-full" {...invalid("files")} />
-            </div>
-            <div>
-              <label htmlFor="book-note" className="block font-semibold">מה תרצו שנעבור עליו?</label>
-              <textarea id="book-note" name="note" rows={2} maxLength={1000} className={`${fieldClass} py-2`} {...invalid("note")} />
-              <FieldError code={err("note")} id="note-error" />
-            </div>
-            <div>
-              <label htmlFor="book-studentEmail" className="block font-semibold">המייל של התלמיד</label>
-              <input id="book-studentEmail" name="studentEmail" type="email" dir="ltr" className={fieldClass} {...invalid("studentEmail")} />
-              <FieldError code={err("studentEmail")} id="studentEmail-error" />
-            </div>
-          </div>
-        </details>
+        <div>
+          <p id="book-file-title" className="font-semibold">קבצים מהשיעורים <span className="font-normal text-muted-foreground">(לא חובה)</span></p>
+          <label className={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-1 w-full cursor-pointer border-2 border-dashed border-primary text-primary has-focus-visible:ring-2 has-focus-visible:ring-ring")}>
+            <Upload aria-hidden="true" />{files.length ? "החלפת הקבצים" : "צירוף קבצים"}
+            <input name="file" type="file" multiple accept={props.accept} className="sr-only" aria-describedby="book-file-title" onChange={e => setFiles([...e.target.files ?? []].map(f => f.name))} {...invalid("files")} />
+          </label>
+          {files.length > 0 && <ul className="mt-1 text-sm">{files.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}</ul>}
+        </div>
+
+        <div>
+          <label htmlFor="book-studentEmail" className="block font-semibold">המייל של התלמיד <span className="font-normal text-muted-foreground">(לא חובה)</span></label>
+          <input id="book-studentEmail" name="studentEmail" type="email" dir="ltr" className={fieldClass} {...invalid("studentEmail")} />
+          <FieldError code={err("studentEmail")} id="studentEmail-error" />
+        </div>
 
         <Button size="lg" className="w-full" type="submit" disabled={sending || !picked}>{sending ? "קובעים את השיעור…" : <><CalendarPlus aria-hidden="true" />קביעת השיעור</>}</Button>
       </div>

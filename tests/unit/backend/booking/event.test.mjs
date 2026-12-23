@@ -34,3 +34,9 @@ test('an event with nowhere to point has no location, and its title is unchanged
   assert.equal(ev.summary, 'שיעור — דנה — מתמטיקה');
   assert.equal('location' in ev, false);
 });
+
+test('a booking without a topic leaves no empty part in the title or description', () => {
+  const ev = bookingEvent({ ...booking, subject: '' }, lessonPlace('online', ROOM));
+  assert.equal(ev.summary, 'שיעור — דנה — אונליין');
+  assert.ok(!ev.description.includes('📖'));
+});

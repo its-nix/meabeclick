@@ -365,7 +365,7 @@ in the product.
 - **Calendar.** Per tutor, on the tutor's calendar page: private iCal feeds
   for busy times, the lesson calendar a Google service account writes booked
   events into, and the Meet room. Families book only inside events titled
-  `זמין להוראה` (Lior, 2026-12-22); there are no weekly hours. The family
+  `זמין להוראה` or `זמינה להוראה` (Lior, 2026-12-22); there are no weekly hours. The family
   picks the tutor; a returning family keeps theirs.
 - **Cron routes and their timers.** `systemd --user` timers on the VPS call
   the app's `/cron/*` routes with a shared key: the report prompt and the

@@ -6,7 +6,7 @@
  * book. The title only has to CONTAIN the phrase ("זמין להוראה - ערב"),
  * so it is matched after normalising: NFC, no Hebrew niqqud, no Unicode
  * directional marks (Calendar and phone keyboards insert them), lowercase,
- * whitespace collapsed. A negation word directly before the phrase ("לא זמין
+ * whitespace collapsed. The feminine "זמינה להוראה" counts too. A negation word directly before the phrase ("לא זמין
  * להוראה", "אינו זמין להוראה") makes it the opposite, so that title is not a
  * window; a negation anywhere else ("זמין להוראה (לא בקיץ)") changes nothing.
  *
@@ -25,7 +25,8 @@ function normalise(text: string): string {
   return text.normalize('NFC').replace(IGNORED, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-const NEEDLE = normalise(AVAILABILITY_TAG);
+/** The tag as a tutor of either gender writes it. */
+const NEEDLES = [AVAILABILITY_TAG, 'זמינה להוראה'].map(normalise);
 
 /** Hebrew negations that, standing directly before the phrase, cancel it. */
 const NEGATIONS = ['לא', 'אינו', 'אינה', 'אין'];
@@ -40,10 +41,12 @@ function negatedBefore(text: string, at: number): boolean {
 export function isAvailabilityTitle(title: string | undefined): boolean {
   if (!title) return false;
   const text = normalise(title);
-  for (let at = text.indexOf(NEEDLE); at !== -1; at = text.indexOf(NEEDLE, at + 1)) {
-    if (!negatedBefore(text, at)) return true;
-  }
-  return false;
+  return NEEDLES.some(needle => {
+    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+      if (!negatedBefore(text, at)) return true;
+    }
+    return false;
+  });
 }
 
 const WORD_AVAILABLE = normalise('זמין');

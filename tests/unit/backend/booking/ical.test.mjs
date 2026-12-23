@@ -259,7 +259,7 @@ test('a feed that throws is recorded by tutor, position and reason, and a later 
   let firstFeedShouldFail = true;
   global.fetch = async (url) => (url === secretA && firstFeedShouldFail
     ? { ok: false, status: 404 }
-    : { ok: true, text: async () => '' });
+    : { ok: true, text: async () => 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n' });
 
   try {
     const read = await calendar.fetchTutorBusy(tutor(2, 'ליאור', [secretA, secretB]), TIME_MIN, TIME_MAX);
@@ -336,7 +336,7 @@ test('no fixture URL or secret appears in any surfaced string', async () => {
   const logged = [];
   console.error = (...args) => { logged.push(args.map(String).join(' ')); };
   let shouldFail = true;
-  global.fetch = async () => (shouldFail ? { ok: false, status: 500 } : { ok: true, text: async () => '' });
+  global.fetch = async () => (shouldFail ? { ok: false, status: 500 } : { ok: true, text: async () => 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n' });
 
   try {
     await calendar.fetchTutorBusy(tutor(1, 'ניקול', [secretUrl]), TIME_MIN, TIME_MAX);
@@ -372,7 +372,7 @@ test('a fetch rejection carrying the URL still surfaces nothing derived from it'
   let shouldFail = true;
   global.fetch = async () => {
     if (shouldFail) throw new Error(`request to ${secretUrl} failed, reason: ECONNREFUSED`);
-    return { ok: true, text: async () => '' };
+    return { ok: true, text: async () => 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n' };
   };
 
   try {

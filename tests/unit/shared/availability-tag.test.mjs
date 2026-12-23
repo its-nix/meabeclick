@@ -31,6 +31,15 @@ test('every direction mark and niqqud code point is ignored, around and inside t
   assert.equal(isAvailabilityTitle(`\u2066${T}\u2069 - ערב`), true, 'isolate-wrapped with a suffix');
 });
 
+test('the feminine form is the same tag, and its negation is not a window', () => {
+  assert.equal(isAvailabilityTitle('זמינה להוראה'), true);
+  assert.equal(isAvailabilityTitle('זְמִינָה לְהוֹרָאָה - ערב'), true, 'niqqud and a suffix');
+  assert.equal(isAvailabilityTitle('לא זמינה להוראה'), false);
+  assert.equal(isAvailabilityTitle('אינה זמינה להוראה'), false);
+  assert.equal(isAvailabilityTitle('זמינה הוראה'), false, 'a missing ל is still a typo');
+  assert.equal(isNearMissTitle('זמינה להוראה'), false);
+});
+
 test('other titles do not match', () => {
   assert.equal(isAvailabilityTitle('שיעור — דנה'), false);
   assert.equal(isAvailabilityTitle('זמין'), false);

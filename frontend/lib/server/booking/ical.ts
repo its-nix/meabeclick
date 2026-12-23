@@ -380,6 +380,8 @@ async function calendarText(url: string): Promise<string> {
   if (recent && Date.now() - recent.at < FAILURE_MS) throw new RememberedFailure(recent);
 
   const text = await fetchFeed(url);
+  // A web page (say, the calendar's own address) parses as an empty calendar.
+  if (!text.includes('BEGIN:VCALENDAR')) throw new Error('parse error');
   cache.set(url, { at: Date.now(), text });
   return text;
 }

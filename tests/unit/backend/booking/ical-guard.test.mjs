@@ -109,6 +109,12 @@ test('a feed larger than the cap is refused, declared or streamed', async () => 
   assert.ok(cancelled && sent < 40, 'the download was stopped, not read to the end');
 });
 
+test('an address that answers with a web page is a failed feed, not an empty calendar', async () => {
+  const r = await readFeed('https://calendar.google.com/calendar/u/0', async () =>
+    ({ ok: true, status: 200, text: async () => '<!doctype html><title>Google Calendar</title>' }));
+  assert.deepEqual(r, { failed: 1, reason: 'parse error' });
+});
+
 test('a normal feed still reads', async () => {
   const r = await readFeed('https://calendar.google.com/ok.ics', async () => ({ ok: true, status: 200, text: async () => ICS }));
   assert.deepEqual(r, { failed: 0, reason: undefined });

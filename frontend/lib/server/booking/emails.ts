@@ -51,7 +51,7 @@ export function tutorBookedEmail(
   const details = [
     `תלמיד: ${f.studentName}`,
     `כיתה: ${f.grade}`,
-    `נושא: ${f.topic}`,
+    ...(f.topic ? [`נושא: ${f.topic}`] : []),
     `מתי: ${when(f.start)}`,
     `אורך: ${planLabel(f.minutes)}`,
     `איפה: ${placeLine(f.place)}`,

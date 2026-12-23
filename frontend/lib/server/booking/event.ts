@@ -26,11 +26,11 @@ export interface EventBooking {
 
 export function bookingEvent(b: EventBooking, place: LessonPlace) {
   return {
-    summary: `שיעור — ${b.name} — ${b.subject}${place.mode ? ` — ${MODE_LABEL[place.mode]}` : ''}`,
+    summary: ['שיעור', b.name, b.subject, place.mode && MODE_LABEL[place.mode]].filter(Boolean).join(' — '),
     ...(place.where ? { location: place.where } : {}),
     description: [
       `👤 שם: ${b.name}`,
-      `📖 מקצוע: ${b.subject}`,
+      ...(b.subject ? [`📖 מקצוע: ${b.subject}`] : []),
       `📍 ${placeLine(place)}`,
       `❓ בקשה לשיעור: ${b.request || '—'}`,
       `🎓 כיתה/רמה: ${b.level}`,

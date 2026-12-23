@@ -7,7 +7,7 @@ export function AuthCard({ title, children, compact = false }: { title: string; 
   return (
     <main className={`mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 sm:px-6 ${compact ? "gap-2 py-3" : "gap-4 py-12"}`}>
       <div className="flex items-center justify-between gap-2">
-        <a className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 font-bold text-foreground" href="/">
+        <a className="inline-flex min-h-11 items-center gap-2 rounded-full px-2 font-bold text-foreground" href="/">
           <img src={BRAND_LOGO_SRC} alt="" width="40" height="30" />
           מאה בקליק
         </a>

@@ -1,6 +1,5 @@
 import { normalizeEmail } from '../accounts.ts';
 import type { Level, MasterTree } from '../../tree/master.ts';
-import { bookingTopics } from '../../tree/topics.ts';
 import { planFor } from '../../shared/plans.ts';
 import { isIsraeliPhone } from '../../shared/contact.ts';
 import { isLessonMode } from '../../shared/lesson-mode.ts';
@@ -8,7 +7,7 @@ import { isLessonMode } from '../../shared/lesson-mode.ts';
 /** Set by the owner, 2026-12-19: no 3-file cap. Up to 20 files of 25 MB each, 100 MB per booking in all. */
 export const BOOKING_UPLOAD = { maxFiles: 20, maxBytes: 25 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 } as const;
 
-export type FieldError = 'required' | 'too-long' | 'email' | 'phone' | 'grade' | 'levels' | 'topic' | 'minutes' | 'start' | 'mode' | 'student';
+export type FieldError = 'required' | 'too-long' | 'email' | 'phone' | 'grade' | 'levels' | 'minutes' | 'start' | 'mode' | 'student';
 
 export interface BookingRequest {
   firstName: string; lastName: string; grade: number; levels: Level[]; topicKey: string | null; topicOther: string | null;
@@ -39,7 +38,7 @@ export function topicTitle(master: MasterTree, topicKey: string | null, topicOth
 /** Digits only, with a leading 0: +972-50-… and 050-… are the same number. */
 const phoneDigits = (raw: string) => raw.replace(/[\s().-]/g, '').replace(/^\+9720?/, '0');
 
-export function parseBookingForm(form: FormData, master: MasterTree): ParsedBooking {
+export function parseBookingForm(form: FormData): ParsedBooking {
   const errors: Partial<Record<keyof BookingRequest | 'files', FieldError>> = {};
   const str = (k: string) => {
     const v = form.get(k);
@@ -66,22 +65,9 @@ export function parseBookingForm(form: FormData, master: MasterTree): ParsedBook
     else errors.levels = 'levels';
   }
 
-  let topicKey: string | null = null, topicOther: string | null = null;
-  const topic = str('topic');
-  if (!topic) errors.topicKey = 'required';
-  else if (topic === 'other') {
-    const text = str('topicOther').replace(/\s+/g, ' ');
-    if (!text) errors.topicOther = 'required';
-    else if (text.length > 100) errors.topicOther = 'too-long';
-    else topicOther = text;
-  } else if (!errors.grade && !errors.levels) {
-    const known = bookingTopics(master, { grade, levels }).some(g => g.topics.some(t => t.key === topic));
-    if (known) topicKey = topic;
-    else errors.topicKey = 'topic';
-  }
-
   const note = str('note');
-  if (note.length > 1000) errors.note = 'too-long';
+  if (!note) errors.note = 'required';
+  else if (note.length > 1000) errors.note = 'too-long';
 
   const minutesRaw = str('minutes');
   const plan = /^\d+$/.test(minutesRaw) ? planFor(Number(minutesRaw)) : null;
@@ -132,7 +118,7 @@ export function parseBookingForm(form: FormData, master: MasterTree): ParsedBook
     ok: true,
     files,
     value: {
-      firstName, lastName, grade, levels, topicKey, topicOther, note,
+      firstName, lastName, grade, levels, topicKey: null, topicOther: null, note,
       minutes: plan!.minutes as 45 | 90 | 135,
       start: new Date(startMs).toISOString(),
       end: new Date(startMs + plan!.minutes * 60_000).toISOString(),

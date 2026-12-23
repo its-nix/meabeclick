@@ -27,7 +27,6 @@ export const FIELD_COPY: Record<FieldError, string> = {
   start: "בחרו שעה מהרשימה.",
   grade: "בחרו אחת מהאפשרויות.",
   levels: "בחרו אחת מהאפשרויות.",
-  topic: "בחרו אחת מהאפשרויות.",
   minutes: "בחרו אחת מהאפשרויות.",
   mode: "בחרו אחת מהאפשרויות.",
   student: "בחרו אחת מהאפשרויות.",

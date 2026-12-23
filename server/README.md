@@ -137,7 +137,9 @@ recreate the app as above. Until the recreate, every timer run answers 401.
 - **Calendar settings** are on `/tutor/calendar`: where bookable hours come
   from (timed events titled `זמין להוראה` only), the private iCal
   addresses that say when the tutor is busy, the lesson calendar bookings are
-  written into, and the Meet room. Each tutor changes only their own, the owner too.
+  written into (an address's calendar that is also shared with the service
+  account with "see all event details" is read through the Calendar API
+  instead, without the address's delay), and the Meet room. Each tutor changes only their own, the owner too.
 
 ### Calendar reads: what blocks a slot, and how fresh it is
 

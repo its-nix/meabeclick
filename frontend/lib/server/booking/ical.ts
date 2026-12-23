@@ -1,10 +1,10 @@
 /**
  * Busy-time source for the booking page.
  *
- * Google's API needs either a public calendar (an API key can read nothing else)
- * or a service account. A private iCal address needs neither: it is a secret URL
- * Google generates per calendar, so the server can read the real calendar without
- * anyone's calendar becoming public.
+ * A private iCal address is a secret URL Google generates per calendar, so the
+ * server can read the real calendar without anyone's calendar becoming public.
+ * Google can take hours to publish a change there, so a calendar also shared
+ * with the service account is read from Google itself (google-calendar.ts).
  *
  * Each tutor has their own addresses (teachers.busy_ics, migration 029; see
  * tutor-settings.ts). A failing feed is identified by its tutor and position,
@@ -15,6 +15,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { isAvailabilityTitle, isNearMissTitle } from '../../shared/availability-tag.ts';
 import { mergeWindows } from './windows.ts';
+import { calendarIdOf, googleEvents, type GoogleEvent } from './google-calendar.ts';
 import type { BusyInterval } from './slots.ts';
 
 const MS_DAY = 86400000;
@@ -126,6 +127,43 @@ export type IcsRead = {
  */
 export function readIcs(icsText: string, timeMin: string, timeMax: string, except?: CalendarOccurrence): IcsRead {
   const parsed = ical.sync.parseICS(icsText) as Record<string, IcalEvent>;
+  const { from, to, route, read } = collector(timeMin, timeMax, except);
+
+  for (const ev of Object.values(parsed)) {
+    if (notAnEvent(ev)) continue;
+
+    // Each booked lesson has its own Google event. A cached feed can show an
+    // earlier time after a move, but the UID of a standalone event is stable.
+    if (except && ev.uid === except.eventId + '@google.com'
+      && !ev.rrule && !ev.recurrenceid && !Object.keys(ev.recurrences ?? {}).length) continue;
+
+    for (const o of occurrencesInRange(ev, from, to)) route(ev, ev.uid, o);
+
+    for (const inst of Object.values(ev.recurrences || {})) {
+      if (notAnEvent(inst) || !inst.start || !inst.end) continue;
+      route(inst, inst.uid ?? ev.uid, { start: inst.start, end: inst.end, recurrenceId: inst.recurrenceid });
+    }
+  }
+  return read();
+}
+
+/** The same rules over events read from Google itself (see google-calendar.ts). */
+function readGoogle(events: GoogleEvent[], timeMin: string, timeMax: string, except?: CalendarOccurrence): IcsRead {
+  const { route, read } = collector(timeMin, timeMax, except);
+  for (const e of events) {
+    if (e.status === 'cancelled') continue;
+    const start = e.start?.dateTime ?? e.start?.date, end = e.end?.dateTime ?? e.end?.date;
+    if (!start || !end) continue;
+    if (except && e.iCalUID === except.eventId + '@google.com' && !e.recurringEventId) continue;
+    const original = e.originalStartTime?.dateTime;
+    route({ summary: e.summary, transparency: e.transparency?.toUpperCase(), datetype: e.start?.date ? 'date' : 'date-time' },
+      e.iCalUID, { start: new Date(start), end: new Date(end), recurrenceId: original ? new Date(original) : undefined });
+  }
+  return read();
+}
+
+/** Sorts one feed's events into busy times and windows, each time once. */
+function collector(timeMin: string, timeMax: string, except?: CalendarOccurrence) {
   const from = new Date(timeMin), to = new Date(timeMax);
   const busy: BusyInterval[] = [];
   const windows: BusyInterval[] = [];
@@ -184,22 +222,7 @@ export function readIcs(icsText: string, timeMin: string, timeMax: string, excep
     pushBusy(o.start, o.end, uid, o.recurrenceId);
   };
 
-  for (const ev of Object.values(parsed)) {
-    if (notAnEvent(ev)) continue;
-
-    // Each booked lesson has its own Google event. A cached feed can show an
-    // earlier time after a move, but the UID of a standalone event is stable.
-    if (except && ev.uid === except.eventId + '@google.com'
-      && !ev.rrule && !ev.recurrenceid && !Object.keys(ev.recurrences ?? {}).length) continue;
-
-    for (const o of occurrencesInRange(ev, from, to)) route(ev, ev.uid, o);
-
-    for (const inst of Object.values(ev.recurrences || {})) {
-      if (notAnEvent(inst) || !inst.start || !inst.end) continue;
-      route(inst, inst.uid ?? ev.uid, { start: inst.start, end: inst.end, recurrenceId: inst.recurrenceid });
-    }
-  }
-  return { busy, windows, taggedBusy, allDayTagged, nearMiss };
+  return { from, to, route, read: (): IcsRead => ({ busy, windows, taggedBusy, allDayTagged, nearMiss }) };
 }
 
 /** The busy side of a feed (see readIcs). */
@@ -459,7 +482,10 @@ export async function fetchTutorBusy(
       at: new Date(at).toISOString(), reason,
     });
     try {
-      const read = readIcs(await calendarText(url), timeMin, timeMax, except);
+      const id = calendarIdOf(url);
+      const events = id ? await googleEvents(id, timeMin, timeMax, calendarNet.timeoutMs) : null;
+      const read = events ? readGoogle(events, timeMin, timeMax, except)
+        : readIcs(await calendarText(url), timeMin, timeMax, except);
       recentFailure.delete(url);
       sourceIssues.delete(key);
       return read;

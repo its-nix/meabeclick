@@ -363,8 +363,9 @@ in the product.
   generation run as jobs in the database with leases and retries, started
   with the app.
 - **Calendar.** Per tutor, on the tutor's calendar page: private iCal feeds
-  for busy times, the lesson calendar a Google service account writes booked
-  events into, and the Meet room. Families book only inside events titled
+  for busy times (a calendar also shared with the service account with "see
+  all event details" is read from Google directly, so changes show at once), the
+  lesson calendar a Google service account writes booked events into, and the Meet room. Families book only inside events titled
   `זמין להוראה` or `זמינה להוראה` (Lior, 2026-12-22); there are no weekly hours. The family
   picks the tutor; a returning family keeps theirs.
 - **Cron routes and their timers.** `systemd --user` timers on the VPS call

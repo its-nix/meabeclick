@@ -286,6 +286,10 @@ export function BookForm(props: {
             <label htmlFor="book-email" className="block font-semibold">המייל שלכם</label>
             <input id="book-email" name="email" type="email" autoComplete="email" dir="ltr" defaultValue={prefill?.email ?? ""} className={fieldClass} {...invalid("email")} />
             <FieldError code={err("email")} id="email-error" />
+            <label htmlFor="book-studentEmail" className="mt-3 block font-semibold">המייל של התלמיד <span className="font-normal text-muted-foreground">(לא חובה)</span></label>
+            <p id="studentEmail-hint" className="text-sm text-muted-foreground">רק אם הוא שונה מהמייל שלכם, כדי שגם התלמיד יוכל להיכנס לדף שלו.</p>
+            <input id="book-studentEmail" name="studentEmail" type="email" dir="ltr" className={fieldClass} aria-describedby="studentEmail-hint" {...invalid("studentEmail")} />
+            <FieldError code={err("studentEmail")} id="studentEmail-error" />
           </div>
           <div>
             <label htmlFor="book-phone" className="block font-semibold">טלפון לוואטסאפ</label>
@@ -301,12 +305,6 @@ export function BookForm(props: {
             <input name="file" type="file" multiple accept={props.accept} className="sr-only" aria-describedby="book-file-title" onChange={e => setFiles([...e.target.files ?? []].map(f => f.name))} {...invalid("files")} />
           </label>
           {files.length > 0 && <ul className="mt-1 text-sm">{files.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}</ul>}
-        </div>
-
-        <div>
-          <label htmlFor="book-studentEmail" className="block font-semibold">המייל של התלמיד <span className="font-normal text-muted-foreground">(לא חובה)</span></label>
-          <input id="book-studentEmail" name="studentEmail" type="email" dir="ltr" className={fieldClass} {...invalid("studentEmail")} />
-          <FieldError code={err("studentEmail")} id="studentEmail-error" />
         </div>
 
         <Button size="lg" className="w-full" type="submit" disabled={sending || !picked}>{sending ? "קובעים את השיעור…" : <><CalendarPlus aria-hidden="true" />קביעת השיעור</>}</Button>

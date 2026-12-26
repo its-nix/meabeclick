@@ -1,0 +1,22 @@
+# NixKit plugins for this project. Keep in step with .claude/settings.json.
+
+[plugins."privacy-il@nixkit"]
+enabled = true
+
+[plugins."online-store-law-il@nixkit"]
+enabled = true
+
+[plugins."open-a-business-il@nixkit"]
+enabled = true
+
+[plugins."rtl@nixkit"]
+enabled = true
+
+[plugins."accessibility@nixkit"]
+enabled = true
+
+[plugins."web-speed@nixkit"]
+enabled = true
+
+[plugins."playwright@nixkit"]
+enabled = true

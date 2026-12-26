@@ -1,0 +1,11 @@
+{
+  "enabledPlugins": {
+    "privacy-il@nixkit": true,
+    "online-store-law-il@nixkit": true,
+    "open-a-business-il@nixkit": true,
+    "rtl@nixkit": true,
+    "accessibility@nixkit": true,
+    "web-speed@nixkit": true,
+    "playwright@nixkit": true
+  }
+}

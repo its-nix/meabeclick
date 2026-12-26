@@ -61,7 +61,6 @@ export function prepPrompt(db: DatabaseSync, master: MasterTree, bookingId: numb
     studentName: `${s.firstName} ${s.lastName}`,
     scope: scopeLabel(tree.scope),
     minutes: String(b.minutes),
-    topic: lessonTopic(master, b) || 'לא צוין',
     familyNote: b.note.trim() || 'לא כתבו',
     red: colored(master, tree, 'red'),
     yellow: colored(master, tree, 'yellow'),

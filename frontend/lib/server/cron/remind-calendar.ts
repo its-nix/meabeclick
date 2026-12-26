@@ -1,12 +1,12 @@
 /**
- * The weekly nudge to tutors to update their calendars before booking opens. Sent by WhatsApp (CallMeBot) when
+ * The weekly nudge to tutors to open teaching times for the coming week. Sent by WhatsApp (CallMeBot) when
  * that is configured, as the old timer did; otherwise, or when WhatsApp fails, by email to every active tutor.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { esc, type Mailer } from '../mail.ts';
 
-export const CALENDAR_REMINDER_TEXT = '🗓️ תזכורת: עדכני את לוח השנה שלך לשבוע הבא! בשעה 20:00 ייפתחו חלונות ההזמנה לשיעורים.';
-const SUBJECT = 'תזכורת: עדכון לוח השנה לפני פתיחת ההזמנות';
+export const CALENDAR_REMINDER_TEXT = 'תזכורת: הוסיפו ליומן אירועים בשם ״זמין להוראה״ או ״זמינה להוראה״ לשבוע הקרוב. משפחות יכולות לקבוע שיעור רק בזמנים האלה.';
+const SUBJECT = 'תזכורת: שעות להוראה לשבוע הקרוב';
 
 export type WhatsAppSend = (text: string) => Promise<boolean>;
 
@@ -31,7 +31,7 @@ export function callMeBot(env: Record<string, string | undefined>, fetchImpl: ty
 export async function sendCalendarReminders(deps: { db: DatabaseSync; mailer: Mailer | null; whatsapp: WhatsAppSend | null }): Promise<{ channel: 'whatsapp' | 'email' | 'none'; sent: number }> {
   if (deps.whatsapp && await deps.whatsapp(CALENDAR_REMINDER_TEXT)) return { channel: 'whatsapp', sent: 1 };
   if (!deps.mailer) return { channel: 'none', sent: 0 };
-  const tutors = deps.db.prepare("SELECT email FROM tutors WHERE active = 1 AND role = 'tutor' ORDER BY id").all() as { email: string }[];
+  const tutors = deps.db.prepare("SELECT email FROM tutors WHERE active = 1 ORDER BY id").all() as { email: string }[];
   let sent = 0;
   for (const t of tutors) {
     try {

@@ -55,9 +55,9 @@ lesson (Lior, 2026-12-19). See
 
 1. **Booking.** Nikol's WhatsApp Business greeting sends new contacts the
    booking link; the link is also in her Instagram bio for returning families.
-   The family books on the site: first name, last name, grade, subject, files,
-   free text, lesson length (45/90/135) and a real slot from the tutor's
-   calendar. The booking writes the event into the tutor's calendar. A first
+   The family books on the site: first name, last name, grade, an optional
+   student email, what to go over (required), files, lesson length (45/90/135)
+   and a real slot from the tutor's calendar. The booking writes the event into the tutor's calendar. A first
    booking creates the student account, the student's tree and the student's
    Drive folder.
 2. **Prep in ChatGPT.** The tutor dashboard shows a "Prepare in ChatGPT" card

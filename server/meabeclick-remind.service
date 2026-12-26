@@ -1,5 +1,5 @@
 [Unit]
-Description=מאה בקליק — WhatsApp reminder to update the calendar before booking opens
+Description=מאה בקליק — weekly reminder to the tutors to open teaching times
 After=network-online.target
 
 [Service]

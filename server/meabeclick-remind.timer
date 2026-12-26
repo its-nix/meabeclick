@@ -1,9 +1,8 @@
 [Unit]
-Description=Run the Saturday booking-window reminder
+Description=Run the Saturday teaching-times reminder
 
 [Timer]
-# The booking window opens Saturday at 20:00 Israel time; the reminder
-# goes out a few hours before it.
+# Saturday, before the week starts.
 OnCalendar=Sat 17:00
 # A laptop-style reboot or a host restart must not swallow the run: the
 # endpoint is idempotent, so a late fire is always safe.

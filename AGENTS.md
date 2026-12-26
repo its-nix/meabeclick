@@ -24,6 +24,12 @@ follows `frontend/VOICE.md`, the voice and microcopy guide.
   The same rule covers `kb/students/` and `kb/pricing/`: the records did not
   move there, and both paths are ignored.
 
+## Agent skills for this project
+
+[NixKit](https://github.com/its-nix/kit) plugins for this project are listed in `.claude/settings.json` (Claude Code) and `.codex/config.toml` (Codex). They cover Israeli privacy and online-store law, registering as self-employed, right-to-left design, accessibility, page speed and browser testing.
+
+Set up the kit once as its README explains. A new machine must also install each listed plugin once: in Claude Code, `claude plugin install <name>@nixkit --scope project`; in Codex, `codex plugin add <name>@nixkit`. The legal and business skills prepare drafts for a professional to check.
+
 ## Company context and asset boundary
 
 The verified company-wide knowledgebase is [its-nix/knowledgebase](https://github.com/its-nix/knowledgebase/blob/main/START-HERE.md), not a presumed local `~/Projects/nix` path. Start from its [project ownership boundaries](https://github.com/its-nix/knowledgebase/blob/main/_meta/project-kb-boundary.md) and [GitHub/Drive directory](https://github.com/its-nix/knowledgebase/blob/main/company/github-drive-directory.md). These are private organization resources, so a public reader may not have access.

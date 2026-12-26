@@ -4,7 +4,6 @@
 export const PROMPT_TEMPLATE = `שיעור פרטי במתמטיקה של {{minutes}} דקות.
 
 תלמיד/ה: {{studentName}}, {{scope}}
-נושא השיעור: {{topic}}
 מה המשפחה כתבה: {{familyNote}}
 
 מהמפה באתר:
@@ -24,4 +23,4 @@ export const PROMPT_TEMPLATE = `שיעור פרטי במתמטיקה של {{minu
 אם צירפתי תמונות או קבצים, מתחילים מהם. הכול בעברית.
 `;
 
-export const PROMPT_PLACEHOLDERS = ['studentName', 'scope', 'minutes', 'topic', 'familyNote', 'red', 'yellow', 'hints', 'lastNote'] as const;
+export const PROMPT_PLACEHOLDERS = ['studentName', 'scope', 'minutes', 'familyNote', 'red', 'yellow', 'hints', 'lastNote'] as const;

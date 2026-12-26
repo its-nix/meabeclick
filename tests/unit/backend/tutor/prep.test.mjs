@@ -56,7 +56,6 @@ test('the prompt carries the tree and the booking', () => {
   assert.deepEqual(section(p, 'כדאי לבדוק, כי נושאים קשים נשענים עליהם:'), ['- 🧱 alg.base']);
   assert.ok(p.includes('90 דקות'));
   assert.ok(p.includes('תלמיד/ה: Test Student, כיתה ח׳'));
-  assert.ok(p.includes('נושא השיעור: alg.mid\n'));
   assert.ok(p.includes('מה המשפחה כתבה: היא מתכוננת למבחן\n'));
   assert.ok(p.includes('מהשיעור הקודם: זה השיעור הראשון באתר'));
   assert.doesNotMatch(p, /\{\{/);
@@ -69,7 +68,7 @@ test('empty parts of the prompt say so', () => {
   assert.deepEqual(section(p, 'קשה כרגע:'), ['- אין']);
   assert.deepEqual(section(p, 'נלמד ועוד לא נבדק:'), ['- אין']);
   assert.deepEqual(section(p, 'כדאי לבדוק, כי נושאים קשים נשענים עליהם:'), ['- אין']);
-  assert.ok(p.includes('נושא השיעור: לא צוין\n'));
+  assert.doesNotMatch(p, /נושא השיעור/);
   assert.ok(p.includes('מה המשפחה כתבה: לא כתבו\n'));
 });
 
@@ -100,7 +99,7 @@ test('family text is pasted as is, never expanded', () => {
 
 test('an unknown placeholder is a mistake', () => {
   assert.throws(() => fillTemplate('{{nope}}', values), /unknown placeholder nope/);
-  assert.equal(fillTemplate('{{minutes}} / {{topic}}', { ...values, minutes: '{{topic}}' }), '{{topic}} / topic');
+  assert.equal(fillTemplate('{{minutes}} / {{scope}}', { ...values, minutes: '{{scope}}' }), '{{scope}} / scope');
 });
 
 test('a lesson topic is the title, the family words, or nothing', () => {

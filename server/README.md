@@ -229,7 +229,7 @@ The consent screen of the Drive client must be **In production**: a
 |---|---|---|
 | `meabeclick-report-prompt` | `/cron/report-prompt`: emails the tutor about a lesson that ended without a report | hourly |
 | `meabeclick-remind-family` | `/cron/remind-family`: emails the family about a lesson that starts in 2–24 hours, once per lesson | hourly |
-| `meabeclick-remind` | `/cron/remind-calendar`: asks the tutors to update their calendars before booking opens (WhatsApp via CallMeBot, else email) | Saturday 17:00 |
+| `meabeclick-remind` | `/cron/remind-calendar`: asks the tutors to open teaching times for the coming week (WhatsApp via CallMeBot, else email) | Saturday 17:00 |
 | `meabeclick-ops-health` | `/cron/ops-health`: the morning health check | 08:00 Israel time |
 | `meabeclick-backup` | `server/backup-db.sh`, which runs `scripts/backend/backup-db.mjs` inside the app container | daily |
 

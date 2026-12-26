@@ -4,8 +4,8 @@ import { CALENDAR_REMINDER_TEXT, callMeBot, sendCalendarReminders } from '../../
 import { createCronHandlers } from '../../../../frontend/lib/server/cron/handlers.ts';
 import { freshDb, now, recordingMailer, addTutor } from './cron-fixture.mjs';
 
-test('the reminder text is the old one', () => {
-  assert.equal(CALENDAR_REMINDER_TEXT, '🗓️ תזכורת: עדכני את לוח השנה שלך לשבוע הבא! בשעה 20:00 ייפתחו חלונות ההזמנה לשיעורים.');
+test('the reminder asks for the events that open booking times', () => {
+  assert.equal(CALENDAR_REMINDER_TEXT, 'תזכורת: הוסיפו ליומן אירועים בשם ״זמין להוראה״ או ״זמינה להוראה״ לשבוע הקרוב. משפחות יכולות לקבוע שיעור רק בזמנים האלה.');
 });
 
 test('WhatsApp is used when configured', async () => {
@@ -24,9 +24,9 @@ test('email goes to every active tutor otherwise', async () => {
   addTutor(db, 'tutor@example.com', 'tutor');
   addTutor(db, 'gone@example.com', 'tutor', 0);
   const { sent, mailer } = recordingMailer();
-  assert.deepEqual(await sendCalendarReminders({ db, mailer, whatsapp: null }), { channel: 'email', sent: 1 });
-  assert.equal(sent[0].to, 'tutor@example.com');
-  assert.equal(sent[0].subject, 'תזכורת: עדכון לוח השנה לפני פתיחת ההזמנות');
+  assert.deepEqual(await sendCalendarReminders({ db, mailer, whatsapp: null }), { channel: 'email', sent: 2 });
+  assert.deepEqual(sent.map(m => m.to), ['owner@example.com', 'tutor@example.com']);
+  assert.equal(sent[0].subject, 'תזכורת: שעות להוראה לשבוע הקרוב');
   assert.ok(sent[0].text.includes(CALENDAR_REMINDER_TEXT));
 });
 

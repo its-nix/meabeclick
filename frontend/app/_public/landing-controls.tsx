@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, ChevronLeft, Menu, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { WhatsAppButton } from "@/components/ui/whatsapp-button";
 import { cn } from "@/lib/utils";
-import { initMarketing, track } from "../../lib/shared/marketing";
 import { lockScroll } from "../../lib/shared/scroll-lock";
 import { TUTOR_PHONE, TUTOR_PHONE_DISPLAY } from "../../lib/shared/contact";
 import { contactTutor, type Tutor } from "../../lib/shared/tutors";
@@ -14,32 +13,12 @@ import { contactTutor, type Tutor } from "../../lib/shared/tutors";
 const whatsAppText = "היי, אשמח לשמוע על שיעורים פרטיים במתמטיקה";
 const whatsAppHref = `https://wa.me/${TUTOR_PHONE}?text=${encodeURIComponent(whatsAppText)}`;
 
-export function LandingAnalytics() {
-  const recorded = useRef(false);
-
-  useEffect(() => {
-    if (recorded.current) return;
-    recorded.current = true;
-    initMarketing(new URL(window.location.href));
-    track("landing_visit");
-  }, []);
-
-  return null;
-}
-
-export function TrackedLink({
-  targetName,
-  ...props
-}: ComponentPropsWithoutRef<"a"> & { targetName: "booking" | "phone" }) {
-  return <a {...props} onClick={() => track("cta_click", { target: targetName })} />;
-}
-
 export function BookingLink({ children = "בדקו מועד לשיעור", trackRageClick }: { children?: ReactNode; trackRageClick?: boolean }) {
   return (
-    <TrackedLink targetName="booking" href="/book" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
+    <a href="/book" data-ux-rage={trackRageClick ? "" : undefined} className={cn(buttonVariants(), "px-5")}>
       {children}
       <ArrowLeft aria-hidden="true" />
-    </TrackedLink>
+    </a>
   );
 }
 
@@ -49,7 +28,6 @@ function WhatsAppLink() {
       href={whatsAppHref}
       label="וואטסאפ"
       iconOnly
-      onClick={() => track("cta_click", { target: "whatsapp" })}
     />
   );
 }
@@ -144,9 +122,9 @@ export function PublicMenu() {
           <ThemeToggle />
         </div>
         <p className="mt-4 text-sm text-muted-foreground">שאלות? אפשר להתקשר ל{contactTutor().name}</p>
-        <TrackedLink href={`tel:+${TUTOR_PHONE}`} targetName="phone" dir="ltr" className="inline-flex min-h-11 items-center underline">
+        <a href={`tel:+${TUTOR_PHONE}`} dir="ltr" className="inline-flex min-h-11 items-center underline">
           {TUTOR_PHONE_DISPLAY}
-        </TrackedLink>
+        </a>
       </dialog>
     </>
   );

@@ -6,7 +6,7 @@ import { PLANS, formatPrice, RECOMMENDED_BADGE } from "../lib/shared/plans";
 import { TUTORS } from "../lib/shared/tutors";
 import { OFFICE_ADDRESS } from "../lib/shared/contact";
 import { PublicBrand, PublicFooter } from "./_public/chrome";
-import { BookingLink, LandingAnalytics, PublicMenu, StickyBooking, TutorProfile } from "./_public/landing-controls";
+import { BookingLink, PublicMenu, StickyBooking, TutorProfile } from "./_public/landing-controls";
 import { LandingCarousel } from "./_public/landing-carousel";
 import { FractionSketch, PracticeSketch, ProgressSketch } from "./_public/learning-sketches";
 import styles from "./_public/learning-sketches.module.css";
@@ -95,7 +95,6 @@ const carouselCard = "h-full rounded-none border-x-0 sm:rounded-2xl sm:border-x"
 export default function HomePage() {
   return (
     <div className="public-landing">
-      <LandingAnalytics />
       <a href="#public-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-card focus:px-4 focus:py-2">דילוג לתוכן</a>
       <header id="header" className="sticky top-0 z-30 border-b border-border bg-card">
         <div className={`${container} flex min-h-16 items-center justify-between gap-2`}>

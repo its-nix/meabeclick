@@ -312,6 +312,29 @@ first.
 The old site's database is kept read-only at `data/results.final.db` as an
 archive. Nothing reads it.
 
+### If the server is lost
+
+Three things rebuild it: this repo, the newest database backup in Drive
+(`MeaBeclick/backups/`), and the two files git does not hold, `.env` and
+`service-account.json`. The owner keeps a copy of those two on their own
+computer, in `~/.meabeclick-recovery/`. **Run this there after any change to
+either file:**
+
+```bash
+bash server/save-keys.sh
+```
+
+To rebuild on a new box:
+
+1. Follow **Install**, using the two saved files.
+2. Download the newest backup from Drive into `data/backups/` and promote it as
+   above.
+3. Log Codex in again (**Install** shows how); its login is not saved.
+4. Install the units (**Timers**) and point DNS at the new box.
+
+Drilled on 2026-12-27: the newest Drive backup and the saved keys started a
+separate, offline copy of the site, and the Drive login opened with them.
+
 ## Caddy — TLS, containerized
 
 No host-level Caddy install. `server/Caddyfile` is bind-mounted read-only into

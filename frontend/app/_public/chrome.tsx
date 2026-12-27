@@ -14,7 +14,6 @@ export function PublicBrand() {
 const FOOTER_LINKS = [
   { href: "/terms", label: "תקנון" },
   { href: "/privacy", label: "מדיניות פרטיות" },
-  { href: "/feedback", label: "משוב" },
 ];
 
 export function PublicFooter() {

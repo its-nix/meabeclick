@@ -12,11 +12,5 @@ enabled = true
 [plugins."rtl@nixkit"]
 enabled = true
 
-[plugins."accessibility@nixkit"]
-enabled = true
-
-[plugins."web-speed@nixkit"]
-enabled = true
-
 [plugins."playwright@nixkit"]
 enabled = true

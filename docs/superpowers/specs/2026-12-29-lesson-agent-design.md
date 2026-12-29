@@ -20,9 +20,9 @@ to the student, written by an agent that has read everything we know about them.
 
 - Lesson prep moves from ChatGPT to T3 Code, on Nikol's VPS, next to the site.
   One VPS for everything, also after we grow.
-- Events start the agent through webhooks, not a timer.
-- The first booking creates the student's folder, T3 Code project and webhook
-  task. The task uses **one thread, with a fresh session for every run**.
+- Site events start the agent, not a timer.
+- The first booking creates the student's folder, T3 Code project and thread:
+  **one thread, with a fresh session for every run**.
 - Nikol works in the student's thread: copies visuals into Notability and asks
   there when a task is hard. No new student dashboard.
 - Everything the agent learns is written down in the folder.
@@ -32,15 +32,24 @@ to the student, written by an agent that has read everything we know about them.
 ## How it works
 
 ```
-Site                                     T3 Code (own limited user, same VPS)
-first booking ──────────────────────────> setup task
-                                            creates folder, project, webhook task
-      <── the student's webhook address ──
-booked / report ────────────────────────> student's webhook task
-                                            same thread, fresh session
-      <── finished ───────────────────────
-every night: commit leftovers, bundle, site uploads to Drive
+Site                       worker (user `lessons`)            T3 Code (same user)
+                                                              the agent, walled in
+      <── next event? ────
+booked / report ─────────> folder, files, Git
+                           `t3 thread start` / `send` ──────> same thread, fresh session
+                           commits the folder <────────────── .event-done
+      <── finished ───────
+every night                one Git bundle per student ──> site ──> Drive, 14 days
 ```
+
+The worker (`server/lesson-agent/worker/`) is a small program on the same server.
+It asks the site for work every 20 seconds over the server's own loopback, so the
+agent needs no network and no secret, and no port is opened *(changed while
+building part B, 2026-12-29; the first design had the site call a T3 Code webhook
+and the agent call the site back)*. It sends each event with T3 Code's own `t3`
+command, not a webhook: a webhook task needs an agent to create it, its address is
+one more secret, and T3 Code gives such a task a separate copy of the folder, so its
+first run failed.
 
 ### The folder
 
@@ -62,7 +71,6 @@ from. If the two disagree, the site wins.
 
 | Event | Sent when | The agent |
 |---|---|---|
-| `setup` | the student has no address yet | creates the folder, project and task, returns the address |
 | `booked` | a lesson is booked | writes that lesson and its visuals into the thread |
 | `report` | a lesson report is filed | updates `student.md` and `lesson.md`, then refreshes the next booked lesson if there is one |
 
@@ -76,8 +84,8 @@ complete, a lost event is repaired by the next one.
 1. Read `student.md`, the recent lessons, and the chat in the thread since the
    last run. Move anything useful from the chat into `student.md`.
 2. Do the event's work.
-3. Save, and commit with a line that says what changed.
-4. Tell the site it finished.
+3. Write `.event-done` with a line that says what changed. The worker commits and
+   tells the site.
 
 The chat needs its own rule. A reply goes to the thread's own conversation, not
 to the fresh session that wrote the lesson. T3 Code passes along only the final
@@ -93,56 +101,56 @@ also gets a still picture that pastes cleanly into Notability.
 
 ## The site's part
 
-- **One new job kind** in the existing queue sends events and retries them, so
-  a booking never waits for the agent or fails because of it.
-- **The student's webhook address** is stored encrypted. The site calls it on
-  the server itself, so student data does not pass through T3 Connect's webhook
-  relay. The address holds an unguessable token, so there is no second secret
-  to hand to the agent *(Claude's call; replaces the signature check discussed
-  earlier)*.
-- **One callback route**, opened by a one-time token inside each event. It can
-  only store that student's address or mark that event finished.
-- **File links** that open one file each and expire after a day.
-- **At most two runs at once.** The rest wait in the queue.
-- **If a run has not finished after 60 minutes**, the tutor gets a notice on the
-  site. The "copy prompt" button stays, so a lesson can always be prepared.
+- **A list of events** (`agent_events`): one when a lesson is booked, one when a
+  report is filed. A booking never waits for the agent or fails because of it.
+- **Four routes under `/agent/`** for the worker, opened by one key
+  (`LESSON_AGENT_KEY`): next event, event ended, one file of a running event, and
+  the nightly backup. Without the key the feature is off.
+- **At most two runs at once,** and one per student. The rest wait.
+- **If a run failed or has not finished after 60 minutes**, the tutor sees it on
+  the dashboard until the lesson starts. The "copy prompt" button stays, so a
+  lesson can always be prepared.
 
 ## Safety
 
 - **The agent reads text and files that families send.** Someone could write
-  instructions to the agent there. T3 Code marks webhook text as untrusted, but
+  instructions to the agent there. The worker marks event text as data, but
   that is not a wall. The wall is the separate user: no admin, no Docker, no
   access to the site's database, keys or Drive login.
-- **What is left:** a tricked agent could still read other students' folders,
-  because one user owns them all, and it has internet access. We start in T3
-  Code's **Auto** permission mode, which reviews risky actions, not Full access.
-  If Auto stops unattended runs, we bring that back to Lior and do not loosen it
-  quietly.
+- **One student's run cannot read another's** (`server/lesson-agent/wall/`, owned
+  by root). Codex builds every command's sandbox by calling `bwrap`; our wrapper
+  hides the whole home folder and puts back only that student's folder and the
+  instructions. A Codex policy refuses every request to leave the sandbox, turns
+  web search off, and lets a run use only the T3 Code tools it needs, on its own
+  thread. What the wrapper does not recognize is refused, and the worker checks the
+  wall before every run: if it is open, no student data is sent.
+- **What is left:** pictures are read outside the sandbox, after a check of the real
+  path. A page the agent shows may load an address from the internet in the
+  tutor's browser. Both need a tricked agent and leak at most a little.
+- We run in T3 Code's **Auto** permission mode, not Full access.
 - **Memory is capped at 3 GB** for the agent's user, so a heavy run cannot take
   the site down.
 - **Student records never enter this repository or GitHub.** Deleting a student
   means deleting the folder, the project and its thread. Backups expire after
   14 days.
-- **Never delete or archive a student's thread by hand.** Deleting removes the
-  webhook task too; archiving makes its runs fail.
+- **Do not delete or archive a student's thread by hand.** The next event would
+  open a new one, without the old chat.
 
 ## Details that would be easy to get wrong
 
-- A task an agent creates starts in a separate copy if the folder is already a
-  Git repository. So setup makes a **plain** folder, and the first lesson run
-  turns it into a repository after the thread is tied to it.
-- T3 Code shows the webhook address to the agent only once, when the task is
-  created, and only with T3 Connect on.
-- The event's number is the task's duplicate key, so a retry does not write the
-  lesson twice.
-- T3 Code must accept calls from the site's container but not from the internet
-  on that port.
+- A thread the tutor opens starts in a separate copy if the folder is a Git
+  repository, unless T3 Code's `defaultThreadEnvMode` is `local`. Ours is.
+- One event at a time per student: two runs would write in the same folder.
+- A run that stopped without `.event-done` shows as stopped in `t3 thread list`, so
+  the site hears of a failure within minutes.
+- T3 Code refuses a run if Codex's policy allows only `never` for approvals. So the
+  policy allows `on-request` and a hook refuses each request.
 
 ## The trial
 
 One test student, no real family's data:
 
-1. First booking: the folder, project and address appear.
+1. First booking: the folder, project and thread appear.
 2. The lesson appears in the thread, with Hebrew visuals.
 3. A question in the chat gets an answer that knows the lesson.
 4. A report updates `student.md`.
@@ -151,6 +159,9 @@ One test student, no real family's data:
 
 We also measure: minutes per run, memory at the peak, how much of the ChatGPT
 limit one lesson uses, and whether a visual pastes cleanly into Notability.
+
+**Answer, 2026-12-29: go.** Nikol likes the lesson (told by Lior), so part B
+started.
 
 **Go or stop:** Nikol compares the result with a lesson prepared the usual way.
 If it is not clearly better, we stop and nothing in the current flow has changed.

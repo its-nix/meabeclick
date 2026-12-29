@@ -5,7 +5,7 @@ import { TUTOR_PRACTICE_COPY as P } from "./practice-copy";
 const link = "text-sm font-semibold text-primary underline-offset-4 hover:underline";
 
 /**
- * What needs the tutor: failed background work (with a retry), files changed in Drive, homework to approve,
+ * What needs the tutor: failed background work (with a retry), files changed in Drive, lessons not ready, homework to approve,
  * answers to mark and practice that was dropped. Each `text` keeps the student's name between Unicode isolates.
  */
 export function ReviewList({ items }: { items: ReviewItem[] }) {
@@ -31,6 +31,7 @@ export function ReviewList({ items }: { items: ReviewItem[] }) {
               <p>{FILE_ISSUE_TEXT[item.problem][0]}<bdi>{item.fileName}</bdi>{FILE_ISSUE_TEXT[item.problem][1]}</p>
             </li>
           );
+          case "lesson-not-ready": return <li key={`lesson-${item.bookingId}`} className="py-3">{item.text}</li>;
           case "homework-approval": return (
             <li key={`homework-${item.itemId}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <p>{item.text}</p>

@@ -7,6 +7,7 @@ import type { MasterTree } from '../../tree/master.ts';
 import { inScope, type StudentScope } from '../../tree/colors.ts';
 import type { Level } from '../../tree/master.ts';
 import type { Tutor } from '../accounts.ts';
+import { queueAgentEvent } from '../agent/events.ts';
 import { inTransaction } from '../db.ts';
 import { getBooking, type Booking } from '../booking/store.ts';
 import { sha256Hex } from '../drive/files.ts';
@@ -69,7 +70,7 @@ export function markableNodes(master: MasterTree, scope: StudentScope): Set<stri
 const isPdf = (b: Uint8Array) => PDF_MAGIC.every((x, i) => b[i] === x);
 
 export function fileReport(
-  deps: { db: DatabaseSync; master: MasterTree; now: () => Date },
+  deps: { db: DatabaseSync; master: MasterTree; now: () => Date; env?: Record<string, string | undefined> },
   a: { tutor: Tutor; bookingId: number; pdf: Uint8Array | null; note: string; marks: ReportMark[] | null },
 ): FileReportResult {
   const { db, master } = deps;
@@ -97,7 +98,7 @@ export function fileReport(
 
   const bytes = pdf!, marks = a.marks!;
   const at = now.toISOString();
-  return inTransaction(db, () => {
+  const result: FileReportResult = inTransaction(db, () => {
     if (db.prepare('SELECT 1 FROM lesson_reports WHERE booking_id = ?').get(b.id)) return { kind: 'refused', code: 'already' } as const;
     const reportId = Number(db.prepare(`INSERT INTO lesson_reports (booking_id, student_id, tutor_id, note, pdf_size, pdf_sha256, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(b.id, b.studentId, a.tutor.id, note, bytes.byteLength, sha256Hex(bytes), at).lastInsertRowid);
@@ -110,4 +111,6 @@ export function fileReport(
     }
     return { kind: 'filed', reportId } as const;
   });
+  if (result.kind === 'filed') queueAgentEvent(db, 'report', b.id, now, deps.env);
+  return result;
 }

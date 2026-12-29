@@ -36,12 +36,25 @@ a 4 GB swap file (`/swapfile`).
 - **The site:** the app and Caddy.
 - **Umami** (`/srv/meabeclick-analytics`): visitor statistics, kept to try on
   the next products. The current site sends it nothing.
-- **The lesson agent (trial):** T3 Code under its own user, `lessons`, with a
-  3 GB memory limit and no access to the site's data. Its instructions are in
-  [`lesson-agent/`](lesson-agent/). It needs Ubuntu's `bubblewrap` and
-  `/etc/apparmor.d/bwrap-userns-restrict` (from `apparmor-profiles`), and
-  `apps = false` in `~/.codex/config.toml`. To remove it: `loginctl disable-linger
-  lessons`, then delete the user and `/etc/systemd/system/user-1003.slice.d`.
+- **The lesson agent:** T3 Code and a small worker under their own user,
+  `lessons`, with a 3 GB memory limit and no access to the site's data. Files and
+  installer: [`lesson-agent/`](lesson-agent/); design:
+  [the spec](../docs/superpowers/specs/2026-12-29-lesson-agent-design.md).
+  - **On and off:** the same random key in the app's `.env` (`LESSON_AGENT_KEY`)
+    and in `/home/lessons/private/site-key`. Without it nothing runs.
+  - **Logs:** `/home/lessons/worker/worker.log`, ids only. Restart as `lessons`:
+    `systemctl --user restart lesson-worker t3code`.
+  - **Backup:** every night, one Git bundle per student, in Drive as
+    `backups/lessons-<date>.tar`. Restore: untar, then
+    `git clone s12.bundle s12`. The chat itself is only in T3 Code's database.
+  - **Needs:** Ubuntu's `bubblewrap` and `/etc/apparmor.d/bwrap-userns-restrict`
+    (from `apparmor-profiles`), `apps = false` in `~/.codex/config.toml`, and
+    `"defaultThreadEnvMode": "local"` in `~/.t3/userdata/settings.json` (a thread the
+    tutor opens then works in the student's folder, not in a copy).
+  - **After updating Codex or T3 Code,** try the wall again (plan, task B1).
+  - **To remove it:** `loginctl disable-linger lessons`, then delete the user,
+    `/etc/systemd/system/user-1003.slice.d`, `/etc/codex` and
+    `/usr/local/sbin/bwrap`.
 - **`content-machine-media`:** serves files that scheduled marketing posts may
   still use.
 

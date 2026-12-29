@@ -1,0 +1,37 @@
+#!/bin/bash
+# The wall between students. Installed as /usr/local/sbin/bwrap, owned by root.
+#
+# Codex builds the sandbox of every command by calling `bwrap`. Its own rules limit writing, not reading, so
+# for the agent's user this adds mounts at the end that hide the whole home folder and put back only what one
+# student's run needs. Anything this does not recognize is refused, so a change in Codex stops the agent
+# instead of opening the wall. `worker.mjs` checks the wall before every event.
+set -euo pipefail
+real=/usr/bin/bwrap
+home=/home/lessons
+[[ $(id -un) == lessons ]] || exec "$real" "$@"
+[[ $# == 1 && $1 == --help ]] && exec "$real" --help
+
+before=()
+while [[ $# -gt 0 && $1 != -- ]]; do before+=("$1"); shift; done
+[[ $# -gt 1 ]] || { echo 'bwrap wall: no command' >&2; exit 1; }
+# Codex's own check that bubblewrap works here.
+[[ $# == 2 && $2 == /usr/bin/true ]] && exec "$real" "${before[@]}" "$@"
+
+folder=
+for ((i = 2; i < $#; i++)); do
+  next=$((i + 1))
+  if [[ ${!i} == --sandbox-policy-cwd ]]; then folder=${!next}; break; fi
+  [[ ${!i} == -- ]] && break
+done
+[[ $folder =~ ^$home/students/s[1-9][0-9]*$ ]] || { echo 'bwrap wall: not a student folder' >&2; exit 1; }
+[[ -d $folder && ! -L $folder ]] || { echo 'bwrap wall: no such folder' >&2; exit 1; }
+tmp=$home/tmp/${folder##*/}
+mkdir -p "$tmp"
+
+wall=(--tmpfs "$home" --ro-bind "$home/.local/lib" "$home/.local/lib" --bind "$folder" "$folder")
+for f in "$home/agent/AGENTS.md" "$home/agent/lesson-guide.md"; do wall+=(--ro-bind "$f" "$f"); done
+for d in .cache/ms-playwright .codex/skills; do [[ -d $home/$d ]] && wall+=(--ro-bind "$home/$d" "$home/$d"); done
+# The agent never writes its own history or settings; the worker commits.
+for d in .git .codex .agents; do [[ -e $folder/$d ]] && wall+=(--ro-bind "$folder/$d" "$folder/$d"); done
+wall+=(--bind "$tmp" /tmp --tmpfs /var/tmp --tmpfs /run/user --chdir "$folder")
+exec "$real" "${before[@]}" "${wall[@]}" "$@"

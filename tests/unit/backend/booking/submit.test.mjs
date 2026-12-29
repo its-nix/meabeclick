@@ -220,3 +220,15 @@ test('the booking goes to the tutor the family picked, and only to one they may 
   const other = await submitBooking(deps, req(slots[5], { tutorId }), [], null, '203.0.113.1');
   assert.deepEqual(other, { kind: 'refused', code: 'other-tutor' });
 });
+
+test('a booking tells the lesson agent once, when the agent is on', async () => {
+  const { db, deps, slots } = await setup();
+  await submitBooking(deps, req(slots[0]), [], null, '203.0.113.1');
+  assert.equal(count(db, 'agent_events'), 0);
+  const on = await setup();
+  process.env.LESSON_AGENT_KEY = 'k';
+  try {
+    const r = await submitBooking(on.deps, req(on.slots[0]), [], null, '203.0.113.1');
+    assert.deepEqual(on.db.prepare('SELECT key, state FROM agent_events').all().map(e => ({ ...e })), [{ key: `booked:b${r.bookingId}`, state: 'waiting' }]);
+  } finally { delete process.env.LESSON_AGENT_KEY; }
+});

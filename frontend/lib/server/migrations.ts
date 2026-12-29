@@ -219,4 +219,16 @@ CREATE TABLE reminders (id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFE
 ALTER TABLE bookings ADD COLUMN history_only INTEGER NOT NULL DEFAULT 0 CHECK (history_only IN (0,1));
 `,
   },
+  {
+    // What the lesson agent has to hear about: a booked lesson or a filed report, each once.
+    version: 14,
+    name: 'agent-events',
+    sql: `
+CREATE TABLE agent_events (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK (kind IN ('booked','report')),
+  student_id INTEGER NOT NULL REFERENCES students(id), booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','sent','done','failed','dropped')),
+  created_at TEXT NOT NULL, sent_at TEXT, ended_at TEXT, reason TEXT);
+CREATE INDEX agent_events_state ON agent_events(state, id);
+`,
+  },
 ]);

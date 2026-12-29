@@ -1,6 +1,7 @@
 # Lesson agent: every student gets a folder, a thread and a memory
 
-Status: **draft, waiting for Lior's approval.** Nothing here is built.
+Status: approved by Lior on 2026-12-29, with local Git and a nightly Drive backup.
+Plan: `docs/superpowers/plans/2026-12-29-lesson-agent.md`.
 Calls marked *(Claude's call)* are not Lior's decisions.
 
 T3 Code behavior below was read in its source at commit `df9d55b` (2026-12-28),
@@ -25,9 +26,8 @@ to the student, written by an agent that has read everything we know about them.
 - Nikol works in the student's thread: copies visuals into Notability and asks
   there when a task is hard. No new student dashboard.
 - Everything the agent learns is written down in the folder.
-
-Proposed, waiting for Lior: each folder has local Git history, and a nightly
-script backs it up to Drive. Nothing goes to GitHub.
+- Each folder has local Git history, and a nightly
+  script backs it up to Drive. Nothing goes to GitHub.
 
 ## How it works
 

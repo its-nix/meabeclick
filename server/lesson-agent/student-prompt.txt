@@ -1,0 +1,3 @@
+A site event for this student. Follow "Every event" in your instructions.
+
+{{body}}

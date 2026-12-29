@@ -1,0 +1,11 @@
+A new student needs a place to work. The site's event is below. Do exactly these steps, and nothing for the lesson itself:
+
+1. Let ID be `s` followed by the number in `student.id`. Check that it is only `s` and digits.
+2. Create a T3 Code project with t3_project_create: title "<student.name> (<ID>)", workspaceRoot "/home/lessons/students/<ID>", createWorkspaceRootIfMissing true. It must stay a plain folder: no git here.
+3. Create the student's task with schedule_task in that project: title "<student.name>", schedule = the exact contents of /home/lessons/agent/student-schedule.json, freshSession true, bindToCurrentThread false, prompt = the exact contents of /home/lessons/agent/student-prompt.txt.
+4. Send the task's webhookUrl to the site: curl -fsS -X POST "<callback.url>" -H 'content-type: application/json' -d '{"token":"<callback.token>","status":"done","webhookUrl":"<webhookUrl>"}'
+
+If a project for this folder already exists, use it. If its webhook task exists too, delete that task and create it again, since its address is shown only once. If a step fails, send {"token":"…","status":"failed","reason":"<short English reason>"} instead.
+Reply with one line. Never write the token or the webhook address in your reply.
+
+{{body}}

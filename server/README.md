@@ -36,6 +36,12 @@ a 4 GB swap file (`/swapfile`).
 - **The site:** the app and Caddy.
 - **Umami** (`/srv/meabeclick-analytics`): visitor statistics, kept to try on
   the next products. The current site sends it nothing.
+- **The lesson agent (trial):** T3 Code under its own user, `lessons`, with a
+  3 GB memory limit and no access to the site's data. Its instructions are in
+  [`lesson-agent/`](lesson-agent/). It needs Ubuntu's `bubblewrap` and
+  `/etc/apparmor.d/bwrap-userns-restrict` (from `apparmor-profiles`), and
+  `apps = false` in `~/.codex/config.toml`. To remove it: `loginctl disable-linger
+  lessons`, then delete the user and `/etc/systemd/system/user-1003.slice.d`.
 - **`content-machine-media`:** serves files that scheduled marketing posts may
   still use.
 

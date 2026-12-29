@@ -7,7 +7,7 @@ import { OPS_PROBLEM_TEXT, opsProblems, opsAlertEmail, runOpsHealth } from '../.
 import { createCronHandlers } from '../../../../frontend/lib/server/cron/handlers.ts';
 import { freshDb, lesson, now, NOW, HOUR, recordingMailer, throwingMailer, addTutor } from './cron-fixture.mjs';
 
-const CODES = ['backup-stale', 'drive-broken', 'mail-missing', 'jobs-failed', 'calendar-failed', 'reminder-failed'];
+const CODES = ['backup-stale', 'lessons-backup-stale', 'drive-broken', 'mail-missing', 'jobs-failed', 'calendar-failed', 'reminder-failed'];
 
 function backupDir(ageHours = 1, name = 'meabeclick-2026-12-19-0300.db') {
   const dir = mkdtempSync(join(tmpdir(), 'ops-health-'));
@@ -31,6 +31,16 @@ const { mailer: okMailer } = recordingMailer();
 
 test('a healthy box has no problems', () => {
   assert.deepEqual(opsProblems(healthyDb(), { backupDir: backupDir(), mailer: okMailer }, now), []);
+});
+
+test('with the lesson agent on, its nightly copy must have reached Drive', () => {
+  const db = healthyDb(), o = { backupDir: backupDir(), mailer: okMailer, lessonAgent: true };
+  assert.deepEqual(opsProblems(db, o, now), ['lessons-backup-stale']);
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.prepare(`INSERT INTO drive_files (drive_id, folder_key, name, kind, mime_type, size, sha256, created_at)
+    VALUES ('d', 'backups', 'lessons-x.tar', 'backup', 'x', 1, 'h', ?)`).run(new Date(now.getTime() - 25 * HOUR).toISOString());
+  assert.deepEqual(opsProblems(db, o, now), []);
+  assert.deepEqual(opsProblems(db, o, new Date(now.getTime() + 2 * HOUR)).filter(p => p.startsWith('lessons')), ['lessons-backup-stale']);
 });
 
 test('each problem is found', () => {

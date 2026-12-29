@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorker, DONE_FILE } from '../../../server/lesson-agent/worker/worker.mjs';
@@ -184,8 +184,9 @@ test('the worker on the server and these routes understand each other', async t 
   const worker = createWorker({
     home, key: ON.LESSON_AGENT_KEY, site: `http://127.0.0.1:${http.address().port}`, now: () => now, log: l => log.push(l),
     commands: {
-      git: async () => mkdirSync(join(folder, '.git')), addProject: async () => {}, wallHolds: async () => true, commit: async () => {},
-      startThread: async () => 'thread', bundle: async (f, to) => writeFileSync(to, 'b'), tar: async () => Buffer.from('tar'),
+      put: async (f, name, bytes) => { writeFileSync(join(f, 'files', name), bytes); return []; }, addProject: async () => {}, wallHolds: async () => true,
+      threads: async () => [], startThread: async () => ({ threadId: 't', runId: 'r' }),
+      commit: async () => {}, bundle: async () => Buffer.from('b'), tar: async () => Buffer.from('tar'),
     },
   });
   await worker.tick();

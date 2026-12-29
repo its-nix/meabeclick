@@ -6,7 +6,9 @@
 // the worker then commits the folder and tells the site. At night it sends the site one backup of all the folders.
 //
 // The agent itself has no network, no logins and no other student's folder (see ../wall). Everything that needs
-// one of those happens here. Logs carry ids only, never names or lesson text.
+// one of those happens here. The agent decides what is in its folder, so nothing here opens or runs that content
+// directly: `inside` does it in a sandbox that holds that one folder. The Git history is kept in private/git, out
+// of the agent's reach. Logs carry ids only, never names or lesson text.
 import { execFile } from 'node:child_process';
 import { constants, chmodSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,10 +16,22 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-// A run that stopped shows in the thread's state; six hours is for anything that state does not show.
-const STATE_AFTER_MS = 60_000, GIVE_UP_MS = 6 * 3_600_000, DONE_MAX = 4096;
+// A run that stopped shows in the thread list; six hours is for anything the list does not show.
+const GIVE_UP_MS = 6 * 3_600_000, DONE_MAX = 4096;
 export const DONE_FILE = '.event-done';
 const STOPPED = new Set(['completed', 'interrupted', 'failed', 'cancelled', 'rolled_back']);
+const LOCKED = ['files', '.git', '.codex', '.agents'];
+
+/** Saves a folder: `commit <folder> <history> <message>`. A repository inside the folder could name programs for Git
+ * to run, so those go first. The folder's own .git is only an empty placeholder that keeps the agent from making one. */
+export const COMMIT = `set -eu
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name='Lesson agent' -c user.email=lessons@localhost --git-dir="$2" --work-tree="$1" "\${@:4}"; }
+[ -e "$2/HEAD" ] || git init -q --bare "$2"
+rm -f "$2/index.lock"
+find "$1" -mindepth 2 -name .git -prune -exec rm -rf {} +
+cd "$1"
+g "$@" add -A --ignore-errors || true
+g "$@" diff --cached --quiet || g "$@" commit -q -m "$3"`;
 
 /** A file name that is safe in a folder and in a prompt: no slashes, dots first, or control characters. */
 export function safeName(name) {
@@ -63,39 +77,43 @@ export function createWorker({ home, site, key, now, log, commands }) {
     log(`${eventId}: ${status}${reason ? ` (${reason})` : ''}`);
   }
 
-  /** The student's folder and T3 Code project. Safe to repeat. */
+  /** The student's folder and T3 Code project. Safe to repeat. The wall locks the LOCKED folders, if they exist. */
   async function prepare(student, sid, folder) {
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    if (!existsSync(join(folder, '.git'))) await commands.git(folder, 'init', '-q');
+    for (const d of LOCKED) mkdirSync(join(folder, d), { recursive: true, mode: 0o700 });
+    if (!existsSync(join(folder, 't3.json'))) writeFileSync(join(folder, 't3.json'), '{}\n'); // T3 Code offers to run what this file names
     await commands.addProject(folder, `${student.name} (${sid})`);
   }
 
-  /** Sends one event to the student's thread; the first one makes the thread. */
-  async function send(event, sid, folder) {
+  /**
+   * Sends one event to the student's thread; the first one makes the thread. Returns the run's id. What the thread
+   * last did is kept before sending, so after a crash or a lost answer a run that did start is found, not repeated.
+   */
+  async function send(item, sid, folder, event) {
+    const list = await commands.threads(folder);
+    const known = list.find(x => x.threadId === threads.get(sid)); // none for a new student, or when it was deleted by hand
+    const last = known ?? list[0], lastRun = last?.latestRunId ?? null;
+    if (item.before !== undefined && lastRun !== item.before) {
+      threads.set(sid, last.threadId);
+      return lastRun;
+    }
+    writeJson(item.file, { ...item, before: lastRun, file: undefined });
+    item.before = lastRun;
     // `<` is escaped, so no text from a family can close the tag.
     const message = `A site event for this student. Follow "Every event" in your instructions.\n\n<site-event>\n${JSON.stringify(event).replaceAll('<', '\\u003c')}\n</site-event>`;
-    const thread = threads.get(sid);
-    if (!thread) return threads.set(sid, await commands.startThread(folder, event.student.name, message));
-    try {
-      return await commands.sendFresh(thread, message);
-    } catch (e) {
-      if (await commands.threadState(folder, thread) === null) threads.set(sid, null); // deleted by hand: the next try makes a new one
-      throw e;
-    }
+    const sent = known ? await commands.sendFresh(known.threadId, message) : await commands.startThread(folder, event.student.name, message);
+    if (!known) threads.set(sid, sent.threadId);
+    return sent.runId;
   }
 
-  /** The event as the agent gets it: files are on disk, under names that are safe. */
+  /** The event as the agent gets it: files are on disk, under names that are safe, and PDFs also as pictures. */
   async function withFiles(event, folder) {
     const files = [];
-    mkdirSync(join(folder, 'files'), { recursive: true });
     for (const f of event.files ?? []) {
       const name = `f${Number(f.id)}-${safeName(f.name)}`;
       const r = await call(`files/${Number(f.id)}?event=${encodeURIComponent(event.eventId)}`, { method: 'GET' });
       if (!r.ok) { files.push({ name: safeName(f.name), missing: true }); continue; }
-      const path = join(folder, 'files', name);
-      rmSync(path, { force: true, recursive: true }); // never write through a link the agent left there
-      writeFileSync(path, new Uint8Array(await r.arrayBuffer()), { flag: 'wx', mode: 0o600 });
-      files.push({ kind: f.kind, path: `files/${name}` });
+      const pages = await commands.put(folder, name, Buffer.from(await r.arrayBuffer()));
+      files.push({ kind: f.kind, path: `files/${name}`, ...(pages.length ? { pages: pages.map(p => `files/${p}`) } : {}) });
     }
     return { ...event, files };
   }
@@ -106,25 +124,26 @@ export function createWorker({ home, site, key, now, log, commands }) {
     if (!/^s[1-9]\d*$/.test(sid)) return end(file, event.eventId, 'failed', 'bad student id');
     const folder = join(home, 'students', sid);
     if (item.postedAt) {
-      const waited = now() - new Date(item.postedAt);
       // Asked before the file is read, so a run that ends in between still counts as done.
-      const state = !item.done && waited > STATE_AFTER_MS ? await commands.threadState(folder, threads.get(sid)) : undefined;
+      const thread = item.done ? undefined : (await commands.threads(folder)).find(x => x.threadId === threads.get(sid)) ?? null;
       const done = item.done ?? readDone(folder, event.eventId);
       if (done) {
         // Kept first: the site may be down, and the file must not be in the commit.
         if (!item.done) writeJson(file, { ...item, done, file: undefined });
         rmSync(join(folder, DONE_FILE), { force: true });
-        await commands.commit(folder, done.summary);
+        await commands.commit(sid, folder, done.summary).catch(e => log(`${sid}: not saved (${e.message})`)); // the next save takes it along
         return end(file, event.eventId, done.status, done.reason);
       }
-      if (state === null || STOPPED.has(state)) return end(file, event.eventId, 'failed', `the run stopped (${state ?? 'thread deleted'})`);
-      if (waited > GIVE_UP_MS) return end(file, event.eventId, 'failed', 'no answer from the agent');
+      if (thread === null) return end(file, event.eventId, 'failed', 'the thread was deleted');
+      // The tutor may chat in the same thread: only this event's own run counts.
+      if (thread.latestRunId === item.run && STOPPED.has(thread.status)) return end(file, event.eventId, 'failed', `the run stopped (${thread.status})`);
+      if (now() - new Date(item.postedAt) > GIVE_UP_MS) return end(file, event.eventId, 'failed', 'no answer from the agent');
       return undefined;
     }
-    if (!threads.get(sid)) await prepare(event.student, sid, folder);
+    await prepare(event.student, sid, folder);
     if (!(await commands.wallHolds(folder))) return end(file, event.eventId, 'failed', 'the wall between students is open');
-    rmSync(join(folder, DONE_FILE), { force: true, recursive: true });
-    await send(await withFiles(event, folder), sid, folder);
+    if (item.before === undefined) rmSync(join(folder, DONE_FILE), { force: true, recursive: true });
+    item.run = await send(item, sid, folder, await withFiles(event, folder));
     item.postedAt = now().toISOString();
     writeJson(file, { ...item, file: undefined });
     log(`${event.eventId}: started`);
@@ -161,11 +180,13 @@ export function createWorker({ home, site, key, now, log, commands }) {
     const students = join(home, 'students'), dir = join(priv, 'backup');
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { mode: 0o700 });
-    for (const sid of readdirSync(students).filter(n => /^s[1-9]\d*$/.test(n) && existsSync(join(students, n, '.git')))) {
-      await commands.commit(join(students, sid), 'Nightly save');
-      await commands.bundle(join(students, sid), join(dir, `${sid}.bundle`));
+    for (const sid of readdirSync(students).filter(n => /^s[1-9]\d*$/.test(n))) {
+      try {
+        await commands.commit(sid, join(students, sid), 'Nightly save');
+        writeFileSync(join(dir, `${sid}.bundle`), await commands.bundle(sid));
+      } catch (e) { log(`${sid}: not in the backup (${e.message})`); }
     }
-    const bytes = await commands.tar(dir);
+    const bytes = readdirSync(dir).length ? await commands.tar(dir) : null;
     rmSync(dir, { recursive: true, force: true });
     if (bytes) {
       const r = await call('backup', { headers: { 'content-type': 'application/x-tar' }, body: bytes, signal: AbortSignal.timeout(600_000) });
@@ -178,48 +199,57 @@ export function createWorker({ home, site, key, now, log, commands }) {
   return { tick, backup };
 }
 
-/** The real programs. The folder's content is the agent's, so Git runs without hooks or a pager. */
+/** The real programs. */
 function realCommands(home) {
-  const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', PATH: `/usr/local/sbin:${home}/.local/bin:/usr/local/bin:/usr/bin:/bin` };
-  const git = (folder, ...args) => run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'user.name=Lesson agent', '-c', 'user.email=lessons@localhost', '-C', folder, ...args], { env, maxBuffer: 16 << 20 });
-  /** The message goes in on stdin: other users of the server can see a program's arguments. */
-  const t3 = async (args, input = '') => {
-    const p = run('t3', args, { env, timeout: 60_000, maxBuffer: 16 << 20 });
+  const env = { ...process.env, HOME: home, PATH: `/usr/local/sbin:${home}/.local/bin:/usr/local/bin:/usr/bin:/bin` };
+  const exec = async (program, args, { input = '', timeout = 60_000, ...options } = {}) => {
+    const p = run(program, args, { env, timeout, maxBuffer: 512 << 20, ...options });
+    p.child.stdin.on('error', () => {}); // a program that ended early
     p.child.stdin.end(input);
-    return (await p.catch(e => { throw new Error(`t3 ${args[0]} ${args[1]} failed (${e.code ?? e.signal})`); })).stdout; // its text may hold a name
+    // Its own text may hold a name, so only the code goes on.
+    return (await p.catch(e => { throw new Error(`${program} ${args.slice(0, 2).join(' ')} failed (${e.code ?? e.signal})`); })).stdout;
   };
+  const t3 = (args, input) => exec('t3', args, { input });
+  /** Runs a script that sees the system's programs and `mounts` only: no home, no network, no other process. */
+  const inside = (mounts, script, args, options) => exec('/usr/bin/bwrap', [
+    '--unshare-all', '--die-with-parent', '--new-session', '--clearenv', '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/tmp', '--setenv', 'LC_ALL', 'C.UTF-8',
+    '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+    '--ro-bind', '/etc/fonts', '/etc/fonts', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+    ...mounts.flatMap(([from, to]) => ['--bind', from, to]), '--chdir', '/', '--', 'bash', '-c', script, 'inside', ...args], { timeout: 120_000, ...options });
+  const history = sid => { const d = join(home, 'private/git', `${sid}.git`); mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
   return {
-    git,
-    async commit(folder, message) {
-      await git(folder, 'add', '-A');
-      if ((await git(folder, 'status', '--porcelain')).stdout) await git(folder, 'commit', '-q', '-m', message);
+    /** Writes a file into `files/`, and a PDF's first ten pages as pictures: the agent can only look at pictures. */
+    async put(folder, name, bytes) {
+      const out = await inside([[join(folder, 'files'), '/files']], `set -eu
+cd /files; rm -rf -- "$1"; cat > "$1"
+case "$1" in *.[pP][dD][fF])
+  if [ ! -e "$1-1.png" ] && [ ! -e "$1-01.png" ]; then pdftoppm -png -r 110 -l 10 -- "$1" "$1" >&2 || true; fi
+  ls -v -- "$1"-*.png 2>/dev/null || true;;
+esac`, [name], { input: bytes });
+      return out.split('\n').filter(Boolean);
     },
-    async bundle(folder, to) {
-      if (await git(folder, 'rev-parse', '-q', '--verify', 'HEAD').catch(() => null)) await git(folder, 'bundle', 'create', '-q', to, '--all');
-    },
-    async tar(dir) {
-      if (readdirSync(dir).length === 0) return null;
-      return (await run('tar', ['-c', '-C', dir, '.'], { env, encoding: 'buffer', maxBuffer: 512 << 20 })).stdout;
-    },
+    async commit(sid, folder, message) { await inside([[folder, '/work'], [history(sid), '/history']], COMMIT, ['/work', '/history', message]); },
+    bundle: sid => inside([[history(sid), '/history']], 'git --git-dir=/history bundle create -q - --all', [], { encoding: 'buffer' }),
+    tar: dir => exec('tar', ['-c', '-C', dir, '.'], { encoding: 'buffer' }),
     async addProject(folder, title) {
       await run('t3', ['project', 'add', '--title', title, folder], { env }).catch(e => {
         if (!/already/i.test(`${e.stdout}${e.stderr}`)) throw new Error('t3 project add failed');
       });
     },
-    async startThread(folder, title, message) {
-      return JSON.parse(await t3(['thread', 'start', '--title', title, '--json', folder, '-'], message)).threadId;
-    },
-    async sendFresh(thread, message) { await t3(['thread', 'send', '--fresh', '--json', thread, '-'], message); },
-    /** What the thread's last run is doing; null when the thread is gone. */
-    async threadState(folder, thread) {
-      return JSON.parse(await t3(['thread', 'list', '--project', folder, '--json'])).find(x => x.threadId === thread)?.status ?? null;
-    },
+    /** The project's threads, newest first. */
+    threads: async folder => JSON.parse(await t3(['thread', 'list', '--project', folder, '--json'])),
+    startThread: async (folder, title, message) => JSON.parse(await t3(['thread', 'start', '--title', title, '--json', folder, '-'], message)),
+    sendFresh: async (thread, message) => JSON.parse(await t3(['thread', 'send', '--fresh', '--json', thread, '-'], message)),
     /** From this folder a command reads its own files and not this program's key. Anything else counts as open. */
     async wallHolds(folder) {
       if (!existsSync('/etc/codex/requirements.toml') || !existsSync('/etc/codex/hooks/tool-guard.mjs')) return false;
-      const { stdout } = await run('codex', ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', 'bash', '-c',
-        `[ -r ${home}/agent/AGENTS.md ] && [ ! -e ${home}/private ] && [ ! -e ${home}/.codex/auth.json ] && [ "$(ls ${home}/students)" = "$(basename "$PWD")" ] && echo holds`],
-      { env, cwd: folder, timeout: 60_000 }).catch(() => ({ stdout: '' }));
+      // With T3 Code's own PATH: that is where its Codex looks for `bwrap`, and an update may change it.
+      const pid = (await run('systemctl', ['--user', 'show', '-p', 'MainPID', '--value', 't3code'], { env }).catch(() => ({ stdout: '' }))).stdout.trim();
+      const path = /^[1-9]\d*$/.test(pid) && readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find(v => v.startsWith('PATH='))?.slice(5);
+      if (!path) return false;
+      const { stdout } = await run(join(home, '.local/bin/codex'), ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', 'bash', '-c',
+        `[ -r ${home}/agent/AGENTS.md ] && [ ! -e ${home}/private ] && [ ! -e ${home}/.codex/auth.json ] && [ "$(ls ${home}/students)" = "$(basename "$PWD")" ] && [ "$(command -v git)" = /usr/local/sbin/git ] && echo holds`],
+      { env: { ...env, PATH: path }, cwd: folder, timeout: 60_000 }).catch(() => ({ stdout: '' }));
       return stdout.trim() === 'holds';
     },
   };

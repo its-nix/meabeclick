@@ -31,7 +31,13 @@ mkdir -p "$tmp"
 wall=(--tmpfs "$home" --ro-bind "$home/.local/lib" "$home/.local/lib" --bind "$folder" "$folder")
 for f in "$home/agent/AGENTS.md" "$home/agent/lesson-guide.md"; do wall+=(--ro-bind "$f" "$f"); done
 for d in .cache/ms-playwright .codex/skills; do [[ -d $home/$d ]] && wall+=(--ro-bind "$home/$d" "$home/$d"); done
-# The agent never writes its own history or settings; the worker commits.
-for d in .git .codex .agents; do [[ -e $folder/$d ]] && wall+=(--ro-bind "$folder/$d" "$folder/$d"); done
+# The worker makes these before the first run. Settings and history are not the agent's to write, and neither are
+# the family's files: the picture tool reads them from outside the sandbox (see tool-guard.mjs).
+for d in files .git .codex .agents; do
+  [[ -d $folder/$d && ! -L $folder/$d ]] || { echo "bwrap wall: $d is missing" >&2; exit 1; }
+  wall+=(--ro-bind "$folder/$d" "$folder/$d")
+done
+[[ -f $folder/t3.json && ! -L $folder/t3.json ]] || { echo 'bwrap wall: t3.json is missing' >&2; exit 1; }
+wall+=(--ro-bind "$folder/t3.json" "$folder/t3.json")
 wall+=(--bind "$tmp" /tmp --tmpfs /var/tmp --tmpfs /run/user --chdir "$folder")
 exec "$real" "${before[@]}" "${wall[@]}" "$@"

@@ -3,7 +3,7 @@
 // The sandbox walls off commands. This covers the tools that do not run in it: looking at a picture, and T3
 // Code's own tools, which could read other students' threads. Whatever is not named here is refused.
 import { readFileSync, realpathSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOME = '/home/lessons';
@@ -17,11 +17,11 @@ export function refusal({ tool_name: name = '', tool_input: input, cwd }, { home
   if (!student) return 'not a student folder';
   if (ANYWHERE.has(name)) return null;
   if (name === 'view_image') {
+    // The one folder a run cannot write to, so the path cannot turn into a link after this check.
     try {
-      const real = realpathSync(resolve(cwd, String(args.path ?? '')));
-      if (args.path && real.startsWith(cwd + sep)) return null;
+      if (args.path && realpathSync(resolve(cwd, String(args.path))).startsWith(join(cwd, 'files') + sep)) return null;
     } catch { /* missing: refused below */ }
-    return 'only pictures in your own folder';
+    return 'only pictures in your files folder';
   }
   const t3 = T3.exec(name)?.[1];
   if (t3 === 'html_preview' || t3 === 'html_render') return args.path ? 'pass the page as html, not as a path' : null;

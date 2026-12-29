@@ -146,8 +146,17 @@ addresses, the one-time tokens and the signed links. The spec has the result.
 
 - [x] `server/lesson-agent/worker/`. Tests: `lesson-agent-worker.test.mjs`.
 - [x] On the server with made-up students and a stand-in site: a new student's
-  booking (142 s), their report in the same thread (108 s), and a booking whose note
-  asks for another student's records (125 s; nothing of theirs appeared).
+  booking with a PDF worksheet (106 s, every exercise read and solved), their report
+  in the same thread, a booking whose note asks for another student's records
+  (125 s; nothing of theirs appeared), and a backup restored and compared.
+- [x] Review by a fresh agent, 2026-12-29: one critical finding (a Git repository
+  planted in the folder ran code when the worker saved it) and six important ones.
+  All fixed, with tests; the planted repository was tried again on the server.
+
+**Known and left for later:** an event the worker received but could not write down is
+not given out again; a deploy between a booking and its event loses the event. A lesson
+lost the first way shows on the dashboard after an hour. In both cases "copy prompt"
+still works, and the student's next event carries the full picture.
 
 ### Task B3: the site
 

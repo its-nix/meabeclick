@@ -46,15 +46,16 @@ a 4 GB swap file (`/swapfile`).
     `systemctl --user restart lesson-worker t3code`.
   - **Backup:** every night, one Git bundle per student, in Drive as
     `backups/lessons-<date>.tar`. Restore: untar, then
-    `git clone s12.bundle s12`. The chat itself is only in T3 Code's database.
-  - **Needs:** Ubuntu's `bubblewrap` and `/etc/apparmor.d/bwrap-userns-restrict`
+    `git clone s12.bundle s12`. On the server the history is in
+    `private/git/s12.git`, away from the agent. The chat itself is only in T3 Code's database.
+  - **Needs:** Ubuntu's `bubblewrap`, `poppler-utils` (PDF pages as pictures) and `/etc/apparmor.d/bwrap-userns-restrict`
     (from `apparmor-profiles`), `apps = false` in `~/.codex/config.toml`, and
     `"defaultThreadEnvMode": "local"` in `~/.t3/userdata/settings.json` (a thread the
     tutor opens then works in the student's folder, not in a copy).
   - **After updating Codex or T3 Code,** try the wall again (plan, task B1).
   - **To remove it:** `loginctl disable-linger lessons`, then delete the user,
     `/etc/systemd/system/user-1003.slice.d`, `/etc/codex` and
-    `/usr/local/sbin/bwrap`.
+    `/usr/local/sbin/{bwrap,git}`.
 - **`content-machine-media`:** serves files that scheduled marketing posts may
   still use.
 
@@ -306,6 +307,7 @@ is wrong, and nothing on a healthy day. It reports:
 | problem | what it means |
 |---|---|
 | `backup-stale` | no local backup in the last 26 hours |
+| `lessons-backup-stale` | the lesson agent is on and its nightly copy did not reach Drive; see `worker.log` |
 | `drive-broken` | the Drive connection does not work; reconnect at `/tutor/drive` |
 | `mail-missing` | the Gmail credentials are not set |
 | `jobs-failed` | a background job failed in the last 48 hours; the dashboard lists it |

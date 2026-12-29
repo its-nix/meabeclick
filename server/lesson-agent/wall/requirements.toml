@@ -21,6 +21,7 @@ matcher = "*"
 type = "command"
 command = "/etc/codex/hooks/tool-guard"
 timeout = 20
+onFailure = "block"
 
 [[hooks.PermissionRequest]]
 matcher = "*"
@@ -29,3 +30,4 @@ matcher = "*"
 type = "command"
 command = "/etc/codex/hooks/tool-guard"
 timeout = 20
+onFailure = "block"

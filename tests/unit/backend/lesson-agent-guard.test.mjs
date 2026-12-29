@@ -7,10 +7,11 @@ import { refusal } from '../../../server/lesson-agent/wall/tool-guard.mjs';
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'guard-')));
 const own = join(home, 'students/s12'), other = join(home, 'students/s13');
-for (const d of [own, other, join(home, 'agent')]) mkdirSync(d, { recursive: true });
-writeFileSync(join(own, 'a.png'), 'x');
+for (const d of [join(own, 'files'), other, join(home, 'agent')]) mkdirSync(d, { recursive: true });
+writeFileSync(join(own, 'files/a.png'), 'x');
+writeFileSync(join(own, 'drawn.png'), 'x');
 writeFileSync(join(other, 'b.png'), 'x');
-symlinkSync(join(other, 'b.png'), join(own, 'link.png'));
+symlinkSync(join(other, 'b.png'), join(own, 'files/link.png'));
 symlinkSync(other, join(own, 'dir'));
 
 const ask = (tool_name, tool_input = {}, cwd = own) =>
@@ -24,10 +25,10 @@ test('a student run may use its shell, patches and the lesson visuals', () => {
 });
 
 test('it may look at its own pictures only, also through links', () => {
-  assert.equal(ask('view_image', { path: join(own, 'a.png') }), null);
-  assert.equal(ask('view_image', { path: 'a.png' }), null);
-  for (const path of [join(other, 'b.png'), '../s13/b.png', 'link.png', 'dir/b.png', 'missing.png', undefined]) {
-    assert.match(ask('view_image', { path }), /own folder/, String(path));
+  assert.equal(ask('view_image', { path: join(own, 'files/a.png') }), null);
+  assert.equal(ask('view_image', { path: 'files/a.png' }), null);
+  for (const path of [join(other, 'b.png'), '../s13/b.png', 'files/link.png', 'dir/b.png', 'drawn.png', 'files', 'missing.png', undefined]) {
+    assert.match(ask('view_image', { path }), /files folder/, String(path));
   }
 });
 

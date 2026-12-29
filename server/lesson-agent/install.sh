@@ -14,6 +14,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -c AGENTS.md lesson-guide.md worker wall | ss
   # The wall: owned by root, so nothing the agent runs can change it. Before the worker, which checks it.
   install -d -m 755 /etc/codex /etc/codex/hooks
   install -m 755 "$work/wall/bwrap" /usr/local/sbin/bwrap
+  install -m 755 "$work/wall/git" /usr/local/sbin/git
   install -m 755 "$work/wall/tool-guard" /etc/codex/hooks/tool-guard
   install -m 644 "$work/wall/tool-guard.mjs" /etc/codex/hooks/tool-guard.mjs
   install -m 644 "$work/wall/requirements.toml" /etc/codex/requirements.toml

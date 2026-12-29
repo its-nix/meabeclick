@@ -29,8 +29,9 @@ rewrite files unless the tutor asks.
    id is in `$T3CODE_THREAD_ID`). Put anything the tutor said or asked that will
    matter again into `student.md`.
 2. Do the work for the event:
-   - `booked`: look at the lesson's `files` (they are already in your folder; one
-     with `missing` could not be fetched, so say so), then write the lesson by
+   - `booked`: look at the lesson's `files` (they are already in your folder. Look at
+     a picture with `view_image`; a PDF's pages are in `pages`, up to ten. One with
+     `missing` could not be fetched, so say so), then write the lesson by
      `/home/lessons/agent/lesson-guide.md`.
    - `report`: add what happened to that lesson's `lesson.md`, update
      `student.md`, then rewrite the next lesson in `upcoming` if there is one.

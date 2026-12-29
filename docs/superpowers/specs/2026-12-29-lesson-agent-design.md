@@ -124,9 +124,15 @@ also gets a still picture that pastes cleanly into Notability.
   web search off, and lets a run use only the T3 Code tools it needs, on its own
   thread. What the wrapper does not recognize is refused, and the worker checks the
   wall before every run: if it is open, no student data is sent.
-- **What is left:** pictures are read outside the sandbox, after a check of the real
-  path. A page the agent shows may load an address from the internet in the
-  tutor's browser. Both need a tricked agent and leak at most a little.
+- **Pictures** are read outside the sandbox, so a run may only look at pictures in
+  `files/`, which it cannot write to.
+- **The worker never trusts a folder's content.** A Git repository can name programs
+  to run, so the history lives outside the folder, and saving, PDF pages and backups
+  run in a sandbox that holds that one folder and no network *(found in review,
+  2026-12-29)*.
+- **What is left:** a page the agent shows may load an address from the internet in
+  the tutor's browser. That needs a tricked agent and could carry a little about that
+  one student.
 - We run in T3 Code's **Auto** permission mode, not Full access.
 - **Memory is capped at 3 GB** for the agent's user, so a heavy run cannot take
   the site down.
@@ -138,8 +144,9 @@ also gets a still picture that pastes cleanly into Notability.
 
 ## Details that would be easy to get wrong
 
-- A thread the tutor opens starts in a separate copy if the folder is a Git
-  repository, unless T3 Code's `defaultThreadEnvMode` is `local`. Ours is.
+- T3 Code and Codex run Git by themselves, outside the sandbox, also in
+  repositories nested in a project. So for this user Git is off outside the worker
+  (`wall/git`), and the folder's own `.git` is an empty, locked placeholder.
 - One event at a time per student: two runs would write in the same folder.
 - A run that stopped without `.event-done` shows as stopped in `t3 thread list`, so
   the site hears of a failure within minutes.

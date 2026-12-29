@@ -1,0 +1,9 @@
+#!/bin/bash
+# Codex asks here before every tool call and before every request to leave the sandbox.
+# Codex lets a call through when its hook breaks, so every failure is turned into a refusal.
+input=$(cat)
+if [[ $input == *'"hook_event_name":"PermissionRequest"'* && $input != *'"tool_name":"mcp__'* ]]; then
+  echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Nothing runs outside the sandbox here. Do not try another way."}}}'
+  exit 0
+fi
+node --no-warnings /etc/codex/hooks/tool-guard.mjs <<<"$input" || exit 2

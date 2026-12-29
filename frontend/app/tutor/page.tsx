@@ -35,7 +35,7 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
   const alerts = calendarAlerts(db, tutor, now);
   const upcoming = upcomingLessons(db, master, tutor.id, now);
   const waiting = reportsWaiting(db, master, tutor.id, now);
-  const review = reviewList(db, tutor);
+  const review = reviewList(db, tutor, now);
   const students = tutorStudents(db, tutor, query, now);
   const claims = claimsWaiting(db, [...upcoming, ...waiting].map(l => l.bookingId));
   // Today's lessons can still be cancelled after they end, until they are reported (owner ruling 2026-12-19).

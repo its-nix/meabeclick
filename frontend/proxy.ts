@@ -36,9 +36,10 @@ export function proxy(request: NextRequest) {
 
 // Leave upload bodies streaming to their routes. Next's proxy clones and may
 // truncate streams before the route can return a 413: the booking form, the
-// report PDF and answer uploads (practice/homework/<id>/files).
+// report PDF, answer uploads (practice/homework/<id>/files) and the lesson
+// agent's nightly copy (agent/backup).
 // File downloads are skipped too: the proxy's page policy would replace
 // their own `sandbox` policy, and they are not HTML, so need no nonce.
 export const config = {
-  matcher: ["/((?!_next/|healthz$|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$).*)"],
+  matcher: ["/((?!_next/|healthz$|agent/|book/submit$|tutor/report/[^/]+/submit$|files/|tutor/bookings/[^/]+/files$|practice/homework/[^/]+/files$).*)"],
 };

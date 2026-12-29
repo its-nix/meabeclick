@@ -1,0 +1,17 @@
+# A user unit of `lessons`; install.sh puts it in ~/.config/systemd/user.
+[Unit]
+Description=מאה בקליק: passes lesson events from the site to T3 Code
+After=t3code.service
+# No key means the site is not connected yet.
+ConditionPathExists=%h/private/site-key
+
+[Service]
+ExecStart=/usr/bin/node --no-warnings %h/worker/worker.mjs
+Restart=always
+RestartSec=20
+UMask=0077
+StandardOutput=append:%h/worker/worker.log
+StandardError=append:%h/worker/worker.log
+
+[Install]
+WantedBy=default.target

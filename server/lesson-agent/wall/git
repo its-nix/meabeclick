@@ -1,0 +1,9 @@
+#!/bin/bash
+# Git for the agent's user is off outside the worker. Installed as /usr/local/sbin/git, owned by root.
+#
+# T3 Code and Codex run Git by themselves, outside the sandbox, in a project's folder and in any repository they
+# find inside it. A repository can name programs for Git to run, and the agent could make one. The worker calls
+# the real Git, in a sandbox of its own.
+[[ $(id -un) == lessons && ${1-} != --version ]] || exec /usr/bin/git "$@"
+echo 'fatal: not a git repository (or any of the parent directories): .git' >&2
+exit 128

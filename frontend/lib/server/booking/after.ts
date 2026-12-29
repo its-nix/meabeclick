@@ -1,8 +1,10 @@
 /**
- * What follows a committed booking, in order: Drive folders and files, the calendar event, the emails.
+ * What follows a committed booking, in order: Drive folders and files, the lesson agent's event, the calendar
+ * event, the emails.
  * Each step can fail on its own; the booking always stays. Logs carry no names or emails.
  */
 import { getStudent } from '../accounts.ts';
+import { queueAgentEvent } from '../agent/events.ts';
 import { issueSentLink } from '../auth/links.ts';
 import { ensureFolders } from '../drive/folders.ts';
 import { getStoredFile, moveStoredFile } from '../drive/files.ts';
@@ -92,6 +94,8 @@ export async function afterBooking(deps: SubmitDeps, bookingId: number, fileIds:
     missing.push(...fileIds.map(nameOf));
   }
   const filesMissing = missing.length;
+  // Only now: the event lists the files that are in the lesson folder.
+  queueAgentEvent(db, 'booked', b.id, now);
 
   const facts = lessonFacts(deps, b);
   const inCalendar = await writeLessonEvent(deps, b);

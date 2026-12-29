@@ -6,7 +6,7 @@ import { sendFamilyReminders } from './remind-family.ts';
 import { sendCalendarReminders, type WhatsAppSend } from './remind-calendar.ts';
 import { runOpsHealth } from './ops-health.ts';
 
-export interface CronDeps { db: DatabaseSync; mailer: Mailer | null; whatsapp: WhatsAppSend | null; backupDir: string; cronKey: string | undefined; now: () => Date }
+export interface CronDeps { db: DatabaseSync; mailer: Mailer | null; whatsapp: WhatsAppSend | null; backupDir: string; lessonAgent?: boolean; cronKey: string | undefined; now: () => Date }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });

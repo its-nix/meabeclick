@@ -13,6 +13,7 @@ export function cronHandlers(): ReturnType<typeof createCronHandlers> {
     mailer: gmailMailer(),
     whatsapp: callMeBot(process.env),
     backupDir: process.env.BACKUP_DIR || resolve(process.env.DATA_DIR || './data', 'backups'),
+    lessonAgent: Boolean(process.env.LESSON_AGENT_KEY),
     cronKey: process.env.CRON_KEY?.trim() || undefined,
     now: () => new Date(),
   });

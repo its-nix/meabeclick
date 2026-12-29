@@ -1,11 +1,12 @@
 /**
  * The dashboard's review list: what needs the tutor. Failed background jobs and files that changed or vanished in
- * Drive, homework waiting for approval, submitted homework to mark, and practice that was dropped. A tutor sees
+ * Drive, lessons the agent has not prepared, homework waiting for approval, submitted homework to mark, and practice that was dropped. A tutor sees
  * their own students' items; the owner sees everything, and alone sees items with no student. A library version
  * file has no student of its own: it belongs to the student its item was made for.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { Tutor } from '../accounts.ts';
+import { lessonsNotReady } from '../agent/events.ts';
 import { teaches } from '../files/serve.ts';
 import { getJob } from '../jobs/queue.ts';
 
@@ -14,6 +15,7 @@ export type ReviewItem =
   | { kind: 'file-issue'; fileId: number; problem: 'missing' | 'changed'; fileName: string; studentName: string | null; text: string; at: string }
   | { kind: 'homework-approval'; itemId: number; studentId: number; studentName: string; title: string; questionCount: number; text: string; at: string }
   | { kind: 'answers-to-mark'; assignmentId: number; studentId: number; studentName: string; title: string; text: string; at: string }
+  | { kind: 'lesson-not-ready'; bookingId: number; studentId: number; studentName: string; text: string; at: string }
   | { kind: 'practice-dropped'; noticeId: number; studentId: number; studentName: string; what: 'game' | 'homework'; text: string; at: string };
 
 export const JOB_FAILED_TEXT: Readonly<Record<string, string>> = Object.freeze({
@@ -39,6 +41,7 @@ const isolated = (n: string) => `\u2068${n}\u2069`;
 
 export const PRACTICE_TEXT = Object.freeze({
   homeworkApproval: (student: string, questions: number) => `שיעורי בית מחכים לאישור: ${isolated(student)}, ${questions} שאלות.`,
+  lessonNotReady: (student: string) => `השיעור של ${isolated(student)} לא מוכן ב־T3 Code. אפשר להכין אותו עם ״העתקת הפרומפט״.`,
   answersToMark: (student: string) => `שיעורי בית הוגשו לבדיקה: ${isolated(student)}.`,
   gameDropped: (student: string) => `משחק תרגול בשביל ${isolated(student)} לא פורסם, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותו.`,
   homeworkDropped: (student: string) => `טיוטת שיעורי הבית בשביל ${isolated(student)} לא נוצרה, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותה.`,
@@ -49,7 +52,7 @@ const visible = (tutor: Tutor, studentCol: string) => (tutor.role === 'owner' ? 
   : `${studentCol} IN (SELECT id FROM students WHERE tutor_id = ?1 UNION SELECT student_id FROM bookings WHERE tutor_id = ?1)`);
 const args = (tutor: Tutor) => (tutor.role === 'owner' ? [] : [tutor.id]);
 
-export function reviewList(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
+export function reviewList(db: DatabaseSync, tutor: Tutor, now: Date = new Date()): ReviewItem[] {
   const jobs = (db.prepare(`SELECT j.id, j.kind, j.student_id, j.updated_at, s.first_name, s.last_name FROM jobs j
     LEFT JOIN students s ON s.id = j.student_id WHERE j.state = 'failed' AND ${visible(tutor, 'j.student_id')}`).all(...args(tutor)) as
     { id: number; kind: string; student_id: number | null; updated_at: string; first_name: string | null; last_name: string | null }[])
@@ -70,7 +73,9 @@ export function reviewList(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
         text: `${before}${isolated(r.name)}${after}`, at: r.found_at,
       };
     });
-  return [...jobs, ...files, ...practiceItems(db, tutor)].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const notReady = lessonsNotReady(db, now).filter(l => tutor.role === 'owner' || teaches(db, tutor.id, l.studentId))
+    .map((l): ReviewItem => ({ kind: 'lesson-not-ready', ...l, text: PRACTICE_TEXT.lessonNotReady(l.studentName) }));
+  return [...jobs, ...files, ...notReady, ...practiceItems(db, tutor)].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
 type Named = { first_name: string; last_name: string };

@@ -8,10 +8,11 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { esc, type Mailer, type MailMessage } from '../mail.ts';
 
-export type OpsProblem = 'backup-stale' | 'drive-broken' | 'mail-missing' | 'jobs-failed' | 'calendar-failed' | 'reminder-failed';
+export type OpsProblem = 'backup-stale' | 'lessons-backup-stale' | 'drive-broken' | 'mail-missing' | 'jobs-failed' | 'calendar-failed' | 'reminder-failed';
 
 export const OPS_PROBLEM_TEXT: Readonly<Record<OpsProblem, string>> = Object.freeze({
   'backup-stale': 'הגיבוי הלילי לא רץ ב־26 השעות האחרונות.',
+  'lessons-backup-stale': 'הגיבוי הלילי של תיקיות השיעורים לא הגיע ל־Drive ב־26 השעות האחרונות.',
   'drive-broken': 'החיבור ל־Drive לא עובד. צריך לחבר אותו מחדש בעמוד Drive של המורה.',
   'mail-missing': 'שליחת המיילים לא מוגדרת בשרת.',
   'jobs-failed': 'פעולה ברקע נכשלה. אפשר לראות אותה ברשימת הבדיקה בלוח הבקרה.',
@@ -37,11 +38,15 @@ function newestBackupMs(dir: string): number | null {
   return newest;
 }
 
-export function opsProblems(db: DatabaseSync, o: { backupDir: string; mailer: Mailer | null }, now: Date): OpsProblem[] {
+export function opsProblems(db: DatabaseSync, o: { backupDir: string; mailer: Mailer | null; lessonAgent?: boolean }, now: Date): OpsProblem[] {
   const problems: OpsProblem[] = [];
   const since = new Date(now.getTime() - LOOKBACK_MS).toISOString();
   const newest = newestBackupMs(o.backupDir);
   if (newest === null || now.getTime() - newest > BACKUP_MAX_AGE_MS) problems.push('backup-stale');
+  const lessonsSince = new Date(now.getTime() - BACKUP_MAX_AGE_MS).toISOString();
+  if (o.lessonAgent && !db.prepare("SELECT 1 FROM drive_files WHERE kind = 'backup' AND name LIKE 'lessons-%' AND created_at >= ? LIMIT 1").get(lessonsSince)) {
+    problems.push('lessons-backup-stale');
+  }
   const drive = db.prepare('SELECT status FROM drive_connection WHERE id = 1').get() as { status: string } | undefined;
   if (!drive || drive.status === 'broken') problems.push('drive-broken');
   if (!o.mailer) problems.push('mail-missing');
@@ -60,8 +65,8 @@ export function opsAlertEmail(to: string, problems: OpsProblem[]): MailMessage {
   };
 }
 
-export async function runOpsHealth(deps: { db: DatabaseSync; mailer: Mailer | null; backupDir: string; now: () => Date }): Promise<{ problems: OpsProblem[]; alerted: boolean }> {
-  const problems = opsProblems(deps.db, { backupDir: deps.backupDir, mailer: deps.mailer }, deps.now());
+export async function runOpsHealth(deps: { db: DatabaseSync; mailer: Mailer | null; backupDir: string; lessonAgent?: boolean; now: () => Date }): Promise<{ problems: OpsProblem[]; alerted: boolean }> {
+  const problems = opsProblems(deps.db, { backupDir: deps.backupDir, mailer: deps.mailer, lessonAgent: deps.lessonAgent }, deps.now());
   if (problems.length === 0 || !deps.mailer) return { problems, alerted: false };
   const owners = deps.db.prepare("SELECT email FROM tutors WHERE active = 1 AND role = 'owner' ORDER BY id").all() as { email: string }[];
   let alerted = false;

@@ -1,0 +1,33 @@
+# Codex rules for the lesson agent that no thread or setting can loosen. Installed as
+# /etc/codex/requirements.toml, owned by root. (The site's own Codex runs in its container and does not read it.)
+
+# T3 Code's Auto mode needs "on-request". The PermissionRequest hook below refuses every such request: a command
+# outside the sandbox is a command outside the wall.
+allowed_approval_policies = ["on-request", "never"]
+allowed_sandbox_modes = ["read-only", "workspace-write"]
+allowed_web_search_modes = []
+
+[features]
+hooks = true
+apps = false
+
+[hooks]
+managed_dir = "/etc/codex/hooks"
+
+[[hooks.PreToolUse]]
+matcher = "*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/etc/codex/hooks/tool-guard"
+timeout = 20
+onFailure = "block"
+
+[[hooks.PermissionRequest]]
+matcher = "*"
+
+[[hooks.PermissionRequest.hooks]]
+type = "command"
+command = "/etc/codex/hooks/tool-guard"
+timeout = 20
+onFailure = "block"

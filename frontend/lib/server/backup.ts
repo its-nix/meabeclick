@@ -6,6 +6,7 @@ import { storeFile, trashStoredFile } from './drive/files.ts';
 
 export const BACKUP_KEEP_DAYS = 14;
 const NAME = /^meabeclick-(\d{4}-\d\d-\d\d)-\d{4}\.db$/;
+const LESSONS_NAME = /^lessons-(\d{4}-\d\d-\d\d)-\d{4}\.tar$/;
 
 function israelParts(now: Date): Record<string, string> {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -19,11 +20,15 @@ const israelDate = (now: Date) => {
   return `${p.year}-${p.month}-${p.day}`;
 };
 
-/** meabeclick-YYYY-MM-DD-HHmm.db, in Israel time. */
-export function backupName(now: Date): string {
+const stamp = (now: Date) => {
   const p = israelParts(now);
-  return `meabeclick-${p.year}-${p.month}-${p.day}-${p.hour}${p.minute}.db`;
-}
+  return `${p.year}-${p.month}-${p.day}-${p.hour}${p.minute}`;
+};
+
+/** meabeclick-YYYY-MM-DD-HHmm.db, in Israel time. */
+export const backupName = (now: Date): string => `meabeclick-${stamp(now)}.db`;
+/** lessons-YYYY-MM-DD-HHmm.tar: the lesson agent's student folders, one Git bundle each. */
+export const lessonsBackupName = (now: Date): string => `lessons-${stamp(now)}.tar`;
 
 /** The oldest date still kept: today (Israel) minus keepDays − 1. */
 function cutoff(keepDays: number, now: Date): string {
@@ -55,11 +60,11 @@ export function pruneLocalBackups(dir: string, keepDays: number, now: Date): str
   return removed;
 }
 
-/** Trashes Drive backups older than the window: only untrashed backup rows, and never the newest. Returns the count. */
-export async function pruneDriveBackups(db: DatabaseSync, api: DriveApi, keepDays: number, now: Date): Promise<number> {
+/** Trashes one kind of Drive backup older than the window: only untrashed backup rows, and never the newest. Returns the count. */
+export async function pruneDriveBackups(db: DatabaseSync, api: DriveApi, keepDays: number, now: Date, pattern: RegExp = NAME): Promise<number> {
   const keepFrom = cutoff(keepDays, now);
   const rows = (db.prepare("SELECT id, name FROM drive_files WHERE kind = 'backup' AND trashed_at IS NULL").all() as { id: number; name: string }[])
-    .map(r => ({ id: Number(r.id), name: r.name, date: NAME.exec(r.name)?.[1] ?? null }))
+    .map(r => ({ id: Number(r.id), name: r.name, date: pattern.exec(r.name)?.[1] ?? null }))
     .filter((r): r is { id: number; name: string; date: string } => r.date !== null)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id - b.id));
   const newest = rows.at(-1);
@@ -96,4 +101,10 @@ export async function runBackup(deps: { db: DatabaseSync; dir: string; api: Driv
     log(`drive retention failed: ${(e as { code?: string }).code ?? (e as Error).message}`);
   }
   return { path, uploaded: true };
+}
+
+/** Stores the lesson agent's nightly copy of the student folders, and keeps 14 days of them. */
+export async function storeLessonsBackup(db: DatabaseSync, api: DriveApi, bytes: Uint8Array, now: Date): Promise<void> {
+  await storeFile(db, api, { folderKey: 'backups', name: lessonsBackupName(now), kind: 'backup', mimeType: 'application/x-tar', bytes }, now);
+  await pruneDriveBackups(db, api, BACKUP_KEEP_DAYS, now, LESSONS_NAME);
 }

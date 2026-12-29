@@ -1,6 +1,7 @@
 name: Reliability checks
 
-# The public Supercheck monitors, run from CI on demand or on a schedule.
+# The public site checks, run from CI on demand or every hour. This is the only
+# outside check since Supercheck was stopped on 2026-12-29.
 # The coverage, journey, backend and incident jobs ran the old runtime and
 # its scripts; they left at the lean-loop cutover.
 on:
@@ -9,7 +10,7 @@ on:
       - 'monitoring/**'
       - '.github/workflows/reliability.yml'
   schedule:
-    - cron: '17 1,7,13,19 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:

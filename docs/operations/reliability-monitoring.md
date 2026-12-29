@@ -1,6 +1,8 @@
 # MeABeClick reliability monitoring
 
 Retired at the lean-loop cutover (2026-12); see 2026-12-19-lean-loop-cutover-runbook.md.
+Everything below is history. Supercheck and k3s were stopped on 2026-12-29. What
+checks the site today is in [`server/README.md`](../../server/README.md#what-runs-on-the-server).
 
 GitHub Actions runs the existing isolated Playwright and backend suites every six hours at minute 17 UTC, and on manual dispatch. An off-host, read-only public functional check runs on the same cadence. Supercheck is configured for a five-minute homepage heartbeat, a 15-minute public functional job, and a 10-minute MVP workflow health job (see [Six MVP workflows](#six-mvp-workflows)). GitHub skips all scheduled jobs until the repository or organization variable `RELIABILITY_SCHEDULE_ACTIVE` is `true`. Use manual dispatch to collect hosted acceptance evidence before enabling the schedule. Supercheck has a separate installation and schedule. The monitor commands have deadlines below the GitHub job limit so a stalled command fails the check and leaves time to upload evidence. A cancelled job does not count as a monitor observation.
 

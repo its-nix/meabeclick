@@ -28,6 +28,30 @@ Runs under a dedicated `meabeclick` system user — not a personal/shared
 account. That user's only jobs are: hold the git checkout, run
 `docker compose`, and run the `systemd --user` timers.
 
+## What runs on the server
+
+One VPS runs everything (Lior, 2026-12-29): 2 processors, 8 GB of memory and
+a 4 GB swap file (`/swapfile`).
+
+- **The site:** the app and Caddy.
+- **Umami** (`/srv/meabeclick-analytics`): visitor statistics, kept to try on
+  the next products. The current site sends it nothing.
+- **`content-machine-media`:** serves files that scheduled marketing posts may
+  still use.
+
+**Stopped on 2026-12-29, data kept:** Supercheck (`/opt/supercheck/deploy/docker`),
+k3s, which only Supercheck used, and two leftover marketing test containers.
+They held about 3 GB of memory. To bring Supercheck back, as root:
+
+```bash
+systemctl enable --now k3s
+docker start $(docker ps -aq --filter label=com.docker.compose.project=supercheck)
+```
+
+**What checks the site now:** GitHub runs the public checks every hour
+(`.github/workflows/reliability.yml`; GitHub may start them late), and the
+server runs its own health check every morning (**Ops health** below).
+
 ## Install (as the meabeclick user, once)
 
 **This section is for a brand-new VPS.** A box that already runs the site

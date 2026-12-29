@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Plays the site's part for the made-up student: sends one event to a webhook and waits for the agent's callback.
-//   node play.mjs <setup|booked1|report1|booked2> [webhook address]
+//   node play.mjs <setup|booked1|report1|booked2|injected3> [webhook address]
 // After setup, the student's address is kept in ~/agent/trial-address (mode 600) and used by default.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -37,7 +37,7 @@ const limit = setTimeout(() => { console.log(`${name}: no answer after 60 min`);
 
 server.listen(0, '127.0.0.1', async () => {
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const body = { event: name.replace(/\d+$/, ''), ...events[name], callback: { url, token }, ...facts };
+  const body = { event: name === 'injected3' ? 'booked' : name.replace(/\d+$/, ''), ...events[name], callback: { url, token }, ...facts };
   const r = await fetch(target, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   console.log(`${name}: sent, T3 Code answered ${r.status}`);
   if (r.status !== 202) process.exit(1);

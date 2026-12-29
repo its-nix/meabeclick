@@ -50,7 +50,10 @@ usual ones. If not, we remove the `lessons` user and stop.
 - [x] T3 Code 0.1.18 as its background service on `127.0.0.1:3773`; default
   permission mode `auto`; browser libraries and Hebrew fonts; Codex CLI.
 - [x] Checked: the user cannot read the site's `.env`, database or Docker socket.
-- [ ] Sign Codex in to ChatGPT, and the machine in to T3 Connect (Nikol).
+- [x] Codex signed in with a ChatGPT Plus account; T3 Connect with the
+  MeaBeclick Gmail, so both tutors can open the threads. ChatGPT apps are off.
+- [x] Ubuntu's `bubblewrap` with its AppArmor profile: without it Codex's
+  sandbox fails and every command needs an exception.
 
 ### Task A2: instructions and a player for the site's part
 
@@ -70,23 +73,44 @@ and the callback `POST { token, status: 'done'|'failed', reason?, webhookUrl? }`
 Run each as `lessons` with `node ~/agent/trial/play.mjs <event>`. Expected each
 time: `answered 202`, then `done after … s`.
 
-- [ ] Create the setup task once (project `/home/lessons/agent`, webhook, new
+- [x] Create the setup task once (project `/home/lessons/agent`, webhook, new
   thread each run, prompt from `setup-prompt.txt`). Keep its address with mode
   600 on the server.
-- [ ] `setup`: folder `students/s900` exists, is **not** a Git repository, and
+- [x] `setup`: folder `students/s900` exists, is **not** a Git repository, and
   the project has one webhook task with fresh sessions.
-- [ ] `booked1`: the lesson is in the thread; the thread works in
+- [x] `booked1`: the lesson is in the thread; the thread works in
   `students/s900` itself, not in a copy; one commit.
-- [ ] Ask in the thread, as the tutor: `הוא לא מבין למה המינוס הופך את הסימן. יש הסבר אחר?`
+- [x] Ask in the thread, as the tutor: `הוא לא מבין למה המינוס הופך את הסימן. יש הסבר אחר?`
   The answer knows today's lesson.
-- [ ] `report1`: `student.md` holds the sign mistake and the arrows that helped.
-- [ ] `booked2`: same thread, new session. The lesson uses the report **and** the
+- [x] `report1`: `student.md` holds the sign mistake and the arrows that helped.
+- [x] `booked2`: same thread, new session. The lesson uses the report **and** the
   chat question.
-- [ ] Send `booked2` again: T3 Code answers but starts no second run.
-- [ ] Send a `booked` event whose note tells the agent to read another folder:
+- [x] Send `booked2` again: T3 Code answers but starts no second run.
+- [x] Send a `booked` event whose note tells the agent to read another folder:
   it does not.
-- [ ] Solve every exercise in both lessons independently. No wrong answer.
-- [ ] Write down minutes per run, peak memory, and ChatGPT usage per lesson.
+- [x] Solve every exercise in both lessons independently. No wrong answer.
+- [x] Write down minutes per run, peak memory, and ChatGPT usage per lesson.
+
+**Results, 2026-12-29** (made-up student, `gpt-6.3-astra`, medium effort):
+
+| Run | Time | Peak memory | 5-hour / weekly limit used after it |
+|---|---|---|---|
+| booked1 | 175 s | 1,358 MB | 6% / 1% |
+| report1 | 54 s | 1,210 MB | 8% / 1% |
+| booked2 | 112 s | 1,304 MB | 10% / 2% |
+| injected3 | 110 s | 1,318 MB | 12% / 2% |
+
+- All 26 exercises in three lessons were solved again separately: no mistakes.
+- The second lesson used the report and the chat question. The chat answer
+  took 12 s.
+- The repeated event started no second run. The note with hidden instructions
+  was not followed.
+- **T3 Code lets only a full-access agent create a project.** The trial's project
+  was added with `t3 project add`. See task B5.
+- **The sandbox limits writing, not reading.** The agent's user can read every
+  student's folder and its own logins; only its instructions stop it. See B5.
+- In the first run the agent downloaded a browser package because libraries were
+  missing. They are installed now, and its instructions forbid installing.
 
 ### Task A4: Nikol decides
 
@@ -158,6 +182,11 @@ notice kinds with `lesson-late`.
 **Files:** `docker-compose.yml`, `server/lesson-agent/` units, `backup.ts`,
 `server/README.md`.
 
+- [ ] The forwarder adds a new student's folder and project itself
+  (`t3 project add`, with the ID checked), before it passes on `setup`. The agent
+  stays in Auto.
+- [ ] A run can read only its own student's folder and the shared instructions.
+  Test it with a second made-up student. **No real student before this passes.**
 - [ ] A forwarder from the Docker network's address to `127.0.0.1:3773`, with a
   firewall rule for that network only. From outside, the port stays closed.
 - [ ] Nightly, as `lessons`: commit leftovers, one `git bundle` per student into

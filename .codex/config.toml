@@ -14,3 +14,9 @@ enabled = true
 
 [plugins."playwright@nixkit"]
 enabled = true
+
+[plugins."positioning@nixkit"]
+enabled = true
+
+[plugins."copy@nixkit"]
+enabled = true

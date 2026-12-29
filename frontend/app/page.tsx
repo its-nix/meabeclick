@@ -13,7 +13,7 @@ import styles from "./_public/learning-sketches.module.css";
 import { MathHero } from "./_public/math-hero";
 
 const title = "מאה בקליק — שיעורים פרטיים במתמטיקה";
-const description = "שיעורים פרטיים במתמטיקה מיסודי ועד בגרות. מסבירים בשיעור, מתרגלים בין השיעורים, וההורים רואים בדף האישי מה נלמד ומה הצעד הבא.";
+const description = "שיעורים פרטיים במתמטיקה, מיסודי ועד בגרות. כותבים לנו מה לא מסתדר, ואנחנו מתכוננים לזה לפני השיעור. אונליין או פנים מול פנים.";
 
 export const metadata: Metadata = {
   title: { absolute: title },
@@ -25,20 +25,20 @@ const lessonFeatures = [
   {
     Sketch: FractionSketch,
     tone: styles.cobalt,
-    title: "מצגת שהוכנה לשיעור הזה",
-    description: "המצגת והדוגמאות הפתורות מוכנות מראש, לפי מה שלומדים עכשיו בכיתה ולפי מה שעוד קשה.",
+    title: "מתכוננים למה שקשה עכשיו",
+    description: "כשקובעים שיעור כותבים לנו על מה לעבור, ואפשר לצרף דף עבודה או צילום מהמחברת. לפי זה מכינים את השיעור.",
   },
   {
     Sketch: PracticeSketch,
     tone: styles.mint,
     title: "תרגול קצר בין השיעורים",
-    description: "שאלות קצרות, משחקים וכרטיסיות על מה שלמדנו בשיעור. נתקעים? יש רמז, ואפשר גם לראות את הפתרון.",
+    description: "בדף האישי מתרגלים במשחקים קצרים, עם רמזים ופתרונות. את שיעורי הבית פותרים בכתב ומצלמים, ואנחנו בודקים כל תשובה.",
   },
   {
     Sketch: ProgressSketch,
     tone: styles.plum,
-    title: "ההורים רואים מה נלמד",
-    description: "בדף האישי רואים מה נלמד, מה השתפר ומה הצעד הבא, בלי שתצטרכו לשאול.",
+    title: "מפה שמראה איפה עומדים",
+    description: "נושאי המתמטיקה מסודרים במפה בדף האישי. הצבעים מראים מה נלמד, מה כבר יושב טוב ומה עוד קשה.",
   },
 ];
 
@@ -56,8 +56,8 @@ const howSteps = [
   { title: "קובעים שיעור", copy: "בוחרים מועד פנוי כאן באתר, או כותבים לנו בוואטסאפ." },
   { title: "מכירים", copy: "בשיעור הראשון בודקים מה כבר ברור ואיפה נתקעים." },
   { title: "בונים תכנית", copy: "לפי החומר בכיתה ולפי מה שדחוף עכשיו: להשלים פער, להתכונן למבחן או לבגרות." },
-  { title: "לומדים ומתרגלים", copy: "בשיעור מסבירים עם מצגת ודוגמאות פתורות. בין השיעורים מתרגלים בשאלות ובמשחקים קצרים." },
-  { title: "רואים את ההתקדמות", copy: "בדף האישי מחכים סיכומי השיעורים, שיעורי הבית ומשחקי התרגול." },
+  { title: "לומדים ומתרגלים", copy: "בשיעור מסבירים ופותרים יחד. בין השיעורים מתרגלים בשיעורי הבית ובמשחקים קצרים." },
+  { title: "רואים את ההתקדמות", copy: "בדף האישי נמצאים המפה, סיכומי השיעורים, שיעורי הבית ומשחקי התרגול." },
 ];
 
 const testimonials = [
@@ -120,8 +120,8 @@ export default function HomePage() {
                 <GraduationCap aria-hidden="true" className="size-4 shrink-0" />
                 שיעורים פרטיים, מיסודי ועד בגרות
               </p>
-              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">מתמטיקה, <span className="block text-primary">צעד אחרי צעד.</span></h1>
-              <p className="mx-auto mt-5 max-w-[33rem] text-lg leading-relaxed text-muted-foreground sm:text-xl">מלמדים את מה שקשה ומתרגלים בין השיעורים.</p>
+              <h1 className="mx-auto max-w-[16ch] text-balance text-[clamp(2.35rem,11vw,2.75rem)] leading-[1.06] font-extrabold sm:text-[clamp(2.75rem,6vw,4.9rem)]">מה לא מסתדר במתמטיקה? <span className="block text-primary">מתחילים משם.</span></h1>
+              <p className="mx-auto mt-5 max-w-[33rem] text-balance text-lg leading-relaxed text-muted-foreground sm:text-xl">כשקובעים שיעור כותבים לנו על מה לעבור, ואנחנו מגיעים מוכנים לזה.</p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                 <div id="hero-actions"><BookingLink trackRageClick /></div>
                 <a href="/portal" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">כניסה לדף האישי</a>

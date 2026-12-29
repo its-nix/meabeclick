@@ -26,7 +26,7 @@ follows `frontend/VOICE.md`, the voice and microcopy guide.
 
 ## Agent skills for this project
 
-[NixKit](https://github.com/its-nix/kit) plugins for this project are listed in `.claude/settings.json` (Claude Code) and `.codex/config.toml` (Codex). They cover Israeli privacy and online-store law, registering as self-employed, right-to-left design, accessibility, page speed and browser testing.
+[NixKit](https://github.com/its-nix/kit) plugins for this project are listed in `.claude/settings.json` (Claude Code) and `.codex/config.toml` (Codex). They cover Israeli privacy and online-store law, registering as self-employed, right-to-left design, browser testing, positioning and copywriting.
 
 Set up the kit once as its README explains. A new machine must also install each listed plugin once: in Claude Code, `claude plugin install <name>@nixkit --scope project`; in Codex, `codex plugin add <name>@nixkit`. The legal and business skills prepare drafts for a professional to check.
 

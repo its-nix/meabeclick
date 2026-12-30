@@ -96,7 +96,8 @@ mathematics, colored for that student. Gray is above their grade or outside
 their exam level; white is at or below it and assumed known; yellow is taught
 and not yet checked; red is struggling; green is proven. Every color traces to
 a dated event — a report mark, a game result, a homework mark or a tutor's
-override. The tree is the home tab (המפה) of the one student page that parent
+override. On a phone it is a list that opens one level at a time; on wider
+screens it is the drawn tree (Lior, 2026-12-31). The tree is the home tab (המפה) of the one student page that parent
 and student share.
 
 Done for phase A: a parent or student opens the student page and sees what

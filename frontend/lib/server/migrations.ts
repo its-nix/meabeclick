@@ -231,4 +231,12 @@ CREATE TABLE agent_events (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, kin
 CREATE INDEX agent_events_state ON agent_events(state, id);
 `,
   },
+  {
+    // How a lesson was paid. NULL: nobody said, as for every payment before this column.
+    version: 15,
+    name: 'pay-method',
+    sql: `
+ALTER TABLE charges ADD COLUMN method TEXT CHECK (method IN ('paybox','bit','cash'));
+`,
+  },
 ]);

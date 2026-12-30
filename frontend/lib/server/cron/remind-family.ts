@@ -28,7 +28,7 @@ export function familyReminderEmail(to: string, f: LessonFacts, tutorPhone: stri
   const wa = `https://wa.me/${tutorPhone.replace(/\D/g, '')}`;
   const paragraphs = [
     [subject],
-    [`👤 תלמיד/ה: ${f.studentName}`, `📅 מועד: ${when(f.start)}`, `⏱️ אורך: ${f.minutes} דקות`, placeLine(f.place)],
+    [`שם: ${f.studentName}`, `מתי: ${when(f.start)}`, `אורך: ${f.minutes} דקות`, placeLine(f.place)],
     ['צריך לשנות או לבטל? כתבו למורה בוואטסאפ:', wa],
   ];
   const text = paragraphs.map(p => p.join('\n')).join('\n\n');

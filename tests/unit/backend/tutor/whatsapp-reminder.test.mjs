@@ -7,7 +7,6 @@ import { cronAuthorized } from '../../../../frontend/lib/server/cron.ts';
 import { fileReport } from '../../../../frontend/lib/server/reports/file.ts';
 import { redeemLink } from '../../../../frontend/lib/server/auth/links.ts';
 import { hashToken } from '../../../../frontend/lib/server/auth/tokens.ts';
-import { lessonWhen } from '../../../../frontend/lib/shared/dates.ts';
 import { addBooking, count, DAY, HOUR, loopDb, now } from './loop-fixture.mjs';
 
 const MIN = 60_000;
@@ -73,11 +72,11 @@ test('the reminder waits 30 minutes and gives up after 3 days', () => {
 
 test('the reminder email reads as the plan says', () => {
   const start = '2026-12-19T08:00:00.000Z';
-  const w = lessonWhen(start);
+  const when = 'יום שבת, 19 בדצמבר בשעה 10:00';
   const m = reportPromptEmail('tutor@example.com', { tutorName: 'Test <Tutor>', studentName: 'Test Student', start, link: 'https://site.example/tutor/report/7' });
   assert.equal(m.to, 'tutor@example.com');
-  assert.equal(m.subject, `דיווח שיעור: Test Student, ${w.date} בשעה ${w.time}`);
-  assert.equal(m.text, `שלום Test <Tutor>,\n\nהשיעור עם Test Student הסתיים (${w.date} בשעה ${w.time}), והדיווח עוד לא נשמר. אפשר למלא אותו כאן:\nhttps://site.example/tutor/report/7\n\nאם כבר דיווחת, אפשר להתעלם מהמייל.\n\nמאה בקליק`);
+  assert.equal(m.subject, `דיווח שיעור: Test Student, ${when}`);
+  assert.equal(m.text, `שלום Test <Tutor>,\n\nהשיעור עם Test Student הסתיים (${when}), והדיווח עוד לא נשמר. אפשר למלא אותו כאן:\nhttps://site.example/tutor/report/7\n\nאם כבר דיווחת, אפשר להתעלם מהמייל.\n\nמאה בקליק`);
   assert.ok(m.html.includes('Test &lt;Tutor&gt;'));
   assert.ok(m.html.includes('<a href="https://site.example/tutor/report/7">'));
   assert.doesNotMatch(m.html, /<Tutor>/);

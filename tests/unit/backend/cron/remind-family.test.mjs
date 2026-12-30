@@ -62,9 +62,10 @@ test('the reminder names the lesson and the way to change it', () => {
   const lines = m.text.split('\n');
   assert.equal(lines[0], 'תזכורת לשיעור הקרוב');
   assert.equal(lines[1], '');
-  assert.equal(lines[2], '👤 תלמיד/ה: Dana <b>Testname</b>');
-  assert.match(lines[3], /^📅 מועד: .+ בשעה 16:00$/);
-  assert.equal(lines[4], '⏱️ אורך: 90 דקות');
+  assert.equal(lines[2], 'שם: Dana <b>Testname</b>');
+  assert.match(lines[3], /^מתי: יום ראשון, 20 בדצמבר בשעה 16:00$/);
+  assert.equal(lines[4], 'אורך: 90 דקות');
+  assert.doesNotMatch(m.text + m.html, /\p{Extended_Pictographic}/u);
   assert.ok(m.text.includes('אונליין (Google Meet) — https://meet.google.com/abc-defg-hij'));
   assert.ok(m.text.includes('צריך לשנות או לבטל? כתבו למורה בוואטסאפ:\nhttps://wa.me/972500000000'));
   assert.ok(m.text.includes('https://wa.me/'));

@@ -108,8 +108,8 @@ also gets a still picture that pastes cleanly into Notability.
   the nightly backup. Without the key the feature is off.
 - **At most two runs at once,** and one per student. The rest wait.
 - **If a run failed or has not finished after 60 minutes**, the tutor sees it on
-  the dashboard until the lesson starts. The "copy prompt" button stays, so a
-  lesson can always be prepared.
+  the dashboard until the lesson starts. When it failed, a button there tries
+  again. The "copy prompt" button was removed on 2026-12-30 (Lior).
 
 ## Safety
 

@@ -2,10 +2,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { MasterTree } from '../../tree/master.ts';
 import { getBooking, type Booking } from '../booking/store.ts';
-import { lessonTopic, prepPrompt } from './prompt.ts';
+import { lessonTopic } from './topic.ts';
 
 export interface LessonRow { bookingId: number; studentId: number; studentName: string; start: string; end: string; minutes: number; topic: string }
-export interface PrepCard extends LessonRow { projectName: string; prompt: string; files: { id: number; name: string; size: number }[] }
+export interface PrepCard extends LessonRow { files: { id: number; name: string; size: number }[] }
 
 const WAITING_DAYS = 30;
 
@@ -32,7 +32,7 @@ export function upcomingLessons(db: DatabaseSync, master: MasterTree, tutorId: n
   return bookingsFor(db, `SELECT id FROM bookings WHERE tutor_id = ? AND status = 'booked' AND history_only = 0 AND "end" > ? ORDER BY start, id`, tutorId, now.toISOString())
     .map(b => {
       const row = lessonRow(db, master, b);
-      return { ...row, projectName: row.studentName, prompt: prepPrompt(db, master, b.id), files: familyFiles(db, b) };
+      return { ...row, files: familyFiles(db, b) };
     });
 }
 

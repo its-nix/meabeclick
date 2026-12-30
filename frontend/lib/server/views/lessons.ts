@@ -1,7 +1,7 @@
 /** The family's שיעורים tab: lessons still ahead, and past ones with their note and the PDF from the lesson. */
 import type { DatabaseSync } from 'node:sqlite';
 import type { MasterTree } from '../../tree/master.ts';
-import { lessonTopic } from '../prep/prompt.ts';
+import { lessonTopic } from '../prep/topic.ts';
 
 export interface FamilyLesson {
   bookingId: number; start: string; minutes: number; topic: string; tutorName: string;

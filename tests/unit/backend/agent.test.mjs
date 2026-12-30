@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorker, DONE_FILE } from '../../../server/lesson-agent/worker/worker.mjs';
 import { insertBooking } from '../../../frontend/lib/server/booking/store.ts';
-import { endAgentEvent, nextAgentEvent, queueAgentEvent } from '../../../frontend/lib/server/agent/events.ts';
+import { endAgentEvent, lessonState, nextAgentEvent, prepareAgain, queueAgentEvent } from '../../../frontend/lib/server/agent/events.ts';
 import { createAgentHandlers } from '../../../frontend/lib/server/agent/handlers.ts';
 import { setUpRoot } from '../../../frontend/lib/server/drive/folders.ts';
 import { ensureFolders } from '../../../frontend/lib/server/drive/folders.ts';
@@ -105,7 +105,7 @@ test('a lesson that is late or failed shows on the dashboard until it is ready o
   queueAgentEvent(s.db, 'booked', id, now, ON);
   const shown = (at, who = s.tutor) => reviewList(s.db, who, at).map(i => [i.kind, i.text]);
   assert.deepEqual(shown(later(HOUR - 1000)), []);
-  const line = [['lesson-not-ready', 'השיעור של \u2068Test Student\u2069 לא מוכן ב־T3 Code. אפשר להכין אותו עם ״העתקת הפרומפט״.']];
+  const line = [['lesson-not-ready', 'השיעור של \u2068Test Student\u2069 עוד לא מוכן ב־T3 Code.']];
   assert.deepEqual(shown(later(HOUR + 1000)), line);
   assert.deepEqual(shown(later(HOUR + 1000), s.other), []);
   assert.deepEqual(shown(later(DAY + 1000)), []);
@@ -114,6 +114,30 @@ test('a lesson that is late or failed shows on the dashboard until it is ready o
   assert.deepEqual(shown(now), line);
   s.db.prepare("UPDATE agent_events SET state = 'done'").run();
   assert.deepEqual(shown(later(HOUR + 1000)), []);
+});
+
+test('the card says how a lesson stands, and a failed one can be prepared again', () => {
+  const s = loopDb();
+  const id = addBooking(s.db, { ...s, startMs: DAY });
+  const state = (at = now) => lessonState(s.db, id, at), again = (at = now, tutorId = s.tutorId) => prepareAgain(s.db, tutorId, id, at);
+  assert.equal(state(), 'failed', 'a booking whose event was lost');
+  queueAgentEvent(s.db, 'booked', id, now, ON);
+  assert.equal(state(), 'preparing');
+  assert.equal(again(), false, 'already on its way');
+  const e = give(s);
+  assert.equal(state(later(HOUR + 1000)), 'late');
+  assert.equal(again(later(HOUR + 1000)), false, 'the run may still be going: two would write in one folder');
+  assert.equal(state(later(7 * HOUR + 1000)), 'failed', 'no word from the worker');
+  endAgentEvent(s.db, e.eventId, 'failed', 'x', now);
+  assert.equal(state(), 'failed');
+  assert.equal(again(now, s.otherId), false, 'another tutor');
+  assert.equal(again(later(DAY + 1000)), false, 'the lesson started');
+  assert.equal(again(later(2 * HOUR)), true);
+  assert.equal(state(later(2 * HOUR + 1000)), 'preparing', 'the hour starts over');
+  assert.equal(give(s, later(2 * HOUR)).eventId, e.eventId);
+  endAgentEvent(s.db, e.eventId, 'done', null, later(2 * HOUR));
+  assert.equal(state(), 'ready');
+  assert.equal(again(), false);
 });
 
 async function web() {

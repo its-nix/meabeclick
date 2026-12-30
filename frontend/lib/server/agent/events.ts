@@ -15,12 +15,14 @@ import { getBooking, type Booking } from '../booking/store.ts';
 import { inTransaction } from '../db.ts';
 import { latestMarks } from '../practice/marking.ts';
 import { familyFiles } from '../prep/lessons.ts';
-import { lessonTopic } from '../prep/prompt.ts';
+import { lessonTopic } from '../prep/topic.ts';
 import { readStudentTree } from '../tree-store.ts';
 
 export type AgentEventKind = 'booked' | 'report';
 /** A run that has not ended by now is late: its place is free and the tutor is told. */
 export const LATE_MS = 3_600_000;
+/** The worker gives a run up after six hours and says so; with no word by now the event was lost. */
+const LOST_MS = 7 * 3_600_000;
 const MAX_RUNNING = 2;
 
 interface LessonFacts { id: number; date: string; start: string; minutes: number; topic: string; familyNote: string }
@@ -125,6 +127,28 @@ export function endAgentEvent(db: DatabaseSync, key: string, status: 'done' | 'f
 export function eventHasFile(db: DatabaseSync, master: MasterTree, key: string, fileId: number, now: Date): boolean {
   const row = db.prepare("SELECT * FROM agent_events WHERE key = ? AND state = 'sent'").get(key) as Row | undefined;
   return !!row && buildEvent(db, master, row, now).files.some(f => f.id === fileId);
+}
+
+/** How the preparation of a booked lesson stands. 'failed' is also a lost event, or a booking that never had one. */
+export type LessonState = 'ready' | 'preparing' | 'late' | 'failed';
+export function lessonState(db: DatabaseSync, bookingId: number, now: Date): LessonState {
+  const e = db.prepare("SELECT state, created_at, sent_at FROM agent_events WHERE kind = 'booked' AND booking_id = ?").get(bookingId) as
+    { state: string; created_at: string; sent_at: string | null } | undefined;
+  if (e?.state === 'done') return 'ready';
+  const before = (iso: string, ms: number) => iso <= new Date(now.getTime() - ms).toISOString();
+  if (!e || !['waiting', 'sent'].includes(e.state) || (e.state === 'sent' && before(e.sent_at!, LOST_MS))) return 'failed';
+  return before(e.created_at, LATE_MS) ? 'late' : 'preparing';
+}
+
+/** Queues the tutor's own upcoming lesson again after its preparation failed. False when there is nothing to do. */
+export function prepareAgain(db: DatabaseSync, tutorId: number, bookingId: number, now: Date): boolean {
+  const at = now.toISOString();
+  const mine = db.prepare("SELECT 1 FROM bookings WHERE id = ? AND tutor_id = ? AND status = 'booked' AND history_only = 0 AND start > ?").get(bookingId, tutorId, at);
+  if (!mine || lessonState(db, bookingId, now) !== 'failed') return false;
+  queueAgentEvent(db, 'booked', bookingId, now);
+  db.prepare(`UPDATE agent_events SET state = 'waiting', created_at = ?, sent_at = NULL, ended_at = NULL, reason = NULL
+    WHERE kind = 'booked' AND booking_id = ?`).run(at, bookingId);
+  return true;
 }
 
 /** Lessons still ahead whose run failed, or has not ended an hour after the booking. */

@@ -3,6 +3,7 @@ import { CalendarDays, ClipboardCheck, ClipboardList, Search, TriangleAlert, Use
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { IconHeading } from "@/components/icon-badge";
+import { lessonState } from "@/lib/server/agent/events";
 import { calendarAlerts } from "@/lib/server/booking/calendar-admin";
 import { database } from "@/lib/server/db";
 import { masterTree } from "@/lib/server/master";
@@ -74,7 +75,7 @@ export default async function TutorHome({ searchParams }: { searchParams: Promis
         {upcoming.length === 0
           ? <p className="text-muted-foreground">אין שיעורים קרובים. שיעורים שיוזמנו באתר יופיעו כאן.</p>
           : upcoming.map(card => (
-            <PrepCard key={card.bookingId} card={card} when={tutorWhen(card.start)} plan={planLabel(card.minutes)} claimed={claims.has(card.bookingId)} />
+            <PrepCard key={card.bookingId} card={card} when={tutorWhen(card.start)} plan={planLabel(card.minutes)} state={lessonState(db, card.bookingId, now)} claimed={claims.has(card.bookingId)} />
           ))}
       </section>
 

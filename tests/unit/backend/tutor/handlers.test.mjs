@@ -6,7 +6,7 @@ import { createTutorLoopHandlers } from '../../../../frontend/lib/server/tutor/h
 import { createSession } from '../../../../frontend/lib/server/auth/sessions.ts';
 import { SESSION_COOKIE } from '../../../../frontend/lib/server/auth/cookies.ts';
 import { enqueueJob, getJob } from '../../../../frontend/lib/server/jobs/queue.ts';
-import { addBooking, count, HOUR, loopDb, now } from './loop-fixture.mjs';
+import { addBooking, count, DAY, HOUR, loopDb, now } from './loop-fixture.mjs';
 
 const SITE = 'https://site.example';
 const pdfFile = () => new File([new TextEncoder().encode('%PDF-1.7\nnotes\n')], 'notes.pdf', { type: 'application/pdf' });
@@ -129,6 +129,21 @@ test('retrying a failed job goes back to the dashboard', async () => {
   assert.equal((await h.retryJob(await post('/tutor/jobs/retry', form(), { cookie: tutorCookie, origin: 'https://evil.example' }))).status, 403);
 });
 
+test('preparing a lesson again: own lesson, signed in, same site', async () => {
+  const { h, db, studentId, tutorId, tutorCookie, otherCookie } = setup();
+  const id = addBooking(db, { studentId, tutorId, startMs: DAY });
+  db.prepare("INSERT INTO agent_events (key, kind, student_id, booking_id, state, created_at) VALUES (?, 'booked', ?, ?, 'failed', ?)").run(`booked:b${id}`, studentId, id, now.toISOString());
+  const state = () => db.prepare('SELECT state FROM agent_events').get().state;
+  const send = async (init, booking = String(id)) => h.prepareLesson(await post(`/tutor/bookings/${booking}/prepare`, new FormData(), init), booking);
+  assert.equal((await send({})).status, 403);
+  assert.equal((await send({ cookie: tutorCookie, origin: 'https://evil.example' })).status, 403);
+  await send({ cookie: otherCookie });
+  assert.equal((await send({ cookie: tutorCookie }, 'x')).status, 303);
+  assert.equal(state(), 'failed');
+  const res = await send({ cookie: tutorCookie });
+  assert.deepEqual([res.status, res.headers.get('location'), state()], [303, `${SITE}/tutor`, 'waiting']);
+});
+
 test('files are read for the signed-in user only', async () => {
   const { h, tutorCookie } = setup();
   const get = (path, cookie) => new Request(`${SITE}${path}`, { headers: cookie ? { cookie } : {} });
@@ -172,6 +187,7 @@ const ROUTES = {
   'tutor/report/[booking]/submit/route.ts': 'POST',
   'tutor/jobs/retry/route.ts': 'POST',
   'tutor/bookings/[booking]/files/route.ts': 'GET',
+  'tutor/bookings/[booking]/prepare/route.ts': 'POST',
   'files/[id]/route.ts': 'GET',
   'cron/report-prompt/route.ts': 'POST',
 };

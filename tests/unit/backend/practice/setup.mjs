@@ -31,9 +31,10 @@ export async function homeworkDraft({ answer = homeworkAnswer(), loop = {} } = {
 export const uploads = d => d.calls.filter(c => c.op === 'upload').length;
 
 /** The draft approved as it is by the student's tutor: an open homework assignment. */
-export async function approvedHomework(opts = {}) {
+export async function approvedHomework({ before = () => {}, ...opts } = {}) {
   const { saveHomework } = await import('../../../../frontend/lib/server/practice/review.ts');
   const s = await homeworkDraft(opts);
+  before(s);
   const file = s.db.prepare("SELECT drive_id FROM drive_files WHERE kind = 'homework-version'").get();
   const hw = JSON.parse(new TextDecoder().decode(s.d.files.get(file.drive_id).bytes));
   const r = await saveHomework(s.deps, { tutor: s.tutor, itemId: s.itemId, edit: { baseVersion: 1, questions: hw.questions.map(q => ({ id: q.id, prompt: q.prompt })), approve: true } });

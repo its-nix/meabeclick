@@ -21,15 +21,16 @@ const dayMonth = (iso: string): string =>
 /** `יום שני, 21 בדצמבר בשעה 12:00`, in Israel. */
 export const when = (iso: string): string => `${dayInWords(iso)} בשעה ${lessonWhen(iso).time}`;
 
-const SIGN_OFF = 'מאה בקליק';
+export const SIGN_OFF = 'מאה בקליק';
 
 /** Paragraphs of lines → right-to-left HTML; each line escaped, links made tappable. */
-function html(paragraphs: string[][], links: string[] = []): string {
+export function html(paragraphs: string[][], links: string[] = []): string {
   return paragraphs.map(lines => `<p dir="rtl">${lines.map(line =>
     links.includes(line) ? `<a href="${esc(line)}">${esc(line)}</a>` : esc(line)).join('<br>')}</p>`).join('\n');
 }
 
-const text = (paragraphs: string[][]): string => paragraphs.map(p => p.join('\n')).join('\n\n');
+/** The same paragraphs as plain text. */
+export const text = (paragraphs: string[][]): string => paragraphs.map(p => p.join('\n')).join('\n\n');
 
 export function familyBookedEmail(to: string, f: LessonFacts, pageLink: string, filesMissing: number): MailMessage {
   const subject = `השיעור נקבע: ${when(f.start)}`;

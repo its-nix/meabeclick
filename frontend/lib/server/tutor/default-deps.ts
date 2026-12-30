@@ -6,6 +6,7 @@ import { startJobRunner } from '../jobs/runner.ts';
 import { gmailMailer } from '../mail.ts';
 import { masterTree } from '../master.ts';
 import { practiceJobHandlers } from '../practice/default-deps.ts';
+import { homeworkMailHandler } from '../practice/homework-mail.ts';
 import { notesUploadHandler } from '../reports/notes-job.ts';
 import { createTutorLoopHandlers, type TutorLoopHandlers } from './handlers.ts';
 
@@ -37,13 +38,16 @@ export function tutorLoopHandlers(): TutorLoopHandlers {
 }
 
 /**
- * Once per process: two runners on the same database. Lesson PDFs go to Drive in one; the model jobs (games,
- * homework) run in the other, so a slow model never holds up an upload. A kick kicks both.
+ * Once per process: two runners on the same database. Lesson PDFs and homework emails go out in one; the model jobs (games,
+ * homework) run in the other, so a slow model never holds them up. A kick kicks both.
  */
 export function startDefaultJobRunner(): void {
   if (runner()) return;
   const db = database(), now = () => new Date(), log = (line: string) => console.error(line);
-  const uploads = startJobRunner({ db, now, log, handlers: { 'report.notes': notesUploadHandler({ drive }) } });
+  const uploads = startJobRunner({ db, now, log, handlers: {
+    'report.notes': notesUploadHandler({ drive }),
+    'homework.mail': homeworkMailHandler({ mailer: gmailMailer, siteUrl: process.env.SITE_URL?.trim() ?? '' }),
+  } });
   const practice = startJobRunner({ db, now, log, handlers: practiceJobHandlers() });
   (globalThis as { [RUNNER]?: Runner })[RUNNER] = {
     kick() { uploads.kick(); practice.kick(); },

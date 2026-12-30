@@ -31,3 +31,29 @@ test('the health check answers', async ({ request }) => {
   expect(health.status()).toBe(200);
   expect(await health.json()).toEqual({ ok: true });
 });
+
+// These buttons once gave a blank page for ten days: the page hid its origin and the server refused the form.
+// Only a real browser shows it. The made-up link signs nobody in and books nothing.
+const madeUp = 'A'.repeat(43);
+
+test('the button on an emailed sign-in link gets an answer', async ({ page }) => {
+  await page.goto(`${origin}/signin/link?t=${madeUp}`);
+  await page.locator('form[action="/signin/link/confirm"] button').click();
+  await expect(page).toHaveURL(`${origin}/signin?error=expired`);
+  await expect(page.locator('main [role=alert]')).toBeVisible();
+});
+
+test('the button on a booking-confirm link gets an answer', async ({ page }) => {
+  await page.goto(`${origin}/book/confirm?t=${madeUp}`);
+  // An unknown link shows no button, so send the same form the page would.
+  await page.evaluate(t => {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = '/book/confirm/submit';
+    form.innerHTML = `<input name="t" value="${t}"><input name="student" value="new">`;
+    document.body.append(form);
+    form.submit();
+  }, madeUp);
+  await expect(page).toHaveURL(/\/book\/confirm\?.*error=expired/);
+  await expect(page.locator('main [role=alert]')).toBeVisible();
+});

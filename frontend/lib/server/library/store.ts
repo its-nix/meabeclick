@@ -2,8 +2,9 @@
  * The library (migration 9): one item per hw-/game- id, and one immutable version row per saved Drive file.
  *
  * writeVersion is the only way a version file reaches library/: it validates the file, refuses one that names the
- * student, then uploads. Readers check every file against its fingerprint. Games are also kept in game_copies,
- * keyed by fingerprint, so a game still plays when Drive is slow; a copy that no longer matches is never used.
+ * student, then uploads. Readers check every file against its fingerprint. Every version is also kept in
+ * game_copies (named for its first use), keyed by fingerprint: a game still plays when Drive is slow, and the lesson
+ * agent hears what a homework question asked. A copy that no longer matches is never played.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { MasterTree } from '../../tree/master.ts';
@@ -167,9 +168,7 @@ export function writeVersion(
     const id = inTransaction(db, () => {
       const r = db.prepare(`INSERT INTO library_versions (item_id, version, file_id, sha256, title, tags, question_count, saved_by_tutor_id, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(itemId, version, stored.id, stored.sha256, title, JSON.stringify(file.tags), questionCount, o.savedByTutorId, at);
-      if (file.format === 'meabeclick.game') {
-        db.prepare('INSERT OR IGNORE INTO game_copies (sha256, content, created_at) VALUES (?, ?, ?)').run(stored.sha256, new TextDecoder().decode(bytes), at);
-      }
+      db.prepare('INSERT OR IGNORE INTO game_copies (sha256, content, created_at) VALUES (?, ?, ?)').run(stored.sha256, new TextDecoder().decode(bytes), at);
       return Number(r.lastInsertRowid);
     });
     return getVersion(db, id)!;

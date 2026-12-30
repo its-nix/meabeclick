@@ -16,6 +16,7 @@ import { storeFile } from '../../../frontend/lib/server/drive/files.ts';
 import { fileReport } from '../../../frontend/lib/server/reports/file.ts';
 import { reviewList } from '../../../frontend/lib/server/review/list.ts';
 import { fakeDrive } from './drive-fake.mjs';
+import { approvedHomework } from './practice/setup.mjs';
 import { addBooking, addStudent, count, DAY, HOUR, loopDb, now } from './tutor/loop-fixture.mjs';
 
 const ON = { LESSON_AGENT_KEY: 'k'.repeat(40) };
@@ -53,6 +54,17 @@ test('a booked event holds the whole picture and no contact or payment', () => {
   assert.deepEqual(e.upcoming.map(u => u.id), [after]);
   assert.ok(e.map.red.length > 0);
   assert.doesNotMatch(JSON.stringify(e), /050|example\.com|agorot|charge|owed|phone|email/i);
+});
+
+test('the agent hears what a marked homework question asked, not only its id', async () => {
+  const s = await approvedHomework();
+  s.db.prepare("INSERT INTO homework_marks (assignment_id, question_id, mark, comment, tutor_id, at) VALUES (?, 'q2', 'wrong', 'check the sign', ?, ?)").run(s.assignmentId, s.tutorId, now.toISOString());
+  queueAgentEvent(s.db, 'booked', addBooking(s.db, { ...s, startMs: DAY }), now, ON);
+  const [hw] = give(s).homework;
+  assert.deepEqual(hw.marks, [{ question: s.homework.questions[1].prompt, mark: 'wrong', comment: 'check the sign' }]);
+  // Homework from before copies were kept still gives its marks.
+  s.db.exec("DELETE FROM game_copies; UPDATE agent_events SET state = 'waiting'");
+  assert.equal(give(s).homework[0].marks[0].question, 'q2');
 });
 
 test('two runs at once, one per student; a place frees when one ends or after an hour', () => {

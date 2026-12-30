@@ -15,7 +15,9 @@ import { teaches } from '../files/serve.ts';
 import {
   getItem, InvalidLibraryFileError, latestVersion, readVersion, writeVersion, type LibraryItem, type LibraryVersion,
 } from '../library/store.ts';
+import { inTransaction } from '../db.ts';
 import { publish } from './game-job.ts';
+import { queueHomeworkMails } from './homework-mail.ts';
 
 export interface HomeworkEdit { baseVersion: number; questions: { id: string; prompt: string }[]; approve: boolean }
 export type EditErrorCode = 'empty' | 'long' | 'math' | 'personal' | 'none' | 'unknown-question';
@@ -109,7 +111,10 @@ async function saveOnce(deps: Deps, a: { tutor: Tutor; itemId: number; edit: Hom
   const now = deps.now();
   const publishIt = (versionId: number) => {
     if (item.studentId === null) throw new Error(`homework item ${item.id} has no student`);
-    publish(deps.db, versionId, { studentId: item.studentId, reportId: item.reportId }, now, { kind: 'tutor', tutorId: a.tutor.id });
+    const studentId = item.studentId;
+    inTransaction(deps.db, () => {
+      if (publish(deps.db, versionId, { studentId, reportId: item.reportId }, now, { kind: 'tutor', tutorId: a.tutor.id })) queueHomeworkMails(deps.db, { studentId, versionId }, now);
+    });
   };
 
   // Nothing changed: no new version. A second click on approve writes nothing.

@@ -180,18 +180,19 @@ export function createWorker({ home, site, key, now, log, commands }) {
     const students = join(home, 'students'), dir = join(priv, 'backup');
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { mode: 0o700 });
-    for (const sid of readdirSync(students).filter(n => /^s[1-9]\d*$/.test(n))) {
+    const sids = readdirSync(students).filter(n => /^s[1-9]\d*$/.test(n));
+    for (const sid of sids) {
       try {
         await commands.commit(sid, join(students, sid), 'Nightly save');
         writeFileSync(join(dir, `${sid}.bundle`), await commands.bundle(sid));
       } catch (e) { log(`${sid}: not in the backup (${e.message})`); }
     }
-    const bytes = readdirSync(dir).length ? await commands.tar(dir) : null;
+    if (sids.length && !readdirSync(dir).length) throw new Error('no folder could be saved');
+    // Sent even with no students yet: the site's health check expects a copy every night.
+    const bytes = await commands.tar(dir);
     rmSync(dir, { recursive: true, force: true });
-    if (bytes) {
-      const r = await call('backup', { headers: { 'content-type': 'application/x-tar' }, body: bytes, signal: AbortSignal.timeout(600_000) });
-      if (!r.ok) throw new Error(`site answered ${r.status}`);
-    }
+    const r = await call('backup', { headers: { 'content-type': 'application/x-tar' }, body: bytes, signal: AbortSignal.timeout(600_000) });
+    if (!r.ok) throw new Error(`site answered ${r.status}`);
     writeFileSync(stamp, today);
     log('backup: sent');
     return true;

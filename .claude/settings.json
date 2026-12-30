@@ -4,6 +4,7 @@
     "online-store-law-il@nixkit": true,
     "open-a-business-il@nixkit": true,
     "rtl@nixkit": true,
-    "playwright@nixkit": true
+    "playwright@nixkit": true,
+    "meabeclick@nixkit": true
   }
 }

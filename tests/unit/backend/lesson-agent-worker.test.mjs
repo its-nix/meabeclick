@@ -157,6 +157,9 @@ test('with no students an empty backup still reaches the site; when every folder
   await assert.rejects(w.worker.backup(), /no folder could be saved/);
   assert.equal(w.backups, 1);
   assert.doesNotMatch(w.log.slice(-1)[0], /sent/);
+  mkdirSync(join(w.home, 'students/s14'));
+  assert.equal(await w.worker.backup(), true, 'the same day is tried again');
+  assert.equal(w.backups, 2);
 });
 
 test('saving a folder runs nothing that the agent left in it', () => {

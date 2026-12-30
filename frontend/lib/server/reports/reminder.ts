@@ -4,7 +4,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { esc, type Mailer, type MailMessage } from '../mail.ts';
-import { lessonWhen } from '../../shared/dates.ts';
+import { when as inWords } from '../booking/emails.ts';
 
 export const SETTLE_MS = 30 * 60_000, CHASE_MS = 3 * 86_400_000;
 
@@ -20,8 +20,7 @@ export function reminderCandidates(db: DatabaseSync, now: Date): { bookingId: nu
 }
 
 export function reportPromptEmail(to: string, f: { tutorName: string; studentName: string; start: string; link: string }): MailMessage {
-  const w = lessonWhen(f.start);
-  const when = `${w.date} בשעה ${w.time}`;
+  const when = inWords(f.start);
   const paragraphs = [
     [`שלום ${f.tutorName},`],
     [`השיעור עם ${f.studentName} הסתיים (${when}), והדיווח עוד לא נשמר. אפשר למלא אותו כאן:`, f.link],

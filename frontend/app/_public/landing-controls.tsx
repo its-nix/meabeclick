@@ -114,8 +114,8 @@ export function PublicMenu() {
           ].map(([href, label]) => (
             <a key={href} href={href} onClick={sectionLink} className={menuLink}>{label}<ChevronLeft aria-hidden="true" className="size-4" /></a>
           ))}
-          <a href="/portal" className={menuLink}>כניסה לדף האישי <ChevronLeft aria-hidden="true" className="size-4" /></a>
-          <a href="/app/dashboard" className={menuLink}>כניסה למורים <ChevronLeft aria-hidden="true" className="size-4" /></a>
+          <a href="/student" className={menuLink}>כניסה לדף האישי <ChevronLeft aria-hidden="true" className="size-4" /></a>
+          <a href="/tutor" className={menuLink}>כניסה למורים <ChevronLeft aria-hidden="true" className="size-4" /></a>
         </nav>
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-1 font-medium">
           <span>מצב כהה</span>

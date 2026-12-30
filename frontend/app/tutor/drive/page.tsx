@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "חיבור ל־Drive", robots: { ind
 
 export default async function DrivePage({ searchParams }: PageProps<"/tutor/drive">) {
   const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+  if (!session || session.kind !== "tutor") redirect("/signin?as=tutor");
   if (session.tutor.role !== "owner") redirect("/tutor");
   const { error, connected } = await searchParams;
   const message = typeof error === "string" && Object.hasOwn(DRIVE_ERRORS, error) ? DRIVE_ERRORS[error as DrivePageError] : null;

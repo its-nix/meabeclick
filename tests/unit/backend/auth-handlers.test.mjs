@@ -202,6 +202,7 @@ test('Google sign-in starts with a flow cookie for this browser', async () => {
 test('Google sign-in is unavailable without a client', async () => {
   const { h } = await setup({ withGoogle: false });
   assert.equal(location(await h.startGoogle(new Request(`${SITE}/signin/google?as=family`))), '/signin?error=unavailable');
+  assert.equal(location(await h.startGoogle(new Request(`${SITE}/signin/google?as=tutor`))), '/signin?as=tutor&error=unavailable');
 });
 
 test('Google family sign-in keeps the family signed in for 180 days', async () => {
@@ -232,7 +233,7 @@ test('tutor sign-in needs an active allow-listed tutor', async () => {
   assert.ok(sessionCookieOf(res).includes('Max-Age=604800'));
   assert.equal(location(res), '/tutor');
   assert.equal(readSession(db, tokenOf(res), new Date(NOW)).kind, 'tutor');
-  assert.equal(location((await google('tutor', { email: 'stranger@gmail.com' })).res), '/signin?error=tutor');
+  assert.equal(location((await google('tutor', { email: 'stranger@gmail.com' })).res), '/signin?as=tutor&error=tutor');
 });
 
 test('the Google callback cannot be replayed', async () => {
@@ -265,6 +266,13 @@ test('a cancelled or failed Google sign-in says so', async () => {
   assert.equal(location(await h.googleCallback(new Request(`${SITE}/signin/google/callback?error=access_denied`))), '/signin?error=cancelled');
   const { res } = await google('family', { email: 'family@gmail.com', email_verified: false });
   assert.equal(location(res), '/signin?error=google');
+  assert.equal(location((await google('tutor', { email: 'tutor@gmail.com', email_verified: false })).res), '/signin?as=tutor&error=google');
+  // A tutor who backs out of Google returns to the tutors' form.
+  const start = await h.startGoogle(new Request(`${SITE}/signin/google?as=tutor`));
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const cookie = start.headers.getSetCookie()[0].split(';')[0];
+  const back = await h.googleCallback(new Request(`${SITE}/signin/google/callback?error=access_denied&state=${state}`, { headers: { cookie } }));
+  assert.equal(location(back), '/signin?as=tutor&error=cancelled');
 });
 
 test('signing out ends the session', async () => {

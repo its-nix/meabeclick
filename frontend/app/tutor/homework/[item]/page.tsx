@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "שיעורי בית", robots: { inde
 
 export default async function HomeworkReviewPage({ params }: { params: Promise<{ item: string }> }) {
   const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+  if (!session || session.kind !== "tutor") redirect("/signin?as=tutor");
   const raw = (await params).item;
   if (!/^[1-9]\d{0,9}$/.test(raw)) notFound();
   const view = await homeworkReviewView(practicePageDeps(), session.tutor, Number(raw));

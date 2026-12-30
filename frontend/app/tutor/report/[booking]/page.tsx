@@ -21,7 +21,7 @@ const NOTES_STATUS = {
 
 export default async function ReportPage({ params }: PageProps<"/tutor/report/[booking]">) {
   const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+  if (!session || session.kind !== "tutor") redirect("/signin?as=tutor");
   const raw = (await params).booking;
   if (!/^[1-9]\d{0,9}$/.test(raw)) notFound();
   const db = database();

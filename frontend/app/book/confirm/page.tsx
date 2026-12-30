@@ -6,7 +6,8 @@ import { viewHold } from "@/lib/server/booking/confirm";
 import { planLabel } from "../../../lib/shared/plans";
 import { AuthCard, authLink } from "../../(auth)/auth-card";
 
-export const metadata: Metadata = { title: "לאשר את השיעור?", robots: { index: false, follow: false }, referrer: "no-referrer" };
+// referrer: see signin/link. "no-referrer" would make the browser hide the origin, and the confirm would be refused.
+export const metadata: Metadata = { title: "לאשר את השיעור?", robots: { index: false, follow: false }, referrer: "same-origin" };
 
 const ERRORS = {
   expired: "הבקשה הזו כבר לא בתוקף, והשעה התפנתה. אפשר לקבוע שיעור חדש.",

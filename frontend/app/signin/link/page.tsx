@@ -6,7 +6,8 @@ import { AuthCard } from "../../(auth)/auth-card";
 // Only the button's POST to /signin/link/confirm signs in.
 export const metadata: Metadata = {
   title: "כניסה לדף האישי",
-  referrer: "no-referrer",
+  // The link never leaves the site. Not "no-referrer": with it browsers send "Origin: null" and postGuard refuses the button.
+  referrer: "same-origin",
   robots: { index: false, follow: false },
 };
 

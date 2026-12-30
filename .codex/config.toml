@@ -1,19 +1,2 @@
-# Written by the kit from plugins/ventures/meabeclick. Change the list there.
-
 [plugins."meabeclick@nixkit"]
-enabled = true
-
-[plugins."privacy-il@nixkit"]
-enabled = true
-
-[plugins."online-store-law-il@nixkit"]
-enabled = true
-
-[plugins."open-a-business-il@nixkit"]
-enabled = true
-
-[plugins."rtl@nixkit"]
-enabled = true
-
-[plugins."playwright@nixkit"]
 enabled = true

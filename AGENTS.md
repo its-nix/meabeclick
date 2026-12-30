@@ -26,9 +26,9 @@ follows `frontend/VOICE.md`, the voice and microcopy guide.
 
 ## Agent skills for this project
 
-This project uses one [NixKit](https://github.com/its-nix/kit) plugin, `meabeclick`. It brings the plugins this project needs: Israeli privacy and online-store law, registering as self-employed, right-to-left design and browser testing.
+This project uses one [NixKit](https://github.com/its-nix/kit) plugin, `meabeclick`. It holds the skills this project needs: Israeli privacy and online-store law, registering as self-employed, right-to-left design and browser testing.
 
-On a new machine, set up the kit once, then this project, as [the kit's README](https://github.com/its-nix/kit#set-up-a-venture) explains. That writes `.claude/settings.json` and `.codex/config.toml`. Change the list in the kit, not in those files. The legal and business skills prepare drafts for a professional to check.
+On a new machine, set up the kit once, then run your agent's one command from [the kit's README](https://github.com/its-nix/kit#set-up-a-venture). To change what the plugin holds, change its list in the kit. The legal and business skills prepare drafts for a professional to check.
 
 ## Company context and asset boundary
 

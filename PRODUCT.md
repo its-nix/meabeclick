@@ -47,7 +47,7 @@ floor sits underneath all five and is never traded against them.
 
 ### The loop
 
-Nikol keeps her own flow — WhatsApp, a ChatGPT Project per student,
+Nikol keeps her own flow — WhatsApp, a T3 Code thread per student,
 Notability — and the site adds what that flow lacks: a durable map of what
 each student knows (the tree), and practice that closes the loop after each
 lesson (Lior, 2026-12-19). See
@@ -63,10 +63,9 @@ lesson (Lior, 2026-12-19). See
 2. **Prep in T3 Code.** A booking makes the lesson appear by itself in the
    student's own T3 Code thread, written by an agent that remembers the student;
    a report updates what it remembers. Nikol reads it, asks there and copies the
-   visuals. If it is not ready, the older way still works: the tutor dashboard shows a "Prepare in ChatGPT" card
-   per upcoming booking: the ChatGPT Project name to use, a "copy prompt"
-   button and the family's files. Nikol opens or creates the Project, pastes,
-   attaches files. The lesson lives in that chat.
+   visuals. The dashboard card for each upcoming booking says whether the lesson
+   is ready and holds the family's files; if the preparation failed, one button
+   tries again. There is no prompt to copy into ChatGPT (Lior, 2026-12-30).
 3. **Lesson.** Nikol teaches in Notability.
 4. **Report.** After the lesson Nikol opens one form: upload the Notability
    PDF, tap the tree topics she covered and set each one's color, write a
@@ -80,11 +79,10 @@ lesson (Lior, 2026-12-19). See
    it as a page on the site and answers each question by taking a photo or
    uploading a PDF of the written solution. Nikol marks each answer in her
    review list; marks recolor the tree.
-6. The next lesson's prompt carries the updated tree. The loop closes.
+6. The next lesson is prepared from the updated tree. The loop closes.
 
 Done for phase A: the six steps work end to end in production for Nikol and
-Lior, and Nikol's only site touches per lesson are copying the prompt (about a
-minute), filling the report (about two), approving the homework and marking
+Lior, and Nikol's only site touches per lesson are filling the report (about two minutes), approving the homework and marking
 answers.
 
 Todoist: label `pillar-autopilot`

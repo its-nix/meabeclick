@@ -41,7 +41,7 @@ const isolated = (n: string) => `\u2068${n}\u2069`;
 
 export const PRACTICE_TEXT = Object.freeze({
   homeworkApproval: (student: string, questions: number) => `שיעורי בית מחכים לאישור: ${isolated(student)}, ${questions} שאלות.`,
-  lessonNotReady: (student: string) => `השיעור של ${isolated(student)} לא מוכן ב־T3 Code. אפשר להכין אותו עם ״העתקת הפרומפט״.`,
+  lessonNotReady: (student: string) => `השיעור של ${isolated(student)} עוד לא מוכן ב־T3 Code.`,
   answersToMark: (student: string) => `שיעורי בית הוגשו לבדיקה: ${isolated(student)}.`,
   gameDropped: (student: string) => `משחק תרגול בשביל ${isolated(student)} לא פורסם, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותו.`,
   homeworkDropped: (student: string) => `טיוטת שיעורי הבית בשביל ${isolated(student)} לא נוצרה, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותה.`,

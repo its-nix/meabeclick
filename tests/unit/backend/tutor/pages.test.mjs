@@ -44,17 +44,12 @@ test('the owner\'s Drive link moved to the calendar page', () => {
   assert.ok(!read('page.tsx').includes('חיבור ל־Drive'));
 });
 
-test('the prep card copies with the clipboard and has a fallback', () => {
-  const src = read('prep-card.tsx');
-  assert.match(src, /^"use client";/);
-  assert.match(src, /navigator\.clipboard\.writeText/);
-  assert.match(src, /aria-live="polite"/);
-  assert.match(src, /<details/);
-  assert.match(src, /readOnly/);
-  for (const text of ['הכנה ב־ChatGPT', 'שם הפרויקט ב־ChatGPT', 'העתקת השם', 'העתקת הפרומפט', 'הועתק.',
-    'לא הצלחנו להעתיק. פתחו את הפרומפט למטה והעתיקו אותו ידנית.', 'הצגת הפרומפט', 'קבצים מהמשפחה', 'המשפחה לא צירפה קבצים.', 'הורדת כל הקבצים']) {
-    assert.ok(src.includes(text), text);
-  }
+test('the prep card says how the lesson stands and has nothing to copy into ChatGPT', () => {
+  const src = read('prep-card.tsx'), copy = read('pages-copy.ts');
+  assert.doesNotMatch(src + copy, /ChatGPT|פרומפט|clipboard/);
+  for (const text of ['השיעור מוכן ב־T3 Code.', 'מכינים את השיעור ב־T3 Code.', 'הכנת השיעור לוקחת יותר מהרגיל.', 'לא הצלחנו להכין את השיעור.']) assert.ok(copy.includes(text), text);
+  assert.match(src, /state === "failed" && \(\s*<form method="post" action=\{`\/tutor\/bookings\/\$\{card\.bookingId\}\/prepare`\}>/);
+  for (const text of ['קבצים מהמשפחה', 'המשפחה לא צירפה קבצים.', 'הורדת כל הקבצים']) assert.ok(src.includes(text), text);
   assert.match(src, /\/tutor\/bookings\/\$\{[^}]+\}\/files/);
   assert.match(src, /\/files\/\$\{[^}]+\}/);
 });
@@ -87,7 +82,7 @@ test('the report form has its fields and toggles', () => {
   assert.match(src, /router\.refresh\(\)/);
   for (const text of ['הדף מ־Notability (PDF)', 'עד 40 MB', 'מה עשינו בשיעור', 'סמנו רק את הנושאים שעבדתם עליהם.', 'נלמד', 'קשה', 'הובן',
     'ניקוי', 'יכולות', 'הערה קצרה (לא חובה)',
-    'המשפחה תראה אותה בדף האישי, והיא תיכנס לפרומפט של השיעור הבא.', 'שמירת הדיווח', 'שומרים את הדיווח…']) {
+    'המשפחה תראה אותה בדף האישי, והיא תעזור בהכנת השיעור הבא.', 'שמירת הדיווח', 'שומרים את הדיווח…']) {
     assert.ok(src.includes(text), text);
   }
   // The color names (אפור, לבן, צהוב, אדום, ירוק) come from the tree's shared module.

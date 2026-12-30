@@ -152,7 +152,7 @@ export function ReportForm({ view }: { view: ReportFormView }) {
 
       <div>
         <label htmlFor="note" className="block font-semibold">הערה קצרה (לא חובה)</label>
-        <p id="note-hint" className="text-sm text-muted-foreground">המשפחה תראה אותה בדף האישי, והיא תיכנס לפרומפט של השיעור הבא.</p>
+        <p id="note-hint" className="text-sm text-muted-foreground">המשפחה תראה אותה בדף האישי, והיא תעזור בהכנת השיעור הבא.</p>
         <textarea id="note" name="note" maxLength={1000} rows={4} aria-describedby="note-hint" aria-invalid={errors.includes("note") || undefined}
           className="mt-1 w-full border border-input bg-background p-3" />
         {fieldError(["note"], "note-error")}

@@ -1,6 +1,7 @@
 /** The tutor loop's routes on web Request/Response: filing a report, retrying a job, files, the booking ZIP, the cron reminder. */
 import type { DatabaseSync } from 'node:sqlite';
 import type { MasterTree } from '../../tree/master.ts';
+import { prepareAgain } from '../agent/events.ts';
 import { readCookie, SESSION_COOKIE } from '../auth/cookies.ts';
 import { readSession, type Session } from '../auth/sessions.ts';
 import { cronAuthorized } from '../cron.ts';
@@ -79,6 +80,16 @@ export function createTutorLoopHandlers(deps: TutorLoopDeps) {
       if (id === null || !canRetryJob(deps.db, session.tutor, id)) return respond(403);
       retryJob(deps.db, id, deps.now());
       deps.kick();
+      return seeOther(site, '/tutor');
+    },
+
+    /** Asks the agent for a lesson again. The card on the dashboard shows what came of it. */
+    async prepareLesson(req: Request, bookingId: string): Promise<Response> {
+      const refused = postGuard(req, site.origin);
+      if (refused) return refused;
+      const session = sessionOf(req);
+      if (!session || session.kind !== 'tutor') return respond(403);
+      prepareAgain(deps.db, session.tutor.id, idOf(bookingId) ?? -1, deps.now());
       return seeOther(site, '/tutor');
     },
 

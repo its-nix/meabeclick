@@ -4,7 +4,7 @@ import type { MasterTree } from '../../tree/master.ts';
 import { inScope, type Color } from '../../tree/colors.ts';
 import { bookingTopics } from '../../tree/topics.ts';
 import type { Tutor } from '../accounts.ts';
-import { lessonTopic } from '../prep/prompt.ts';
+import { lessonTopic } from '../prep/topic.ts';
 import { readStudentTree } from '../tree-store.ts';
 import { reportableBooking } from './file.ts';
 

@@ -6,7 +6,7 @@ created: "2026-11-05"
 updated: "2026-12-15"
 sources:
   - https://github.com/its-nix/meabeclick/blob/main/PRODUCT.md
-  - https://github.com/its-nix/knowledgebase/blob/main/company/github-drive-directory.md
+  - https://github.com/its-nix/brain/blob/main/company/github-drive-directory.md
 ---
 # MeaBeclick — GitHub and Drive asset navigation
 
@@ -18,7 +18,7 @@ sources:
 | --- | --- |
 | Product vision, prices, binding decisions and release rules | [PRODUCT.md](https://github.com/its-nix/meabeclick/blob/main/PRODUCT.md) (takes precedence over conflicting product documentation) |
 | Code, tests, infrastructure and product implementation | This `its-nix/meabeclick` repository |
-| Company-wide context and reusable learnings | [Nix company KB](https://github.com/its-nix/knowledgebase/blob/main/START-HERE.md); its [cross-platform directory](https://github.com/its-nix/knowledgebase/blob/main/company/github-drive-directory.md) is access-controlled |
+| Company-wide context and reusable learnings | [Nix brain](https://github.com/its-nix/brain); its [cross-platform directory](https://github.com/its-nix/brain/blob/main/company/github-drive-directory.md) is access-controlled |
 | General business media, advertising assets and supporting documents | [Nix/Ventures/MeaBeclick in Google Drive](https://drive.google.com/drive/folders/1SO6GS1Zw5SGY2KRraf8KFNpCAPIdL0qh) — **restricted parent only** |
 
 ## Privacy boundary

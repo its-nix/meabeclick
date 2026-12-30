@@ -20,7 +20,7 @@ import { enqueueJob } from '../jobs/queue.ts';
 import type { JobHandler } from '../jobs/runner.ts';
 import {
   approveVersion, ensureItem, InvalidLibraryFileError, itemBySlot, latestVersion, loadGame, PersonalDetailsError,
-  setItemStatus, writeVersion, type LibraryItem, type LibraryKind,
+  setItemStatus, writeVersion, type LibraryItem,
 } from '../library/store.ts';
 import { JobError } from '../reports/notes-job.ts';
 import { readStudentTree, type StudentTree } from '../tree-store.ts';
@@ -140,49 +140,54 @@ export function publish(db: DatabaseSync, versionId: number, a: { studentId: num
   });
 }
 
+/**
+ * Makes one library game for a report's slot and publishes it, once: nothing when it is already published or dropped.
+ * A crash after the upload left a version unpublished: that one is published instead of generating another.
+ */
+export async function makeAndPublish(deps: PracticeJobDeps, { db, now }: { db: DatabaseSync; now: () => Date }, ctx: ReportContext, o: {
+  slot: string; nodeKey: string | null; reusable: (drive: DriveApi, versionId: number) => Promise<boolean>;
+  generate: (drive: DriveApi, item: LibraryItem) => Promise<number | null>;
+}): Promise<void> {
+  if (hasNotice(db, o.slot)) return;
+  const existing = itemBySlot(db, o.slot);
+  const done = existing && db.prepare(`SELECT 1 FROM library_versions v JOIN assignments a ON a.version_id = v.id
+    WHERE v.item_id = ? AND v.approved_at IS NOT NULL`).get(existing.id);
+  if (done || existing?.status === 'dropped') return;
+
+  const api = deps.drive();
+  if (!api) throw new JobError('drive-unavailable');
+  const item = ensureItem(db, { kind: 'game', slot: o.slot, studentId: ctx.student.id, bookingId: ctx.bookingId, reportId: ctx.reportId }, now());
+  const last = latestVersion(db, item.id);
+  const versionId = last && await o.reusable(api, last.id) ? last.id : await o.generate(api, item);
+  if (versionId === null) {
+    dropWithNotice(db, item, { kind: 'game-dropped', studentId: ctx.student.id, reportId: ctx.reportId, nodeKey: o.nodeKey }, now());
+    return;
+  }
+  publish(db, versionId, { studentId: ctx.student.id, reportId: ctx.reportId }, now(), { kind: 'system' });
+}
+
 export function practiceGameHandler(deps: PracticeJobDeps): JobHandler {
   return async (job, { db, now }) => {
     const skillKey = String((job.payload as { skillKey?: unknown } | null)?.skillKey ?? '');
     const ctx = reportContext(db, deps.master, job.payload);
-    const slot = `report:${ctx.reportId}:game:${skillKey}`;
-    if (hasNotice(db, slot)) return;
-    const existing = itemBySlot(db, slot);
-    const done = existing && db.prepare(`SELECT 1 FROM library_versions v JOIN assignments a ON a.version_id = v.id
-      WHERE v.item_id = ? AND v.approved_at IS NOT NULL`).get(existing.id);
-    if (done || existing?.status === 'dropped') return;
-
-    const api = deps.drive();
-    if (!api) throw new JobError('drive-unavailable');
     const found = findSkill(deps.master, skillKey);
     if (!found) throw new JobError('skill-missing');
-    const kind: LibraryKind = 'game';
-    const item = ensureItem(db, { kind, slot, studentId: ctx.student.id, bookingId: ctx.bookingId, reportId: ctx.reportId }, now());
-    const target = { studentId: ctx.student.id, reportId: ctx.reportId };
-
-    // A crash after the upload: the version is there, unpublished. Publish it instead of generating another.
-    const last = latestVersion(db, item.id);
-    if (last) {
-      const game = await loadGame({ db, drive: api, master: deps.master, now: now() }, last.id);
-      if (game && playableProblems(game).length === 0) {
-        publish(db, last.id, target, now(), { kind: 'system' });
-        return;
-      }
-    }
-
     const values = {
       scope: scopeLabel(ctx.tree.scope), topic: found.topic.title, skill: found.skill.title,
       gloss: found.skill.gloss ? ` (${found.skill.gloss})` : '',
     };
-    const versionId = await generateVersion({
-      db, master: deps.master, drive: api, model: deps.model, now, item, student: ctx.student, schema: GAME_OUTPUT_SCHEMA,
-      prompt: problems => fillPrompt(GAME_PROMPT, { ...values, problems }),
-      build: (answer, meta) => gameFile(answer, meta, { master: deps.master, skill: skillKey, topic: found.topic.key, tree: ctx.tree }),
-      check: file => playableProblems(file as GameFile),
+    await makeAndPublish(deps, { db, now }, ctx, {
+      slot: `report:${ctx.reportId}:game:${skillKey}`, nodeKey: skillKey,
+      reusable: async (drive, versionId) => {
+        const game = await loadGame({ db, drive, master: deps.master, now: now() }, versionId);
+        return !!game && playableProblems(game).length === 0;
+      },
+      generate: (drive, item) => generateVersion({
+        db, master: deps.master, drive, model: deps.model, now, item, student: ctx.student, schema: GAME_OUTPUT_SCHEMA,
+        prompt: problems => fillPrompt(GAME_PROMPT, { ...values, problems }),
+        build: (answer, meta) => gameFile(answer, meta, { master: deps.master, skill: skillKey, topic: found.topic.key, tree: ctx.tree }),
+        check: file => playableProblems(file as GameFile),
+      }),
     });
-    if (versionId === null) {
-      dropWithNotice(db, item, { kind: 'game-dropped', studentId: ctx.student.id, reportId: ctx.reportId, nodeKey: skillKey }, now());
-      return;
-    }
-    publish(db, versionId, target, now(), { kind: 'system' });
   };
 }

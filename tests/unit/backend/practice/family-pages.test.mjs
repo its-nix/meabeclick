@@ -9,6 +9,7 @@ const read = path => readFileSync(new URL(path, FRONT), 'utf8');
 const PAGES = [
   'components/math-text.tsx', 'app/practice/practice-list.tsx', 'app/student/practice/page.tsx', 'app/practice/game/[assignment]/page.tsx',
   'app/practice/game/[assignment]/game-player.tsx', 'app/practice/homework/[assignment]/page.tsx', 'app/practice/homework/[assignment]/homework-answers.tsx',
+  'app/practice/cards/[assignment]/page.tsx', 'app/practice/cards/[assignment]/cards-player.tsx',
 ];
 
 /** The `const <name> ... = { code: "copyKey", ... }` map in a source file. */
@@ -41,7 +42,7 @@ test('the copy table is exact', () => {
   assert.equal(PRACTICE_COPY.notPassedLine, 'כדי לעבור צריך {needed} נכונות בניסיון הראשון. אפשר לשחק שוב מההתחלה.');
   assert.equal(PRACTICE_COPY.submitConfirm, 'לשלוח את שיעורי הבית לבדיקה? אחרי השליחה אי אפשר להחליף קבצים.');
   assert.equal(PRACTICE_COPY.errorSize, 'הקובץ לא נשמר כי הוא גדול מ־15 MB. צלמו שוב או בחרו קובץ קטן יותר.');
-  assert.equal(Object.keys(PRACTICE_COPY).length, 66);
+  assert.equal(Object.keys(PRACTICE_COPY).length, 78);
 });
 
 test('answers never reach the browser', () => {
@@ -82,7 +83,7 @@ test('the copy has no banned words', () => {
 });
 
 test('math is rendered, not printed', () => {
-  for (const f of ['app/practice/practice-list.tsx', 'app/practice/game/[assignment]/game-player.tsx', 'app/practice/homework/[assignment]/homework-answers.tsx']) {
+  for (const f of ['app/practice/practice-list.tsx', 'app/practice/game/[assignment]/game-player.tsx', 'app/practice/homework/[assignment]/homework-answers.tsx', 'app/practice/cards/[assignment]/cards-player.tsx']) {
     assert.match(read(f), /import \{[^}]*\b(MathText|mathText)\b[^}]*\} from/, f);
   }
 });

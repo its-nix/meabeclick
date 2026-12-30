@@ -53,7 +53,7 @@ test('a report saves marks as events and queues its jobs', () => {
   const up = db.prepare('SELECT bytes FROM report_uploads WHERE report_id = ?').get(id);
   assert.deepEqual(Buffer.from(up.bytes), bytes);
   const jobs = db.prepare('SELECT kind, key, state, student_id, payload FROM jobs ORDER BY id').all();
-  assert.deepEqual(jobs.map(j => j.key), [`report:${id}:notes`, `report:${id}:games`, `report:${id}:homework`]);
+  assert.deepEqual(jobs.map(j => j.key), [`report:${id}:notes`, `report:${id}:games`, `report:${id}:homework`, `report:${id}:cards`]);
   assert.deepEqual(jobs.map(j => j.kind), [...REPORT_JOB_KINDS]);
   for (const j of jobs) {
     assert.equal(j.state, 'queued');
@@ -138,7 +138,7 @@ test('a report with no marks and a note is fine', () => {
   assert.deepEqual(file({ note: 'א'.repeat(1001) }), { kind: 'invalid', errors: ['note'] });
   assert.deepEqual(file({ note: `  ${'א'.repeat(1000)}  ` }).kind, 'filed');
   assert.equal(count(db, 'tree_events'), 0);
-  assert.equal(count(db, 'jobs'), 3);
+  assert.equal(count(db, 'jobs'), 4);
 });
 
 test('the form view lists in-scope topics with their colors', () => {

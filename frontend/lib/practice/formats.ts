@@ -19,19 +19,27 @@ export interface GameFile {
   format: 'meabeclick.game'; formatVersion: 1; id: string; version: number; language: 'he';
   masterTreeVersion: number; tags: LibraryTags & { kind: GameKind }; kind: GameKind; content: GameContent;
 }
-export type LibraryFile = HomeworkFile | GameFile;
+/** Flashcards are a game to the library (same ids, folders and copies) with cards instead of rounds, about a whole lesson. */
+export interface Flashcard { id: string; front: string; back: string }
+export interface CardsFile extends Omit<GameFile, 'tags' | 'kind' | 'content'> {
+  tags: LibraryTags & { kind: 'cards' }; kind: 'cards'; content: { title: string; cards: Flashcard[] };
+}
+export type LibraryFile = HomeworkFile | GameFile | CardsFile;
 
 export const HOMEWORK_LIMITS = Object.freeze({ minQuestions: 1, maxQuestions: 8, promptMax: 1500, titleMax: 120 } as const);
+export const CARDS_LIMITS = Object.freeze({ min: 8, max: 12, frontMax: 200, backMax: 300, titleMax: 120 } as const);
 /** Every game round's objectiveId. */
 export const GAME_OBJECTIVE = 'skill';
 
 const SINGLE_DOLLAR = /(?<!\$)\$(?!\$)/;
+/** An empty formula, or a control character the model wrote where a formula should be: on the page both are a hole. */
+const LOST_FORMULA = /\\\(\s*\\\)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
-/** 'empty' after trimming, 'long' over max characters, 'math' for a single $ or a formula the renderer refuses. */
+/** 'empty' after trimming, 'long' over max characters, 'math' for a single $, a lost formula or one the renderer refuses. */
 export function mathTextProblem(text: string, max: number): 'empty' | 'long' | 'math' | null {
   if (typeof text !== 'string' || !text.trim()) return 'empty';
   if (text.length > max) return 'long';
-  if (SINGLE_DOLLAR.test(text)) return 'math';
+  if (SINGLE_DOLLAR.test(text) || LOST_FORMULA.test(text)) return 'math';
   let failed = false;
   const html = mathText(text, () => { failed = true; });
   return failed || html.includes('data-math-error') ? 'math' : null;
@@ -89,7 +97,7 @@ function envelopeProblems(raw: Record<string, unknown>, format: string, idPatter
   if (!posInt(raw.masterTreeVersion)) out.push('masterTreeVersion: expected a positive integer');
 }
 
-const TEXT_PROBLEM = { empty: 'is empty', long: 'is too long', math: 'has a formula that does not render; use \\( … \\) and never a single $' };
+const TEXT_PROBLEM = { empty: 'is empty', long: 'is too long', math: 'has a formula that does not render (a control character, or Hebrew inside it); use \\( … \\) and never a single $' };
 
 const HOMEWORK_KEYS = ['format', 'formatVersion', 'id', 'version', 'language', 'masterTreeVersion', 'tags', 'title', 'questions'] as const;
 const QUESTION_ID = /^q[1-9]\d?$/;
@@ -133,12 +141,40 @@ export function homeworkProblems(raw: unknown, master: MasterTree): string[] {
 const GAME_KEYS = ['format', 'formatVersion', 'id', 'version', 'language', 'masterTreeVersion', 'tags', 'kind', 'content'] as const;
 const ROUND_KEYS = ['id', 'title', 'prompt', 'givens', 'objectiveId', 'support', 'grading', 'model', 'check', 'hints', 'solution', 'success', 'retry', 'difficulty'];
 
+function cardsContentProblems(content: unknown): string[] {
+  const out: string[] = [];
+  if (!isObject(content) || !Array.isArray(content.cards)) return ['content: expected a title and cards'];
+  extraKeys(content, ['title', 'cards'], 'content', out);
+  const title = mathTextProblem(content.title as string, CARDS_LIMITS.titleMax);
+  if (title) out.push(`title ${TEXT_PROBLEM[title]}`);
+  const { min, max } = CARDS_LIMITS, cards = content.cards as unknown[];
+  if (cards.length < min || cards.length > max) out.push(`cards: expected ${min} to ${max} cards`);
+  const fronts = new Set<string>();
+  for (const [i, c] of cards.entries()) {
+    const at = `card ${i + 1}`;
+    if (!isObject(c)) { out.push(`${at}: expected an object`); continue; }
+    extraKeys(c, ['id', 'front', 'back'], at, out);
+    if (c.id !== `c${i + 1}`) out.push(`${at}: id must be c${i + 1}`);
+    const front = mathTextProblem(c.front as string, CARDS_LIMITS.frontMax), back = mathTextProblem(c.back as string, CARDS_LIMITS.backMax);
+    if (front) out.push(`${at}: front ${TEXT_PROBLEM[front]}`);
+    if (back) out.push(`${at}: back ${TEXT_PROBLEM[back]}`);
+    const key = String(c.front).replace(/\s+/g, ' ').trim();
+    if (fronts.has(key)) out.push(`${at}: the same front is used twice`);
+    fronts.add(key);
+  }
+  return out;
+}
+
 export function gameProblems(raw: unknown, master: MasterTree): string[] {
   const out: string[] = [];
   if (!isObject(raw)) return ['the file is not an object'];
   extraKeys(raw, GAME_KEYS, 'file', out);
   envelopeProblems(raw, 'meabeclick.game', /^game-\d{6}$/, out);
   const skills = tagProblems(raw.tags, master, ['kind'], out);
+  if (raw.kind === 'cards') {
+    if ((raw.tags as { kind?: unknown } | undefined)?.kind !== 'cards') out.push('tags.kind: must equal kind');
+    return [...out, ...cardsContentProblems(raw.content)];
+  }
   if (skills.length !== 1) out.push('tags.skills: a game practises exactly one skill');
   const kind = raw.kind;
   if (kind !== 'quiz' && kind !== 'region' && kind !== 'axis') out.push('kind: expected quiz, region or axis');

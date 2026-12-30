@@ -16,13 +16,14 @@ export type ReviewItem =
   | { kind: 'homework-approval'; itemId: number; studentId: number; studentName: string; title: string; questionCount: number; text: string; at: string }
   | { kind: 'answers-to-mark'; assignmentId: number; studentId: number; studentName: string; title: string; text: string; at: string }
   | { kind: 'lesson-not-ready'; bookingId: number; studentId: number; studentName: string; text: string; at: string }
-  | { kind: 'practice-dropped'; noticeId: number; studentId: number; studentName: string; what: 'game' | 'homework'; text: string; at: string };
+  | { kind: 'practice-dropped'; noticeId: number; studentId: number; studentName: string; what: 'game' | 'cards' | 'homework'; text: string; at: string };
 
 export const JOB_FAILED_TEXT: Readonly<Record<string, string>> = Object.freeze({
   'report.notes': 'הדף מהשיעור לא נשמר ב־Drive. הדיווח והסימונים במפה כן נשמרו.',
   'report.games': 'משחקי התרגול מהשיעור לא נוצרו.',
   'report.homework': 'טיוטת שיעורי הבית מהשיעור לא נוצרה.',
   'practice.game': 'משחק תרגול מהשיעור לא נוצר.',
+  'report.cards': 'הכרטיסיות מהשיעור לא נוצרו.',
   'homework.mail': 'המייל למשפחה על שיעורי הבית לא נשלח. שיעורי הבית כן מופיעים בדף האישי.',
 });
 export const JOB_FAILED_FALLBACK = 'פעולה ברקע לא הושלמה.';
@@ -45,6 +46,7 @@ export const PRACTICE_TEXT = Object.freeze({
   lessonNotReady: (student: string) => `השיעור של ${isolated(student)} עוד לא מוכן ב־T3 Code.`,
   answersToMark: (student: string) => `שיעורי בית הוגשו לבדיקה: ${isolated(student)}.`,
   gameDropped: (student: string) => `משחק תרגול בשביל ${isolated(student)} לא פורסם, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותו.`,
+  cardsDropped: (student: string) => `הכרטיסיות בשביל ${isolated(student)} לא פורסמו, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותן.`,
   homeworkDropped: (student: string) => `טיוטת שיעורי הבית בשביל ${isolated(student)} לא נוצרה, כי התוכן שנוצר לא עבר את הבדיקה. המשפחה לא ראתה אותה.`,
 });
 
@@ -107,14 +109,14 @@ function practiceItems(db: DatabaseSync, tutor: Tutor): ReviewItem[] {
         text: PRACTICE_TEXT.answersToMark(studentName), at: r.submitted_at,
       };
     });
-  const notices = (db.prepare(`SELECT n.id, n.kind, n.student_id, n.created_at, s.first_name, s.last_name FROM practice_notices n
+  const notices = (db.prepare(`SELECT n.id, n.slot, n.kind, n.student_id, n.created_at, s.first_name, s.last_name FROM practice_notices n
     JOIN students s ON s.id = n.student_id WHERE n.dismissed_at IS NULL AND ${visible(tutor, 'n.student_id')}`)
-    .all(...args(tutor)) as ({ id: number; kind: 'game-dropped' | 'homework-dropped'; student_id: number; created_at: string } & Named)[])
+    .all(...args(tutor)) as ({ id: number; slot: string; kind: 'game-dropped' | 'homework-dropped'; student_id: number; created_at: string } & Named)[])
     .map((r): ReviewItem => {
-      const studentName = `${r.first_name} ${r.last_name}`, what = r.kind === 'game-dropped' ? 'game' : 'homework';
+      const studentName = `${r.first_name} ${r.last_name}`, what = r.kind === 'homework-dropped' ? 'homework' : r.slot.endsWith(':cards') ? 'cards' : 'game';
       return {
         kind: 'practice-dropped', noticeId: Number(r.id), studentId: Number(r.student_id), studentName, what,
-        text: what === 'game' ? PRACTICE_TEXT.gameDropped(studentName) : PRACTICE_TEXT.homeworkDropped(studentName), at: r.created_at,
+        text: PRACTICE_TEXT[`${what}Dropped` as const](studentName), at: r.created_at,
       };
     });
   return [...drafts, ...submitted, ...notices];

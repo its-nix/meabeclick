@@ -63,7 +63,7 @@ One noun per concept, everywhere. The account terms come from PRODUCT.md → Ter
 | חשבון / משפחה | לקוח, משתמש |
 | שיעור יחיד / כפול / משולש | "שיעור של 45 דקות" as the primary name |
 | סיכום השיעור (what a family reads) / דיווח שיעור (what a tutor files) | דוח, רפורט |
-| שיעורי בית, משחקי תרגול (to count items: מטלה, מטלות) | תוכן אינטראקטיבי |
+| שיעורי בית, משחקי תרגול, כרטיסיות (to count items: מטלה, מטלות) | תוכן אינטראקטיבי |
 | לוח הבקרה (tutor only) | דשבורד |
 | נושאים בתכנית (families), יכולות (tutor plan pages). A skill marked with help or independent "הובן"; one only taught "נלמד" | "תורגל", "בוצע", "ברור" for a progress count |
 | מייל | דוא״ל, אימייל |

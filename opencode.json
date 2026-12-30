@@ -1,0 +1,3 @@
+{
+  "plugins": ["git+https://github.com/its-nix/kit.git#venture-meabeclick"]
+}

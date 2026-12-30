@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "בדיקת שיעורי בית", rob
 
 export default async function MarkingPage({ params }: { params: Promise<{ assignment: string }> }) {
   const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+  if (!session || session.kind !== "tutor") redirect("/signin?as=tutor");
   const raw = (await params).assignment;
   if (!/^[1-9]\d{0,9}$/.test(raw)) notFound();
   const view = await markingView(practicePageDeps(), session.tutor, Number(raw));

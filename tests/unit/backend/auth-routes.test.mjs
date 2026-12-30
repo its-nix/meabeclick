@@ -51,3 +51,13 @@ test('the pages show only known error codes', () => {
   assert.match(read('signin/page.tsx'), /SIGN_IN_ERRORS/);
   assert.match(read('signin/page.tsx'), /Object\.hasOwn\(SIGN_IN_ERRORS/);
 });
+
+// The menu's teacher entry once opened the family's form, and the teacher had to choose again at its bottom (#394).
+test('the teacher menu entry leads to the teacher sign-in form, and the family entry to the family form', () => {
+  assert.match(read('_public/landing-controls.tsx'), /href="\/tutor"[^>]*>כניסה למורים/);
+  assert.match(read('_public/landing-controls.tsx'), /href="\/student"[^>]*>כניסה לדף האישי/);
+  const pages = readdirSync(APP, { recursive: true }).filter(f => /\.tsx?$/.test(f)).map(f => [f, read(f)]);
+  const guarded = pages.filter(([, src]) => src.includes('kind !== "tutor"'));
+  assert.ok(guarded.length >= 5);
+  for (const [f, src] of guarded) assert.match(src, /kind !== "tutor"\) redirect\("\/signin\?as=tutor"\)/, f);
+});

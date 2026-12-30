@@ -5,6 +5,6 @@ import { currentSession } from "@/lib/server/session";
 
 export async function requireTutor(): Promise<{ tutor: Tutor }> {
   const session = await currentSession();
-  if (!session || session.kind !== "tutor") redirect("/signin");
+  if (!session || session.kind !== "tutor") redirect("/signin?as=tutor");
   return { tutor: session.tutor };
 }

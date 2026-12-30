@@ -4,7 +4,7 @@ import type { JWTVerifyGetKey } from 'jose';
 import { activeTutorByEmail, normalizeEmail, studentsForEmail } from '../accounts.ts';
 import type { Mailer } from '../mail.ts';
 import { signInEmail } from '../mail.ts';
-import { claimGoogleFlow, startGoogleFlow, verifyGoogleIdToken, type GoogleConfig, type GoogleProfile } from './google.ts';
+import { claimGoogleFlow, startGoogleFlow, verifyGoogleIdToken, type GoogleConfig, type GoogleIntent, type GoogleProfile } from './google.ts';
 import { issueEmailLink, redeemLink } from './links.ts';
 import { allow } from './rate-limit.ts';
 import { createSession, endSession, readSession, selectStudent, type NewSession } from './sessions.ts';
@@ -70,7 +70,9 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
   const secure = site.protocol === 'https:';
 
   const to = (path: string, cookies: string[] = []) => seeOther(site, path, cookies);
-  const fail = (code: SignInError, cookies: string[] = []) => to(`/signin?error=${code}`, cookies);
+  /** Back to the form the person came from, with the reason. */
+  const fail = (code: SignInError, cookies: string[] = [], intent: GoogleIntent = 'family') =>
+    to(`/signin?${intent === 'tutor' ? 'as=tutor&' : ''}error=${code}`, cookies);
 
   const guard = (req: Request) => postGuard(req, site.origin);
 
@@ -103,9 +105,9 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
 
   return {
     async startGoogle(req) {
-      if (!deps.google) return fail('unavailable');
       const url = new URL(req.url);
       const intent = url.searchParams.get('as') === 'tutor' ? 'tutor' : 'family';
+      if (!deps.google) return fail('unavailable', [], intent);
       const flow = startGoogleFlow(deps.db, deps.google, intent, url.searchParams.get('next'), deps.now());
       return respond(303, { Location: flow.url }, [googleFlowCookie(flow.browserSecret, { maxAgeSec: FLOW_COOKIE_SEC, secure })]);
     },
@@ -113,13 +115,12 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
     async googleCallback(req) {
       const clearFlow = clearCookie(GOOGLE_FLOW_COOKIE, { secure, path: '/signin/google' });
       const url = new URL(req.url);
-      const error = url.searchParams.get('error');
-      if (error === 'access_denied') return fail('cancelled', [clearFlow]);
-      if (error) return fail('google', [clearFlow]);
       if (!deps.google) return fail('unavailable', [clearFlow]);
       const flow = claimGoogleFlow(
         deps.db, url.searchParams.get('state') ?? '', readCookie(req.headers.get('cookie'), GOOGLE_FLOW_COOKIE) ?? '', deps.now(),
       );
+      const error = url.searchParams.get('error');
+      if (error) return fail(error === 'access_denied' ? 'cancelled' : 'google', [clearFlow], flow?.intent);
       if (!flow) {
         // A phone browser can load this URL twice (Brave reloads it when it switches between mobile and desktop
         // mode). The first load signed this browser in and used up the flow, so the second one finds no flow.
@@ -136,11 +137,11 @@ export function createAuthHandlers(deps: AuthDeps): AuthHandlers {
         const idToken = await deps.exchangeCode(deps.google, code, flow.verifier);
         profile = await verifyGoogleIdToken(idToken, { clientId: deps.google.clientId, nonce: flow.nonce, keys: deps.googleKeys });
       } catch {
-        return fail('google', [clearFlow]);
+        return fail('google', [clearFlow], flow.intent);
       }
       if (flow.intent === 'tutor') {
         const tutor = profile.emailProven ? activeTutorByEmail(deps.db, profile.email) : null;
-        if (!tutor) return fail('tutor', [clearFlow]);
+        if (!tutor) return fail('tutor', [clearFlow], 'tutor');
         return to(flow.nextPath, [clearFlow, signIn(req, { kind: 'tutor', tutorId: tutor.id }, true)]);
       }
       if (!profile.emailProven) return fail('email-proof', [clearFlow]);

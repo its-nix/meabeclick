@@ -9,7 +9,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { MasterTree } from '../../tree/master.ts';
 import {
-  gameProblems, homeworkProblems, serializeLibraryFile, type GameFile, type LibraryFile, type LibraryTags,
+  gameProblems, homeworkProblems, serializeLibraryFile, type CardsFile, type GameFile, type LibraryFile, type LibraryTags,
 } from '../../practice/formats.ts';
 import { personalNameFound } from '../../practice/personal.ts';
 import { inTransaction } from '../db.ts';
@@ -26,7 +26,7 @@ export interface LibraryItem {
 }
 export interface LibraryVersion {
   id: number; itemId: number; version: number; fileId: number; sha256: string; title: string; tags: LibraryTags;
-  /** Homework only. */
+  /** Homework questions, or flashcards; null for other games. */
   questionCount: number | null;
   savedByTutorId: number | null; approvedBy: Approver | null; approvedAt: string | null; createdAt: string;
 }
@@ -163,7 +163,7 @@ export function writeVersion(
       mimeType: 'application/json', bytes, studentId: null,
     }, now);
     const title = file.format === 'meabeclick.homework' ? file.title : file.content.title;
-    const questionCount = file.format === 'meabeclick.homework' ? file.questions.length : null;
+    const questionCount = file.format === 'meabeclick.homework' ? file.questions.length : file.kind === 'cards' ? file.content.cards.length : null;
     const at = now.toISOString();
     const id = inTransaction(db, () => {
       const r = db.prepare(`INSERT INTO library_versions (item_id, version, file_id, sha256, title, tags, question_count, saved_by_tutor_id, created_at)
@@ -202,18 +202,28 @@ export async function readVersion(deps: Deps, versionId: number): Promise<Librar
 
 /**
  * A game version, from its copy when the copy matches the fingerprint; otherwise from Drive, repairing the copy.
- * Null when neither gives a checked file.
+ * Null when neither gives a checked file, or when the version holds flashcards.
  */
-export async function loadGame(
-  deps: { db: DatabaseSync; drive: DriveApi | null; master: MasterTree; now: Date }, versionId: number,
-): Promise<GameFile | null> {
+export async function loadGame(deps: LoadDeps, versionId: number): Promise<GameFile | null> {
+  const file = await loadAny(deps, versionId);
+  return file?.kind === 'cards' ? null : file;
+}
+
+/** The same for flashcards. */
+export async function loadCards(deps: LoadDeps, versionId: number): Promise<CardsFile | null> {
+  const file = await loadAny(deps, versionId);
+  return file?.kind === 'cards' ? file : null;
+}
+
+type LoadDeps = { db: DatabaseSync; drive: DriveApi | null; master: MasterTree; now: Date };
+async function loadAny(deps: LoadDeps, versionId: number): Promise<GameFile | CardsFile | null> {
   const { db } = deps;
   const version = getVersion(db, versionId);
   if (!version || getItem(db, version.itemId)?.kind !== 'game') return null;
   const copy = db.prepare('SELECT content FROM game_copies WHERE sha256 = ?').get(version.sha256) as { content: string } | undefined;
   if (copy && sha256Hex(new TextEncoder().encode(copy.content)) === version.sha256) {
     try {
-      return JSON.parse(copy.content) as GameFile;
+      return JSON.parse(copy.content) as GameFile | CardsFile;
     } catch { /* fall through to Drive */ }
   }
   if (!deps.drive) return null;
@@ -221,7 +231,7 @@ export async function loadGame(
     const { file, text } = await readChecked({ ...deps, drive: deps.drive }, versionId);
     db.prepare(`INSERT INTO game_copies (sha256, content, created_at) VALUES (?, ?, ?)
       ON CONFLICT(sha256) DO UPDATE SET content = excluded.content`).run(version.sha256, text, deps.now.toISOString());
-    return file as GameFile;
+    return file as GameFile | CardsFile;
   } catch (e) {
     if (e instanceof IntegrityError || e instanceof DriveError || e instanceof InvalidLibraryFileError) return null;
     throw e;

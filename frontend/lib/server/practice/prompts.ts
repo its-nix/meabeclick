@@ -5,7 +5,8 @@
 import type { OutputSchema } from '../ai/structured-output.ts';
 
 const SHARED_RULES = `Language: Hebrew a 13-year-old reads on the first try. Short sentences. Address the student in the plural ("מצאו", "בחרו").
-Math: every formula, expression or variable in any text goes between \\( and \\), for example \\(x^2-5x+6=0\\). Never use single $ signs. Inside the delimiters use Latin letters and standard TeX only. Hebrew never goes inside TeX, not even inside \\text{}.
+Math: every formula, expression or variable in any text goes between \\( and \\), for example \\(x^2-5x+6=0\\). Never use single $ signs. Inside the delimiters use Latin letters and standard TeX only. Hebrew never goes inside TeX, not even inside \\text{}: write such a ratio in words, like "הניצב שמול הזווית חלקי היתר".
+JSON: inside a JSON string every TeX backslash is written twice, and nothing else marks a formula. A correct string, exactly as it appears in the JSON: "הנגזרת של \\\\(\\\\frac{1}{x}\\\\) היא \\\\(-\\\\frac{1}{x^2}\\\\)."
 Privacy: this goes into a library shared across students. Use no person's name, school, city or any other detail about a real person. Word problems describe objects and quantities, not named people.`;
 
 const GAME_TEMPLATE = `Write one short Hebrew practice game for a private maths student in Israel.
@@ -41,6 +42,24 @@ Return only the schema object.
 {{rules}}
 {{problems}}`;
 
+const CARDS_TEMPLATE = `Write Hebrew flashcards for a private maths student in Israel, to go over today's lesson at home.
+
+Student: {{scope}}.
+The skills the lesson worked on, most important first (key: skill, in topic):
+{{skills}}
+
+Return only the schema object.
+- title: at most 8 Hebrew words saying what the cards are about. difficulty: 1, 2 or 3 for the cards as a whole.
+- cards: 8 to 12, easier first, most of them on the skills near the top of the list. Only what these skills cover.
+- front: one question the student can answer in their head in about 15 seconds: a rule to recall, the first step of a solution, a small calculation, or whether a given step is right. It holds everything needed to answer. No question asks for paper, a drawing or a long solution, and none has several correct answers.
+- back: the answer first, then at most one short sentence on why. At most 200 characters.
+- No two cards ask the same thing.
+- Before returning, answer every front yourself and check that its back is right.
+
+{{rules}}
+{{problems}}`;
+
+export const CARDS_PROMPT = CARDS_TEMPLATE.replace('{{rules}}', SHARED_RULES);
 export const GAME_PROMPT = GAME_TEMPLATE.replace('{{rules}}', SHARED_RULES);
 export const HOMEWORK_PROMPT = HOMEWORK_TEMPLATE.replace('{{rules}}', SHARED_RULES);
 export const GAME_PLACEHOLDERS = Object.freeze(['scope', 'topic', 'skill', 'gloss', 'problems'] as const);
@@ -77,6 +96,12 @@ export const GAME_OUTPUT_SCHEMA: OutputSchema = obj({
       difficulty: { type: 'integer', minimum: 1, maximum: 3 },
     }),
   },
+});
+
+export const CARDS_OUTPUT_SCHEMA: OutputSchema = obj({
+  title: str,
+  difficulty: { type: 'integer', minimum: 1, maximum: 3 },
+  cards: { type: 'array', minItems: 8, maxItems: 12, items: obj({ front: str, back: str }) },
 });
 
 export const HOMEWORK_OUTPUT_SCHEMA: OutputSchema = obj({

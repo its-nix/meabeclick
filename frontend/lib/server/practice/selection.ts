@@ -48,9 +48,9 @@ export function homeworkSkills(master: MasterTree, tree: StudentTree, marks: Rep
   return unique([...of('red'), ...of('yellow'), ...of('green')]).filter(key => inScope(skills.get(key)!.skill, tree.scope)).slice(0, 8);
 }
 
-/** The tag skills of the student's open game assignments, so a report does not make a second game for one. */
+/** The tag skills of the student's open game assignments, so a report does not make a second game for one. Flashcards do not count. */
 export function openGameSkills(db: DatabaseSync, studentId: number): Set<string> {
   const rows = db.prepare(`SELECT v.tags FROM assignments a JOIN library_versions v ON v.id = a.version_id
     JOIN library_items i ON i.id = v.item_id WHERE a.student_id = ? AND a.status = 'open' AND i.kind = 'game'`).all(studentId) as { tags: string }[];
-  return new Set(rows.flatMap(r => (JSON.parse(r.tags) as { skills: string[] }).skills));
+  return new Set(rows.map(r => JSON.parse(r.tags) as { skills: string[]; kind?: string }).filter(t => t.kind !== 'cards').flatMap(t => t.skills));
 }

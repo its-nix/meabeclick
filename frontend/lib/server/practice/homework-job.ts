@@ -17,6 +17,13 @@ import { homeworkSkills, reportMarks } from './selection.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+export const topicsOf = (master: MasterTree, skills: string[]) => [...new Set(skills.map(k => findSkill(master, k)!.topic.key))];
+/** The skills as a prompt lists them, one per line. */
+export const skillLines = (master: MasterTree, skills: string[]) => skills.map(k => {
+  const f = findSkill(master, k)!;
+  return `- ${k}: ${f.skill.title}, in ${f.topic.title}`;
+}).join('\n');
+
 function homeworkFile(answer: unknown, meta: { id: string; version: number }, master: MasterTree, ctx: ReportContext, skills: string[]): HomeworkFile {
   if (!isObject(answer) || !Array.isArray(answer.questions)) throw new ShapeError(['the answer does not match the schema']);
   const questions = answer.questions.map((raw, i) => {
@@ -25,7 +32,7 @@ function homeworkFile(answer: unknown, meta: { id: string; version: number }, ma
   });
   const used = new Set(questions.flatMap(q => q.skills));
   const tagSkills = skills.filter(k => used.has(k));
-  const topics = [...new Set(tagSkills.map(k => findSkill(master, k)!.topic.key))];
+  const topics = topicsOf(master, tagSkills);
   const scope = ctx.tree.scope;
   return {
     format: 'meabeclick.homework', formatVersion: 1, id: meta.id, version: meta.version, language: 'he', masterTreeVersion: master.version,
@@ -55,13 +62,9 @@ export function reportHomeworkHandler(deps: PracticeJobDeps): JobHandler {
     if (!api) throw new JobError('drive-unavailable');
 
     const item = ensureItem(db, { kind: 'homework', slot, studentId: ctx.student.id, bookingId: ctx.bookingId, reportId: ctx.reportId }, now());
-    const lines = skills.map(k => {
-      const f = findSkill(deps.master, k)!;
-      return `- ${k}: ${f.skill.title}, in ${f.topic.title}`;
-    }).join('\n');
     const versionId = await generateVersion({
       db, master: deps.master, drive: api, model: deps.model, now, item, student: ctx.student, schema: HOMEWORK_OUTPUT_SCHEMA,
-      prompt: problems => fillPrompt(HOMEWORK_PROMPT, { scope: scopeLabel(ctx.tree.scope), skills: lines, problems }),
+      prompt: problems => fillPrompt(HOMEWORK_PROMPT, { scope: scopeLabel(ctx.tree.scope), skills: skillLines(deps.master, skills), problems }),
       build: (answer, meta) => homeworkFile(answer, meta, deps.master, ctx, skills),
       check: file => listProblems(file, skills),
     });

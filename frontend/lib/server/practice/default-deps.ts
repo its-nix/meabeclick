@@ -5,6 +5,7 @@ import { connectedDriveApi } from '../drive/api.ts';
 import { driveConfig } from '../drive/connection.ts';
 import type { JobHandler } from '../jobs/runner.ts';
 import { masterTree } from '../master.ts';
+import { reportCardsHandler } from './cards-job.ts';
 import { practiceGameHandler, reportGamesHandler, type PracticeJobDeps } from './game-job.ts';
 import { createPracticeHandlers, type PracticeHandlers } from './handlers.ts';
 import { heicToJpeg } from './heic.ts';
@@ -24,12 +25,12 @@ export function practiceHandlers(): PracticeHandlers {
 }
 
 /** The model jobs: they run in their own runner, so a slow model never holds up the lesson-PDF uploads. */
-export function practiceJobHandlers(): Record<'report.games' | 'report.homework' | 'practice.game', JobHandler> {
+export function practiceJobHandlers(): Record<'report.games' | 'report.cards' | 'report.homework' | 'practice.game', JobHandler> {
   const deps: PracticeJobDeps = {
     master: masterTree(), drive,
     model: codexModel({ env: process.env, model: process.env.PRACTICE_MODEL?.trim() || null, effort: 'medium' }),
   };
-  return { 'report.games': reportGamesHandler(deps), 'report.homework': reportHomeworkHandler(deps), 'practice.game': practiceGameHandler(deps) };
+  return { 'report.games': reportGamesHandler(deps), 'report.homework': reportHomeworkHandler(deps), 'report.cards': reportCardsHandler(deps), 'practice.game': practiceGameHandler(deps) };
 }
 
 /** What the family pages read with: the real database, Drive, HEIC converter and clock. */

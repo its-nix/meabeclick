@@ -71,11 +71,12 @@ lesson (Lior, 2026-12-19). See
    PDF, tap the tree topics she covered and set each one's color, write a
    short note. Submitting stores the PDF in the student's Drive folder and
    shows it on the student page; recolors the tree; generates and publishes
-   short games for the basic skills involved; generates a homework draft into
+   short games for the basic skills involved and one set of flashcards about the
+   lesson; generates a homework draft into
    Nikol's review list; and ends with a "send on WhatsApp" button that opens
    her chat with the student or parent with a prefilled message and link.
 5. **Practice.** The student plays the games (a passed game turns its skill
-   green automatically). Once Nikol approves the homework, every email on the
+   green automatically) and goes over the flashcards. Once Nikol approves the homework, every email on the
    account gets a link to the student page (Lior, 2026-12-30); the student opens
    the homework as a page on the site and answers each question by taking a photo or
    uploading a PDF of the written solution. Nikol marks each answer in her
@@ -214,12 +215,13 @@ Todoist: label `@Infra`
   settings, cancelling and calendar retries, the owner too.
 - **Only tutors cancel lessons (Lior, 2026-12-19).** At any time; families
   ask on WhatsApp. A lesson with a report is not cancelled.
-- **Codex generates games and homework, and only those (2026-12-19).** The
+- **Codex generates games, flashcards and homework, and only those (2026-12-19;
+  flashcards 2026-12-30).** The
   server runs the Codex CLI; authorization is a local file
   (`$CODEX_HOME/auth.json`, written by `codex login`), not a cloud API key.
   Generated content is validated by code before anyone sees it; invalid
-  content is retried, then dropped with a tutor notice. Games publish
-  without approval, with the system recorded as approver; homework waits for
+  content is retried, then dropped with a tutor notice. Games and
+  flashcards publish without approval, with the system recorded as approver; homework waits for
   Nikol's approval.
 - **Lessons are prepared by an agent in T3 Code on our server (Lior,
   2026-12-29,** after Nikol liked the trial). It gets no phone, email or payment,
@@ -315,8 +317,12 @@ on that student's page the same day.
 - **תחום** (strand) — the group a topic belongs to, such as מספרים ואלגברה.
 - **צבע** (color) — gray, white, yellow, red or green, each set by a rule or a
   dated event.
-- **פריט ספרייה** (library item) — one homework or one game in Drive's
+- **פריט ספרייה** (library item) — one homework, game or set of flashcards in Drive's
   `library/`, with no personal data.
+- **כרטיסיות** (flashcards) — one set per report, 8 to 12 questions with their
+  answers about the lesson's skills. The student decides what they knew, so
+  nothing is saved and no color changes. The library stores a set as a game of
+  kind `cards`.
 - **גרסה** (version) — one immutable file of a library item; approval belongs
   to a version.
 - **מטלה** (assignment) — a version given to one student, from one report.

@@ -22,8 +22,8 @@ export type FileReportResult =
   | { kind: 'invalid'; errors: ReportFieldError[] }
   | { kind: 'refused'; code: 'not-found' | 'forbidden' | 'cancelled' | 'not-started' | 'already' };
 
-export const REPORT_JOB_KINDS = ['report.notes', 'report.games', 'report.homework'] as const;
-const JOB_SUFFIX: Record<(typeof REPORT_JOB_KINDS)[number], string> = { 'report.notes': 'notes', 'report.games': 'games', 'report.homework': 'homework' };
+export const REPORT_JOB_KINDS = ['report.notes', 'report.games', 'report.homework', 'report.cards'] as const;
+const JOB_SUFFIX: Record<(typeof REPORT_JOB_KINDS)[number], string> = { 'report.notes': 'notes', 'report.games': 'games', 'report.homework': 'homework', 'report.cards': 'cards' };
 
 const COLORS = new Set(['yellow', 'red', 'green']);
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-

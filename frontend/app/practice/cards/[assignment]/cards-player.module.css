@@ -1,0 +1,12 @@
+@media (prefers-reduced-motion: no-preference) {
+  .face {
+    animation: turn 180ms ease-out;
+  }
+}
+
+@keyframes turn {
+  from {
+    opacity: 0.3;
+    transform: perspective(900px) rotateY(-70deg);
+  }
+}

@@ -197,7 +197,7 @@ test('dismissing goes back to the dashboard', async () => {
 
 test('the practice jobs are registered', async () => {
   const { practiceJobHandlers } = await import('../../../../frontend/lib/server/practice/default-deps.ts');
-  assert.deepEqual(Object.keys(practiceJobHandlers()).sort(), ['practice.game', 'report.games', 'report.homework']);
+  assert.deepEqual(Object.keys(practiceJobHandlers()).sort(), ['practice.game', 'report.cards', 'report.games', 'report.homework']);
   const src = readFileSync(new URL('../../../../frontend/lib/server/tutor/default-deps.ts', import.meta.url), 'utf8');
   assert.equal(src.match(/startJobRunner\(/g).length, 2);
   assert.match(src, /'report\.notes': notesUploadHandler/);

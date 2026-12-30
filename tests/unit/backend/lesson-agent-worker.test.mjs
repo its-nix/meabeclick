@@ -147,6 +147,21 @@ test('a folder Git cannot save does not hold back the lesson or the other backup
   assert.match(w.log.join('\n'), /s13: not in the backup/);
 });
 
+test('with no students an empty backup still reaches the site; when every folder fails nothing counts as sent', async t => {
+  const w = await world(t);
+  mkdirSync(join(w.home, 'students'), { recursive: true });
+  assert.equal(await w.worker.backup(), true);
+  assert.deepEqual([w.backups, w.bundles], [1, []]);
+  w.now = new Date('2027-01-05T10:00:00Z');
+  mkdirSync(join(w.home, 'students/s13'));
+  await assert.rejects(w.worker.backup(), /no folder could be saved/);
+  assert.equal(w.backups, 1);
+  assert.doesNotMatch(w.log.slice(-1)[0], /sent/);
+  mkdirSync(join(w.home, 'students/s14'));
+  assert.equal(await w.worker.backup(), true, 'the same day is tried again');
+  assert.equal(w.backups, 2);
+});
+
 test('saving a folder runs nothing that the agent left in it', () => {
   const root = mkdtempSync(join(tmpdir(), 'commit-')), folder = join(root, 's12'), repo = join(root, 's12.git');
   const save = m => execFileSync('bash', ['-c', COMMIT, 'commit', folder, repo, m]);

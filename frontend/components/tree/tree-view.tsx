@@ -9,6 +9,7 @@ import type { StrandKey } from "@/lib/tree/master";
 import type { TreeTopicView, TreeViewData } from "@/lib/server/views/tree";
 import { cn } from "@/lib/utils";
 import { TREE_COPY, fill } from "./copy";
+import { TreeOutline } from "./tree-outline";
 import { TreeSheet } from "./tree-sheet";
 
 /** One grid cell: a 64 px bubble, then the title and grades under it. */
@@ -68,12 +69,15 @@ function Lines({ nodes, columns, width, height }: { nodes: LaidNode[]; columns: 
   );
 }
 
+/** The map: drawn as a tree from 640 px up, and as a list that opens level by level on a phone. */
 export function TreeView({ data, editable }: { data: TreeViewData; editable?: { overrideUrl: string } }) {
   const [strandKey, setStrandKey] = useState<StrandKey | null>(data.initialStrand);
   const [zoom, setZoom] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
+  /** Where a jump from another strand lands on the phone's list. */
+  const [landing, setLanding] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -104,6 +108,7 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
   const width = strand.layout.columns * CELL_W, height = strand.layout.rows * CELL_H;
 
   const select = (key: string) => { setSelected(key); setSheetOpen(true); };
+  const openStrand = (key: StrandKey) => { setLanding(null); setStrandKey(key); };
   const jump = (key: string) => {
     for (const s of data.strands) {
       const main = s.layout.nodes.find(n => n.topicKey === key && !n.copy);
@@ -111,6 +116,7 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
       setSelected(key);
       setStrandKey(s.key);
       setTarget(main.id);
+      setLanding(main.id);
       return;
     }
   };
@@ -121,7 +127,7 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
       : e.key === "Home" ? 0 : e.key === "End" ? last : null;
     if (next === null) return;
     e.preventDefault();
-    setStrandKey(data.strands[next].key);
+    openStrand(data.strands[next].key);
     tabs.current[next]?.focus();
   };
   const zoomAt = ZOOMS.indexOf(zoom);
@@ -140,11 +146,11 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
         </ul>
       </details>
 
-      <div role="tablist" aria-label={TREE_COPY.strandsLabel} className="flex gap-1 overflow-x-auto pb-1">
+      <div role="tablist" aria-label={TREE_COPY.strandsLabel} className="flex flex-wrap gap-1 pb-1 sm:flex-nowrap sm:overflow-x-auto">
         {data.strands.map((s, i) => (
           <button key={s.key} ref={el => { tabs.current[i] = el; }} type="button" role="tab" id={`strand-tab-${s.key}`}
             aria-selected={s.key === strand.key} aria-controls="strand-panel" tabIndex={s.key === strand.key ? 0 : -1}
-            onClick={() => setStrandKey(s.key)} onKeyDown={e => onTabKey(e, i)}
+            onClick={() => openStrand(s.key)} onKeyDown={e => onTabKey(e, i)}
             className={cn(
               "min-h-11 shrink-0 rounded-full border px-4 text-sm font-bold whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
               s.key === strand.key ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:bg-accent",
@@ -154,7 +160,7 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="hidden flex-wrap items-center gap-2 sm:flex">
         <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={zoomAt <= 0} onClick={() => setZoom(ZOOMS[zoomAt - 1])}>
           {TREE_COPY.zoomOut}
         </Button>
@@ -169,18 +175,23 @@ export function TreeView({ data, editable }: { data: TreeViewData; editable?: { 
         )}
       </div>
 
-      <div id="strand-panel" role="tabpanel" aria-labelledby={`strand-tab-${strand.key}`} ref={scroller} dir="ltr"
-        className="relative max-h-[65dvh] min-h-64 overflow-auto overscroll-contain border border-border bg-background">
-        <div className="relative" style={{ width: width * zoom, height: height * zoom, marginLeft: "auto" }}>
-          <div className="absolute top-0 right-0" style={{ width, height, transform: `scale(${zoom})`, transformOrigin: "top right" }}>
-            <Lines nodes={strand.layout.nodes} columns={strand.layout.columns} width={width} height={height} />
-            {strand.layout.nodes.map(n => {
-              const t = data.topics[n.topicKey];
-              return t ? (
-                <Bubble key={n.id} node={n} topic={t} columns={strand.layout.columns} selected={selected === n.topicKey}
-                  onSelect={select} onJump={jump} />
-              ) : null;
-            })}
+      <div id="strand-panel" role="tabpanel" aria-labelledby={`strand-tab-${strand.key}`}>
+        <div className="sm:hidden">
+          <TreeOutline key={strand.key} strand={strand} topics={data.topics} target={landing} onSelect={select} onJump={jump} />
+        </div>
+        <div ref={scroller} dir="ltr"
+          className="relative hidden sm:block max-h-[65dvh] min-h-64 overflow-auto overscroll-contain border border-border bg-background">
+          <div className="relative" style={{ width: width * zoom, height: height * zoom, marginLeft: "auto" }}>
+            <div className="absolute top-0 right-0" style={{ width, height, transform: `scale(${zoom})`, transformOrigin: "top right" }}>
+              <Lines nodes={strand.layout.nodes} columns={strand.layout.columns} width={width} height={height} />
+              {strand.layout.nodes.map(n => {
+                const t = data.topics[n.topicKey];
+                return t ? (
+                  <Bubble key={n.id} node={n} topic={t} columns={strand.layout.columns} selected={selected === n.topicKey}
+                    onSelect={select} onJump={jump} />
+                ) : null;
+              })}
+            </div>
           </div>
         </div>
       </div>

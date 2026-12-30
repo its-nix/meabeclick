@@ -58,6 +58,20 @@ test('a payer claims through the route', async () => {
   assert.equal((await s.h.claim(form('/student/payments/claim', { charge: 'x' }, { cookie: s.payerCookie }))).status, 404);
 });
 
+test('the claim and settle routes carry a known method and refuse an unknown one', async () => {
+  const s = setup();
+  const claim = method => s.h.claim(form('/student/payments/claim', { charge: String(s.chargeId), method }, { cookie: s.payerCookie }));
+  assert.equal((await claim('gold')).status, 400);
+  assert.equal(charge(s).status, 'owed');
+  await claim('bit');
+  assert.deepEqual([charge(s).status, charge(s).method], ['claimed', 'bit']);
+  const t = setup();
+  const settle = method => t.h.settle(form('/tutor/payments/settle', { charge: String(t.chargeId), outcome: 'paid', method }, { cookie: t.tutorCookie }));
+  assert.equal((await settle('gold')).status, 400);
+  await settle('cash');
+  assert.deepEqual([charge(t).status, charge(t).method], ['paid', 'cash']);
+});
+
 test('a non-payer claim is refused', async () => {
   const s = setup();
   const before = charge(s);

@@ -5,6 +5,8 @@ export const TREE_COPY = Object.freeze({
   zoomIn: 'הגדלה',
   zoomOut: 'הקטנה',
   backToGrade: 'חזרה לכיתה שלי',
+  toGrade: 'לנושאים של הכיתה שלי',
+  details: 'פרטים על {title}',
   hint: 'כדאי לבדוק',
   copyBadge: 'מעבר לנושא {title} במקום הראשי שלו',
   skillsHeading: 'יכולות',

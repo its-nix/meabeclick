@@ -206,9 +206,11 @@ Todoist: label `@Infra`
   a deliberate decision, not a temporary compromise.
 - **Payments are tracked per lesson, by hand (Lior, 2026-12-19).** Each
   booked lesson creates a charge at its plan's price; cancelling the lesson
-  cancels its charge unless it is paid. The family pays with PayBox, then
-  taps "שילמתי"; the tutor taps confirm or not received. Amounts are
-  integer agorot. Only the payer email sees the תשלומים tab; a child signed in
+  cancels its charge unless it is paid. The family pays with PayBox,
+  Bit or cash, then taps "שילמתי" and says which; the tutor taps confirm or
+  not received. The payer sees the date and method of each paid lesson, and
+  the tutor sees all payments received, by student and by month (Lior,
+  2026-12-31). Amounts are integer agorot. Only the payer email sees the תשלומים tab; a child signed in
   with their own email never receives payment data. No receipts until Lior
   registers an עוסק פטור.
 - **Each tutor changes only their own schedule (Lior, 2026-12-22):** calendar
@@ -253,7 +255,7 @@ Todoist: label `@Infra`
 **Parent (primary buyer).** A Hebrew-speaking Israeli parent, usually on a phone,
 often mid-errand. Their job: get a specific problem their child is stuck on
 solved this week, then see that it is actually being solved. They book, they
-pay with PayBox and tap "שילמתי", and they want evidence of progress without
+pay with PayBox, Bit or cash and tap "שילמתי", and they want evidence of progress without
 having to ask for it. They use the same student page as their child, plus the
 תשלומים tab when they sign in with the payer email.
 

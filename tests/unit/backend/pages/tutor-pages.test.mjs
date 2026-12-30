@@ -17,7 +17,7 @@ function filesUnder(dir) {
   }
   return out;
 }
-const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx', 'payments/page.tsx', 'calendar/page.tsx', 'cancel-lesson.tsx'];
+const NEW_FILES = ['pages-copy.ts', 'tutor.ts', 'layout.tsx', 'tutor-nav.tsx', 'page.tsx', 'prep-card.tsx', 'students/[student]/page.tsx', 'payments/page.tsx', 'payments/income.tsx', 'calendar/page.tsx', 'cancel-lesson.tsx'];
 
 const COPY = [
   'ניווט', 'לוח הבקרה', 'תשלומים', 'הגדרות יומן', 'שולם לפי המשפחה', 'שיעורים שלא נכנסו ליומן', 'הוסיפו את השיעור ליומן ידנית, או נסו שוב.',
@@ -34,6 +34,7 @@ const COPY = [
   'יומן השיעורים (מזהה היומן ב־Google)', '{n} כתובות יומן פרטיות שמורות', 'כתובות חדשות במקום השמורות (iCal)',
   'כתובת אחת בכל שורה. שדה ריק משאיר את השמורות. אחרי השמירה הן לא מוצגות שוב.', 'מחיקת כל הכתובות השמורות', 'חדר ה־Meet הקבוע',
   'אפשר להשאיר ריק אם אין.', 'שמירה', 'ההגדרות נשמרו.', 'Drive',
+  'איך שילמו?', 'תשלומים שהתקבלו', 'תקופה', 'כל הזמן', 'הצגה', 'סך הכול, {period}: {amount}', 'אין תשלומים בתקופה הזאת.', 'הכול שולם', 'עוד אין תשלומים',
   // Task 13
   'ביטול השיעור', 'לבטל את השיעור? החיוב שלו יבוטל.', 'כן, לבטל', 'לא', 'השיעור בוטל.',
   'השיעור בוטל. התשלום עליו כבר התקבל, ואת ההחזר עושים ידנית.', 'שיעורים קרובים', 'אין שיעורים קרובים.',
@@ -118,6 +119,7 @@ test('settle forms post the charge and an outcome', () => {
   assert.match(src, /tutorPayments\(/);
   assert.match(src, /role="status"/);
   assert.equal(src.match(/<section/g).length, 3);
+  assert.match(src, /<Income income=\{income\} month=\{month\} \/>/);
 });
 
 test('the calendar page never prints a busy address', () => {
@@ -178,7 +180,7 @@ test('every cancel refusal has a line', () => {
   assert.match(result, /q\.cancelled === "claimed"/);
   assert.match(result, /P\.cancelledClaimed/);
   assert.match(result, /q\.calendar === "failed" && .*P\.cancelCalendarFailed/);
-  assert.match(TUTOR_PAGES_COPY.cancelledClaimed, /PayBox/);
+  assert.match(TUTOR_PAGES_COPY.cancelledClaimed, /בדקו אם הכסף הגיע/);
   assert.match(TUTOR_PAGES_COPY.cancelCalendarFailed, /ידנית/);
 });
 

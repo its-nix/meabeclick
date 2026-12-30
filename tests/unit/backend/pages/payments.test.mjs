@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addStudentEmail } from '../../../../frontend/lib/server/accounts.ts';
 import {
-  claimCharge, claimCountFor, claimsWaiting, familyCharges, settleCharge, tutorPayments,
+  claimCharge, claimCountFor, claimsWaiting, familyCharges, settleCharge, tutorIncome, tutorPayments,
 } from '../../../../frontend/lib/server/payments.ts';
 import { addBooking, addStudent, DAY, HOUR, iso, loopDb, now } from '../tutor/loop-fixture.mjs';
 
@@ -176,4 +176,71 @@ test('a wrong "paid" is undone: back to claimed or owed, once, by its tutor or t
   assert.equal(settleCharge(s.db, s.tutor, claimed, 'paid', now), 'paid');
   assert.equal(settleCharge(s.db, s.owner, claimed, 'reopen', now), 'reopened');
   assert.equal(row(s.db, claimed).status, 'claimed');
+});
+
+test('the payment method travels from the claim to the history, and goes when the claim does', () => {
+  const s = loopDb();
+  const { chargeId } = addCharge(s.db, s);
+  assert.equal(claimCharge(s.db, family(s), chargeId, now, 'bit'), 'claimed');
+  assert.equal(row(s.db, chargeId).status, 'claimed', 'choosing a method never marks a lesson paid');
+  assert.equal(tutorPayments(s.db, s.tutor, now).claimed[0].method, 'bit');
+  settleCharge(s.db, s.tutor, chargeId, 'not-received', now);
+  assert.equal(row(s.db, chargeId).method, null);
+  claimCharge(s.db, family(s), chargeId, now, 'cash');
+  // Confirming keeps what the family said, whatever the form carries.
+  settleCharge(s.db, s.tutor, chargeId, 'paid', now, 'paybox');
+  assert.equal(row(s.db, chargeId).method, 'cash');
+  settleCharge(s.db, s.tutor, chargeId, 'reopen', now);
+  assert.equal(row(s.db, chargeId).method, 'cash');
+  const direct = addCharge(s.db, s);
+  settleCharge(s.db, s.tutor, direct.chargeId, 'paid', now, 'cash');
+  assert.equal(row(s.db, direct.chargeId).method, 'cash');
+  settleCharge(s.db, s.tutor, direct.chargeId, 'reopen', now);
+  assert.equal(row(s.db, direct.chargeId).method, null);
+  assert.throws(() => s.db.prepare("UPDATE charges SET method = 'cheque' WHERE id = ?").run(chargeId), /CHECK/);
+});
+
+test('the family sees when and how each paid lesson was paid, and nothing invented for old ones', () => {
+  const s = loopDb();
+  const a = addCharge(s.db, { ...s, startMs: -2 * DAY });
+  claimCharge(s.db, family(s), a.chargeId, new Date(now.getTime() - DAY), 'bit');
+  settleCharge(s.db, s.tutor, a.chargeId, 'paid', now);
+  addCharge(s.db, { ...s, startMs: -3 * DAY, status: 'paid' });
+  const [first, old] = familyCharges(s.db, s.studentId, now).items;
+  assert.deepEqual([first.paidOn, first.method], [iso(-DAY), 'bit'], 'the day the family paid, not the day it was confirmed');
+  assert.deepEqual([old.paidOn, old.method], [null, null]);
+});
+
+test('income counts each confirmed payment once, per student and in total, for the same period', () => {
+  const s = loopDb();
+  const never = addStudent(s.db, s.master, { tutorId: s.tutorId, firstName: 'Never', lastName: 'Paid' });
+  const pay = (opts, at, method) => {
+    const c = addCharge(s.db, { ...s, ...opts });
+    settleCharge(s.db, s.owner, c.chargeId, 'paid', new Date(at), method);
+    return c.chargeId;
+  };
+  // now is 2026-12-20. The second is November in UTC and December in Israel.
+  const nov = pay({ startMs: -40 * DAY, amount: 12000 }, '2026-11-15T10:00:00.000Z', 'cash');
+  const edge = pay({ startMs: -30 * DAY, amount: 21500 }, '2026-11-30T22:30:00.000Z', 'bit');
+  const others = pay({ tutorId: s.otherId, startMs: -DAY, amount: 30000 }, '2026-12-19T10:00:00.000Z', 'paybox');
+  addCharge(s.db, { ...s, startMs: -2 * DAY, amount: 99900 });
+  addCharge(s.db, { ...s, startMs: -3 * DAY, amount: 88800, status: 'claimed' });
+
+  const all = tutorIncome(s.db, s.tutor, null, now);
+  assert.equal(all.totalAgorot, 33500, 'not the other tutor\'s, the owed or the claimed');
+  assert.deepEqual(all.months, ['2026-12', '2026-11']);
+  const mine = all.students.find(x => x.studentId === s.studentId);
+  assert.deepEqual(mine.payments.map(p => [p.chargeId, p.method]), [[edge, 'bit'], [nov, 'cash']]);
+  assert.equal(mine.totalAgorot, 33500);
+  assert.deepEqual([mine.owedAgorot, mine.claimedAgorot, mine.everPaid], [99900, 88800, true]);
+  const empty = all.students.find(x => x.studentId === never);
+  assert.deepEqual([empty.totalAgorot, empty.payments, empty.owedAgorot, empty.everPaid], [0, [], 0, false]);
+
+  const dec = tutorIncome(s.db, s.tutor, '2026-12', now);
+  assert.equal(dec.totalAgorot, 21500);
+  assert.equal(dec.students.find(x => x.studentId === s.studentId).totalAgorot, 21500);
+  assert.equal(dec.students.reduce((n, x) => n + x.totalAgorot, 0), dec.totalAgorot);
+  assert.deepEqual(dec.months, all.months);
+  assert.equal(tutorIncome(s.db, s.owner, null, now).totalAgorot, 63500);
+  assert.ok(tutorIncome(s.db, s.owner, null, now).students.flatMap(x => x.payments).some(p => p.chargeId === others));
 });

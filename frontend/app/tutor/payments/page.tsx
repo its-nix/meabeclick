@@ -4,21 +4,27 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { IconHeading } from "@/components/icon-badge";
 import { database } from "@/lib/server/db";
-import { tutorPayments } from "@/lib/server/payments";
+import { tutorIncome, tutorPayments } from "@/lib/server/payments";
+import { HowPaid } from "@/components/how-paid";
+import { PAY_METHOD_NAME } from "@/lib/shared/pay-methods";
 import { tutorDate } from "@/lib/when";
 import { formatAgorot } from "../../../lib/shared/plans";
 import { TUTOR_PAGES_COPY as P } from "../pages-copy";
 import { requireTutor } from "../tutor";
+import { Income } from "./income";
 
 export const metadata: Metadata = { title: P.paymentsTitle, robots: { index: false, follow: false } };
 
 const DONE: Record<string, string> = { paid: P.donePaid, "not-received": P.doneNotReceived, reopened: P.doneReopened };
 
-/** The payments tab: claims to confirm, unpaid lessons (cash, Bit), and each student's balance. No receipts. */
+/** The payments tab: claims to confirm, unpaid lessons, each student's balance, and the money received. No receipts. */
 export default async function TutorPaymentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tutor } = await requireTutor();
-  const { claimed, unpaid, balances } = tutorPayments(database(), tutor, new Date());
   const q = await searchParams;
+  const now = new Date();
+  const { claimed, unpaid, balances } = tutorPayments(database(), tutor, now);
+  const month = typeof q.month === "string" && /^20\d\d-(0[1-9]|1[0-2])$/.test(q.month) ? q.month : null;
+  const income = tutorIncome(database(), tutor, month, now);
   const done = typeof q.done === "string" && Object.hasOwn(DONE, q.done) ? DONE[q.done] : undefined;
   const charge = typeof q.charge === "string" && /^[1-9][0-9]{0,9}$/.test(q.charge) ? q.charge : null;
 
@@ -46,7 +52,7 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
             <CardContent className="divide-y divide-border px-4 sm:px-6">
               {claimed.map(r => (
                 <div key={r.chargeId} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <p><bdi className="font-semibold">{r.studentName}</bdi> · <bdi>{tutorDate(r.start)}</bdi> · <bdi>{formatAgorot(r.amountAgorot)}</bdi></p>
+                  <p><bdi className="font-semibold">{r.studentName}</bdi> · <bdi>{tutorDate(r.start)}</bdi> · <bdi>{formatAgorot(r.amountAgorot)}</bdi>{r.method && <> · <bdi>{PAY_METHOD_NAME[r.method]}</bdi></>}</p>
                   <div className="flex flex-wrap gap-2">
                     <form method="post" action="/tutor/payments/settle">
                       <input type="hidden" name="charge" value={r.chargeId} />
@@ -74,11 +80,10 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
               {unpaid.map(r => (
                 <div key={r.chargeId} className="flex flex-wrap items-center justify-between gap-2 py-3">
                   <p><bdi className="font-semibold">{r.studentName}</bdi> · <bdi>{tutorDate(r.start)}</bdi> · <bdi>{formatAgorot(r.amountAgorot)}</bdi></p>
-                  <form method="post" action="/tutor/payments/settle">
+                  <HowPaid action="/tutor/payments/settle" label={P.markPaidButton} question={P.markPaidQuestion}>
                     <input type="hidden" name="charge" value={r.chargeId} />
                     <input type="hidden" name="outcome" value="paid" />
-                    <Button size="sm" variant="outline" type="submit">{P.markPaidButton}</Button>
-                  </form>
+                  </HowPaid>
                 </div>
               ))}
             </CardContent>
@@ -111,6 +116,8 @@ export default async function TutorPaymentsPage({ searchParams }: { searchParams
           </Card>
         )}
       </section>
+
+      <Income income={income} month={month} />
     </main>
   );
 }

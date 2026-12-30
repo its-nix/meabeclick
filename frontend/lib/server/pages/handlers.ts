@@ -13,6 +13,7 @@ import { parseCalendarForm, retryCalendarEvent } from '../booking/calendar-admin
 import { cancelBooking } from '../booking/cancel.ts';
 import { setTutorCalendar } from '../booking/tutor-calendar.ts';
 import { postGuard, respond, seeOther } from '../http.ts';
+import { isPayMethod, type PayMethod } from '../../shared/pay-methods.ts';
 import { claimCharge, settleCharge } from '../payments.ts';
 import { canSeeStudent, overrideNode } from '../views/students.ts';
 
@@ -36,6 +37,12 @@ const tutorBack = (raw: string): string => (/^\/tutor(\/[A-Za-z0-9_-]+)*$/.test(
 const field = (form: FormData, name: string) => {
   const v = form.get(name);
   return typeof v === 'string' ? v : '';
+};
+
+/** null when the form names no method (a tab from before the choice); undefined for one the site does not know. */
+const methodOf = (form: FormData): PayMethod | null | undefined => {
+  const v = field(form, 'method');
+  return v === '' ? null : isPayMethod(v) ? v : undefined;
 };
 
 class TooLarge extends Error {}
@@ -100,7 +107,9 @@ export function createPageHandlers(deps: PageDeps) {
       if (form instanceof Response) return form;
       const id = idOf(field(form, 'charge'));
       if (id === null) return respond(404);
-      const result = claimCharge(deps.db, { studentId: family.studentId, email: family.email }, id, deps.now());
+      const method = methodOf(form);
+      if (method === undefined) return respond(400);
+      const result = claimCharge(deps.db, { studentId: family.studentId, email: family.email }, id, deps.now(), method);
       if (result === 'claimed') return seeOther(site, '/student/payments?claimed=1');
       if (result === 'not-payer') return respond(403);
       // A second tap, or an old tab: the charge is already marked or paid, which is what the family wanted.
@@ -138,7 +147,9 @@ export function createPageHandlers(deps: PageDeps) {
       if (id === null) return respond(404);
       const outcome = field(form, 'outcome');
       if (outcome !== 'paid' && outcome !== 'not-received' && outcome !== 'reopen') return respond(400);
-      const result = settleCharge(deps.db, tutor, id, outcome, deps.now());
+      const method = methodOf(form);
+      if (method === undefined) return respond(400);
+      const result = settleCharge(deps.db, tutor, id, outcome, deps.now(), method);
       if (result === 'forbidden') return respond(403);
       // After "paid", the page offers an undo for that charge.
       if (result === 'paid') return seeOther(site, `/tutor/payments?done=paid&charge=${id}`);

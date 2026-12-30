@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { database } from "@/lib/server/db";
 import { familyCharges, type FamilyCharge } from "@/lib/server/payments";
+import { HowPaid } from "@/components/how-paid";
+import { PAY_METHOD_NAME } from "@/lib/shared/pay-methods";
 import { familyDay } from "@/lib/when";
-import { PAYBOX_LINK } from "../../../lib/shared/contact";
+import { PAYBOX_LINK, TUTOR_PHONE_DISPLAY } from "../../../lib/shared/contact";
 import { formatAgorot, planLabel } from "../../../lib/shared/plans";
 import { Filled } from "../../practice/filled";
 import { STUDENT_COPY as C } from "../copy";
@@ -34,7 +36,9 @@ export default async function StudentPayments({ searchParams }: { searchParams: 
           {dueAgorot > 0 ? <Filled text={C.due} values={{ amount: formatAgorot(dueAgorot) }} /> : C.nothingDue}
         </p>
         <a className={buttonVariants({ size: "lg" })} href={PAYBOX_LINK} target="_blank" rel="noopener noreferrer">{C.payboxButton}</a>
-        <p className="text-sm text-muted-foreground">{C.payboxHint}</p>
+        <p><Filled text={C.bitHint} values={{ phone: TUTOR_PHONE_DISPLAY }} /></p>
+        <p>{C.cashHint}</p>
+        <p className="text-sm text-muted-foreground">{C.payHint}</p>
       </Card>
       {items.length === 0 ? <p className="text-muted-foreground">{C.paymentsEmpty}</p> : (
         <ul className="space-y-2">
@@ -45,13 +49,17 @@ export default async function StudentPayments({ searchParams }: { searchParams: 
                   <p className="font-semibold">{familyDay(i.start)}</p>
                   <p className="text-sm text-muted-foreground"><bdi>{planLabel(i.minutes)}</bdi></p>
                   <p className="text-sm"><bdi className="font-semibold">{formatAgorot(i.amountAgorot)}</bdi> · {STATE[i.state]}</p>
+                  {i.paidOn && (
+                    <p className="text-sm text-muted-foreground">
+                      <Filled text={C.paidOn} values={{ date: familyDay(i.paidOn) }} />{i.method && <> · <bdi>{PAY_METHOD_NAME[i.method]}</bdi></>}
+                    </p>
+                  )}
                   {i.declined && <p className="text-sm font-semibold text-destructive">{C.declined}</p>}
                 </div>
                 {i.state === "owed" && (
-                  <form method="post" action="/student/payments/claim">
+                  <HowPaid action="/student/payments/claim" label={C.claimButton} question={C.claimQuestion}>
                     <input type="hidden" name="charge" value={i.chargeId} />
-                    <Button type="submit" variant="outline">{C.claimButton}</Button>
-                  </form>
+                  </HowPaid>
                 )}
               </Card>
             </li>

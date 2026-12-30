@@ -75,8 +75,9 @@ lesson (Lior, 2026-12-19). See
    Nikol's review list; and ends with a "send on WhatsApp" button that opens
    her chat with the student or parent with a prefilled message and link.
 5. **Practice.** The student plays the games (a passed game turns its skill
-   green automatically). Once Nikol approves the homework, the student opens
-   it as a page on the site and answers each question by taking a photo or
+   green automatically). Once Nikol approves the homework, every email on the
+   account gets a link to the student page (Lior, 2026-12-30); the student opens
+   the homework as a page on the site and answers each question by taking a photo or
    uploading a PDF of the written solution. Nikol marks each answer in her
    review list; marks recolor the tree.
 6. The next lesson is prepared from the updated tree. The loop closes.

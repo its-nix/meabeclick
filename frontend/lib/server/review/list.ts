@@ -23,6 +23,7 @@ export const JOB_FAILED_TEXT: Readonly<Record<string, string>> = Object.freeze({
   'report.games': 'משחקי התרגול מהשיעור לא נוצרו.',
   'report.homework': 'טיוטת שיעורי הבית מהשיעור לא נוצרה.',
   'practice.game': 'משחק תרגול מהשיעור לא נוצר.',
+  'homework.mail': 'המייל למשפחה על שיעורי הבית לא נשלח. שיעורי הבית כן מופיעים בדף האישי.',
 });
 export const JOB_FAILED_FALLBACK = 'פעולה ברקע לא הושלמה.';
 

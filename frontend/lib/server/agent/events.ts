@@ -9,6 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Color } from '../../tree/colors.ts';
 import type { MasterTree } from '../../tree/master.ts';
 import { scopeLabel } from '../../tree/scope-label.ts';
+import type { HomeworkFile } from '../../practice/formats.ts';
 import { israelDay, israelTime } from '../../shared/dates.ts';
 import { getStudent } from '../accounts.ts';
 import { getBooking, type Booking } from '../booking/store.ts';
@@ -64,9 +65,9 @@ function buildEvent(db: DatabaseSync, master: MasterTree, row: Row, now: Date): 
 
   const reports = (db.prepare(`SELECT r.id, r.booking_id, r.note, r.notes_file_id, k.start FROM lesson_reports r JOIN bookings k ON k.id = r.booking_id
     WHERE r.student_id = ? ORDER BY k.start, r.id`).all(s.id) as { id: number; booking_id: number; note: string; notes_file_id: number | null; start: string }[]);
-  const homework = db.prepare(`SELECT a.id, a.status, v.title FROM assignments a JOIN library_versions v ON v.id = a.version_id
-    JOIN library_items li ON li.id = v.item_id WHERE a.student_id = ? AND li.kind = 'homework' ORDER BY a.assigned_at, a.id`)
-    .all(s.id) as { id: number; status: string; title: string }[];
+  const homework = db.prepare(`SELECT a.id, a.status, v.title, g.content FROM assignments a JOIN library_versions v ON v.id = a.version_id
+    JOIN library_items li ON li.id = v.item_id LEFT JOIN game_copies g ON g.sha256 = v.sha256 WHERE a.student_id = ? AND li.kind = 'homework' ORDER BY a.assigned_at, a.id`)
+    .all(s.id) as { id: number; status: string; title: string; content: string | null }[];
   const next = db.prepare(`SELECT id FROM bookings WHERE student_id = ? AND id != ? AND status = 'booked' AND history_only = 0 AND "end" > ? ORDER BY start, id`)
     .all(s.id, b.id, now.toISOString()) as { id: number }[];
 
@@ -85,10 +86,14 @@ function buildEvent(db: DatabaseSync, master: MasterTree, row: Row, now: Date): 
       lessonId: Number(r.booking_id), date: israelDay(r.start), note: r.note,
       marks: tree.events.filter(e => e.source === 'report' && e.ref === `report:${r.id}`).map(e => ({ topic: titles.get(e.nodeKey) ?? e.nodeKey, color: e.color })),
     })),
-    homework: homework.map(h => ({
-      title: h.title, status: h.status,
-      marks: [...latestMarks(db, Number(h.id)).values()].map(m => ({ question: m.questionId, mark: m.mark, comment: m.comment ?? '' })),
-    })),
+    homework: homework.map(h => {
+      // Homework saved before copies were kept has none: its question is then only its id.
+      const asked = new Map((h.content ? (JSON.parse(h.content) as HomeworkFile).questions : []).map(q => [q.id, q.prompt]));
+      return {
+        title: h.title, status: h.status,
+        marks: [...latestMarks(db, Number(h.id)).values()].map(m => ({ question: asked.get(m.questionId) ?? m.questionId, mark: m.mark, comment: m.comment ?? '' })),
+      };
+    }),
     upcoming: next.map(n => facts(master, getBooking(db, Number(n.id))!)),
     files,
   };

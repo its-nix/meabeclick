@@ -8,7 +8,7 @@ const DIR = new URL('../../../../frontend/components/tree/', import.meta.url);
 const read = name => readFileSync(new URL(name, DIR), 'utf8');
 
 const COPY = [
-  'מה הצבעים אומרים', 'תחומים', 'הגדלה', 'הקטנה', 'חזרה לכיתה שלי', 'כדאי לבדוק', 'מעבר לנושא {title} במקום הראשי שלו', 'יכולות',
+  'מה הצבעים אומרים', 'תחומים', 'הגדלה', 'הקטנה', 'חזרה לכיתה שלי', 'לנושאים של הכיתה שלי', 'פרטים על {title}', 'כדאי לבדוק', 'מעבר לנושא {title} במקום הראשי שלו', 'יכולות',
   'הנושא הזה מופיע במפה ב־{n} מקומות. בכולם אותו צבע ואותם משחקים.', 'כדאי לבדוק: נושא שנשען על הנושא הזה מסומן באדום.', 'סגירה',
   'סימון ידני', 'כל הנושא', 'הובן', 'נלמד', 'קשה', 'מניחים שידוע', 'שומרים…', 'נשמר. המפה עודכנה.', 'לא הצלחנו לשמור את הסימון. נסו שוב.',
   'המפה עוד ריקה לכיתה הזאת. כתבו לנו בוואטסאפ ונסדר את זה.',
@@ -55,11 +55,11 @@ test('every string is in the copy table', () => {
   const values = Object.values(TREE_COPY);
   for (const text of COPY) assert.ok(values.includes(text), text);
   assert.equal(values.length, COPY.length);
-  for (const f of ['tree-view.tsx', 'tree-sheet.tsx']) assert.match(read(f), /import \{[^}]*TREE_COPY[^}]*\} from "\.\/copy"/, f);
+  for (const f of ['tree-view.tsx', 'tree-sheet.tsx', 'tree-outline.tsx']) assert.match(read(f), /import \{[^}]*TREE_COPY[^}]*\} from "\.\/copy"/, f);
 });
 
 test('the copy has no banned words', () => {
-  for (const f of ['copy.ts', 'tree-view.tsx', 'tree-sheet.tsx']) {
+  for (const f of ['copy.ts', 'tree-view.tsx', 'tree-sheet.tsx', 'tree-outline.tsx']) {
     const runs = read(f).match(/[\u05D0-\u05EA][^"'<>{}\n]*/g) ?? [];
     for (const run of runs) {
       for (const banned of ['ניתן', 'אנא', 'בעת', 'אירעה', '!', '—']) assert.ok(!run.includes(banned), `${f}: ${banned} in "${run}"`);

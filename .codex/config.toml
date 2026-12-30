@@ -1,4 +1,7 @@
-# NixKit plugins for this project. Keep in step with .claude/settings.json.
+# Written by the kit from plugins/ventures/meabeclick. Change the list there.
+
+[plugins."meabeclick@nixkit"]
+enabled = true
 
 [plugins."privacy-il@nixkit"]
 enabled = true

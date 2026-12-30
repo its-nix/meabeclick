@@ -165,7 +165,8 @@ still works, and the student's next event carries the full picture.
 
 ### Task B4: go live with real students
 
-- [ ] Privacy page wording, approved by Lior **before** it ships.
-- [ ] `PRODUCT.md`: loop step 2, the non-goal, the binding decision.
+- [x] Privacy page wording, approved by Lior 2026-12-30 (kept short; no T3 Code
+  item, his decision: it runs on our own server).
+- [x] `PRODUCT.md`: loop step 2, the non-goal, the binding decision.
 - [ ] Create the key, turn it on, restore one bundle from Drive and compare.
 - [ ] Watch one real booking and one report end to end.

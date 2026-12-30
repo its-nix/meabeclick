@@ -60,7 +60,10 @@ lesson (Lior, 2026-12-19). See
    and a real slot from the tutor's calendar. The booking writes the event into the tutor's calendar. A first
    booking creates the student account, the student's tree and the student's
    Drive folder.
-2. **Prep in ChatGPT.** The tutor dashboard shows a "Prepare in ChatGPT" card
+2. **Prep in T3 Code.** A booking makes the lesson appear by itself in the
+   student's own T3 Code thread, written by an agent that remembers the student;
+   a report updates what it remembers. Nikol reads it, asks there and copies the
+   visuals. If it is not ready, the older way still works: the tutor dashboard shows a "Prepare in ChatGPT" card
    per upcoming booking: the ChatGPT Project name to use, a "copy prompt"
    button and the family's files. Nikol opens or creates the Project, pastes,
    attaches files. The lesson lives in that chat.
@@ -140,7 +143,7 @@ Todoist: label `@Infra`
 
 ## Non-goals (this horizon)
 
-- Generating lessons on the site. ChatGPT does it.
+- Generating lessons on the site. The lesson agent does it, in T3 Code.
 - Automatic WhatsApp sending (it needs Meta's WhatsApp Business Platform:
   business verification, per-message fees, fixed templates). Later.
 - A ChatGPT add-on (a custom MCP connector). Later, if ever.
@@ -219,6 +222,10 @@ Todoist: label `@Infra`
   content is retried, then dropped with a tutor notice. Games publish
   without approval, with the system recorded as approver; homework waits for
   Nikol's approval.
+- **Lessons are prepared by an agent in T3 Code on our server (Lior,
+  2026-12-29,** after Nikol liked the trial). It gets no phone, email or payment,
+  and one student's run cannot reach another's data. Design:
+  `docs/superpowers/specs/2026-12-29-lesson-agent-design.md`.
 - **The library is student-free and approved per version (Lior,
   2026-12-19).** Approval belongs to a version, not to a student: an approved
   version may later be assigned to any student; an edit makes a new version

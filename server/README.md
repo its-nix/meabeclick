@@ -53,6 +53,9 @@ a 4 GB swap file (`/swapfile`).
     `"defaultThreadEnvMode": "local"` in `~/.t3/userdata/settings.json` (a thread the
     tutor opens then works in the student's folder, not in a copy).
   - **After updating Codex or T3 Code,** try the wall again (plan, task B1).
+  - **To delete a student:** as `lessons`, `t3 project remove --force
+    ~/students/s12`, then delete `~/students/s12`, `~/private/git/s12.git` and
+    `~/tmp/s12`. Drive copies expire after 14 days.
   - **To remove it:** `loginctl disable-linger lessons`, then delete the user,
     `/etc/systemd/system/user-1003.slice.d`, `/etc/codex` and
     `/usr/local/sbin/{bwrap,git}`.

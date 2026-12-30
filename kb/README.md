@@ -24,7 +24,7 @@ Create a folder with its first note. Name dated notes `YYYY-MM-DD-slug.md`.
 - Replace a decision with a new note, and mark the old one `superseded` with `superseded-by` pointing to the new file. Never delete history.
 - Link to files outside this folder with a full GitHub URL.
 - Never store secrets, customer records, personal data, databases or large datasets here.
-- **This repository is public.** Keep only public-safe text here. Sensitive notes (internal targets, contracts, strategy) go in the private company knowledgebase under `ventures/meabeclick/`. Anything that identifies a private person goes in neither place.
+- **This repository is public.** Keep only public-safe text here. Sensitive notes (internal targets, contracts, strategy) go in the private [Nix brain](https://github.com/its-nix/brain), in `ventures/meabeclick.md`. Anything that identifies a private person goes in neither place.
 
 ## What stays in `mea-beclick-kb/`
 

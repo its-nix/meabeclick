@@ -21,6 +21,14 @@ test('the link page never redeems the link', () => {
   assert.doesNotMatch(read('signin/link/page.tsx'), /redeemLink|database\(|authHandlers/);
 });
 
+// With "no-referrer" a browser sends "Origin: null" with the page's form, and postGuard refuses it: from 2026-12-20 to
+// 2026-12-30 no emailed link could sign a family in.
+test('no page hides its origin from its own forms, and the link pages keep their link on the site', () => {
+  const pages = readdirSync(APP, { recursive: true }).filter(f => /\.tsx?$/.test(f));
+  for (const f of pages) assert.doesNotMatch(read(f), /referrer: "(no-referrer|origin)|referrerPolicy="no-referrer"|name="referrer"/, f);
+  for (const f of ['signin/link/page.tsx', 'book/confirm/page.tsx']) assert.match(read(f), /referrer: "same-origin"/, f);
+});
+
 test('the confirm routes accept only POST', () => {
   for (const rel of ['signin/email', 'signin/link/confirm', 'signin/pick/confirm', 'signout']) {
     const src = read(`${rel}/route.ts`);

@@ -38,7 +38,7 @@ test('the denylist covers every secret .env.example documents', async () => {
   const example = await readFile(new URL('../../../../.env.example', import.meta.url), 'utf8');
   const names = [...example.matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)].map(m => m[1]);
   const secretish = names.filter(n => /(SECRET|PASSWORD|TOKEN|KEY|WEBHOOK)/.test(n));
-  assert.ok(secretish.includes('SESSION_SECRET') && secretish.includes('CRON_KEY'));
+  assert.ok(secretish.includes('GMAIL_APP_PASSWORD') && secretish.includes('DRIVE_TOKEN_KEY') && secretish.includes('CRON_KEY'));
   const env = scrubAgentEnv(Object.fromEntries(secretish.map(n => [n, 'x'])));
   for (const n of secretish) assert.ok(!(n in env) || n === 'OPENAI_API_KEY', `${n} still reaches the agent`);
   assert.ok(APP_SECRET_ENV_NAMES.includes('SESSION_SECRET'));

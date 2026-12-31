@@ -56,6 +56,10 @@ a 4 GB swap file (`/swapfile`).
   - **To delete a student:** as `lessons`, `t3 project remove --force
     ~/students/s12`, then delete `~/students/s12`, `~/private/git/s12.git` and
     `~/tmp/s12`. Drive copies expire after 14 days.
+  - **Lior's Mac opens this T3 Code over SSH** (Settings, Environments, Add
+    environment, SSH, as `lessons`), because the server is signed in with the
+    business account. The Mac's key is in `/home/lessons/.ssh/authorized_keys`,
+    owned by root so the agent cannot change it. Delete that file to end the access.
   - **To remove it:** `loginctl disable-linger lessons`, then delete the user,
     `/etc/systemd/system/user-1003.slice.d`, `/etc/codex` and
     `/usr/local/sbin/{bwrap,git}`.

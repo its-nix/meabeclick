@@ -1,0 +1,11 @@
+[Unit]
+Description=מאה בקליק — check the public site in a real browser (alerts on failure)
+After=network-online.target
+OnFailure=meabeclick-health-alert@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/mea-beclick
+# The first run also builds the browser image.
+TimeoutStartSec=15min
+ExecStart=/bin/bash server/public-check.sh

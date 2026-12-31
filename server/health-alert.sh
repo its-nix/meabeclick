@@ -4,8 +4,9 @@
 #
 #   bash server/health-alert.sh <failed-unit-name>
 #
-# Run by meabeclick-health-alert@.service, which the health check units
-# name in OnFailure=. A health unit fails when its curl fails: the app is
+# Run by meabeclick-health-alert@.service, which the check and backup units
+# name in OnFailure=. The hourly public check fails when a visitor would see
+# something broken (server/public-check.sh). The morning health unit fails when its curl fails: the app is
 # down or unreachable on 127.0.0.1:3000 (the uptime case the app cannot
 # report about itself), or the app answered 503 (no alert channel) / 502
 # (the channel refused the message). In every one of those cases the app's
@@ -20,7 +21,7 @@
 # (`-K -`), never on the command line where `ps` would show it.
 #
 # One message per hour at most (HEALTH_ALERT_QUIET_SECONDS): when the app is
-# down, both morning checks fail together and Lior needs to hear it once.
+# down, several checks fail together and Lior needs to hear it once.
 #
 # Exits non-zero when nothing could be sent, so this unit itself shows in
 # `systemctl --user --failed`.
@@ -48,15 +49,18 @@ if [ -f "$STAMP" ]; then
   fi
 fi
 
-# The failed unit's last words: curl's own error ("Failed to connect",
-# "returned error: 503"). curl -sS --fail prints no response body and no
-# request headers, so the cron key is not in here.
+# The failed unit's own last words, without systemd's closing lines: curl's
+# error ("Failed to connect", "returned error: 503"), or the names of the
+# public checks that failed. curl -sS --fail prints no response body and no
+# request headers, so the cron key is not in here. iconv drops a letter the
+# byte limit cut in half, which would make the message invalid.
 TAIL=""
 if command -v journalctl >/dev/null 2>&1; then
-  TAIL="$(journalctl --user -u "$UNIT" -n 3 --no-pager -o cat 2>/dev/null | tr -d '\000-\010\013-\037' | tail -c 300)"
+  TAIL="$(journalctl --user -u "$UNIT" _TRANSPORT=stdout -n 3 --no-pager -o cat 2>/dev/null \
+    | tr -d '\000-\010\013-\037' | sed 's/ *\(─\)*$//' | tail -c 300 | iconv -c -f UTF-8 -t UTF-8)"
 fi
 
-MSG="⚠️ מאה בקליק — בדיקת הבריאות ${UNIT} נכשלה על השרת: האתר לא ענה, או שההתראה מהאתר לא נשלחה.
+MSG="⚠️ מאה בקליק — הבדיקה ${UNIT} נכשלה על השרת.
 ${TAIL:+${TAIL}
 }לבדוק: journalctl --user -u ${UNIT}"
 

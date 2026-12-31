@@ -71,9 +71,12 @@ systemctl enable --now k3s
 docker start $(docker ps -aq --filter label=com.docker.compose.project=supercheck)
 ```
 
-**What checks the site now:** GitHub runs the public checks every hour
-(`.github/workflows/reliability.yml`; GitHub may start them late), and the
-server runs its own health check every morning (**Ops health** below).
+**What checks the site now:** the server opens the public site in a real
+browser every hour (`meabeclick-public-check`, below), and runs its own health
+check every morning (**Ops health** below). GitHub runs the same public checks
+from outside (`.github/workflows/reliability.yml`), but starts them only every
+4 to 8 hours whatever the schedule says. That outside run is the only one that
+notices when the whole server is down.
 
 ## Install (as the meabeclick user, once)
 
@@ -278,22 +281,24 @@ The consent screen of the Drive client must be **In production**: a
 | `meabeclick-remind-family` | `/cron/remind-family`: emails the family about a lesson that starts in 2–24 hours, once per lesson | hourly |
 | `meabeclick-remind` | `/cron/remind-calendar`: asks the tutors to open teaching times for the coming week (WhatsApp via CallMeBot, else email) | Saturday 17:00 |
 | `meabeclick-ops-health` | `/cron/ops-health`: the morning health check | 08:00 Israel time |
+| `meabeclick-public-check` | `server/public-check.sh`: the public site checks in a real browser, against the public address | hourly, at :17 |
 | `meabeclick-backup` | `server/backup-db.sh`, which runs `scripts/backend/backup-db.mjs` inside the app container | daily |
 
-`meabeclick-ops-health` and `meabeclick-backup` name
-`meabeclick-health-alert@.service` in `OnFailure=`: when they fail (the app is
-down, or it could not send its own alert), `server/health-alert.sh` sends one
-message from the host through the ops channels it reads from `.env`.
+`meabeclick-ops-health`, `meabeclick-public-check` and `meabeclick-backup` name
+`meabeclick-health-alert@.service` in `OnFailure=`: when they fail,
+`server/health-alert.sh` sends the error from the host, one message an hour at
+most, through the ops channels it reads from `.env`.
 
 Install or update them, as `meabeclick`:
 
 ```bash
 cd ~/mea-beclick
-cp server/meabeclick-{backup,report-prompt,remind-family,remind,ops-health}.{service,timer} \
+cp server/meabeclick-{backup,report-prompt,remind-family,remind,ops-health,public-check}.{service,timer} \
    server/meabeclick-health-alert@.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now meabeclick-backup.timer meabeclick-report-prompt.timer \
-  meabeclick-remind-family.timer meabeclick-remind.timer meabeclick-ops-health.timer
+  meabeclick-remind-family.timer meabeclick-remind.timer meabeclick-ops-health.timer \
+  meabeclick-public-check.timer
 systemctl --user list-timers 'meabeclick-*'
 ```
 

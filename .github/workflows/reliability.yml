@@ -1,7 +1,8 @@
 name: Reliability checks
 
-# The public site checks, run from CI on demand or every hour. This is the only
-# outside check since Supercheck was stopped on 2026-12-29.
+# The public site checks, run from outside the server. GitHub starts the hourly
+# schedule only every 4 to 8 hours, so the server also runs them every hour
+# (server/public-check.sh). This run is the one that sees the whole server down.
 # The coverage, journey, backend and incident jobs ran the old runtime and
 # its scripts; they left at the lean-loop cutover.
 on:

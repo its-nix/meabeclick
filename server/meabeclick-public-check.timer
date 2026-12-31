@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the public site every hour
+
+[Timer]
+OnCalendar=*-*-* *:17:00
+
+[Install]
+WantedBy=timers.target

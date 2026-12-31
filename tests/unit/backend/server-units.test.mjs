@@ -1,7 +1,9 @@
 // The server's systemd units call the new cron routes, and the backup and restore scripts serve the new database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const units = readdirSync('server').filter((f) => f.endsWith('.service'));
@@ -36,6 +38,37 @@ test('every timer calls a cron route that exists', () => {
   assert.match(read('meabeclick-ops-health.service'), /^OnFailure=meabeclick-health-alert@%n\.service$/m);
 });
 
+test('the server runs the public site check every hour and alerts when it fails', () => {
+  const unit = read('meabeclick-public-check.service');
+  assert.match(unit, /^ExecStart=\/bin\/bash server\/public-check\.sh$/m);
+  assert.match(unit, /^OnFailure=meabeclick-health-alert@%n\.service$/m);
+  assert.match(read('meabeclick-public-check.timer'), /^OnCalendar=\*-\*-\* \*:17:00$/m);
+  // The same tests GitHub runs, from the checkout, so the two can never drift apart.
+  const sh = readFileSync('server/public-check.sh', 'utf8');
+  assert.ok(sh.includes('--config monitoring/supercheck/playwright.config.mjs'));
+  assert.ok(!/--(grep|pass-with-no-tests|retries)/.test(sh));
+  const installed = readFileSync('monitoring/supercheck/Dockerfile', 'utf8').match(/@playwright\/test@([\d.]+)/)[1];
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+  assert.equal(installed, lock.packages['node_modules/@playwright/test'].version);
+});
+
+test('the alert quotes what the failed check printed, not systemd closing lines', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alert-'));
+  const run = (name, body) => writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  // journalctl as on the server: without the stdout filter it ends with systemd's own lines.
+  run('journalctl', `case "$*" in *_TRANSPORT=stdout*) printf '  1 failed\\n    the button gets an answer ${'─'.repeat(150)}\\n  5 passed\\n';; *) echo "Failed with result exit-code";; esac`);
+  run('curl', `while [ $# -gt 0 ]; do [ "$1" = --data-binary ] && printf %s "$2" > "${dir}/sent"; shift; done; cat >/dev/null; printf 200`);
+  writeFileSync(join(dir, 'env'), 'OPS_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/1/a\n');
+  const r = spawnSync('bash', ['server/health-alert.sh', 'meabeclick-public-check.service'], {
+    env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, HEALTH_ALERT_ENV: join(dir, 'env'), HEALTH_ALERT_STAMP: join(dir, 'stamp') }, encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const { content } = JSON.parse(readFileSync(join(dir, 'sent'), 'utf8'));
+  rmSync(dir, { recursive: true });
+  assert.match(content, /1 failed\n.*the button gets an answer\n.*5 passed/);
+  assert.doesNotMatch(content, /exit-code|─/);
+});
+
 test('no unit calls the old API', () => {
   for (const unit of units) assert.ok(!read(unit).includes('/api/'), unit);
 });
@@ -61,7 +94,7 @@ test('the sync timer is gone', () => {
 });
 
 test('the scripts parse', () => {
-  for (const f of ['server/backup-db.sh', 'server/restore-db.sh']) {
+  for (const f of ['server/backup-db.sh', 'server/restore-db.sh', 'server/public-check.sh', 'server/health-alert.sh']) {
     const r = spawnSync('bash', ['-n', f]);
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
   }

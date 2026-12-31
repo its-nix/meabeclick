@@ -18,8 +18,10 @@ input.yes{border-color:var(--c3);background:var(--c3b)}input.no{border-color:var
 .act{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0 4px}
 button{font:inherit;font-weight:600;min-height:46px;padding:6px 18px;border:2px solid var(--c1);background:var(--c1);color:#fff;cursor:pointer}
 /* Whatever is drawn over a tap spot must not block it. */
-#pic svg :not([data-pick]) { pointer-events: none; }
-#pic svg [data-pick] { pointer-events: all; }
+#pic svg :not([data-pick], [data-drag]) { pointer-events: none; }
+#pic svg [data-pick], #pic svg [data-drag] { pointer-events: all; }
+[data-drag] { cursor: grab; touch-action: none; }
+.math .c1 { color: var(--c1); } .math .c2 { color: var(--c2); } .math .c3 { color: var(--c3); }
 button.alt{background:#fff;color:var(--c1)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,[data-pick]:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
 .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;width:100%}
 .choices button{background:#fff;color:var(--ink);border-color:#858585}.choices button.yes{background:var(--c3b);border-color:var(--c3)}.choices button.no{border-color:var(--bad);opacity:.6}

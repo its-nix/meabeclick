@@ -16,8 +16,18 @@ const plain = s => String(s).replaceAll('×', '*').replaceAll('·', '*').replace
 /** The value of a plain calculation such as `3 × (5 + 2)`, or null when it has letters in it. */
 export function value(s) {
   const e = plain(s);
-  return NUMERIC.test(e) ? vm.runInNewContext(`(${e})`, {}, { timeout: 200 }) : null;
+  try { return NUMERIC.test(e) ? vm.runInNewContext(`(${e})`, {}, { timeout: 200 }) : null; } catch { return null; }
 }
+
+const near = (x, y) => Math.abs(x - y) < 1e-6;
+/** The equalities in a text whose sides are plain numbers and are not equal. */
+const untrue = s => String(s).replace(/<[^>]*>/g, '').split(/,\s|;|\s{2,}|\n|`/).filter(e => { const v = e.split('=').map(value); return v.length > 1 && !v.includes(null) && v.some(x => !near(x, v[0])); });
+/** Every setting of the sliders, or an even sample when there are many. */
+const settings = sliders => sliders.reduce((all, s) => {
+  const n = Math.round((s.max - s.min) / (s.step ?? 1)), jump = Math.max(1, Math.ceil(n / (sliders.length > 1 ? 12 : 60)));
+  const values = [...new Set([...Array.from({ length: Math.floor(n / jump) + 1 }, (_, i) => i * jump), n])].map(i => +(s.min + i * (s.step ?? 1)).toFixed(6));
+  return all.flatMap(v => values.map(x => ({ ...v, [s.name]: x })));
+}, [{}]);
 
 /** Everything wrong with the activity in `source`, in words its writer can act on. */
 export function problems(source) {
@@ -29,23 +39,43 @@ export function problems(source) {
   try { vm.runInContext(source, world, { timeout: 2000 }); } catch (e) { return [`the file does not run: ${e.message}`]; }
   if (!a) return ['the file never calls activity({...})'];
   world.a = a;
-  const num = s => world.num(s), near = (x, y) => Math.abs(x - y) < 1e-6;
+  const num = s => world.num(s);
   if (/https?:|\bimport\b|\bfetch\b/.test(source)) bad(null, 'nothing may come from the network');
   if (/\\\\?\(|\\frac|\$\$/.test(source)) bad(null, 'LaTeX does not show here; write the formula as plain text');
   if (/<\/script/i.test(source)) bad(null, 'no script tags');
   if (!a.title || !(a.minutes > 0)) bad(null, 'title and minutes are missing');
   if (!Array.isArray(a.tasks) || !a.tasks.length) return [...out, 'activity: no tasks'];
   if (a.tasks.filter(t => !t.steps).length < 2) bad(null, 'at least two tasks the student solves, besides worked steps');
+  if (!a.check && !a.tasks.some(t => t.steps)) bad(null, 'nothing is explained: open with a task that has steps and sliders. Only a warm-up or a last check may do without, with check: true');
   const drawn = [];
   a.tasks.forEach((t, i) => {
     if (!t.ask) bad(i, 'ask is missing');
-    const show = (d, x, done) => { try { const s = typeof d === 'function' ? d(x, done) : d ?? ''; if (/NaN|undefined/.test(s)) bad(i, 'the drawing has NaN or undefined in it'); return String(s); } catch (e) { bad(i, `draw fails: ${e.message}`); return ''; } };
+    const show = (d, x, done) => { try { let s; for (const w of [360, 728]) { world.innerWidth = w; s = typeof d === 'function' ? d(x, done) : d ?? ''; } if (/NaN|undefined|Infinity/.test(s)) bad(i, 'the drawing has NaN or undefined in it'); return String(s); } catch (e) { bad(i, `draw fails: ${e.message}`); return ''; } };
     if (t.steps) {
-      t.steps.forEach((s, k) => { if (!s.say && !s.math) bad(i, `step ${k + 1} says nothing`); show(s.draw ?? t.draw, k, false); });
+      if (!t.sliders?.length) return bad(i, 'an explanation needs sliders: the student changes the numbers, and the words, the formula and the drawing follow');
+      const all = settings(t.sliders), read = (x, v) => { try { return String(typeof x === 'function' ? x(v) : x ?? ''); } catch (e) { return bad(i, `fails: ${e.message}`), ''; } }, at = v => Object.entries(v).map(e => e.join(' = ')).join(', ');
+      const seen = t.steps.map((s, k) => {
+        if (!s.say) bad(i, `step ${k + 1} says nothing`);
+        const looks = [];
+        for (const v of all) {
+          const before = out.length, words = [read(t.ask, v), read(s.say, v), read(s.math, v)];
+          for (const m of [0, .5]) show(s.draw ?? t.draw, v, m);
+          looks.push([show(s.draw ?? t.draw, v, 1), words.join('|')]);
+          if (words.some(w => /NaN|undefined|Infinity/.test(w))) bad(i, `step ${k + 1} has NaN or undefined in its words`);
+          for (const w of words) for (const e of untrue(w)) bad(i, `step ${k + 1} is not true: ${e.trim()}`);
+          if (out.length > before) { out.push(`  (with ${at(v)})`); break; }
+        }
+        return looks;
+      });
+      const alive = (n, s) => seen.some(looks => new Set(looks.filter((_, j) => all.length === looks.length && t.sliders.every(o => o === s || all[j][o.name] === all[0][o.name])).map(l => l[n])).size > 1);
+      if (seen.every(looks => looks.length === all.length)) for (const s of t.sliders) if (!alive(0, s)) bad(i, `moving ${s.name} never changes the drawing`); else if (!alive(1, s)) bad(i, `moving ${s.name} never changes the words or the formula`);
+      if (!t.steps.some(s => { const d = s.draw ?? t.draw; return typeof d === 'function' && d(all[0], .5) !== d(all[0], 1); })) bad(i, 'nothing moves when a step opens: use t in draw');
+      drawn.push('steps');
       return;
     }
     if (!t.hint) bad(i, 'hint is missing: what helps after a first mistake, without the answer');
     if (!t.why) bad(i, 'why is missing: the solution in one or two lines');
+    for (const s of [t.why, t.fill?.replace(/[[\]]/g, ''), ...(typeof t.misses === 'object' ? Object.values(t.misses) : [])]) for (const e of untrue(s ?? '')) bad(i, `not true: ${e.trim()}`);
     const start = Object.fromEntries((t.sliders ?? []).map(s => [s.name, s.start]));
     const before = show(t.draw, start, false);
     show(t.draw, t.solution ?? start, true);
@@ -63,6 +93,11 @@ export function problems(source) {
     }
     if (t.answer !== undefined && (num(t.answer) === null || t.proof === undefined || value(t.proof) === null || !near(value(t.proof), num(t.answer)))) bad(i, 'answer needs a proof that gives the same number another way, such as proof: "3*5 + 3*2"');
     if (t.choices && (t.choices.length < 2 || new Set(t.choices).size !== t.choices.length || !(t.right in t.choices))) bad(i, 'choices must differ, and right is the place of the correct one, from 0');
+    if (t.choices || t.answer !== undefined) {
+      const wrong = t.choices?.filter((_, k) => k !== t.right), keys = Object.keys(t.misses ?? {});
+      if (wrong ? wrong.some(c => !t.misses?.[c]) : !keys.length) bad(i, wrong ? 'misses must answer every wrong choice, by its own text: what went wrong in the thinking' : 'misses must answer the likeliest mistake: { 7: "…" }');
+      if (keys.some(k => (wrong ? !wrong.includes(k) : num(k) === null || String(num(k)) !== k || near(num(k), num(t.answer))))) bad(i, 'a key of misses is not a wrong answer the student can give');
+    }
     if (t.pick !== undefined && !before.includes(`data-pick="${t.pick}"`)) bad(i, `the drawing has nothing to tap at ${t.pick}`);
     if (t.sliders) {
       try {
@@ -76,12 +111,12 @@ export function problems(source) {
   return out;
 }
 
-const SHEET = `activity = a => { document.body.innerHTML = '<main>' + a.tasks.map((t, i) => { const v = Object.fromEntries((t.sliders ?? []).map(s => [s.name, s.start])), at = (d, x, y) => typeof d === 'function' ? d(x, y) : d ?? '';
-  const pics = t.steps ? t.steps.map((s, k) => at(s.draw ?? t.draw, k, false)) : [at(t.draw, v, false), at(t.draw, t.solution ?? v, true)];
-  return '<section class="card" style="padding-bottom:12px"><h1>' + (i + 1) + '. ' + t.ask + '</h1><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' + pics.map(p => '<div class="pic">' + p + '</div>').join('') + '</div></section>'; }).join('') + '</main>'; };`;
+const SHEET = `activity = a => { document.body.innerHTML = '<main>' + a.tasks.map((t, i) => { const v = Object.fromEntries((t.sliders ?? []).map(s => [s.name, s.start])), at = (d, x, y) => typeof d === 'function' ? d(x, y) : d ?? '', most = Object.fromEntries((t.sliders ?? []).map(s => [s.name, s.max]));
+  const pics = t.steps ? t.steps.flatMap(s => [at(s.draw ?? t.draw, v, .5), at(s.draw ?? t.draw, v, 1), at(s.draw ?? t.draw, most, 1)]) : [at(t.draw, v, false), at(t.draw, t.solution ?? v, true)];
+  return '<section class="card" style="padding-bottom:12px"><h1>' + (i + 1) + '. ' + (typeof t.ask === 'function' ? t.ask(v) : t.ask) + '</h1><div style="display:grid;grid-template-columns:repeat(' + (t.steps ? 3 : 2) + ',1fr);gap:12px">' + pics.map(p => '<div class="pic">' + p + '</div>').join('') + '</div></section>'; }).join('') + '</main>'; };`;
 
 export function page(source, { sheet = false } = {}) {
-  const tidy = s => s.replace(/^\s*(\/\/|\/\*\*).*\n/gm, '').replace(/^\s+/gm, '');
+  const tidy = s => s.replace(/^\s*\/\*[\s\S]*?\*\/\s*$/gm, '').replace(/^\s*\/\/.*\n/gm, '').replace(/^\s+/gm, '');
   return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>מאה בקליק</title><style>${tidy(part('kit.css'))}</style></head><body><main><section class="card"><div class="top"><span id="head"></span><span class="dots" id="dots"></span></div><h1 id="ask"></h1><div class="pic" id="pic"></div><div class="math" id="math"></div><div id="say" class="say" aria-live="polite"></div><div class="brand">${logo().trim()}<span>meabeclick.com</span></div></section><div class="act" id="act"></div></main><script>${tidy(part('kit.js'))}${sheet ? SHEET : ''}
 ${source}</script></body></html>`;
 }

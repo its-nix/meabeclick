@@ -16,8 +16,8 @@ and prepare the step that comes before.
 
 - One line: what the student will be able to do at the end.
 - What you built it on, in one or two lines ("בשיעור הקודם הסימן נפל בהעברת אגפים").
-- Stages with minutes that add up to the lesson's length: 4–6 stages for 45 minutes. A good order is a short
-  warm-up, finding out, one worked example, practice, a problem from real life, and a last check without help.
+- Stages with minutes that add up to the lesson's length: 4–5 stages for 45 minutes. A good order is a short
+  warm-up, two or three stages that each explain one idea and then practise it, and a last check without help.
 - **Each stage is its own message and then its activity:** first two to four lines (the idea, one solved example in
   backticks, what to ask the student before touching the screen), then `html_render` for that activity, then the
   next stage. Not all the activities together at the end.
@@ -31,9 +31,11 @@ way, or compute it in code. A wrong solution costs more than a missing one.
 ## Activities
 
 Use the `lesson-visuals` skill (`/home/lessons/.codex/skills/lesson-visuals/SKILL.md`) and read it before you plan the stages. One activity for
-each stage. In each the student solves something and gets an answer at once; nothing is only for watching.
+each stage.
 
-- **No two alike.** A different kind of thinking and a different drawing each time.
+- **The explanation moves and answers.** The student drags the drawing or changes the numbers, and the words, the formula and the picture
+  follow. They should be able to try their own exercise in it, not only yours. Questions come after it, never instead of it.
+- **No two alike.** A different idea and a different drawing each time.
 - **Draw the thing itself.** How it works, or the story of the problem, not a decorated formula.
 - The files stay in `visuals/`: the `.js` you wrote and the `.html` you showed.
 

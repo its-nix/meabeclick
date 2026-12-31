@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 host=${1:-mea}
-COPYFILE_DISABLE=1 tar --no-xattrs -c AGENTS.md lesson-guide.md worker wall | ssh "$host" '
+COPYFILE_DISABLE=1 tar --no-xattrs -c AGENTS.md lesson-guide.md skill worker wall -C ../../static/images/logos logo-slate.svg | ssh "$host" '
   set -euo pipefail
   work=$(mktemp -d); trap "rm -rf $work" EXIT
   tar -x --no-same-owner -C "$work"
@@ -20,6 +20,11 @@ COPYFILE_DISABLE=1 tar --no-xattrs -c AGENTS.md lesson-guide.md worker wall | ss
   install -m 644 "$work/wall/requirements.toml" /etc/codex/requirements.toml
 
   install -o lessons -g lessons -m 644 "$work"/AGENTS.md "$work"/lesson-guide.md $h/agent/
+  s=$h/.codex/skills/lesson-visuals
+  install -d -o lessons -g lessons -m 700 $h/.codex/skills
+  install -d -m 755 "$s"
+  install -m 644 "$work"/skill/* "$s/"
+  install -m 644 "$work/logo-slate.svg" "$s/logo.svg"
   install -o lessons -g lessons -m 644 "$work/worker/worker.mjs" $h/worker/
   install -o lessons -g lessons -m 644 "$work/worker/lesson-worker.service" $h/.config/systemd/user/
   ln -sfn $h/agent/AGENTS.md $h/.codex/AGENTS.md

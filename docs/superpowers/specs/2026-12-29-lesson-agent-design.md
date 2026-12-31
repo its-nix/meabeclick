@@ -93,11 +93,14 @@ text of the run just before it. So the standing instructions tell the agent to
 read `student.md` and the latest lesson before it answers.
 
 The instructions and the lesson skill live once, in the agent user's own
-settings, not copied into every folder. The skill is Hebrew and right to left,
-follows `frontend/VOICE.md`, and borrows three rules from
-[visual-explainer](https://github.com/nicobailon/visual-explainer): one idea
-per figure, show the steps, and pictures lead while words label. Each visual
-also gets a still picture that pastes cleanly into Notability.
+settings, not copied into every folder. The skill (`server/lesson-agent/skill`,
+2026-12-31) makes explanations that move: the student drags the drawing or
+changes the numbers, and the words, the formula and the picture follow. Short
+questions come after, answer the mistake that was made, and lead back to the
+explanation with their own numbers. The agent writes the ideas and drawings; a
+small kit adds the look, the logo, the dragging and the checking, and refuses a
+page that is wrong for any setting of its sliders. The first lesson had three
+still pictures; a version with only questions was not enough either (Lior).
 
 ## The site's part
 

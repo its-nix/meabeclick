@@ -1,0 +1,32 @@
+:root{--ink:#222;--soft:#515151;--c1:#2847a7;--c1b:#e5ebfc;--c2:#a95620;--c2b:#fbe9dd;--c3:#287563;--c3b:#ddf0ea;--bad:#b12436;--rule:#dcdcdc}
+*{box-sizing:border-box}
+body{margin:0;font:19px/1.45 "Noto Sans Hebrew","Heebo","Segoe UI",Arial,sans-serif;color:var(--ink)}
+main{max-width:720px;margin:auto}
+.card{position:relative;background:#fff;color:var(--ink);padding:16px 18px 44px;border:1px solid var(--rule)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--soft);font-size:16px;margin-bottom:8px}
+.dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;border:2px solid var(--c1)}
+.dots i.ok{background:var(--c1)}.dots i.late{background:var(--c1b)}.dots i.now{outline:2px solid var(--c1);outline-offset:2px}
+h1{font-size:22px;line-height:1.35;margin:0 0 10px}
+.pic{direction:ltr;text-align:center}.pic svg{display:block;width:100%;height:auto;max-height:380px;margin:auto}
+.math{direction:ltr;text-align:center;font-size:25px;font-weight:700;margin:10px 0 0;line-height:1.9}
+.math input{width:2.9em;margin:0 3px}
+input[type=text]{font:inherit;font-weight:700;text-align:center;direction:ltr;color:var(--ink);background:#fff;border:2px solid #858585;padding:3px 6px;height:46px}
+input.yes{border-color:var(--c3);background:var(--c3b)}input.no{border-color:var(--bad)}
+.say{min-height:1.5em;margin:10px 0 0}.say.yes{color:var(--c3);font-weight:700}.say.no{color:var(--bad);font-weight:700}.say p{margin:0;color:var(--ink);font-weight:400}
+.brand{position:absolute;left:14px;bottom:9px;display:flex;align-items:center;gap:6px;direction:ltr;font-size:13px;color:#515151}
+.brand svg{height:22px;width:auto}
+.act{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0 4px}
+button{font:inherit;font-weight:600;min-height:46px;padding:6px 18px;border:2px solid var(--c1);background:var(--c1);color:#fff;cursor:pointer}
+/* Whatever is drawn over a tap spot must not block it. */
+#pic svg :not([data-pick], [data-drag]) { pointer-events: none; }
+#pic svg [data-pick], #pic svg [data-drag] { pointer-events: all; }
+[data-drag] { cursor: grab; touch-action: none; }
+.math .c1 { color: var(--c1); } .math .c2 { color: var(--c2); } .math .c3 { color: var(--c3); }
+button.alt{background:#fff;color:var(--c1)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,[data-pick]:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;width:100%}
+.choices button{background:#fff;color:var(--ink);border-color:#858585}.choices button.yes{background:var(--c3b);border-color:var(--c3)}.choices button.no{border-color:var(--bad);opacity:.6}
+.slide{background:#fff;padding:4px 10px;display:grid;grid-template-columns:auto 1fr 3em;gap:12px;align-items:center;width:100%;font-weight:700}
+.slide input{direction:ltr;width:100%;height:32px;accent-color:var(--c1)}.slide output{direction:ltr;text-align:center}
+[data-pick]{cursor:pointer}[data-pick].on{filter:drop-shadow(0 0 0 var(--c2));stroke:var(--c2);stroke-width:4}
+svg text{font-family:inherit;font-size:18px;fill:var(--ink)}
+@media(max-width:430px){.math{font-size:21px}.card{padding:12px 12px 42px}h1{font-size:20px}}

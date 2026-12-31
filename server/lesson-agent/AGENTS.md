@@ -77,4 +77,4 @@ math and how the student learns, never about health, family or character.
 ## Lessons folder
 
 `lessons/<date>-b<id>/lesson.md` holds the plan, and after the report a section
-`## מה קרה בפועל`. `visuals/` holds the pages you showed.
+`## מה קרה בפועל`. `visuals/` holds the activities you showed: the `.js` you wrote and the `.html` built from it.

@@ -16,34 +16,28 @@ and prepare the step that comes before.
 
 - One line: what the student will be able to do at the end.
 - What you built it on, in one or two lines ("בשיעור הקודם הסימן נפל בהעברת אגפים").
-- Stages with minutes that add up to the lesson's length. Each stage: a short
-  explanation, one visual, and 2–3 exercises from easy to hard.
-- Solutions, after all the exercises, with the steps and not only the answer.
+- Stages with minutes that add up to the lesson's length: 4–5 stages for 45 minutes. A good order is a short
+  warm-up, two or three stages that each explain one idea and then practise it, and a last check without help.
+- **Each stage is its own message and then its activity:** first two to four lines (the idea, one solved example in
+  backticks, what to ask the student before touching the screen), then `html_render` for that activity, then the
+  next stage. Not all the activities together at the end.
+- Solutions, at the end, with the steps and not only the answer. Include a few exercises for paper.
 - For the tutor: likely mistakes, two questions that check understanding, and
   what to do if time is left.
 
 Solve every exercise yourself before you write it. Then solve it again another
 way, or compute it in code. A wrong solution costs more than a missing one.
 
-## Visuals
+## Activities
 
-One visual for each idea that is easier to see than to read. Usually 2–4.
+Use the `lesson-visuals` skill (`/home/lessons/.codex/skills/lesson-visuals/SKILL.md`) and read it before you plan the stages. One activity for
+each stage.
 
-- **One idea per picture.** Draw how it works, not a decorated formula.
-- **Show the steps.** Buttons for "הבא" and "הקודם" when the idea has an order; a
-  slider when a number changes the picture.
-- **Pictures lead, words label.** No paragraphs inside a visual.
-- Hebrew, `dir="rtl"`. Formulas, number lines and axes stay `dir="ltr"`:
-  numbers grow to the right.
-- Noto Sans Hebrew or a system font, text at least 18px, white background and
-  dark lines in both themes: it gets pasted onto a white page.
-- Every state must make sense as a still picture. Keep the drawing in one box at
-  most 720px wide, with the buttons outside it, so a screenshot is clean.
-- One self-contained HTML page: no network, no libraries.
-
-Check each page with `html_preview` and look at the picture: text cut, letters
-or minus signs reversed, labels on top of each other. Fix, then show it with
-`html_render`. Pass the page as `html`. Save the same page in `visuals/`.
+- **The explanation moves and answers.** The student drags the drawing or changes the numbers, and the words, the formula and the picture
+  follow. They should be able to try their own exercise in it, not only yours. Questions come after it, never instead of it.
+- **No two alike.** A different idea and a different drawing each time.
+- **Draw the thing itself.** How it works, or the story of the problem, not a decorated formula.
+- The files stay in `visuals/`: the `.js` you wrote and the `.html` you showed.
 
 ## Voice
 

@@ -47,6 +47,8 @@ export function problems(source) {
   if (!Array.isArray(a.tasks) || !a.tasks.length) return [...out, 'activity: no tasks'];
   if (a.tasks.filter(t => !t.steps).length < 2) bad(null, 'at least two tasks the student solves, besides worked steps');
   if (!a.check && !a.tasks.some(t => t.steps)) bad(null, 'nothing is explained: open with a task that has steps and sliders. Only a warm-up or a last check may do without, with check: true');
+  const how = a.tasks.find(t => t.steps);
+  if (how && !a.tasks.some(t => t.see)) bad(null, 'no question leads back to the explanation: add see, its numbers as slider values');
   const drawn = [];
   a.tasks.forEach((t, i) => {
     if (!t.ask) bad(i, 'ask is missing');
@@ -73,6 +75,7 @@ export function problems(source) {
       drawn.push('steps');
       return;
     }
+    if (t.see && (!how?.sliders || Object.keys(t.see).length !== how.sliders.length || how.sliders.some(s => !(t.see[s.name] >= s.min && t.see[s.name] <= s.max) || !near((t.see[s.name] - s.min) / (s.step ?? 1) % 1, 0)))) bad(i, 'see must give every slider of the explanation a value it can stop on');
     if (!t.hint) bad(i, 'hint is missing: what helps after a first mistake, without the answer');
     if (!t.why) bad(i, 'why is missing: the solution in one or two lines');
     for (const s of [t.why, t.fill?.replace(/[[\]]/g, ''), ...(typeof t.misses === 'object' ? Object.values(t.misses) : [])]) for (const e of untrue(s ?? '')) bad(i, `not true: ${e.trim()}`);

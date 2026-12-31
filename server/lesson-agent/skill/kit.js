@@ -38,6 +38,7 @@ function dots(rows, cols, { split = 0, pick = false, labels = true, shown = rows
   return svg(Math.max(w, min), h, `<g transform="translate(${Math.max(0, (min - w) / 2)} 0)">${b}</g>`);
 }
 
+let clips = 0; // several drawings may share a page, so their clip names must differ
 /** A rectangle for a × b, cut into parts: area([20, 3], [4]), or with letters area(['x', 3], ['x', 2]). tell(i, j) writes inside a part.
  *  gap: pulls the parts away from each other. rows: how many rows are already there. full: [most columns, most rows], so the squares keep their size while a slider moves.
  *  extra(x, y, cell): more drawing; x(c) and y(r) are where column c and row r end. */
@@ -55,7 +56,8 @@ function area(across, down, tell = () => '', { gap = 0, rows = Infinity, full, e
     const seen = Math.min(1, Math.max(0, (rows - r0) / size(d)));
     if (!seen) return;
     b += text(36, y + hs[j] / 2 + 7, name(d), { bold: 1 });
-    b += `<clipPath id="r${j}"><rect x="0" y="${y - 2}" width="900" height="${hs[j] * seen + (seen === 1 ? 4 : 2)}"/></clipPath><g clip-path="url(#r${j})">`;
+    const clip = `clip${++clips}`;
+    b += `<clipPath id="${clip}"><rect x="0" y="${y - 2}" width="900" height="${hs[j] * seen + (seen === 1 ? 4 : 2)}"/></clipPath><g clip-path="url(#${clip})">`;
     const top = [];
     across.forEach((a, i) => {
       if (a === 0) return;
@@ -198,24 +200,30 @@ function activity(a) {
   /** got: what the student answered. misses says what went wrong for the mistakes the lesson expects. */
   const missed = got => {
     const q = a.tasks[at], own = typeof q.misses === 'function' ? q.misses(v) : [].concat(got ?? []).map(g => q.misses?.[g]).find(Boolean);
-    tries[at]++;
+    tries[at]++; state[at] ||= 'late';
     say('no', tries[at] === 1 ? 'עוד לא. נסו שוב.' : 'עדיין לא.', own || q.hint);
-    if (tries[at] === 2) button('הצגת הדרך', () => solved(false), true);
+    if (tries[at] === 2) {
+      const back = at, how = a.tasks.findIndex(x => x.steps);
+      if (q.see && how >= 0) button('לראות את זה בהסבר', () => open(how, { see: q.see, back }));
+      button('הצגת הדרך', () => solved(false), true);
+    }
   };
   const unread = () => say('', 'כתבו מספר, למשל `7` או `1/2`.');
-  function open(i) {
+  /** see, back: a question sends the student to the explanation with its own numbers, and back. */
+  function open(i, { see, back } = {}) {
     cancelAnimationFrame(clock);
     at = i; step = 0; done = false; picked = null; tries[i] = 0; t = 1;
     const q = a.tasks[i];
-    v = Object.fromEntries((q.sliders ?? []).map(s => [s.name, s.start]));
+    v = Object.fromEntries((q.sliders ?? []).map(s => [s.name, see?.[s.name] ?? s.start]));
     $('act').innerHTML = ''; say('', '');
     $('math').innerHTML = q.fill ? q.fill.replace(/\[([^\]]+)\]/g, '<input type="text" inputmode="text" autocomplete="off" aria-label="השלימו">') : '';
     if (q.steps) {
       const go = n => {
         step = n; $('act').innerHTML = ''; sliders(q); play();
-        if (n || i) button('הקודם', () => (n ? go(n - 1) : open(i - 1)), true);
+        if (n || (i && back === undefined)) button('הקודם', () => (n ? go(n - 1) : open(i - 1)), true);
         button('שוב', play, true);
-        if (n < q.steps.length - 1) button('הבא', () => go(n + 1)); else { state[i] = 'ok'; bar(); ahead(); }
+        if (n < q.steps.length - 1) button('הבא', () => go(n + 1)); else { state[i] = 'ok'; bar(); if (back === undefined) ahead(); }
+        if (back !== undefined) button('חזרה לשאלה', () => open(back));
       };
       go(0);
     } else {

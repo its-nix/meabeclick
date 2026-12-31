@@ -26,7 +26,7 @@ You write the idea and the drawings. The kit brings the look, the logo, the slid
 
 For each idea ask: **what could the student move, so that they would see the reason and not only the rule?** Then build that.
 
-- One idea in 2–4 steps. Each step changes one thing, and its movement *is* the explanation: the rectangle comes apart,
+- One idea in 3–4 steps: what we see, taking it apart, why it works, and what happens in other cases. Each step changes one thing, and its movement *is* the explanation: the rectangle comes apart,
   the graph slides over, the pieces regroup. Do not fade text in.
 - The question itself changes with the numbers: "איך מחשבים 30% מ־80?" becomes "45% מ־120" when the student moves it.
 - `say` talks about what is on the screen now, with its numbers. Say something different when the case is different: exactly
@@ -55,7 +55,7 @@ activity({
           math: v => `${c1(v.n / 10)} × ${v.p / 10} = ${c2(v.n * v.p / 100)}`,
           draw: (v, t) => svg(620, 90, range(0, 9).map(i => { const x = 10 + i * 60, on = turn(t, i, v.p / 10) === 1; return `<rect x="${x}" y="20" width="55" height="50" fill="${on ? 'var(--c2b)' : '#fff'}" stroke="${on ? 'var(--c2)' : 'var(--c1)'}" stroke-width="2"/>` + text(x + 27, 52, v.n / 10); }).join('') + handle(10 + v.p * 6, 45, 'p', 6)) },
       ] },
-    { ask: 'השלימו את הדרך.', draw: strip(10, 3), fill: '80 : 10 × 3 = [8] × 3 = [24]', hint: '…', why: '…', misses: { 80: 'זה השלם. כמה יש בחלק אחד מתוך עשרה?' } },
+    { ask: 'השלימו את הדרך.', draw: strip(10, 3), fill: '80 : 10 × 3 = [8] × 3 = [24]', see: { p: 30, n: 80 }, hint: '…', why: '…', misses: { 80: 'זה השלם. כמה יש בחלק אחד מתוך עשרה?' } },
     { ask: 'חולצה עלתה `120` ש״ח ונתנו `15%` הנחה. כמה ש״ח ירדו?', answer: 18, proof: '120*10/100 + 120*5/100',
       misses: { 102: '`102` הוא המחיר החדש. שאלו כמה ירד.', 15: '`15%` הם 15 מכל 100, וכאן יש יותר מ־100.' }, hint: '…', why: '…' },
   ],
@@ -77,6 +77,9 @@ activity({
 
 `misses` answers the mistake itself: `{ '43': 'כפלתם רק את העשרות. מה עם היחידות?' }`, by what the student typed, chose or tapped; with sliders, a function of `v`.
 Say what the number they got *is*, and send them back to the drawing. It is needed for every wrong choice, and for the likeliest wrong `answer`.
+
+`see: { p: 30, n: 80 }` gives this question's numbers to the sliders of the explanation above it. After a second mistake a button opens the explanation with
+them, so choose slider ranges that cover your questions. Add it to every question that the explanation can show.
 
 In a question `draw` is a string, or a function `(v, done)`: `done` is true once solved, so the drawing can then show the answer. Before that it
 must not. Leave the drawing out of a task that is only a calculation. Text in backticks is written left to right: use them for every formula

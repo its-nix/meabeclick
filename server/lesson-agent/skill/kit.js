@@ -18,7 +18,7 @@ const turn = (t, i, n) => Math.min(1, Math.max(0, t * n - i));
 /** A coloured part of a formula, the same colour as its part of the drawing: c1(30) + ' + ' + c2(12). */
 const [c1, c2, c3] = [1, 2, 3].map(k => s => `<b class="c${k}">${typeof s === 'number' ? minus(s) : s}</b>`);
 
-/** A point to drag. It changes the slider called name; per is how many drawing units are one step of 1 (negative when it grows to the left or up). up, perUp: a second slider, for moving up and down. */
+/** A point to drag. It changes the slider called name; per is how far right the point goes when the value grows by 1. up, perUp: a second slider, and how far down. */
 const handle = (x, y, name, per, { up = '', perUp = 0 } = {}) => `<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="var(--c2)" stroke-width="4"/><circle data-drag="${name}" data-per="${per}" data-up="${up}" data-per-up="${perUp}" cx="${x}" cy="${y}" r="26" fill="transparent"/>`;
 
 /** Rows of dots. shown: how many are full, the rest are hollow. split: dots after this one in a row are orange. gap lines can be tapped with pick. */

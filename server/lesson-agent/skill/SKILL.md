@@ -88,8 +88,9 @@ and number with a sign.
 ## Drawings
 
 - `mix(from, to, t)` moves a value; `turn(t, i, n)` is how far along the i-th of n things is, one after another
-- `handle(x, y, 'k', per, { up: 'q', perUp })` a point to drag. It moves the slider `k`; `per` is how many drawing units are one step of 1 (negative
-  when the value grows to the left, or up)
+- `handle(x, y, 'k', per, { up: 'q', perUp })` a point to drag. It moves the slider `k`; `per` is how far right the point itself goes when the value
+  grows by 1, and `perUp` how far down, both in drawing units and negative the other way (the corner of a rectangle that grows downwards has a positive `perUp`, a
+  point on `plane` a negative one)
 - `dots(rows, cols, { split, gap, shown, pick })` rows of dots, cut after a column; `shown` of them are full
 - `area([20, 3], [4], (i, j) => '…')` a rectangle for multiplication, with its squares when they fit, also with letters: `area(['x', 3], ['x', 2])`. The third argument writes inside the parts,
   and a fourth takes `{ gap, rows, full: [most columns, most rows], extra: (x, y, cell) => … }`: pull the parts away from each other, let rows appear, keep the size while a

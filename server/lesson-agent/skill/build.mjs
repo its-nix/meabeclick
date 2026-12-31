@@ -22,6 +22,17 @@ export function value(s) {
 const near = (x, y) => Math.abs(x - y) < 1e-6;
 /** The equalities in a text whose sides are plain numbers and are not equal. */
 const untrue = s => String(s).replace(/<[^>]*>/g, '').split(/,\s|;|\s{2,}|\n|`/).filter(e => { const v = e.split('=').map(value); return v.length > 1 && !v.includes(null) && v.some(x => !near(x, v[0])); });
+/** A dragged point has to stay under the finger: when its slider grows by one stop, it moves by per. */
+const runaway = (draw, sliders, v, last) => {
+  const find = x => [...String(draw(x, last)).matchAll(/<circle data-drag="([^"]*)" data-per="([^"]*)" data-up="([^"]*)" data-per-up="([^"]*)" cx="([^"]*)" cy="([^"]*)"/g)].map(m => m.slice(1));
+  return find(v).flatMap(([drag, per, up, perUp, cx, cy], i) => [[drag, per, 4, cx, 'left or right'], [up, perUp, 5, cy, 'up or down']].filter(p => p[0]).flatMap(([name, by, at, was, way]) => {
+    const s = sliders.find(o => o.name === name);
+    if (!s) return [`the point to drag moves ${name}, which is not a slider`];
+    const one = v[name] + (s.step ?? 1) <= s.max ? s.step ?? 1 : -(s.step ?? 1), next = find({ ...v, [name]: v[name] + one })[i];
+    const moved = next ? (next[at] - was) / one : NaN;
+    return Math.abs(moved - by) <= Math.abs(by) * .3 ? [] : [`dragging ${way}: ${name} moves the point by ${+moved.toFixed(1)} for each 1, but the handle says ${+(+by).toFixed(1)}, so it runs away from the finger`];
+  }));
+};
 /** Every setting of the sliders, or an even sample when there are many. */
 const settings = sliders => sliders.reduce((all, s) => {
   const n = Math.round((s.max - s.min) / (s.step ?? 1)), jump = Math.max(1, Math.ceil(n / (sliders.length > 1 ? 12 : 60)));
@@ -52,7 +63,7 @@ export function problems(source) {
   const drawn = [];
   a.tasks.forEach((t, i) => {
     if (!t.ask) bad(i, 'ask is missing');
-    const show = (d, x, done) => { try { let s; for (const w of [360, 728]) { world.innerWidth = w; s = typeof d === 'function' ? d(x, done) : d ?? ''; } if (/NaN|undefined|Infinity/.test(s)) bad(i, 'the drawing has NaN or undefined in it'); return String(s); } catch (e) { bad(i, `draw fails: ${e.message}`); return ''; } };
+    const show = (d, x, done) => { try { let s; for (const w of [360, 728]) { world.innerWidth = w; s = typeof d === 'function' ? d(x, done) : d ?? ''; } if (/NaN|undefined|Infinity/.test(s)) bad(i, 'the drawing has NaN or undefined in it'); return String(s).replace(/clip\d+/g, 'clip'); } catch (e) { bad(i, `draw fails: ${e.message}`); return ''; } };
     if (t.steps) {
       if (!t.sliders?.length) return bad(i, 'an explanation needs sliders: the student changes the numbers, and the words, the formula and the drawing follow');
       const all = settings(t.sliders), read = (x, v) => { try { return String(typeof x === 'function' ? x(v) : x ?? ''); } catch (e) { return bad(i, `fails: ${e.message}`), ''; } }, at = v => Object.entries(v).map(e => e.join(' = ')).join(', ');
@@ -70,8 +81,10 @@ export function problems(source) {
         return looks;
       });
       const alive = (n, s) => seen.some(looks => new Set(looks.filter((_, j) => all.length === looks.length && t.sliders.every(o => o === s || all[j][o.name] === all[0][o.name])).map(l => l[n])).size > 1);
+      const first = Object.fromEntries(t.sliders.map(s => [s.name, s.start]));
+      t.steps.forEach((s, k) => { const d = s.draw ?? t.draw; if (typeof d === 'function') try { for (const why of runaway(d, t.sliders, first, 1)) bad(i, `step ${k + 1}, ${why}`); } catch { /* reported above */ } });
       if (seen.every(looks => looks.length === all.length)) for (const s of t.sliders) if (!alive(0, s)) bad(i, `moving ${s.name} never changes the drawing`); else if (!alive(1, s)) bad(i, `moving ${s.name} never changes the words or the formula`);
-      if (!t.steps.some(s => { const d = s.draw ?? t.draw; return typeof d === 'function' && d(all[0], .5) !== d(all[0], 1); })) bad(i, 'nothing moves when a step opens: use t in draw');
+      if (!t.steps.some(s => { const d = s.draw ?? t.draw; return typeof d === 'function' && show(d, all[0], .5) !== show(d, all[0], 1); })) bad(i, 'nothing moves when a step opens: use t in draw');
       drawn.push('steps');
       return;
     }
@@ -82,6 +95,7 @@ export function problems(source) {
     const start = Object.fromEntries((t.sliders ?? []).map(s => [s.name, s.start]));
     const before = show(t.draw, start, false);
     show(t.draw, t.solution ?? start, true);
+    if (t.sliders && typeof t.draw === 'function') try { for (const why of runaway(t.draw, t.sliders, start, false)) bad(i, why); } catch { /* reported above */ }
     if (before) drawn.push(before);
     const kinds = ['fill', 'choices', 'sliders', 'pick', 'answer'].filter(k => t[k] !== undefined);
     if (kinds.length !== 1) return bad(i, `exactly one of fill, choices, sliders, pick, answer (found ${kinds.join(', ') || 'none'})`);

@@ -94,10 +94,13 @@ read `student.md` and the latest lesson before it answers.
 
 The instructions and the lesson skill live once, in the agent user's own
 settings, not copied into every folder. The skill (`server/lesson-agent/skill`,
-2026-12-31) makes activities the student solves, not pictures to look at. The
-agent writes the tasks and drawings; a small kit adds the look, the logo, the
-hints and the checking, and refuses a page whose solutions do not work out. It
-replaced two lines asking for "2 to 4 visuals", which gave three still pictures.
+2026-12-31) makes explanations that move: the student drags the drawing or
+changes the numbers, and the words, the formula and the picture follow. Short
+questions come after, answer the mistake that was made, and lead back to the
+explanation with their own numbers. The agent writes the ideas and drawings; a
+small kit adds the look, the logo, the dragging and the checking, and refuses a
+page that is wrong for any setting of its sliders. The first lesson had three
+still pictures; a version with only questions was not enough either (Lior).
 
 ## The site's part
 
